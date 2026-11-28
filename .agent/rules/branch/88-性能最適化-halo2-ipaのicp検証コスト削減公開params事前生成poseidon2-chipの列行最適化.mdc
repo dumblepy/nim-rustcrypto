@@ -1,0 +1,58 @@
+---
+description: 88-性能最適化-halo2-ipaのicp検証コスト削減公開params事前生成poseidon2-chipの列行最適化 ブランチでの開発時に読み込む
+alwaysApply: false
+---
+## 目的
+#85 / #86 のHalo2 IPA/BN254/Blake2bとPoseidon2の検証instructions/cycles、証明サイズ、クライアント生成時間、PK配布サイズを改善する。対象はTrusted Setup不要の既存IPA profileであり、暗号学的安全性・full-ZK・公開入力bindingを弱めない。機能/制約健全性の修正・汎用Circuit API・秘密入力対応Chipは #87 が前提（基準測定や非依存の最適化は並行可、最終評価は修正済み回路で実施）。アプリケーション固有の回路・台帳は本repoの対象外。利用予定: [Synoria Wallet s4-token #91](https://github.com/dumblepy/synoria-wallet/issues/91)。
+
+レビュー基準: [eee67144](https://github.com/dumblepy/nim-rustcrypto/commit/eee67144c508cc06344770026e5d90a68ede5d9e)。着手時に最新main・#87を確認。
+
+## 1. 現状・基準実測
+[ic-branch85.md](https://github.com/dumblepy/nim-rustcrypto/blob/eee67144c508cc06344770026e5d90a68ede5d9e/docs/ic-branch85.md)、[benchmarks-branch85.md](https://github.com/dumblepy/nim-rustcrypto/blob/eee67144c508cc06344770026e5d90a68ede5d9e/docs/benchmarks-branch85.md)、[poseidon2-halo2-browser-icp.md](https://github.com/dumblepy/nim-rustcrypto/blob/eee67144c508cc06344770026e5d90a68ede5d9e/docs/poseidon2-halo2-browser-icp.md)。
+- PocketIC k=8 cubic: cold 18,226,479,635 / warm 568,422,557 instructions。
+- PocketIC k=8 Poseidon2 hash3: cold 18,523,734,643 / warm 865,660,902 instructions、proof 5,612 B、54 pages、cold update cycles 18,542,200,989。
+- Browser Worker k=8 hash3: prepare 3,459.9 ms、prove 5,557.5 ms、verify 2,037.2 ms、PK 632,322 B。
+- native k=10 同一3入力statement: Poseidon1 65 rows/12 advice/VK 682 B/PK 1,475,438 B/proof 3,488 B、Poseidon2 65 rows/25 advice/VK 1,194 B/PK 2,524,654 B/proof 5,728 B。timeは少数実行で順位を保証しない。
+- 上記はcubic/全入力公開hash等のデモで、#87の制約修正前の測定値。未拘束レーンを含む可能性があり、同等安全性の実回路のベースラインとはしない。修正済み版を再測定してから最適化前後を比較する。
+- IPAのproofサイズは列数・開点数・k等に依存。単独verifyの最終MSMはdomain sizeに依存する。k=8の結果を大規模回路へ単純に外挿しない。
+
+## 2. 公開IPA Paramsの事前生成・安全なロード（優先）
+現行 [halo2_ipa.rs params_for](https://github.com/dumblepy/nim-rustcrypto/blob/eee67144c508cc06344770026e5d90a68ede5d9e/rustcrypto-ffi/src/halo2_ipa.rs#L779-L807) はParamsIPA::new(k)を実行する。optional halo2-ipa-params-cacheはthread-local単一kスロットで、hit時もParamsをcloneし、別kを要求すると再生成する。ParamsIPA::newの決定的hash-to-curveとLagrange変換がcold費用を支配している。
+
+- native offline generator/CLIまたはtyped APIで、承認済みkのParamsIPAを決定的に事前生成し、公開artifactとして出力する。vendored halo2-axiomの決定的generator derivationを変更せず、curve/profile/derivation revision/k/codec version/length/SHA-256をmanifestで固定。独立再生成一致を確認。SRS ceremony、秘密trapdoor、trusted generatorの導入は禁止。
+- 上流ParamsIPA read/writeおよび検証に必要な点群（monomial generators、補助generator、Lagrange等）の実際の参照箇所を調査。prover full Paramsとverifier-only最小表現の分離を評価。不要なLagrange変換や点の格納を省ける場合は等価性・安全性を検証する。暗号プロトコルや点の検査を勝手に省略しない。
+- canister側はbuild-time埋込または承認済み公開artifactの導入時ロードを比較し、サイズ・upgrade・stable memory/heap・decode costを評価する。caller-provided Params/kは信頼しない。長さ・k・canonical point/subgroup・generator provenance/digestを適切に検査し、異なるcurve/profile/kや改変artifactを拒否。無制限allocateやtrapを防ぐ。必要なhash-to-curveを検証ごとに再実行しない設計を目指す。
+- C ABI/Nim API/Browser側とのartifact相互運用を文書化し、既存verify APIの挙動は維持する。新APIは必要に応じて追加。verify-only archiveはprover/compiler/RNGを不要とする。
+
+## 3. Prepared Verifier・複数kキャッシュ
+- 承認済み (profile, k, params digest) 単位でParamsを共有し、(Circuit ID/revision, VK digest, profile) 単位でprepared VK/Verifierを保持。複数操作・backing・異なるkの交互検証で単一スロットthrashingを起こさない。アプリ側の固定許可リスト、上限数/総bytes、必要なら明示的eviction policyを設計する。
+- warm pathでParamsやVKの巨大clone/redecode、不要なfield/point変換を避け、参照/安全な共有所有権で再利用する。Rust/Nim/FFIの寿命・handle検査・release/reset、reentrancyとメモリ上限を定義。ポインタやhandleを永続化しない。
+- cold start/install/upgrade、初回load、warm verify、cache miss、異なるk・VKの交互操作、upgrade後の復元と不正proof worst-caseを実測。cache初期化を別メッセージへ分割する場合も合計cycles・実行上限・activation前の安全性を報告する。
+- 検証失敗、未知ID/PK/VK/Params、異なるinstance、切断・余剰bytes・過大入力が状態変更や無制限cache挿入を引き起こさないこと。既存Groth16/KZG/他方式のビルドとAPIには非回帰を要求。
+
+## 4. Poseidon2 Halo2 Chipの列/行・開点最適化
+現行 [poseidon2_halo2.rs](https://github.com/dumblepy/nim-rustcrypto/blob/eee67144c508cc06344770026e5d90a68ede5d9e/rustcrypto-ffi/src/poseidon2_halo2.rs) はstate/input/prev/absorb/pow2/pow5/rawを合わせて25 advice columns。全roundに補助列・多くのequality-enabled columnsを持つ。width=4/rate=3/RF8/RP56/x^5/65 rows-per-permutation。現行3入力デモではPoseidon1よりproof/PKが大きい。
+
+- #87の制約修正済み秘密入力Chipをベースラインとし、25列の必要性を分析。吸収用input/prev/absorb/raw列の再利用、partial roundではstate0のみのS-box補助セルの共有、不要なequality-enabled columnの削減、copy/permutation argument・query rotations・開点数の削減を評価する。
+- custom gateのdegree、quotient chunk、round packing（複数round/row）、列数とrows/kのtrade-off、複数hashの連鎖や独立hashのparallel layoutを評価。rows削減がadvice増加・PK/proof増加につながる場合も測定し、1個のhashだけで最適化方針を決めない。既存Poseidon1 gateと、同じstatement/入出力長/IPA構成で比較する。
+- 全round、IV、padding、未使用吸収rate/capacity lane、copy constraint、digest、秘密入力bindingを維持。計算結果をhostで算出するだけのshortcut、未拘束補助セル、selector省略、blinding削減は禁止。KAT、各round・補助値・padding/capacity改変の悪意あるwitness負例を#87から引き継ぐ。
+- profile/回路形状/VK/PKが変われば明示的にcircuit revisionとartifactを更新。既存hash出力・canonical encodingは維持する。Poseidon1/2選択やfield/PCS/transcriptの暗黙変更を行わない。
+- IPA最終MSMのWASMプロファイル（scalar multiplication、field arithmetic、point addition、bucket/window選択、alloc/clone）を取り、上流の安全なMSM実装・WASM向け最適化を比較。実行環境に適合した機能のみ使用し、ICPでatomics/JS/OS RNGに依存しない。最終MSM省略、未検証accumulator受理、soundness/security低下は禁止。必要に応じてWASM function complexity/コードサイズ/メモリとのtrade-offを確認。
+
+## 5. アプリケーション非依存のベンチマーク
+小規模cubic/hashとsynthetic 1k/20kに加え、u64/u128 limb range、boolean/conditional select、秘密preimage、2本の任意depth-32 binary Merkle path、連鎖hashを含む複合回路を作る。資産固有のNote/Nullifier/台帳は持ち込まない。現状の65行/permutation直列配置ではMerkle hashのみ64×65=4160 rows（k>=13）の参考値だが、最適化後の実測kを採用する。
+- k=8,10,11,12,13,14,15（必要に応じて実回路k、上限16）でscalingを測定。命令数上限超過/timeout/OOMも結果として記録し無制限に回さない。
+- native / Browser Worker / wasm32-unknown-unknown / wasm32-wasip1 / Nim静的リンクICP PocketICで正負fixtureを実行。ICPは同一subnet/replica設定、同一toolchain/CPUで比較。compiler/linker flags、archive hash、warmup/repetitions、median/p95、peak memory/WASM pagesを記録。
+- Params生成/serialize/load/validate、VK decode/prepare、最終MSM、その他verifyの内訳、proof-only/全update instructions、実測cycles balance差、proof raw/envelope/payload bytes、PK/VK/Params/wasm size、keygen/witness/prove/verify wall timeを報告。cold/warm/upgrade後/複数k交互/不正proofを分離。prover時間はブラウザのPK取得/ロードと区別する。
+- Poseidon1対Poseidon2、修正済みbaseline対最適化版、cache有無、事前生成Params対runtime生成を同一論理statement・同じsecurity設定で比較。異なる制約・field・公開/秘密入力の性能差は混同しない。
+- 利用側#91の暫定目標（verify-only update cycles Deposit 250M / Transfer・Withdraw 300M、raw proof理想2/5/5 KiB、暫定8/32/32 KiB、prove 300ms/2s/2s）は参照値に留める。現行実測から達成保証はできない。数値未達時は主要ボトルネックと実用上限を記録し、利用側で採用可否を判断する。securityを下げたりtrusted wrapperを導入して目標を満たさない。
+
+## 完了条件
+- [ ] #87の制約健全性修正済み版をbaselineとした再現可能な計測を用意。
+- [ ] 決定的公開Paramsの事前生成・検証済みロード、複数k/複数VK prepared verifier、clone回避または費用測定によりcold/warm/交互操作の費用を改善。未達項目は原因/制約を記録。
+- [ ] 安全なPoseidon2 Chipの列・行・開点の最適化案を比較し、採用理由とproof/PK/verify/proveのtrade-offを数値で示す。効果がない場合は既存安全版を維持し理由を記載。
+- [ ] 複合回路とk scalingの実際のICP命令数/実測cycles/limit超過を計測。Browser/Nim/ICPの正負fixture・WASM import検査・verify-only feature・既存方式の回帰を通す。
+- [ ] docs/halo2-ipa.md、Poseidon2 gate/ICP benchmark docs、release/CI、branch ruleを更新。外部crateから利用可能なAPI、配布物のrevision/version/digest、最適化前後のデータ・再現手順を公開。
+- [ ] 未監査・性能上限・未達条件を明示し、利用側が安全に採用判断できる状態にする。既存Groth16/KZG/Poseidon1や他プロファイルを変更しない。
+
+関連: #85、#86、#87（機能・制約健全性）、[Synoria Wallet #91](https://github.com/dumblepy/synoria-wallet/issues/91)。
