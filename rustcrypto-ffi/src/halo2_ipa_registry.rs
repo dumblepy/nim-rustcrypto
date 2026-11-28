@@ -97,8 +97,6 @@ use halo2_axiom::plonk::{Circuit, VerifyingKey, verify_proof};
 use halo2_axiom::poly::VerificationStrategy;
 use halo2_axiom::poly::commitment::ParamsProver;
 use halo2_axiom::poly::ipa::commitment::IPACommitmentScheme;
-#[cfg(not(feature = "halo2-ipa-verify-only"))]
-use halo2_axiom::poly::ipa::commitment::ParamsIPA;
 use halo2_axiom::poly::ipa::multiopen::VerifierIPA;
 use halo2_axiom::poly::ipa::strategy::SingleStrategy;
 use halo2_axiom::transcript::{Blake2bRead, Challenge255, TranscriptReadBuffer};
@@ -400,8 +398,8 @@ fn key_material<C: ApprovedCircuit>(k: u32) -> Result<(Vec<u8>, Vec<u8>), c_int>
     check_k(&profile, k)?;
     let params = params_for(k);
     let circuit = C::default();
-    let vk = keygen_vk(&params, &circuit).map_err(|_| RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)?;
-    let pk = keygen_pk(&params, vk.clone(), &circuit)
+    let vk = keygen_vk(&*params, &circuit).map_err(|_| RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)?;
+    let pk = keygen_pk(&*params, vk.clone(), &circuit)
         .map_err(|_| RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)?;
 
     let mut vk_bytes = Vec::new();
@@ -439,14 +437,14 @@ fn prove_parsed<C: ApprovedCircuit, R: RngCore>(
     instance_columns: &[Vec<Fr>],
     rng: R,
 ) -> Result<Vec<u8>, c_int> {
-    let params: ParamsIPA<G1Affine> = params_for(k);
+    let params = params_for(k);
     let column_slices: Vec<&[Fr]> = instance_columns.iter().map(Vec::as_slice).collect();
     let instances: [&[&[Fr]]; 1] = [column_slices.as_slice()];
 
     let mut transcript =
         Blake2bWrite::<Vec<u8>, G1Affine, Challenge255<G1Affine>>::init(Vec::new());
     create_proof::<IPACommitmentScheme<G1Affine>, ProverIPA<_>, _, _, _, _>(
-        &params,
+        &*params,
         pk,
         &[circuit],
         &instances,

@@ -28,10 +28,19 @@ Rust core: `rustcrypto-ffi/src/halo2_ipa.rs`（組み込み回路レジストリ
 
 `ParamsIPA::new(k)` が `hash_to_curve("Halo2-Parameters")` により生成元集合を
 決定的に導出する。SRS セレモニーも、呼び出し側が用意する生成元も存在しない。
-パラメータは `k` から再生成できるため、**wire format には含めない**。
+パラメータは `k` から再生成できるため、**proof / VK / PK の wire format には
+含めない**。
 
-検証時は VK ヘッダの `k` から `ParamsIPA::new(k)` を再生成する。生成には
-乱数・ファイル・時計・ネットワークを使わない。
+branch 88 以降は、承認済み `k` の params をオフライン生成した **公開
+artifact** として配布できる。artifact は curve / profile / derivation
+revision / `k` / codec version / length / SHA-256 を固定し、runtime では
+検証してロードする。feature 無効・未対応 `k`・検証失敗時は従来どおり
+`ParamsIPA::new(k)` へフォールバックする。生成・ロード・キャッシュの詳細は
+[`halo2-ipa-params.md`](halo2-ipa-params.md) を参照。
+
+検証時は VK ヘッダの `k` から params を得る。乱数・ファイル・時計・
+ネットワークは使わない。`ParamsIPA` は `Rc` 共有の bounded multi-`k`
+キャッシュに保持し、warm path では clone / 再生成しない。
 
 ## 回路レジストリと VK ピン留め
 
@@ -58,7 +67,8 @@ revision の意味と移行手順は
   `None` として返す。
 
 最小 `k` の規則（任意 arity）: `hash_circuit_rows(n)` は 1 permutation あたり
-65 行（`65 * permutations`、permutation 数は rate 3 の sponge framing で決まる）。
+65 行に sponge の長さ IV 行 1 行を加えた `65 * permutations + 1`
+（permutation 数は rate 3 の sponge framing で決まる）。
 Halo2 は blinding 用に `5 + 1 = 6` 行を予約するため、
 `2^k - 6 >= hash_circuit_rows(n)` を満たす最小の `k` を採用する。実際には
 arity `0..=3` は `k = 7`、`4..=9` は `k = 8`、`10..=12` は `k = 9` になる
@@ -119,11 +129,12 @@ witness を作れる。修正後はそのような witness を `MockProver` が�
 - `verify` も V1-magic の VK を decode 前に同じ理由で拒否する。
 - `validateProvingKey` / `pk_validate` も V1-magic の Poseidon2 PK を拒否する。
   旧 PK からの prove は失敗する。
-- **しかし V1 magic を V2 magic に置換しただけの旧 payload は、自己整合な
-  VK として parse でき、magic 検査を通過する。** この relabel を検出できる
-  のは承認済み VK digest の pin だけである（下節 F-1）。旧 V1 の proof も、
-  relabel された旧 VK に対しては unpinned `verify` で通る。したがって
-  `verify` 単体を承認境界として使ってはならない。
+- branch 88 の Poseidon2 列/行変更（advice 17 列、hash に IV 行を追加）により、
+  **旧 V2 / 旧 V1 の Poseidon2 payload は magic を書き換えても現行回路では
+  decode できない**。これは現行形状に依存する偶発的な拒否であり、認可境界
+  として依存してはならない。任意の decodable だが未承認の V2 VK は unpinned
+  `verify` で受理されるため、承認済み VK digest の pin が引き続き必須である
+  （下節 F-1）。
 
 移行時は VK / PK / proof / instances を **すべて再生成**し、アプリケーションが
 pin している VK のハッシュ・fixture・ICP canister の `APPROVED_VK`・browser
@@ -275,7 +286,7 @@ int rustcrypto_halo2_ipa_bn254_instances_validate(const uint8_t *instances, size
 - `prepare`: `k` と `circuit_id` を検証し、決定的に params を導出して VK/PK を
   keygen し、回路の revision に応じたエンベロープ（cubic は V1、Poseidon2 は
   V2）で書き出す。乱数は使わない。`circuit_id = 2` と任意 arity
-  (`BASE + n`) は 65 行の permutation レイアウトのため、それぞれ `k >= 7` と
+  (`BASE + n`) は 65 行 + IV 行の permutation レイアウトのため、それぞれ `k >= 7` と
   `2^k - 6 >= hash_circuit_rows(n)` を要求し、不足する `k` は
   `INVALID_PARAMETER` で拒否する。keygen は登録済み arity の
   `Poseidon2HashCircuit::new(&vec![Fr::from(0); arity])` を使う
@@ -293,10 +304,13 @@ int rustcrypto_halo2_ipa_bn254_instances_validate(const uint8_t *instances, size
   公開入力と witness が食い違う場合は証明を生成せず `INVALID_PARAMETER`
   （形状不一致は `INVALID_PUBLIC_INPUT_COUNT`）を返す。証明は OS CSPRNG
   （`rand_core::OsRng`）で生成する。
-- `verify`: VK をレジストリ回路でパースし、`circuit_id` に対応する公開入力
-  形状（1 値、4 値、または `arity + 1` 値）を検査し、`k` から params を
-  再生成（任意でキャッシュ）し、proof transcript を **末尾バイトまで消費**
-  したことを確認して `SingleStrategy`（乱数を要求しない単一証明検証）で判定する。
+- `verify`: VK envelope を毎回構造検証し、complete VK SHA-256 で bounded
+  prepared-VK キャッシュを引く（命中時は `VerifyingKey::read` を省略）。
+  `circuit_id` に対応する公開入力形状（1 値、4 値、または `arity + 1` 値）を
+  検査し、`Rc` 共有の multi-`k` params キャッシュから params を得て、proof
+  transcript を **末尾バイトまで消費**したことを確認して `SingleStrategy`
+  （乱数を要求しない単一証明検証）で判定する。VK キャッシュへの挿入は
+  検証成功後だけ行い、失敗 proof では挿入しない。
   **互換 API であり、呼び出し側が渡した VK を信頼する。**
 - `verify_pinned`: `vk_sha256`（32 バイト）と complete VK envelope の SHA-256 を
   params 生成前に比較し、一致した場合だけ上記 `verify` 経路を実行する。
@@ -524,6 +538,7 @@ prove を行う場合は prover 入りのビルドと CSPRNG（`OsRng` 相当）
 | `k` | profile の `min_k..=max_k` から 1 つに固定 | params と VK の再生成条件 |
 | VK digest | `vk_digest(vk)`（SHA-256） | 承認済み VK の pin。`verify` ではなく `verify_pinned` に渡す |
 | params digest | `params_digest(k)` | 透明 IPA params の **profile/version** pin（`k` とドメインの識別子であり、params 内容の digest ではない） |
+| params artifact digest | `halo2_ipa_params::parse_and_validate(bytes, Some(sha256))` | 配布する公開 params artifact の content pin（k=8 の固定値は [`halo2-ipa-params.md`](halo2-ipa-params.md)） |
 | PK digest（任意） | `pk_digest(pk)` | prover 配布物の同一性確認 |
 
 `vk_digest` を固定しない場合、攻撃者が別回路の VK を渡す可能性がある。
@@ -731,18 +746,16 @@ cargo run --locked --release --example halo2_ipa_poseidon2_fixture \
 verify）で約 5.7 秒、検証 1 回は約 1.5 秒。これは小さなデモ回路の値であり、
 一般的な R1CS フロントエンドの性能ではない。
 
-Poseidon2 hash3（k=8、旧 V1 回路のビルドで計測した参考値。V2 再生成・
-再計測は未実施。VK/PK の長さは magic 以外同じ layout のため概ね同水準だが、
-値は V2 で再確認すること）:
+Poseidon2 hash3（k=8、branch 88 の 17 advice 列 / 66 行版）:
 
 | 項目 | サイズ |
 |---|---:|
-| VK ペイロード | 1,194 バイト |
-| VK（envelope エンコード） | 1,214 バイト |
-| PK ペイロード | 632,302 バイト |
-| PK（envelope エンコード） | 632,322 バイト |
-| proof transcript | 5,600 バイト |
-| proof（envelope エンコード） | 5,612 バイト |
+| VK ペイロード | 682 バイト |
+| VK（envelope エンコード） | 702 バイト |
+| PK ペイロード | 369,518 バイト |
+| PK（envelope エンコード） | 369,538 バイト |
+| proof transcript | 3,712 バイト |
+| proof（envelope エンコード） | 3,724 バイト |
 | instances | 144 バイト |
 | witness | 96 バイト |
 | fixture ファイル | 14,163 バイト |
@@ -774,23 +787,27 @@ WASM の命令数・cycle・peak memory は未計測。
   しない。**構造解析（magic / circuit id / 内部 VK）は認可境界ではない。**
   承認済み VK の SHA-256 digest を pin し、`verify_pinned` / `verifyPinned`
   （または同等の照合）を必須とする。unpinned `verify` は caller VK を信頼する。
-- V1 magic の Poseidon2 鍵 artifact は拒否するが、V1 payload に V2 magic を
-  付けた relabel は構造検証を通過する。承認済み V2 digest の pin だけが
-  この relabel を拒否する（F-1、上記
+- V1 magic の Poseidon2 鍵 artifact は拒否する。branch 88 の列/行変更後は
+  旧 payload を V2 magic に relabel しても現行回路では decode できないが、
+  これは認可境界ではない。任意の decodable な未承認 V2 VK を拒否するには
+  承認済み V2 digest の pin が必要である（F-1、上記
   [「VK pinning は承認済み artifact の必須条件」](#vk-pinning-は承認済み-artifact-の必須条件f-1)）。
 - 外部回路 adapter は VK の構造・circuit id・schema・`k` を検査するが、
   circuit の意味的健全性や VK の信頼性は保証しない。`vk_digest` の pin と
   digest 照合を必須の運用とする。`prepare` は生成した VK/PK が profile の
   `max_vk_len` / `max_pk_len` を超えないことも検査する。未監査である。
-- `verify` は VK ヘッダの `k` から `ParamsIPA::new(k)` を再生成する。
-  `k <= 16` に制限しているが、`k` が大きいほど CPU/メモリコストが増える。
-  optional feature `halo2-ipa-params-cache` を有効にすると、thread-local の
-  単一スロットに `(k, ParamsIPA)` を保持し、同一 `k` の検証で clone を再利用
-  する。これは **canister インスタンスごとの heap メモリ** であり、upgrade で
-  失われ、trusted SRS のキャッシュではない（params は `k` から決定的に導出
-  される）。既定（feature off）は毎回再生成する。信頼済み VK を pin し、
-  繰り返し検証する利用側ではこの feature の利用を推奨する。
-  `vk_validate` は params を生成しない。
+- `verify` は VK ヘッダの `k` から params を得る。`k <= 16` に制限しているが、
+  `k` が大きいほど CPU/メモリコストが増える。`ParamsIPA` は thread-local の
+  bounded multi-`k` キャッシュ（最大 4 エントリ / 64 MiB、LRU）に `Rc` で保持
+  し、命中時は `Rc` clone のみで params の clone / 再生成を行わない。
+  `halo2-ipa-params-artifact` 有効時は k=8 の承認済み artifact を検証して
+  ロードし、hash-to-curve と Lagrange 変換を省略する。これは **canister
+  インスタンスごとの heap メモリ**であり、upgrade で失われ、trusted SRS の
+  キャッシュではない。`vk_validate` は params を生成しない。
+- 検証成功した VK は complete envelope SHA-256 をキーに別の bounded cache
+  （最大 4 エントリ / 8 MiB、LRU）へ保持し、warm path で `VerifyingKey::read`
+  を省略する。envelope の構造検証と digest pin は毎回実行し、失敗した proof は
+  キャッシュへ挿入しない。
 - 入力長・列数・値数・proof/PK の多項式長は decode/allocate 前に検査する。
   不正な PK の巨大 length で `Vec` を確保しないよう、独自の非割当スキャンを
   行う。
@@ -863,17 +880,20 @@ WASM の命令数・cycle・peak memory は未計測。
   [`ic-branch85.md`](ic-branch85.md)。この feature は prover API を削除する
   ため、fixture generator や Nim の `prepare`/`prove` を同時に使うビルドでは
   有効にしない。
-- **IPA params cache feature**: `halo2-ipa-params-cache` で thread-local の
-  単一 `ParamsIPA` を再利用できる。cold/warm の区別、canister インスタンス
-  単位・upgrade で失われる点は [`ic-branch85.md`](ic-branch85.md) を参照。
+- **IPA params artifact / cache**: `halo2-ipa-params-artifact` で k=8 の
+  公開 params artifact を build-time 埋込し、`Rc` 共有の bounded multi-`k`
+  キャッシュで再利用する。`halo2-ipa-params-cache` は互換受理のみ。
+  cold/warm の実測は [`halo2-ipa-params.md`](halo2-ipa-params.md) と
+  [`benchmarks-branch88.md`](benchmarks-branch88.md) を参照。
 - **Poseidon2 hash3 circuit (id 2)**: 3 入力固定の Poseidon2 sponge を
   `rustcrypto_halo2_ipa_bn254_*` と Nim から利用可能（V2 artifact）。
   committed fixture `tests/fixtures/halo2_ipa_poseidon2_v1.hex` は V2。旧 V1 は
   `*_legacy_v1.hex` として拒否テストにのみ使用する。
-- **ICP canister（Poseidon2 V2）**: VK をビルド時に pin した raw update verifier
-  を PocketIC で実行済み。Poseidon2 V2 は cold 18,524,357,555 / warm
-  866,284,259 instructions、54 pages。詳細は
-  [`ic-branch85.md`](ic-branch85.md) を参照。
+- **ICP canister（Poseidon2 branch 88）**: VK をビルド時に pin し、k=8 params
+  artifact を埋め込んだ raw update verifier を PocketIC で実行済み。
+  cold 1,500,276,675 / warm 718,145,235 instructions、54 pages。
+  詳細は [`ic-branch85.md`](ic-branch85.md) と
+  [`benchmarks-branch88.md`](benchmarks-branch88.md) を参照。
 - **Browser Web Worker prove（Poseidon2 V2）**: COOP/COEP なし・
   `crossOriginIsolated=false` の Chromium で Worker 内 prepare/prove を実行し、
   Node 側の独立 wasm でも検証。cubic（id 1）と Poseidon2 hash3（id 2, V2）

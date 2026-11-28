@@ -24,6 +24,7 @@ pub mod groth16_prover_ffi;
 #[doc(hidden)]
 pub mod halo2;
 pub mod halo2_ipa;
+pub mod halo2_ipa_params;
 pub mod halo2_ipa_registry;
 mod hash;
 mod hkdf;

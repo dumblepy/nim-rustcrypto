@@ -21,13 +21,22 @@
 //!
 //! # Layout
 //!
-//! One permutation occupies 65 rows:
+//! One permutation occupies 65 rows starting at `block_base`:
 //!
 //! ```text
-//! row base + 0 : state = M(input)              (s_init + s_absorb)
-//! row base + r : round r transition, r = 0..63
-//! row base + 64: final state
+//! row block_base + 0 : state = M(absorb)                    (s_init)
+//!                      state = M(state_prev + absorb)         (s_sponge_init)
+//! row block_base + r : round r transition, r = 0..63
+//! row block_base + 64: final state
 //! ```
+//!
+//! For a standalone permutation `block_base = base` and the four `absorb`
+//! cells hold the caller's input lanes. For a sponge hash the length IV is
+//! assigned to the `state` columns at row `base`, block 0 starts at
+//! `base + 1`, and every later block follows the previous block's final state
+//! row. The sponge absorption gate reuses that previous `state` row directly
+//! (`Rotation::prev()`), so no separate `prev`/`input` columns or copy
+//! constraints are needed: `state_cur = M(state_prev + absorb_cur)`.
 //!
 //! `s_full` is enabled on rows `0..=3` and `60..=63`; `s_partial` on rows
 //! `4..=59`. The per-round constants live in four fixed columns (assigned once
@@ -47,8 +56,8 @@
 //! [`crate::poseidon2`]; see `docs/poseidon2-halo2-gate.md`.
 
 use crate::poseidon2::{
-    constants::BN254_CONFIG, POSEIDON2_BN254_MAX_INPUTS, POSEIDON2_BN254_RATE,
-    POSEIDON2_BN254_WIDTH,
+    POSEIDON2_BN254_MAX_INPUTS, POSEIDON2_BN254_RATE, POSEIDON2_BN254_WIDTH,
+    constants::BN254_CONFIG,
 };
 use ark_ff::PrimeField as ArkPrimeField;
 use halo2_axiom::circuit::{Cell, Layouter, Region, SimpleFloorPlanner, Value};
@@ -137,10 +146,11 @@ pub fn permutation_circuit_rows() -> usize {
 
 /// Number of rows used by [`Poseidon2HashCircuit`] for `input_count` inputs.
 ///
-/// The raw-input cells are placed in the absorption columns at block base
-/// rows, so they do not increase the row count.
+/// The sponge assigns the length IV in its own row before the first block, so
+/// the layout is `65 * permutations + 1` rows. Raw-input cells live in a
+/// separate advice column at the same offsets and do not increase the count.
 pub fn hash_circuit_rows(input_count: usize) -> usize {
-    hash_permutation_count(input_count) * POSEIDON2_HALO2_PERMUTATION_ROWS
+    hash_permutation_count(input_count) * POSEIDON2_HALO2_PERMUTATION_ROWS + 1
 }
 
 /// Expected permutation output for a width-4 state.
@@ -365,11 +375,13 @@ fn external_matrix_expr(state: [Expression<Fr>; 4]) -> [Expression<Fr>; 4] {
 // ---------------------------------------------------------------------------
 
 /// Configuration shared by the Poseidon2 Halo2 circuits and [`Poseidon2Chip`].
+///
+/// Seventeen advice columns: `state[4]`, `absorb[4]`, `pow2[4]`, `pow5[4]` and
+/// `raw`. The `absorb` columns hold either the permutation input lanes
+/// (standalone permutation / chip permutation) or the sponge absorption lanes.
 #[derive(Clone, Debug)]
 pub struct Poseidon2Halo2Config {
     state: [Column<Advice>; 4],
-    input: [Column<Advice>; 4],
-    prev: [Column<Advice>; 4],
     absorb: [Column<Advice>; 4],
     /// `(state + RC)^2` for each state element on a round row.
     pow2: [Column<Advice>; 4],
@@ -379,16 +391,15 @@ pub struct Poseidon2Halo2Config {
     round_constant: [Column<Fixed>; 4],
     instance: Column<Instance>,
     s_init: Selector,
+    /// Sponge only: `state_cur = M(state_prev + absorb_cur)`.
+    s_sponge_init: Selector,
     s_round: Selector,
     s_full: Selector,
     s_partial: Selector,
-    s_absorb: Selector,
 }
 
 fn configure_poseidon2(meta: &mut ConstraintSystem<Fr>) -> Poseidon2Halo2Config {
     let state_columns = core::array::from_fn(|_| meta.advice_column());
-    let input_columns = core::array::from_fn(|_| meta.advice_column());
-    let prev_columns = core::array::from_fn(|_| meta.advice_column());
     let absorb_columns = core::array::from_fn(|_| meta.advice_column());
     let pow2_columns = core::array::from_fn(|_| meta.advice_column());
     let pow5_columns = core::array::from_fn(|_| meta.advice_column());
@@ -402,29 +413,44 @@ fn configure_poseidon2(meta: &mut ConstraintSystem<Fr>) -> Poseidon2Halo2Config 
 
     for column in state_columns
         .iter()
-        .chain(input_columns.iter())
-        .chain(pow2_columns.iter())
-        .chain(pow5_columns.iter())
+        .chain(absorb_columns.iter())
+        .chain(core::iter::once(&raw))
     {
         meta.enable_equality(*column);
     }
-    for column in prev_columns.iter().chain(absorb_columns.iter()) {
-        meta.enable_equality(*column);
-    }
-    meta.enable_equality(raw);
     meta.enable_equality(instance);
 
     let s_init = meta.selector();
+    let s_sponge_init = meta.selector();
     let s_round = meta.selector();
     let s_full = meta.selector();
     let s_partial = meta.selector();
-    let s_absorb = meta.selector();
 
-    // row0: state == M(input)
+    // Non-sponge permutation: state(block_base) == M(absorb).
     meta.create_gate("poseidon2 initial external matrix", |meta| {
         let enabled = meta.query_selector(s_init);
-        let input: [Expression<Fr>; 4] =
-            core::array::from_fn(|i| meta.query_advice(input_columns[i], Rotation::cur()));
+        let absorb: [Expression<Fr>; 4] =
+            core::array::from_fn(|i| meta.query_advice(absorb_columns[i], Rotation::cur()));
+        let state: [Expression<Fr>; 4] =
+            core::array::from_fn(|i| meta.query_advice(state_columns[i], Rotation::cur()));
+        let mixed = external_matrix_expr(absorb);
+        let constraints: Vec<Expression<Fr>> = (0..4)
+            .map(|i| enabled.clone() * (state[i].clone() - mixed[i].clone()))
+            .collect();
+        constraints
+    });
+
+    // Sponge absorption folded into the initial matrix gate:
+    // state(block_base) == M(state(block_base - 1) + absorb(block_base)).
+    // `state_prev` is the previous row's `state`, so the IV row / the previous
+    // block's final row is reused directly with no extra advice column or copy
+    // constraint.
+    meta.create_gate("poseidon2 sponge initial external matrix", |meta| {
+        let enabled = meta.query_selector(s_sponge_init);
+        let input: [Expression<Fr>; 4] = core::array::from_fn(|i| {
+            meta.query_advice(state_columns[i], Rotation::prev())
+                + meta.query_advice(absorb_columns[i], Rotation::cur())
+        });
         let state: [Expression<Fr>; 4] =
             core::array::from_fn(|i| meta.query_advice(state_columns[i], Rotation::cur()));
         let mixed = external_matrix_expr(input);
@@ -503,24 +529,8 @@ fn configure_poseidon2(meta: &mut ConstraintSystem<Fr>) -> Poseidon2Halo2Config 
         constraints
     });
 
-    // Sponge absorption: input == prev + absorb.
-    meta.create_gate("poseidon2 sponge absorption", |meta| {
-        let enabled = meta.query_selector(s_absorb);
-        let constraints: Vec<Expression<Fr>> = (0..4)
-            .map(|i| {
-                let input = meta.query_advice(input_columns[i], Rotation::cur());
-                let prev = meta.query_advice(prev_columns[i], Rotation::cur());
-                let absorb = meta.query_advice(absorb_columns[i], Rotation::cur());
-                enabled.clone() * (input - prev - absorb)
-            })
-            .collect();
-        constraints
-    });
-
     Poseidon2Halo2Config {
         state: state_columns,
-        input: input_columns,
-        prev: prev_columns,
         absorb: absorb_columns,
         pow2: pow2_columns,
         pow5: pow5_columns,
@@ -528,10 +538,10 @@ fn configure_poseidon2(meta: &mut ConstraintSystem<Fr>) -> Poseidon2Halo2Config 
         round_constant: round_constant_columns,
         instance,
         s_init,
+        s_sponge_init,
         s_round,
         s_full,
         s_partial,
-        s_absorb,
     }
 }
 
@@ -574,9 +584,12 @@ struct SpongeAssignment {
     /// Constrain every absorb lane at or after the block's `absorbed` count to
     /// the field zero. This is the soundness fix for the sponge.
     constrain_unused_absorb: bool,
-    /// Copy-constrain each later block's `prev` state to the previous output.
-    prev_binding: bool,
-    /// Bind the first block's `prev` state (the length IV) to a constant.
+    /// Enforce the previous block's final full-round gate, which pins the
+    /// `state` row reused as the next block's `prev`. Production always sets
+    /// this; clearing it is a test-only way to show which gate rejects a
+    /// tampered inter-block state.
+    enforce_prev_state: bool,
+    /// Bind the length IV row to a constant.
     iv_binding: bool,
     /// Optional witness tamper (tests only).
     tamper: Option<SpongeTamper>,
@@ -587,7 +600,7 @@ impl SpongeAssignment {
     const fn strict() -> Self {
         Self {
             constrain_unused_absorb: true,
-            prev_binding: true,
+            enforce_prev_state: true,
             iv_binding: true,
             tamper: None,
         }
@@ -659,10 +672,24 @@ fn apply_sponge_tamper(blocks: &mut [SpongeBlockWitness], tamper: SpongeTamper) 
             recompute_sponge_from(blocks, block);
         }
         SpongeTamper::Prev { block, lane, value } => {
-            if let Some(entry) = blocks.get_mut(block) {
-                if let Some(lane) = entry.prev.get_mut(lane) {
-                    *lane = value;
+            // The sponge now reads the previous block's final `state` row
+            // directly, so an attack on the inter-block state must alter that
+            // row itself and recompute the later blocks from it.
+            let Some(previous_index) = block.checked_sub(1) else {
+                return;
+            };
+            let Some(previous_state) = blocks.get_mut(previous_index).map(|entry| {
+                if let Some(row) = entry.trace.get_mut(POSEIDON2_HALO2_ROUNDS) {
+                    if let Some(cell) = row.get_mut(lane) {
+                        *cell = value;
+                    }
                 }
+                entry.trace[POSEIDON2_HALO2_ROUNDS]
+            }) else {
+                return;
+            };
+            if let Some(current) = blocks.get_mut(block) {
+                current.prev = previous_state;
             }
             recompute_sponge_from(blocks, block);
         }
@@ -672,27 +699,6 @@ fn apply_sponge_tamper(blocks: &mut [SpongeBlockWitness], tamper: SpongeTamper) 
             }
             recompute_sponge_from(blocks, 0);
         }
-    }
-}
-
-/// Builds the `prev` binding for the first sponge block.
-fn first_prev_binding(iv: Fr, options: &SpongeAssignment) -> PrevBinding {
-    let mut constants = [Fr::from(0u64); 4];
-    constants[3] = iv;
-    match options.tamper {
-        Some(SpongeTamper::Iv(witness)) => {
-            let mut witness_values = [Fr::from(0u64); 4];
-            witness_values[3] = witness;
-            if options.iv_binding {
-                PrevBinding::FirstBound {
-                    witness: witness_values,
-                    constant: constants,
-                }
-            } else {
-                PrevBinding::First(witness_values)
-            }
-        }
-        _ => PrevBinding::First(constants),
     }
 }
 
@@ -754,18 +760,16 @@ impl Poseidon2Chip {
     ) -> Result<[Cell; 4], Error> {
         let input_value = value4(input.map(|entry| entry.value));
         let trace = input_value.map(permutation_trace);
+        let input_cells = input.map(|entry| entry.cell);
         let block = assign_block(
             region,
             &self.config,
             base,
             BlockLayout {
-                input: input_value,
                 trace,
-                prev: PrevBinding::Unused,
-                absorb: Value::known([Fr::from(0u64); 4]),
-                absorbed: 0,
-                absorb_sources: &[],
-                input_sources: Some(input.map(|entry| entry.cell)),
+                absorb: input_value,
+                absorbed: 4,
+                absorb_sources: &input_cells,
                 sponge: false,
                 disabled_round: None,
                 constrain_unused_absorb: true,
@@ -803,14 +807,47 @@ impl Poseidon2Chip {
         });
         let blocks = blocks.as_ref();
 
-        let mut previous_output: Option<[Cell; 4]> = None;
+        // Row `base` holds the length IV in the state columns. It is either
+        // assigned from the constant directly or, for the test-only IV tamper,
+        // assigned as a witness that is still bound to the same constant.
+        let mut constant_iv = [Fr::from(0u64); 4];
+        constant_iv[3] = iv;
+        match options.tamper {
+            Some(SpongeTamper::Iv(witness)) => {
+                let mut witness_iv = [Fr::from(0u64); 4];
+                witness_iv[3] = witness;
+                for i in 0..4 {
+                    let cell = region
+                        .assign_advice(
+                            self.config.state[i],
+                            base,
+                            Value::known(Assigned::from(witness_iv[i])),
+                        )
+                        .cell();
+                    if options.iv_binding {
+                        region.constrain_constant(cell, constant_iv[i])?;
+                    }
+                }
+            }
+            _ => {
+                for i in 0..4 {
+                    region.assign_advice_from_constant(
+                        || format!("poseidon2 length IV {i}"),
+                        self.config.state[i],
+                        base,
+                        constant_iv[i],
+                    )?;
+                }
+            }
+        }
+
         let mut digest: Option<[Cell; 4]> = None;
 
         for block_index in 0..permutations {
             // `blocks` is built from the same `len` as `permutations`, so the
             // index is always in range on the production path.
             let block = blocks.map(|blocks| &blocks[block_index]);
-            let block_base = base + block_index * POSEIDON2_HALO2_PERMUTATION_ROWS;
+            let block_base = base + 1 + block_index * POSEIDON2_HALO2_PERMUTATION_ROWS;
             let absorbed = if block_index < full {
                 POSEIDON2_HALO2_RATE
             } else {
@@ -821,14 +858,17 @@ impl Poseidon2Chip {
                 .get(input_offset..input_offset + absorbed)
                 .ok_or(Error::Synthesis)?;
 
-            let prev = if block_index == 0 {
-                first_prev_binding(iv, &options)
-            } else {
-                PrevBinding::Copied {
-                    values: block.map(|block| block.prev),
-                    cells: previous_output.ok_or(Error::Synthesis)?,
-                    bind: options.prev_binding,
-                }
+            // Test-only: when the inter-block state is tampered and the
+            // previous block's final round gate is intentionally relaxed, skip
+            // that one gate so the malicious witness is otherwise satisfied.
+            let disabled_round = match (options.tamper, options.enforce_prev_state) {
+                (
+                    Some(SpongeTamper::Prev {
+                        block: attacked, ..
+                    }),
+                    false,
+                ) if attacked == block_index + 1 => Some(POSEIDON2_HALO2_ROUNDS - 1),
+                _ => None,
             };
 
             let assigned = assign_block(
@@ -836,21 +876,17 @@ impl Poseidon2Chip {
                 &self.config,
                 block_base,
                 BlockLayout {
-                    input: block.map(|block| block.input),
                     trace: block.map(|block| block.trace.clone()),
-                    prev,
                     absorb: block.map(|block| block.absorb),
                     absorbed,
                     absorb_sources,
-                    input_sources: None,
                     sponge: true,
-                    disabled_round: None,
+                    disabled_round,
                     constrain_unused_absorb: options.constrain_unused_absorb,
                 },
             )?;
 
-            previous_output = Some(assigned.state[POSEIDON2_HALO2_ROUNDS]);
-            digest = previous_output;
+            digest = Some(assigned.state[POSEIDON2_HALO2_ROUNDS]);
         }
 
         digest.ok_or(Error::Synthesis)
@@ -868,42 +904,21 @@ struct Tamper {
     value: Fr,
 }
 
-enum PrevBinding {
-    /// No sponge gate (permutation circuit).
-    Unused,
-    /// First sponge block: `prev` cells are constants (the length IV state).
-    First([Fr; 4]),
-    /// First sponge block with an explicit witness that is still bound to the
-    /// constant. Test-only: the honest path uses [`PrevBinding::First`].
-    FirstBound { witness: [Fr; 4], constant: [Fr; 4] },
-    /// Later sponge block: copy `prev` from the previous permutation output.
-    Copied {
-        values: Value<[Fr; 4]>,
-        cells: [Cell; 4],
-        /// Whether to create the copy constraint. Production always sets this.
-        bind: bool,
-    },
-}
-
 struct BlockCells {
-    input: [Cell; 4],
-    /// Absorb cells, kept for the test-only malicious-witness path.
-    #[allow(dead_code)]
+    /// Absorb cells. For a permutation these are the (copy-constrained) input
+    /// lanes; for a sponge block they are the block's absorption lanes.
     absorb: [Cell; 4],
     state: Vec<[Cell; 4]>,
 }
 
 struct BlockLayout<'a> {
-    input: Value<[Fr; 4]>,
     trace: Value<Vec<[Fr; 4]>>,
-    prev: PrevBinding,
     absorb: Value<[Fr; 4]>,
-    /// Number of rate lanes actually absorbed (`0..=3`).
+    /// Number of rate lanes actually absorbed (`0..=4`).
     absorbed: usize,
     /// Caller cells copied into the absorbed lanes.
     absorb_sources: &'a [Cell],
-    /// Caller cells copied into the permutation input lanes.
-    input_sources: Option<[Cell; 4]>,
+    /// Use `s_sponge_init` (previous state row + absorb) instead of `s_init`.
     sponge: bool,
     disabled_round: Option<usize>,
     /// Whether absorb lanes at or after `absorbed` are constrained to zero.
@@ -917,19 +932,16 @@ fn assign_block(
     layout: BlockLayout<'_>,
 ) -> Result<BlockCells, Error> {
     let BlockLayout {
-        input,
         trace,
-        prev,
         absorb,
         absorbed,
         absorb_sources,
-        input_sources,
         sponge,
         disabled_round,
         constrain_unused_absorb,
     } = layout;
 
-    if sponge && absorbed > 4 {
+    if absorbed > 4 {
         return Err(Error::Synthesis);
     }
     // Per-round constants as fixed columns (part of the verifying key).
@@ -939,9 +951,10 @@ fn assign_block(
         }
     }
 
-    config.s_init.enable(region, base)?;
     if sponge {
-        config.s_absorb.enable(region, base)?;
+        config.s_sponge_init.enable(region, base)?;
+    } else {
+        config.s_init.enable(region, base)?;
     }
     for round in 0..POSEIDON2_HALO2_ROUNDS {
         config.s_round.enable(region, base + round)?;
@@ -955,22 +968,6 @@ fn assign_block(
         }
     }
 
-    let input_cells = core::array::from_fn(|i| {
-        region
-            .assign_advice(
-                config.input[i],
-                base,
-                input.map(|values| Assigned::from(values[i])),
-            )
-            .cell()
-    });
-
-    if let Some(sources) = input_sources {
-        for i in 0..4 {
-            region.constrain_equal(input_cells[i], sources[i]);
-        }
-    }
-
     let absorb_cells = core::array::from_fn(|i| {
         region
             .assign_advice(
@@ -981,58 +978,16 @@ fn assign_block(
             .cell()
     });
 
-    if sponge {
-        for i in 0..4 {
-            if i < absorbed {
-                let source = absorb_sources.get(i).ok_or(Error::Synthesis)?;
-                region.constrain_equal(absorb_cells[i], *source);
-            } else if constrain_unused_absorb {
-                // Every lane not filled by a real input (including the
-                // capacity lane, index 3) must absorb exactly zero. Without
-                // this the prover could pick an arbitrary addend and prove a
-                // different function over the same public inputs.
-                region.constrain_constant(absorb_cells[i], Fr::from(0u64))?;
-            }
-        }
-
-        match prev {
-            PrevBinding::Unused => {}
-            PrevBinding::First(values) => {
-                for (i, value) in values.iter().enumerate() {
-                    region.assign_advice_from_constant(
-                        || format!("poseidon2 length IV {i}"),
-                        config.prev[i],
-                        base,
-                        *value,
-                    )?;
-                }
-            }
-            PrevBinding::FirstBound { witness, constant } => {
-                for i in 0..4 {
-                    let cell = region
-                        .assign_advice(config.prev[i], base, Value::known(witness[i]))
-                        .cell();
-                    region.constrain_constant(cell, constant[i])?;
-                }
-            }
-            PrevBinding::Copied {
-                values,
-                cells,
-                bind,
-            } => {
-                for i in 0..4 {
-                    let cell = region
-                        .assign_advice(
-                            config.prev[i],
-                            base,
-                            values.map(|state| Assigned::from(state[i])),
-                        )
-                        .cell();
-                    if bind {
-                        region.constrain_equal(cell, cells[i]);
-                    }
-                }
-            }
+    for i in 0..4 {
+        if i < absorbed {
+            let source = absorb_sources.get(i).ok_or(Error::Synthesis)?;
+            region.constrain_equal(absorb_cells[i], *source);
+        } else if sponge && constrain_unused_absorb {
+            // Every lane not filled by a real input (including the capacity
+            // lane, index 3) must absorb exactly zero. Without this the prover
+            // could pick an arbitrary addend and prove a different function
+            // over the same public inputs.
+            region.constrain_constant(absorb_cells[i], Fr::from(0u64))?;
         }
     }
 
@@ -1064,7 +1019,6 @@ fn assign_block(
     }
 
     Ok(BlockCells {
-        input: input_cells,
         absorb: absorb_cells,
         state: state_cells,
     })
@@ -1156,13 +1110,10 @@ impl Circuit<Fr> for Poseidon2PermutationCircuit {
                     &config,
                     0,
                     BlockLayout {
-                        input: self.input,
                         trace,
-                        prev: PrevBinding::Unused,
-                        absorb: Value::known([Fr::from(0u64); 4]),
+                        absorb: self.input,
                         absorbed: 0,
                         absorb_sources: &[],
-                        input_sources: None,
                         sponge: false,
                         disabled_round: self.disabled_round,
                         constrain_unused_absorb: true,
@@ -1172,7 +1123,7 @@ impl Circuit<Fr> for Poseidon2PermutationCircuit {
         )?;
 
         for i in 0..4 {
-            layouter.constrain_instance(block.input[i], config.instance, i);
+            layouter.constrain_instance(block.absorb[i], config.instance, i);
         }
         for i in 0..4 {
             layouter.constrain_instance(
@@ -1328,7 +1279,7 @@ mod tests {
     fn options(tamper: Option<SpongeTamper>, constrain_unused_absorb: bool) -> SpongeAssignment {
         SpongeAssignment {
             constrain_unused_absorb,
-            prev_binding: true,
+            enforce_prev_state: true,
             iv_binding: true,
             tamper,
         }
@@ -1462,8 +1413,7 @@ mod tests {
                             });
                         }
                         digests.push(chip.hash(&mut region, base, &inputs)?);
-                        base +=
-                            hash_permutation_count(values.len()) * POSEIDON2_HALO2_PERMUTATION_ROWS;
+                        base += hash_circuit_rows(values.len());
                     }
                     Ok(digests)
                 },
@@ -1518,8 +1468,7 @@ mod tests {
                     }
                     let first_digest = chip.hash(&mut region, 0, &first_inputs)?;
 
-                    let base =
-                        hash_permutation_count(self.first.len()) * POSEIDON2_HALO2_PERMUTATION_ROWS;
+                    let base = hash_circuit_rows(self.first.len());
                     let mut chained_inputs = Vec::with_capacity(self.tail.len() + 1);
                     chained_inputs.push(Poseidon2Input {
                         cell: first_digest[0],
@@ -1960,6 +1909,11 @@ mod tests {
     fn layout_report_and_minimum_k() {
         let mut cs = ConstraintSystem::<Fr>::default();
         let _ = Poseidon2HashCircuit::configure(&mut cs);
+        // The `input`/`prev` advice columns were removed by folding sponge
+        // absorption into the initial-matrix gate, leaving 17 advice columns
+        // (state 4, absorb 4, pow2 4, pow5 4, raw 1) and 5 selectors.
+        assert_eq!(cs.num_advice_columns(), 17);
+        assert_eq!(cs.num_selectors(), 5);
         println!(
             "Poseidon2 gate: degree={} advice={} fixed={} selectors={} blinding={} minimum_rows={}",
             cs.degree(),
@@ -2092,16 +2046,21 @@ mod tests {
                 options: options(Some(tamper), true),
                 publish_inputs: true,
             };
-            assert!(run_raw(&tampered, hash_public_inputs(&inputs))
-                .verify()
-                .is_err());
+            assert!(
+                run_raw(&tampered, hash_public_inputs(&inputs))
+                    .verify()
+                    .is_err()
+            );
         }
     }
 
     #[test]
-    fn inter_block_prev_copy_cannot_be_altered() {
+    fn inter_block_prev_state_cannot_be_altered() {
         for n in [4usize, 6, 9, 12] {
             let inputs: Vec<Fr> = (1..=n as u64).map(Fr::from).collect();
+            // The next block reads the previous block's final `state` row
+            // directly. Attack it by changing that row and recomputing the
+            // rest of the sponge from the tampered value.
             let tamper = SpongeTamper::Prev {
                 block: 1,
                 lane: 2,
@@ -2113,7 +2072,7 @@ mod tests {
             instance.extend_from_slice(&inputs);
 
             let mut bound = options(Some(tamper), true);
-            bound.prev_binding = true;
+            bound.enforce_prev_state = true;
             let circuit = RawHashCircuit {
                 inputs: inputs.clone(),
                 options: bound,
@@ -2121,11 +2080,15 @@ mod tests {
             };
             assert!(
                 run_raw(&circuit, instance.clone()).verify().is_err(),
-                "tampered prev accepted n={n}"
+                "tampered inter-block state accepted n={n}"
             );
 
+            // With only the previous block's final full-round gate relaxed,
+            // the very same recomputed witness is satisfied; this shows the
+            // rejection above comes from that gate pinning the reused state
+            // row, not from an unrelated neighbour.
             let mut unbound = options(Some(tamper), true);
-            unbound.prev_binding = false;
+            unbound.enforce_prev_state = false;
             let circuit = RawHashCircuit {
                 inputs: inputs.clone(),
                 options: unbound,
@@ -2196,7 +2159,7 @@ mod tests {
         let instance: Vec<Fr> = hashes.iter().map(|inputs| hash_output(inputs)).collect();
         let rows: usize = hashes
             .iter()
-            .map(|inputs| hash_permutation_count(inputs.len()) * POSEIDON2_HALO2_PERMUTATION_ROWS)
+            .map(|inputs| hash_circuit_rows(inputs.len()))
             .sum();
         let circuit = RepeatedChipCircuit { hashes };
         let k = raw_k(rows, instance.len());

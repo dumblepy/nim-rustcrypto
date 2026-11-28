@@ -26,40 +26,56 @@ Noir/Barretenberg の外部行列・内部対角・round 定数・round 順序�
 
 ## 2. 行レイアウト
 
-1 permutation = **65 行**。
+1 permutation = **65 行**。sponge hash では、その前に長さ IV を置く **1 行**を
+追加する。
 
 ```text
-row base + 0 : state = M(input)        （初期外部行列）
-row base + r : round r の遷移 r = 0..63
-row base + 64: 最終 state
+hash:  row base + 0      : 長さ IV [0, 0, 0, len << 64]（state 列に定数束縛）
+       row block_base + 0 : state = M(state_prev + absorb)  （s_sponge_init）
+       row block_base + r : round r の遷移 r = 0..63
+       row block_base + 64: 最終 state
+perm:  row base + 0      : state = M(absorb)                  （s_init）
 ```
 
-- `s_init` は `row base + 0`。
-- `s_round` は `row base + 0 .. base + 63`（S-box 分解用）。
-- `s_full` は `row base + 0..3` と `base + 60..63`。
-- `s_partial` は `row base + 4..59`。
-- `s_absorb` は sponge の吸収行（各 permutation の `base + 0`）。
+- sponge の `block_base = base + 1 + block_index * 65`。
+- `state_prev` は `Rotation::prev()` の `state` セルであり、block 0 では IV 行、
+  2 block 目以降では直前 block の row 64 を指す。`prev` 列・copy constraint は
+  不要になった。
+- `s_round` は各 block の `block_base + 0 .. + 63`（S-box 分解用）。
+- `s_full` は `block_base + 0..3` と `+60..63`。
+- `s_partial` は `block_base + 4..59`。
+- `s_sponge_init` は sponge の初期行列 + 吸収行（各 block の `block_base`）。
 
-hash 回路では permutation block を `65` 行ずつ並べ、sponge の吸収を各 block の
-`base + 0` 行で行う。raw 入力セルは同じ行の `absorb` 列に置くため、行数は
-`65 * permutation 数` のまま増えない。
+hash 回路の行数は `65 * permutation 数 + 1`。raw 入力セルは別の `raw` 列に
+置くため、この行数を増やさない。
 
 ## 3. 列
 
-advice 列は 25 本。
+branch 88 で advice 列を **25 本から 17 本**へ削減した。
 
 | 用途 | 本数 |
 |---|---|
 | `state[4]` | 4 |
-| `input[4]`（初期行列前の状態） | 4 |
-| `prev[4]`（吸収前の状態） | 4 |
-| `absorb[4]`（吸収値。capacity は 0） | 4 |
+| `absorb[4]`（吸収値 / permutation 入力。capacity は 0） | 4 |
 | `pow2[4]`（`(state+RC)^2`） | 4 |
 | `pow5[4]`（`(state+RC)^5`） | 4 |
 | `raw`（hash の公開入力セル） | 1 |
 
 fixed 列は 5 本（round 定数 4 + 定数用 1）。selector は 5 個
-（`s_init`, `s_round`, `s_full`, `s_partial`, `s_absorb`）。
+（`s_init`, `s_sponge_init`, `s_round`, `s_full`, `s_partial`）。
+
+削減内容:
+
+- `input[4]` を削除。sponge の `input = prev + absorb` を初期行列ゲートへ畳み込み、
+  permutation は `state = M(absorb)` とした。
+- `prev[4]` を削除。前 block の最終 state を `Rotation::prev()` で直接参照する。
+- `pow2` / `pow5` は degree cap のため残すが、copy constraint を持たないので
+  equality/permutation column から外した（permutation 列 26 → 10）。
+- `raw` は 1 列のまま。公開入力セルを `absorb` へ copy constraint する。
+
+この変更で VK は 1,194 B → **682 B**、PK は 2,524,654 B → **1,475,438 B**、
+k=10・3 入力の proof は 5,728 B → **3,840 B**（native、1 run）。hash3 の行数は
+65 → 66 に増えるが、列・permutation の削減効果が上回る。
 
 ### degree を 5 以下に保つ理由
 
@@ -117,16 +133,16 @@ state_i' = b_i * diag_i + sum
 `RC[r][1..3]` は参照実装どおり partial round では 0 なので、`pow5_1..3` は
 `state_1..3^5` を制約するだけの補助セルになる（遷移には使わない）。
 
-### sponge 吸収（`s_absorb`）
+### sponge 吸収（`s_sponge_init`）
 
 ```text
-input_i = prev_i + absorb_i
+state_i(block_base) = M(state_i(block_base - 1) + absorb_i)
 ```
 
-- block 0 の `prev` は `[0, 0, 0, len << 64]` を
-  `assign_advice_from_constant` で固定する。
-- 2 block 目以降の `prev` は直前 permutation の row 64 の state セルと
-  `constrain_equal` でコピーする。
+- block 0 の `state(block_base - 1)` は hash の先頭行に置いた
+  `[0, 0, 0, len << 64]` を `assign_advice_from_constant` で固定する。
+- 2 block 目以降の `state(block_base - 1)` は直前 permutation の row 64 の
+  state セルそのものである（`Rotation::prev()`）。
 - `absorb_0..2` は対象の raw 入力セルと `constrain_equal` する。
 - capacity の `absorb_3` は 0。
 - raw 入力セルと digest セルは instance 列に `constrain_instance` する。
@@ -191,8 +207,8 @@ zero に拘束する。
   する。これにより「capacity 状態を非ゼロに固定する」正当な用途を壊さず、
   任意の addend を選ぶ攻撃だけを防ぐ。
 - block 0 の長さ IV（`[0, 0, 0, len << 64]`）は定数に束縛する。
-- 2 block 目以降の `prev` は直前 permutation の最終 state セルに
-  `constrain_equal` でコピーする。
+- 2 block 目以降の吸収前 state は直前 permutation の最終 state 行を
+  `Rotation::prev()` で直接参照する（`prev` 列は持たない）。
 - padding の未使用 rate lane も同じ zero 制約の対象である。
 
 この制約がない場合、悪意ある prover は未使用 absorb lane に非ゼロ値を選び、
@@ -208,19 +224,19 @@ witness を作れる。`MockProver` の負例テストは、単に正規 prover 
 | 回路 / 入力数 n | permutation 数 | rows | instance rows | 最小 k | usable rows |
 |---|---:|---:|---:|---:|---:|
 | permutation | 1 | 65 | 8 | 7 | 122 |
-| hash n=0 | 1 | 65 | 1 | 7 | 122 |
-| hash n=1 | 1 | 65 | 2 | 7 | 122 |
-| hash n=2 | 1 | 65 | 3 | 7 | 122 |
-| hash n=3 | 1 | 65 | 4 | 7 | 122 |
-| hash n=4 | 2 | 130 | 5 | 8 | 250 |
-| hash n=6 | 2 | 130 | 7 | 8 | 250 |
-| hash n=8 | 3 | 195 | 9 | 8 | 250 |
-| hash n=9 | 3 | 195 | 10 | 8 | 250 |
-| hash n=12 | 4 | 260 | 13 | 9 | 506 |
+| hash n=0 | 1 | 66 | 1 | 7 | 122 |
+| hash n=1 | 1 | 66 | 2 | 7 | 122 |
+| hash n=2 | 1 | 66 | 3 | 7 | 122 |
+| hash n=3 | 1 | 66 | 4 | 7 | 122 |
+| hash n=4 | 2 | 131 | 5 | 8 | 250 |
+| hash n=6 | 2 | 131 | 7 | 8 | 250 |
+| hash n=8 | 3 | 196 | 9 | 8 | 250 |
+| hash n=9 | 3 | 196 | 10 | 8 | 250 |
+| hash n=12 | 4 | 261 | 13 | 9 | 506 |
 
 `usable rows = 2^k - (blinding_factors + 1)`（この回路では blinding = 5）。
 
-- `ConstraintSystem`: degree 4、advice 25、fixed 5、selector 5、
+- `ConstraintSystem`: degree 4、advice 17、fixed 5、selector 5、
   blinding factors 5、minimum rows 8。
 - 最小 k は `2^k - (blinding + 1) >= rows` と
   `2^k >= minimum_rows` から算出。

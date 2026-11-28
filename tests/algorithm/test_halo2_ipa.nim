@@ -244,7 +244,7 @@ suite "halo2 ipa bn254 (transparent, no trusted setup)":
   test "poseidon2 pinned verification binds the approved V2 VK":
     # SHA-256 of the complete committed V2 Poseidon2 VK envelope.
     const poseidon2VkSha256Hex =
-      "2dd45d84727cdeae9b23ace1a12bcb8d86d9b1a516b6ee0058867da02e063f7e"
+      "8f65b031a0c61f1fc5790602e2cd0279a001e89f1c40b9385e5348bbb0b16d82"
     var poseidon2VkSha256 = newSeq[byte](Halo2IpaBn254VkDigestLen)
     for i in 0 ..< poseidon2VkSha256.len:
       poseidon2VkSha256[i] =

@@ -91,22 +91,28 @@ ZKP_RUST_WASM_TARGETS_INSTALLED=1 \
 `web/halo2-ipa-prover/pkg` はこのビルドで再生成され、cubic と Poseidon2 V2 の
 両方が同じ wasm アダプタで prepare / prove / verify された。
 
-| 項目 | circuit 1 (cubic) | circuit 2 (Poseidon2 hash3, V2) |
+branch 88（17 advice 列 / hash3 66 行）の再計測結果:
+
+| 項目 | circuit 1 (cubic) | circuit 2 (Poseidon2 hash3) |
 |---|---:|---:|
-| `prepare` (keygen) | 1,708.0 ms | 2,633.6 ms |
-| `prove`（Worker 内） | 2,458.4 ms | 3,360.2 ms |
-| `verify`（Worker 内） | 1,550.9 ms | 1,608.2 ms |
-| VK | 126 bytes | 1,214 bytes |
-| PK | 73,906 bytes | 632,322 bytes |
-| proof | 1,164 bytes | 5,612 bytes |
+| `prepare` (keygen) | 3,309.1 ms | 810.0 ms |
+| `prove`（Worker 内） | 1,597.2 ms | 2,386.5 ms |
+| `verify`（Worker 内） | 104.2 ms | 109.8 ms |
+| VK | 126 bytes | 702 bytes |
+| PK | 73,906 bytes | 369,538 bytes |
+| proof | 1,164 bytes | 3,724 bytes |
 | instances | 48 bytes | 144 bytes |
 | prepare 後 wasm memory | 3,866,624 bytes | 8,126,464 bytes |
 | prove 後 wasm memory | 8,126,464 bytes | 12,386,304 bytes |
 | verify 後 wasm memory | 8,126,464 bytes | 12,386,304 bytes |
-| Node 独立 verify | 1,665.8 ms | 1,616.4 ms |
+| Node 独立 verify | 2,510.3 ms | 88.2 ms |
 | wrong instance / digest | `false` | `false` |
 | tampered proof | `false` | `false` |
 | witness zeroized | `true` | `true` |
+
+旧 25 列版の参考値: Poseidon2 VK 1,214 B / PK 632,322 B / proof 5,612 B、
+Worker prepare 2,633.6 ms / prove 3,360.2 ms / verify 1,608.2 ms。
+branch 88 では proof が 3,724 B、Worker verify が約 110 ms になった。
 
 - Worker 実行: 両回路とも `prepare.inWorker` / `prove.inWorker` /
   `verify.inWorker` が `true`。`crossOriginIsolated === false`、
@@ -115,13 +121,16 @@ ZKP_RUST_WASM_TARGETS_INSTALLED=1 \
   `23864adb160dddf590f1d3303683ebcb914f828e2635f6e85a32f0a1aecd3dd8`。
   smoke は公開 digest がこの値であること、witness が 3 入力であることを
   assert する。
-- 配布する wasm（`pkg/halo2_ipa_prover_bg.wasm`）は **3,990,735 bytes**。
-  cargo の生 wasm は 3,986,156 bytes。
-- Node の verify 時間は初回の `ParamsIPA::new(8)`（決定的な params 生成）を
-  含む。ブラウザ Worker の verify も同じ経路であり、params cache は使わない。
+- 配布する wasm（`pkg/halo2_ipa_prover_bg.wasm`）は **3,989,370 bytes**。
+  cargo の生 wasm は 3,994,322 bytes。branch 88 の Poseidon2 wasm は
+  params artifact を埋め込まない（browser prover は full params を keygen で
+  使う）。
+- Worker の verify は同一 Worker 内の thread-local multi-`k` params cache と
+  VK cache を使う。Node の独立 verify は別 instance であり、初回 params 生成を
+  含むため時間が大きい。
 - 時間はホスト・Chromium・実行ごとのノイズを含む。暗号学的な性能保証ではない。
-- 生データ: `/tmp/opencode/halo2-ipa-web-v2/halo2-ipa-web-measurements.json`
-  （`node web/halo2-ipa-prover/smoke.mjs <artifact-dir>` が出力）。
+- 生データ: `/tmp/opencode/halo2-ipa-web-b88/halo2-ipa-web-measurements.json`
+  （`bash ci/test_halo2_ipa_web.sh /tmp/opencode/halo2-ipa-web-b88` が出力）。
 
 ---
 

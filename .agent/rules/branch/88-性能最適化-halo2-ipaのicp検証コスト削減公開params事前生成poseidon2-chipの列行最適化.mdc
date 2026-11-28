@@ -7,6 +7,29 @@ alwaysApply: false
 
 レビュー基準: [eee67144](https://github.com/dumblepy/nim-rustcrypto/commit/eee67144c508cc06344770026e5d90a68ede5d9e)。着手時に最新main・#87を確認。
 
+## 進捗
+
+- [x] 公開 IPA Params artifact（`RCH2PAR1`、profile/derivation/codec/k/kind/length/SHA-256）と native generator、独立再生成テスト。
+- [x] verifier-only 最小表現の評価。`commit_lagrange` が公開 instance に必要と判明したため不採用とし、verifier artifact も full point set を持つ設計に修正。
+- [x] 複数 k の `Rc` params キャッシュ（最大 4 / 64 MiB、LRU）と、検証成功後だけ挿入する VK キャッシュ（最大 4 / 8 MiB）。
+- [x] Poseidon2 Chip を 25 → 17 advice 列へ削減（`input`/`prev` 廃止、`Rotation::prev()` で前 block state を参照、pow2/pow5 の equality 削除）。hash は 66 行。
+- [x] fixture / Nim VK digest / PocketIC VK 長 / 既存テストを branch 88 artifact に更新。
+- [x] native / PocketIC 実測と docs 更新（`docs/halo2-ipa-params.md`、`docs/benchmarks-branch88.md`、`docs/halo2-ipa.md`、`docs/poseidon2-halo2-gate.md`、`docs/ic-branch85.md`、`docs/release-artifacts.md`）。
+- [x] ブラウザ Worker の branch 88 回路での再計測（Poseidon2: prepare 810 ms / prove 2,386.5 ms / verify 109.8 ms / proof 3,724 B）。
+- [ ] ICP cold 1.3–1.5B instructions は #91 暫定目標に未達。残ボトルネックは IPA 最終 MSM / transcript / wasm arithmetic。
+- [ ] 外部監査は未実施。
+
+### 実装上の重要な訂正
+
+- 当初「IPA verifier は `g`/`w`/`u` だけを読む」と想定したが、halo2 の
+  `plonk::verifier::verify_proof` は公開 instance を `commit_lagrange` で
+  コミットするため `g_lagrange` も必要とする。`g` のみの verifier params は
+  MSM 長不一致で panic する。verifier artifact も full point set とし、
+  削減効果は hash-to-curve / Lagrange 変換の再実行回避に限定する。
+- branch 88 の Poseidon2 列/行変更により、旧 V1/V2 Poseidon2 payload は
+  magic relabel 後も現行回路では decode できない。ただしこれは認可境界では
+  ないため、VK digest pin は引き続き必須。
+
 ## 1. 現状・基準実測
 [ic-branch85.md](https://github.com/dumblepy/nim-rustcrypto/blob/eee67144c508cc06344770026e5d90a68ede5d9e/docs/ic-branch85.md)、[benchmarks-branch85.md](https://github.com/dumblepy/nim-rustcrypto/blob/eee67144c508cc06344770026e5d90a68ede5d9e/docs/benchmarks-branch85.md)、[poseidon2-halo2-browser-icp.md](https://github.com/dumblepy/nim-rustcrypto/blob/eee67144c508cc06344770026e5d90a68ede5d9e/docs/poseidon2-halo2-browser-icp.md)。
 - PocketIC k=8 cubic: cold 18,226,479,635 / warm 568,422,557 instructions。

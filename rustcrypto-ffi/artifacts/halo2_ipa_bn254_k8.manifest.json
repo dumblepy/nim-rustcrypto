@@ -1,0 +1,24 @@
+{
+  "curve": "bn254",
+  "profile": "ipa/halo2-axiom-0.5.3",
+  "profile_id": 1,
+  "derivation_revision": 1,
+  "codec_version": 1,
+  "k": 8,
+  "artifacts": {
+    "prover": {
+      "kind": "prover-full",
+      "file": "halo2_ipa_bn254_k8_prover.bin",
+      "payload_len": 16452,
+      "encoded_len": 16516,
+      "payload_sha256": "4c82d145210a552a027dd2658e07bd57056bfaae3f09803bf010f7eb779ed1d1"
+    },
+    "verifier": {
+      "kind": "verifier",
+      "file": "halo2_ipa_bn254_k8_verifier.bin",
+      "payload_len": 16452,
+      "encoded_len": 16516,
+      "payload_sha256": "4c82d145210a552a027dd2658e07bd57056bfaae3f09803bf010f7eb779ed1d1"
+    }
+  }
+}

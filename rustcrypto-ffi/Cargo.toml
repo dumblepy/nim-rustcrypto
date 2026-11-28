@@ -96,6 +96,9 @@ halo2-ipa-verify-only = []
 # single k). This is heap memory, not a trusted-SRS cache; it is lost on
 # upgrade.
 halo2-ipa-params-cache = []
+# Embeds the committed, pinned public `ParamsIPA` artifacts for k=8 so a
+# verifier can validate and load them instead of regenerating from k.
+halo2-ipa-params-artifact = []
 
 [[example]]
 name = "bulletproofs_r1cs_web"

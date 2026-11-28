@@ -27,20 +27,20 @@ if [[ ! -d "$repo_root/web/groth16-prover/node_modules/@dfinity/pic" ]]; then
 fi
 
 node "$repo_root/web/ic-branch85/extract-fixture.cjs" \
-  "$repo_root/tests/fixtures/halo2_ipa_bn254_v1.hex" \
+  "$repo_root/tests/fixtures/halo2_ipa_bn254.hex" \
   "$artifacts" \
   "$repo_root/tests/fixtures/halo2_ipa_poseidon2_v1.hex"
 
 cd "$repo_root"
 HALO2_IPA_APPROVED_VK="$artifacts/vk.bin" \
   cargo build --locked --release \
-    --features halo2-ipa-verify-only,halo2-ipa-params-cache \
+    --features halo2-ipa-verify-only,halo2-ipa-params-cache,halo2-ipa-params-artifact \
     --manifest-path examples/halo2-ipa-ic-verifier/Cargo.toml \
     --target wasm32-unknown-unknown
 
 HALO2_IPA_APPROVED_VK="$artifacts/poseidon2_vk.bin" \
   cargo build --locked --release \
-    --features halo2-ipa-verify-only,halo2-ipa-params-cache \
+    --features halo2-ipa-verify-only,halo2-ipa-params-cache,halo2-ipa-params-artifact \
     --manifest-path examples/halo2-ipa-poseidon2-ic-verifier/Cargo.toml \
     --target wasm32-unknown-unknown
 

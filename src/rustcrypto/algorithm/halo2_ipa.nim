@@ -314,10 +314,12 @@ proc verify*(
   ## that contract by throwing on every host import.
   ##
   ## **Security**: this compatibility entry point trusts the caller-supplied
-  ## `verifyingKey`. Structural/magic checks cannot distinguish a legacy V1
-  ## Poseidon2 VK whose magic was rewritten to `RCH2IPV2`. For approved
-  ## artifacts, pin the SHA-256 of the complete VK envelope and use
-  ## `verifyPinned` instead.
+  ## `verifyingKey`. Magic checks are not an authorization boundary: a
+  ## decodable but unapproved V2 VK is still accepted. (The branch-88
+  ## Poseidon2 layout change happens to make the pre-change legacy V1 payload
+  ## fail structural decoding even after relabelling, but that is incidental
+  ## and must not be relied on.) For approved artifacts, pin the SHA-256 of the
+  ## complete VK envelope and use `verifyPinned` instead.
   if verifyingKey.len < Halo2IpaBn254VkHeaderLen or
       verifyingKey.len > Halo2IpaBn254MaxVkLen:
     raise newException(ValueError, "Halo2IpaBn254.verify: invalid verifying key length")
@@ -358,10 +360,9 @@ proc verifyPinned*(
   ## expected public instances.
   ##
   ## This is the secure path for approved artifacts. The unpinned `verify`
-  ## trusts its caller-supplied VK; rewriting only the 8-byte V1 magic to
-  ## `RCH2IPV2` on a legacy Poseidon2 VK remains structurally valid and is
-  ## accepted by `verify`. Pinning the independently distributed digest of the
-  ## approved V2 VK rejects that relabel before params are generated.
+  ## trusts its caller-supplied VK; any structurally decodable but unapproved
+  ## V2 VK is accepted by it. Pinning the independently distributed digest of
+  ## the approved V2 VK rejects it before params are generated.
   ##
   ## The digest is checked before the VK is parsed or `ParamsIPA` is derived,
   ## so an unapproved VK cannot force params generation. Returns `false` only
@@ -416,9 +417,9 @@ proc validateVerifyingKeyPinned*(
   ## Validates the VK envelope **and** checks that its complete SHA-256 digest
   ## equals `expectedVkSha256` (exactly 32 bytes).
   ##
-  ## The structural validator alone accepts a legacy V1 Poseidon2 payload
-  ## relabelled with `RCH2IPV2`; pinning the approved digest is what rejects it.
-  ## This never generates IPA params.
+  ## The structural validator is not an approval boundary: only the pinned
+  ## digest rejects an unapproved (but decodable) V2 VK. This never generates
+  ## IPA params.
   if verifyingKey.len < Halo2IpaBn254VkHeaderLen or
       verifyingKey.len > Halo2IpaBn254MaxVkLen:
     return false

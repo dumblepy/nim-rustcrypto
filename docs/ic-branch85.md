@@ -136,16 +136,16 @@ VK/PK が変わったため、Poseidon2 系 artifact は **V2 magic** に移行�
 |---|---|
 | VK magic | `RCH2IPV2`（cubic は `RCH2IPV1` のまま） |
 | PK magic | `RCH2IPP2`（cubic は `RCH2IPP1` のまま） |
-| fixture `tests/fixtures/halo2_ipa_poseidon2_v1.hex` | V2 で再生成済み。ファイル名の `_v1` は proof/instances codec（`RCH2IPF1` / `RCH2IPI1`）の版を指す |
+| fixture `tests/fixtures/halo2_ipa_poseidon2_v1.hex` | branch 88 の 17 列 / 66 行版で再生成済み。ファイル名の `_v1` は proof/instances codec（`RCH2IPF1` / `RCH2IPI1`）の版を指す |
 | VK pinning（本 canister） | V2 fixture の `VK` を `HALO2_IPA_APPROVED_VK` で pin 済み。wasm を再ビルド済み |
 | 旧 V1 artifact | リポジトリには含めない。現行実装は V1-magic の Poseidon2 VK/PK を `INVALID_VERIFYING_KEY` で拒否する |
 | PocketIC smoke | V2 VK で status 0、改変 proof / instance は status 8（§2.3） |
 
-旧 V1 VK を pin したままの既存デプロイは、新しい V2 proof を検証できない。
-V2 の proof を検証するには V2 VK を pin した canister への再デプロイが必要で
-ある。V1-magic の旧 artifact は現行実装が拒否するが、**V2 magic に付け替えた
-旧 V1 payload は magic 検査だけでは拒否できない**。したがって V2 magic は
-artifact の認可境界ではなく、承認済み VK digest（SHA-256）の pin が必須である。
+旧 V1 / 旧 V2 VK を pin したままの既存デプロイは、branch 88 の新しい proof を
+検証できない。新しい proof を検証するには新 VK を pin した canister への
+再デプロイが必要である。旧 payload は magic を書き換えても現行回路では decode
+できないが、これは偶発的な拒否であり認可境界ではない。任意の decodable な
+未承認 V2 VK を拒否するため、承認済み VK digest（SHA-256）の pin を必須とする。
 この canister はビルド時に V2 VK 全体を `include_bytes!` で pin しており、
 VK の差し替えにはコード変更・再ビルド・レビューを要する。
 
@@ -181,40 +181,42 @@ reply = i32 status LE || u64 verifier instructions LE || u32 pages LE   (16 byte
 
 ### 2.3 実測（V2, この run）
 
-V2 fixture と V2 VK pin で PocketIC を実行した結果である。測定環境は §1 と
-同じ（Node `v24.22.1`、`@dfinity/pic` 0.25.0、release + fat LTO +
-`strip = "symbols"`）。fixture は k=8、proof 5,612 bytes、instances 144 bytes、
-VK 1,214 bytes。
+branch 88 の 17 advice 列 / 66 行版と `halo2-ipa-params-artifact` 埋込で
+PocketIC を実行した結果である。測定環境は §1 と同じ（Node `v24.22.1`、
+`@dfinity/pic` 0.25.0、release + fat LTO + `strip = "symbols"`）。fixture は
+k=8、proof 3,724 bytes、instances 144 bytes、VK 702 bytes。
 
 | 項目 | cold | warm |
 |---|---:|---:|
 | status | 0 | 0 |
-| `performance_counter` 差分 (instructions) | 18,524,357,555 | 866,284,259 |
+| `performance_counter` 差分 (instructions) | 1,500,276,675 | 718,145,235 |
 | wasm memory | 54 pages / 3,538,944 bytes | 54 pages / 3,538,944 bytes |
-| PocketIC update cycles（参考） | 18,542,823,901 | — |
-| wasm size | 2,820,730 bytes | 同左 |
-| wasm functions（import + defined） | 5 + 456 = 461 | 同左 |
+| PocketIC update cycles（参考） | `ic-measurements.json` を参照 | — |
+| wasm size | 2,845,275 bytes | 同左 |
+| wasm functions（import + defined） | 5 + 462 = 467 | 同左 |
 | wasm imports | `ic0` 5 関数のみ | 同左 |
 
-- cold は `ParamsIPA::new(8)` の決定的な params 生成が支配的である。
-- warm は `halo2-ipa-params-cache` により同一 canister instance の 2 回目で
-  params を clone するだけであり、cold の約 1/21。heap のみで upgrade /
-  reinstall で失われ、stable memory へ永続化しない。
+- cold は従来 `ParamsIPA::new(8)` の決定的な params 生成が支配的だったが、
+  branch 88 では `halo2-ipa-params-artifact` により埋込済み verifier params を
+  検証してロードするため、cold も約 1.5B instructions まで下がった。
+- warm は `Rc` 共有の multi-`k` params キャッシュと、検証成功後にだけ挿入する
+  VK キャッシュで再利用する。heap のみで upgrade / reinstall で失われ、
+  stable memory へ永続化しない。異なる `k` / VK を交互に使っても単一スロット
+  thrashing は起きない。
 - proof / instance 改変はともに status `8`、oversized（5 MiB + 1 byte、
   mock `ic0`）は status `9` かつ `msg_arg_data_copy` 前に拒否。
 - wasm import は `msg_arg_data_size`、`msg_arg_data_copy`、
   `performance_counter`、`msg_reply_data_append`、`msg_reply` の `ic0` 5 関数
   のみ。`__wbindgen` / `getrandom` / Web Crypto の import は無い。
-- Poseidon2 V2 VK の SHA-256:
-  `2dd45d84727cdeae9b23ace1a12bcb8d86d9b1a516b6ee0058867da02e063f7e`。
-  V2 proof の SHA-256:
-  `3db634800dc64ca1218056743cb2c328d012a689405c399622313d791b3c27cf`。
+- branch 88 Poseidon2 VK の SHA-256:
+  `8f65b031a0c61f1fc5790602e2cd0279a001e89f1c40b9385e5348bbb0b16d82`。
+  proof の SHA-256 は fixture 再生成のたびに変わる（固定 seed でも vanishing
+  argument が `thread_rng` を使うため）。
 - V1-magic Poseidon2 VK の拒否は PocketIC smoke ではなく Rust の
   `poseidon2_uses_v2_magic_and_rejects_v1_relabel` で確認する（VK validate が
   `INVALID_VERIFYING_KEY`、PK validate が `INVALID_CIRCUIT_DATA` を返す）。
-- この run の wasm SHA-256:
-  `422b6eb8cee279ebb9d65994ca30b847938978a23aae1e175b22a679d8bcbbab`
-  （ツールチェーン / profile 依存）。
+- 生データ: `/tmp/opencode/ic-branch88/ic-measurements.json`。wasm SHA-256 は
+  `ic-measurements.json` を参照（ツールチェーン / profile 依存）。
 
 ---
 
@@ -335,7 +337,7 @@ instances 48 bytes。下表はこの V2 run の cubic verifier と Poseidon2 has
 cold 呼び出しの値のみを示す。warm の cycles は個別には記録していない。
 
 Poseidon2 V2 IPA verifier の実測は §2.3 に記載する（cold
-18,524,357,555 instructions、warm 866,284,259、54 pages、wasm
+1,500,276,675 instructions、warm 718,145,235、54 pages、wasm
 2,820,730 bytes、5 + 456 = 461 functions）。toolchain / LTO により命令数・
 モジュールサイズはこの程度変動する。
 

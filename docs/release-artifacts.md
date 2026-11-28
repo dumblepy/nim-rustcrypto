@@ -169,3 +169,18 @@ Poseidon2 は **V2 のみ**をサポートし、V1-magic の Poseidon2 artifact 
 - 現在の成果物は未公開・未コミットであり、本ドキュメント記載の SHA-256 は
   上記実行環境での記録である。将来のリリースでは version と SHA-256 を必ず
   再取得して固定すること。
+
+## 7. branch 88 の Poseidon2 layout revision
+
+branch 88 で Poseidon2 Halo2 回路は 25 → 17 advice 列、hash は 65 → 66 行
+（sponge の長さ IV 行）へ変わった。envelope magic は V2
+（`RCH2IPV2` / `RCH2IPP2`）のままだが、VK/PK は新しい回路形状で再生成されて
+いる。committed fixture は
+`tests/fixtures/halo2_ipa_poseidon2_v1.hex`（VK 702 B、proof 3,724 B、k=8）と
+`tests/fixtures/halo2_ipa_poseidon2_arity12_v1.hex`（k=9）である。
+
+consumer が古い 25 列版 archive を使うと、新しい fixture の proof は検証
+できない。release archive を作り直し、VK digest（branch 88 の hash3 VK は
+`8f65b031a0c61f1fc5790602e2cd0279a001e89f1c40b9385e5348bbb0b16d82`）と
+artifact を再 pin すること。公開 params artifact の再生成・検証方法は
+[`halo2-ipa-params.md`](halo2-ipa-params.md) を参照。
