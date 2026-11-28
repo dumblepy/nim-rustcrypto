@@ -23,7 +23,7 @@ use rust_crypto_ffi::halo2_ipa_params::{
 };
 use std::time::Instant;
 
-const CUBIC: &str = include_str!("../../tests/fixtures/halo2_ipa_bn254.hex");
+const CUBIC: &str = include_str!("../../tests/fixtures/halo2_ipa_bn254_v1.hex");
 const POSEIDON2: &str = include_str!("../../tests/fixtures/halo2_ipa_poseidon2_v1.hex");
 
 struct Fixture {

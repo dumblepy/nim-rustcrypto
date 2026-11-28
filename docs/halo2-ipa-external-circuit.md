@@ -119,6 +119,25 @@ VK digest を固定しない場合、攻撃者が別回路の VK を渡す可能
 `verify::<C>` は VK の構造・`circuit_id`・`k` を検査するが、その VK が
 アプリケーションの意図する回路かまでは保証しない。
 
+### prepared VK キャッシュ
+
+外部 registry の `verify::<C>` も、組み込み回路と同じ bounded な
+prepared-VK キャッシュを使う。
+
+- キーは **VK envelope 全体の SHA-256**（magic / `circuit_id` / `k` /
+  payload 長 / payload）に、`TypeId` から導出した型スコープ、
+  `circuit_id`、`k` を加えたもの。`TypeId` スコープにより、同じ
+  `circuit_id` を使う別の登録型が VK を共有しない。
+- 上限は 4 entry / 8 MiB（LRU）。hit 時に省略するのは
+  `VerifyingKey::read` だけで、毎回 envelope の全構造検査
+  （magic・長さ・`circuit_id`・`k` profile・serialized prefix）を行う。
+  アプリ側の VK digest pin は従来どおり必須である。
+- 挿入は proof 検証が完全に成功し、transcript を最後まで消費した後だけ。
+  proof 失敗、instance 不一致、trailing transcript bytes、decode 失敗、
+  `validate_vk` / `validate_pk` / `validate_instances` は挿入しない。
+- キャッシュは thread-local のヒープで、Rust のポインタや handle を
+  呼び出し側へ永続化しない。プロセス終了・upgrade で失われる。
+
 ## 3. fixture
 
 生成器: `examples/halo2-ipa-external-circuit/examples/generate_fixture.rs`

@@ -123,3 +123,174 @@ bash ci/test_ic_branch85.sh /tmp/opencode/ic-branch88
   の trade-off で、利用側が artifact を追加できる。
 - 本実装は内部レビュー済みだが外部監査ではない。性能目標のために
   full-ZK・公開入力 binding・soundness を弱める変更は行っていない。
+- Groth16 / KZG / Poseidon1 / verify-only / wasm import / Nim の非回帰結果は
+  [`regression-branch88.md`](regression-branch88.md) を参照。
+
+## 5. アプリ非依存の k scaling（native release）
+
+追加した `rustcrypto-ffi/examples/halo2_ipa_scaling_bench.rs` は、アプリ固有の
+Note/Nullifier/台帳を持たない合成回路だけを測る。stdout は 1 個の JSON、
+stderr は人間向けの表。proving RNG はテスト専用の固定 seed で、本番の
+C ABI / prover は従来どおり `OsRng`。`hash_output` は公開 instance 値と、
+回路自身が拘束する witness cell の値にだけ使い、digest を gate の代わりに
+する短絡はしていない。
+
+固定行数の `Poseidon2HashCircuit`（17 advice 列、1 permutation = 65 行）を、
+必要な最小 `k` 以上の各 `k` で測った。`k` を上げても回路の行数は変わらない
+ため、この表は「小さい回路を大きい IPA domain に載せたときの PK/proof/時間」
+を示す。
+
+| circuit | k | rows | VK B | PK B | proof B | keygen ms | prove ms | verify ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| hash3 | 7 | 66 | 682 | 185,198 | 3,648 | 157.9 | 801.1 | 22.4 |
+| hash3 | 8 | 66 | 682 | 369,518 | 3,712 | 342.1 | 1,549.5 | 28.6 |
+| hash3 | 9 | 66 | 682 | 738,158 | 3,776 | 364.7 | 1,582.1 | 22.9 |
+| hash3 | 10 | 66 | 682 | 1,475,438 | 3,840 | 496.0 | 1,842.1 | 49.2 |
+| hash3 | 11 | 66 | 682 | 2,949,998 | 3,904 | 845.5 | 2,863.7 | 59.9 |
+| hash3 | 12 | 66 | 682 | 5,899,118 | 3,968 | 1,629.1 | 5,454.8 | 204.1 |
+| hash3 | 13 | 66 | 682 | 11,797,358 | 4,032 | 1,668.3 | 6,846.1 | 190.9 |
+| hash3 | 14 | 66 | 682 | 23,593,838 | 4,096 | 3,032.0 | 12,221.2 | 240.5 |
+| hash3 | 15 | 66 | 682 | 47,186,798 | 4,160 | 2,668.1 | 10,962.2 | 145.2 |
+| hash12 | 9 | 261 | 682 | 738,158 | 3,776 | 276.4 | 711.0 | 31.5 |
+| hash12 | 10 | 261 | 682 | 1,475,438 | 3,840 | 312.6 | 966.0 | 36.4 |
+| hash12 | 11 | 261 | 682 | 2,949,998 | 3,904 | 598.1 | 1,867.6 | 43.3 |
+| hash12 | 12 | 261 | 682 | 5,899,118 | 3,968 | 780.3 | 3,080.6 | 115.4 |
+| hash12 | 13 | 261 | 682 | 11,797,358 | 4,032 | 1,111.8 | 4,400.7 | 53.6 |
+| hash12 | 14 | 261 | 682 | 23,593,838 | 4,096 | 1,471.5 | 4,864.3 | 73.2 |
+| hash12 | 15 | 261 | 682 | 47,186,798 | 4,160 | 2,291.5 | 15,176.2 | 423.5 |
+
+- hash3 rows = 1 permutation × 65 + IV 行 = 66、最小 `k=7`。hash12 は
+  12 入力 = 4 permutation × 65 + 1 = 261 行、最小 `k=9`。どちらも
+  `k` を上げても行数は一定。
+- VK は 682 B で `k` に依存しない。proof は `k` ごとに 64 B ずつ増え、
+  PK はおおよそ `k` が 1 増えるごとに倍になる。k=15 の PK は約 45.0 MiB。
+- 同一実行内の時間は単発であり、`k=14` が `k=15` より遅いなど順序は保証
+  しない。CPU 負荷・thermal・allocator の影響を含む。
+- 参考: この run で `ParamsIPA::new(k)` にかかった時間は k=7 149.0 ms、
+  k=8 460.3 ms、k=9 879.1 ms、k=10 1,598.1 ms、k=11 2,433.1 ms、
+  k=12 4,857.5 ms、k=13 14,055.3 ms、k=14 30,090.7 ms、
+  k=15 35,043.3 ms（各 k の初回のみ。以降は同一プロセス内でキャッシュ）。
+
+## 6. 独立 hash の繰り返し（実 rows を埋める）
+
+`RepeatedHashCircuit` は example 内だけで定義し、`Poseidon2Chip::hash` を
+1 region に `hash_circuit_rows(3) = 66` 行間隔で `N` 個並べ、各 digest を
+instance に公開する。ライブラリ変更はない。`k=13..15` は
+`REPEATED_MAX_ROWS = 8,192` 行で cap しているため、k=15 でも 32,768 行の
+domain を埋めない（k=14 と k=15 は同じ 8,184 行、124 hash）。
+
+入力 cell は公開 API の `GadgetConfig::assign_value`（equality 有効な aux 列）
+で割り当てる。このため回路には GadgetConfig の 16 advice 列も入り、
+純粋な hash3（17 列 / VK 682 B）より VK 1,450 B、proof 6,560 B と大きい。
+これは公開 API だけで「呼び出し側所有の equality-enabled cell」を用意する
+ためのコストで、Poseidon2 の制約そのものではない。
+
+| k | hashes | rows | VK B | PK B | proof B | keygen ms | prove ms | verify ms |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 8 | 3 | 198 | 1,450 | 763,694 | 6,560 | 728.6 | 1,299.8 | 35.7 |
+| 9 | 7 | 462 | 1,450 | 1,525,550 | 6,624 | 632.8 | 1,095.0 | 28.9 |
+| 10 | 15 | 990 | 1,450 | 3,049,262 | 6,688 | 772.0 | 1,858.2 | 37.8 |
+| 11 | 30 | 1,980 | 1,450 | 6,096,686 | 6,752 | 956.4 | 2,075.5 | 57.9 |
+| 12 | 61 | 4,026 | 1,450 | 12,191,534 | 6,816 | 1,714.9 | 4,217.9 | 77.3 |
+| 13 | 123 | 8,118 | 1,450 | 24,381,230 | 6,880 | 1,809.3 | 6,351.2 | 116.8 |
+| 14 | 124 | 8,184 | 1,450 | 48,760,622 | 6,944 | 5,768.8 | 13,513.9 | 302.9 |
+| 15 | 124 | 8,184 | 1,450 | 97,519,406 | 7,008 | 10,437.4 | 15,066.1 | 216.7 |
+
+- k=8..12 は domain に対してほぼ rows を埋める。k=13 以降は cap。
+- k=15 は「k=15 domain で 8,184 行」の測定であり、domain 全体を埋めた
+  最大回路ではない。上限を外すと PK / 時間 / メモリがさらに増えるため、
+  本 benchmark では回さない。
+- `k>16` は実行していない。timeout / OOM は発生していない（この run の
+  scaling bench 全体で wall 274.2 s、peak RSS 488,788 KiB）。
+
+## 7. 複合回路（アプリ非依存）
+
+library の `Poseidon2U128ExampleCircuit` / `Poseidon2MerkleCircuit<32>` と、
+example 内で公開 `Poseidon2Chip` + `GadgetConfig` だけを使って追加した
+`TwoPathMerkleCircuit<32>` / `SecretChainedHashCircuit` を測った。
+
+| circuit | k | rows | instance 数 | advice | VK B | PK B | proof B | keygen ms | prove ms | verify ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `Poseidon2U128ExampleCircuit`（u128 range×3、boolean/select、equality） | 9 | 418 | 2 | 16 | 810 | 869,390 | 5,088 | 332.8 | 662.9 | 15.8 |
+| `Poseidon2MerkleCircuit<32>`（depth-32 path 1 本、秘密 sibling/direction） | 12 | 2,244 | 1 | 33 | 1,450 | 12,191,534 | 6,816 | 1,298.6 | 3,588.9 | 57.9 |
+| `TwoPathMerkleCircuit<32>`（depth-32 path 2 本、両 root 公開） | 13 | 4,224 | 2 | 33 | 1,450 | 24,381,230 | 6,880 | 1,702.0 | 4,648.2 | 50.9 |
+| `SecretChainedHashCircuit`（`h1=P2(preimage)`、`h2=P2(h1‖tail)`、`[h2,h1]` 公開） | 8 | 132 | 2 | 33 | 1,450 | 763,694 | 6,560 | 226.0 | 645.1 | 15.6 |
+
+- `Poseidon2MerkleCircuit<32>` の rows は library の
+  `merkle_rows(32) = 32×66 + 4×32 + 4 = 2,244`、最小 `k=12`。
+- `TwoPathMerkleCircuit<32>` は 2 本目を
+  `32×hash_circuit_rows(2) = 2,112` 行だけずらして同一 region に置く。
+  rows = 2×32×66 = 4,224、最小 `k=13`。hash と gadget の列は互いに
+  独立で、各 path の cell は非重複の絶対 offset に割り当てる。
+- `SecretChainedHashCircuit` は preimage 3 入力（66 行）と
+  `h1 + tail 2` の 3 入力（66 行）で合計 132 行、最小 `k=8`。
+  instance は `[h2, h1]`、preimage/tail は非公開。
+- 4 回路とも正しい instance で `verified=true`、instance 改変
+  （先頭値 +1）と proof 最終 byte 反転の両方を拒否した。小〜中規模回路は
+  `MockProver` でも layout を確認している（JSON の
+  `mock_prover_checked` / `mock_prover_verified`）。
+
+## 8. 汎用 shape scaling と Poseidon1 vs Poseidon2（再測定）
+
+`halo2_ipa_bench` の synthetic `next = cur^2 + 1` 形状ベンチ。
+
+| steps | k | n | usable | advice rows | VK B | PK B | proof B | params ms | keygen ms | prove ms | verify ms |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1,024 | 11 | 2,048 | 2,042 | 1,025 | 106 | 589,982 | 1,504 | 1,213.1 | 75.0 | 654.8 | 30.5 |
+| 20,000 | 15 | 32,768 | 32,762 | 20,001 | 106 | 9,437,342 | 1,760 | 28,265.9 | 617.7 | 5,083.2 | 157.8 |
+
+k=15 は `ParamsIPA::new(15)` が 28.3 s を占め、形状ベンチ全体（36.6 s）の
+大半が params 生成。PK は約 9.0 MiB。
+
+`poseidon1_halo2_ipa` / `poseidon2_halo2_ipa`（同一 k=10、3 入力、同一
+IPA profile）の再測定。
+
+| 項目 | Poseidon1 | Poseidon2 (17 列) |
+|---|---:|---:|
+| rows | 65 | 66 |
+| advice columns | 12 | 17 |
+| selectors | 4 | 5 |
+| VK B | 682 | 682 |
+| PK B | 1,475,438 | 1,475,438 |
+| proof B | 3,488 | 3,840 |
+| keygen ms | 471.4 | 2,092.1 |
+| prove ms | 1,887.3 | 2,172.9 |
+| verify ms | 55.7 | 41.1 |
+
+この run では VK/PK は同値、proof は Poseidon2 が +352 B。keygen の差は
+別プロセスで params 生成を含むかどうかと単発ノイズの影響が大きく、回路
+形状だけの差として読まない。両者とも正しい proof を受理し、digest 改変と
+proof 改変を拒否した。
+
+## 9. 制約・未計測・再現手順
+
+- すべて native Linux release。Browser Worker / wasm32 / PocketIC はこの
+  benchmark では実行していない。**複合回路（u128 / depth-32 Merkle /
+  two-path / chained hash）の ICP instructions・cycles は未計測**であり、
+  本節に ICP 数値は載せない。既存の §3 の ICP 値は単一 hash3 / cubic の
+  canister path に対するもので、これらの複合回路へ外挿しない。
+- 数値は単一 run。timeout / OOM は発生していない。`k>16`、cap を外した
+  k=15 の全 domain 回路、PocketIC は実行していない。
+- peak RSS（`/proc/<pid>/status` の VmHWM、GNU time 不在時の fallback）:
+  scaling bench 488,788 KiB、shape bench 84,420 KiB、
+  poseidon1 15,600 KiB、poseidon2 13,988 KiB。
+- proof bytes は raw IPA transcript であり、C ABI の envelope ではない。
+  これらはアプリケーション非依存の合成回路であり、資産・台帳・
+  Note/Nullifier の statement ではない。
+- 再現コマンド:
+
+```bash
+cd /application/rustcrypto-ffi
+cargo run --locked --release --example halo2_ipa_scaling_bench
+cargo check --locked --example halo2_ipa_scaling_bench
+rustfmt --edition 2024 --check examples/halo2_ipa_scaling_bench.rs
+
+cd /application
+bash ci/benchmarks_branch88.sh /tmp/opencode/bench-branch88
+```
+
+- artifact: `/tmp/opencode/bench-branch88/`。`environment.txt`、`rss.txt`、
+  `scaling-bench.json` / `.stderr.txt`、`ipa-bench.json` / `.stderr.txt`、
+  `poseidon1-vs-2.json`、`poseidon1_halo2_ipa.json`、
+  `poseidon2_halo2_ipa.json` を含む。環境は rustc 1.99.1 / cargo 1.99.1、
+  Linux x86_64、8 vCPU。

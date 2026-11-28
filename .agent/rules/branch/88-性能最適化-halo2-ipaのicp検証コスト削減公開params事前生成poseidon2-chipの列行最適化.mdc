@@ -16,7 +16,12 @@ alwaysApply: false
 - [x] fixture / Nim VK digest / PocketIC VK 長 / 既存テストを branch 88 artifact に更新。
 - [x] native / PocketIC 実測と docs 更新（`docs/halo2-ipa-params.md`、`docs/benchmarks-branch88.md`、`docs/halo2-ipa.md`、`docs/poseidon2-halo2-gate.md`、`docs/ic-branch85.md`、`docs/release-artifacts.md`）。
 - [x] ブラウザ Worker の branch 88 回路での再計測（Poseidon2: prepare 810 ms / prove 2,386.5 ms / verify 109.8 ms / proof 3,724 B）。
+- [x] 外部 registry 回路にも prepared-VK キャッシュを追加（complete VK SHA-256 + TypeId scope + circuit_id + k、success-only 挿入、4 entries / 8 MiB）。
+- [x] k=8〜15 の scaling、u128 / depth-32 Merkle / two-path Merkle / 秘密 preimage 連鎖 hash の native ベンチマークと CI スクリプトを追加（`docs/benchmarks-branch88.md` §6–9）。
+- [x] WASM の IPA 最終 MSM / field / point / scalar / clone を native と wasm32-wasip1 でプロファイルし、安全に採用できる追加最適化がないことを確認（`docs/halo2-ipa-msm-wasm.md`）。
+- [x] Groth16 / KZG / Poseidon1 / verify-only シンボル / wasm import / Nim の非回帰監査（`docs/regression-branch88.md`）。
 - [ ] ICP cold 1.3–1.5B instructions は #91 暫定目標に未達。残ボトルネックは IPA 最終 MSM / transcript / wasm arithmetic。
+- [ ] 複合回路（u128 / depth-32 Merkle / two-path / chained hash）の PocketIC instructions/cycles は未計測。native の scaling と既存 hash3/cubic canister の値から外挿しない。
 - [ ] 外部監査は未実施。
 
 ### 実装上の重要な訂正
@@ -71,11 +76,13 @@ alwaysApply: false
 - 利用側#91の暫定目標（verify-only update cycles Deposit 250M / Transfer・Withdraw 300M、raw proof理想2/5/5 KiB、暫定8/32/32 KiB、prove 300ms/2s/2s）は参照値に留める。現行実測から達成保証はできない。数値未達時は主要ボトルネックと実用上限を記録し、利用側で採用可否を判断する。securityを下げたりtrusted wrapperを導入して目標を満たさない。
 
 ## 完了条件
-- [ ] #87の制約健全性修正済み版をbaselineとした再現可能な計測を用意。
-- [ ] 決定的公開Paramsの事前生成・検証済みロード、複数k/複数VK prepared verifier、clone回避または費用測定によりcold/warm/交互操作の費用を改善。未達項目は原因/制約を記録。
-- [ ] 安全なPoseidon2 Chipの列・行・開点の最適化案を比較し、採用理由とproof/PK/verify/proveのtrade-offを数値で示す。効果がない場合は既存安全版を維持し理由を記載。
+- [x] #87の制約健全性修正済み版をbaselineとした再現可能な計測を用意（`docs/benchmarks-branch88.md`、`docs/regression-branch88.md`）。
+- [x] 決定的公開Paramsの事前生成・検証済みロード、複数k/複数VK prepared verifier、clone回避または費用測定によりcold/warm/交互操作の費用を改善。未達項目は原因/制約を記録。
+- [x] 安全なPoseidon2 Chipの列・行・開点の最適化案を比較し、採用理由とproof/PK/verify/proveのtrade-offを数値で示す。効果がない場合は既存安全版を維持し理由を記載。
 - [ ] 複合回路とk scalingの実際のICP命令数/実測cycles/limit超過を計測。Browser/Nim/ICPの正負fixture・WASM import検査・verify-only feature・既存方式の回帰を通す。
-- [ ] docs/halo2-ipa.md、Poseidon2 gate/ICP benchmark docs、release/CI、branch ruleを更新。外部crateから利用可能なAPI、配布物のrevision/version/digest、最適化前後のデータ・再現手順を公開。
-- [ ] 未監査・性能上限・未達条件を明示し、利用側が安全に採用判断できる状態にする。既存Groth16/KZG/Poseidon1や他プロファイルを変更しない。
+  - 進捗: Browser/Nim/既存 hash3/cubic ICP、WASM import、verify-only、既存方式の回帰は完了。k=8〜15 と複合回路の native scaling も完了。**複合回路の ICP 計測のみ未実施**。
+- [x] docs/halo2-ipa.md、Poseidon2 gate/ICP benchmark docs、release/CI、branch ruleを更新。外部crateから利用可能なAPI、配布物のrevision/version/digest、最適化前後のデータ・再現手順を公開。
+  - 追加: `docs/halo2-ipa-params.md`、`docs/benchmarks-branch88.md`、`docs/halo2-ipa-msm-wasm.md`、`docs/regression-branch88.md`、`ci/benchmarks_branch88.sh`、`ci/test_halo2_ipa_msm_wasm.sh`。
+- [x] 未監査・性能上限・未達条件を明示し、利用側が安全に採用判断できる状態にする。既存Groth16/KZG/Poseidon1や他プロファイルを変更しない。
 
 関連: #85、#86、#87（機能・制約健全性）、[Synoria Wallet #91](https://github.com/dumblepy/synoria-wallet/issues/91)。

@@ -74,8 +74,8 @@ use crate::halo2_ipa::{
     CountingReader, HALO2_IPA_BN254_MAX_INSTANCE_COLUMNS,
     HALO2_IPA_BN254_MAX_INSTANCE_VALUES, HALO2_IPA_BN254_MAX_PK_LEN, HALO2_IPA_BN254_MAX_PROOF_LEN,
     HALO2_IPA_BN254_MAX_VK_LEN, HALO2_IPA_BN254_VK_V2_MAGIC, MAX_INSTANCES_BLOB_LEN, VK_HEADER_LEN,
-    check_serialized_vk_prefix, fr_from_be, guard, params_for, parse_instances, parse_proof,
-    read_input, read_u32_be, read_vk_payload,
+    check_serialized_vk_prefix, fr_from_be, guard, insert_cached_vk, lookup_cached_vk, params_for,
+    parse_instances, parse_proof, read_input, read_u32_be, read_vk_payload,
 };
 #[cfg(not(feature = "halo2-ipa-verify-only"))]
 use crate::halo2_ipa::{
@@ -108,10 +108,9 @@ use halo2_axiom::poly::ipa::multiopen::ProverIPA;
 use halo2_axiom::transcript::{Blake2bWrite, TranscriptWriterBuffer};
 #[cfg(not(feature = "halo2-ipa-verify-only"))]
 use rand_core::{OsRng, RngCore};
+use std::any::TypeId;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
-#[cfg(not(feature = "halo2-ipa-verify-only"))]
-use std::any::TypeId;
 #[cfg(not(feature = "halo2-ipa-verify-only"))]
 use std::cell::RefCell;
 #[cfg(not(feature = "halo2-ipa-verify-only"))]
@@ -311,9 +310,37 @@ fn encode_v2_pk(circuit_id: u32, k: u32, pk_bytes: &[u8]) -> Result<Vec<u8>, c_i
     Ok(out)
 }
 
-fn parse_v2_vk<C: ApprovedCircuit>(
-    bytes: &[u8],
-) -> Result<(u32, u32, VerifyingKey<G1Affine>), c_int> {
+/// Parsed V2 VK envelope header. The payload is still opaque bytes; it is
+/// decoded separately so a cached prepared VK can skip `VerifyingKey::read`.
+struct VkHeader<'a> {
+    circuit_id: u32,
+    k: u32,
+    payload: &'a [u8],
+}
+
+#[cfg(test)]
+std::thread_local! {
+    static REGISTRY_VK_DECODE_CALLS: Cell<usize> = const { Cell::new(0) };
+}
+
+#[cfg(test)]
+fn note_registry_vk_decode_call() {
+    REGISTRY_VK_DECODE_CALLS.with(|calls| calls.set(calls.get() + 1));
+}
+
+#[cfg(test)]
+fn registry_vk_decode_calls_for_test() -> usize {
+    REGISTRY_VK_DECODE_CALLS.with(|calls| calls.get())
+}
+
+#[cfg(test)]
+fn reset_registry_vk_decode_calls_for_test() {
+    REGISTRY_VK_DECODE_CALLS.with(|calls| calls.set(0));
+}
+
+/// Validates every structural property of a V2 VK envelope without decoding
+/// the serialized `VerifyingKey` payload.
+fn parse_v2_vk_header<C: ApprovedCircuit>(bytes: &[u8]) -> Result<VkHeader<'_>, c_int> {
     let profile = approved_profile::<C>()?;
     if bytes.len() < VK_HEADER_LEN {
         return Err(RUSTCRYPTO_ERR_INVALID_LENGTH);
@@ -339,11 +366,39 @@ fn parse_v2_vk<C: ApprovedCircuit>(
     check_k(&profile, k).map_err(|_| RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY)?;
     let payload = &bytes[VK_HEADER_LEN..];
     check_serialized_vk_prefix(payload, k, RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY)?;
-    let vk = catch_unwind(AssertUnwindSafe(|| {
+    Ok(VkHeader {
+        circuit_id,
+        k,
+        payload,
+    })
+}
+
+/// Decodes a V2 VK payload that already passed [`parse_v2_vk_header`].
+fn decode_v2_vk<C: ApprovedCircuit>(payload: &[u8]) -> Result<VerifyingKey<G1Affine>, c_int> {
+    #[cfg(test)]
+    note_registry_vk_decode_call();
+    catch_unwind(AssertUnwindSafe(|| {
         read_vk_payload::<C>(payload, RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY)
     }))
-    .unwrap_or(Err(RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY))?;
-    Ok((circuit_id, k, vk))
+    .unwrap_or(Err(RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY))
+}
+
+fn parse_v2_vk<C: ApprovedCircuit>(
+    bytes: &[u8],
+) -> Result<(u32, u32, VerifyingKey<G1Affine>), c_int> {
+    let header = parse_v2_vk_header::<C>(bytes)?;
+    let vk = decode_v2_vk::<C>(header.payload)?;
+    Ok((header.circuit_id, header.k, vk))
+}
+
+/// Stable per-type cache scope. `TypeId` keeps two registered circuit types
+/// that share a circuit id from sharing a prepared VK entry.
+fn circuit_scope<C: ApprovedCircuit>() -> u64 {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    TypeId::of::<C>().hash(&mut hasher);
+    hasher.finish()
 }
 
 #[cfg(not(feature = "halo2-ipa-verify-only"))]
@@ -497,9 +552,21 @@ pub fn verify<C: ApprovedCircuit>(
     proof_blob: &[u8],
     expected_instances: &[u8],
 ) -> Result<(), c_int> {
-    let (_, k, vk) = parse_v2_vk::<C>(vk_blob)?;
+    let header = parse_v2_vk_header::<C>(vk_blob)?;
+    let circuit_id = header.circuit_id;
+    let k = header.k;
     let instance_columns = parse_instance_columns::<C>(expected_instances)?;
     let transcript_bytes = parse_proof(proof_blob)?;
+
+    // The digest covers the complete V2 envelope, so any header or payload
+    // change is a different cache key. The scope separates external circuit
+    // types even when they reuse a circuit id.
+    let digest = vk_digest(vk_blob);
+    let scope = circuit_scope::<C>();
+    let (vk, was_cached) = match lookup_cached_vk(scope, &digest, circuit_id, k) {
+        Some(vk) => (vk, true),
+        None => (Rc::new(decode_v2_vk::<C>(header.payload)?), false),
+    };
 
     let params = params_for(k);
     let verifier_params = params.verifier_params();
@@ -527,6 +594,11 @@ pub fn verify<C: ApprovedCircuit>(
 
     if position.get() != transcript_bytes.len() {
         return Err(RUSTCRYPTO_ERR_INVALID_PROOF_FORMAT);
+    }
+    // Insert only after a fully successful verification; failed proofs, wrong
+    // instances, and trailing transcript bytes never populate the cache.
+    if !was_cached {
+        insert_cached_vk(scope, digest, circuit_id, k, vk, vk_blob.len());
     }
     Ok(())
 }
@@ -1065,6 +1137,362 @@ macro_rules! halo2_ipa_export_circuit {
             }
         }
     };
+}
+
+#[cfg(all(test, not(feature = "halo2-ipa-verify-only")))]
+mod tests {
+    use super::*;
+    use crate::halo2_ipa::{encode_fr_be, encode_instances_v1};
+    use halo2_axiom::circuit::{Layouter, SimpleFloorPlanner, Value};
+    use halo2_axiom::plonk::{
+        Advice, Assigned, Column, ConstraintSystem, Error, Expression, Instance, Selector,
+    };
+    use halo2_axiom::poly::Rotation;
+    use rand::SeedableRng;
+    use rand::rngs::StdRng;
+
+    const TEST_CIRCUIT_ID: u32 = 0x1_2345;
+    const TEST_INSTANCE_COLUMNS: &[usize] = &[1];
+    const TEST_K: u32 = 5;
+    const TEST_K_ALT: u32 = 6;
+
+    /// `y = x^3 + x + 5` with one private `Fr` witness and one public `y`.
+    #[derive(Clone)]
+    struct CubeCircuit<const DOMAIN: u8> {
+        x: Value<Fr>,
+    }
+
+    impl<const DOMAIN: u8> Default for CubeCircuit<DOMAIN> {
+        fn default() -> Self {
+            Self {
+                x: Value::unknown(),
+            }
+        }
+    }
+
+    #[derive(Clone)]
+    struct CubeConfig {
+        x: Column<Advice>,
+        y: Column<Advice>,
+        instance: Column<Instance>,
+        gate: Selector,
+    }
+
+    impl<const DOMAIN: u8> Circuit<Fr> for CubeCircuit<DOMAIN> {
+        type Config = CubeConfig;
+        type FloorPlanner = SimpleFloorPlanner;
+        type Params = ();
+
+        fn without_witnesses(&self) -> Self {
+            Self::default()
+        }
+
+        fn configure(meta: &mut ConstraintSystem<Fr>) -> CubeConfig {
+            let x = meta.advice_column();
+            let y = meta.advice_column();
+            let instance = meta.instance_column();
+            let gate = meta.selector();
+
+            meta.enable_equality(x);
+            meta.enable_equality(y);
+            meta.enable_equality(instance);
+
+            meta.create_gate("cube", |meta| {
+                let enabled = meta.query_selector(gate);
+                let x = meta.query_advice(x, Rotation::cur());
+                let y = meta.query_advice(y, Rotation::cur());
+                let five = Expression::Constant(Fr::from(5u64));
+                vec![enabled * (x.clone() * x.clone() * x.clone() + x + five - y)]
+            });
+
+            CubeConfig {
+                x,
+                y,
+                instance,
+                gate,
+            }
+        }
+
+        fn synthesize(
+            &self,
+            config: CubeConfig,
+            mut layouter: impl Layouter<Fr>,
+        ) -> Result<(), Error> {
+            let y_cell = layouter.assign_region(
+                || "cube",
+                |mut region| {
+                    region.assign_advice(config.x, 0, self.x.map(Assigned::from));
+                    let y_cell = region.assign_advice(
+                        config.y,
+                        0,
+                        self.x.map(|x| Assigned::from(x * x * x + x + Fr::from(5u64))),
+                    );
+                    config.gate.enable(&mut region, 0)?;
+                    Ok(y_cell.cell())
+                },
+            )?;
+            layouter.constrain_instance(y_cell, config.instance, 0);
+            Ok(())
+        }
+    }
+
+    impl<const DOMAIN: u8> ApprovedCircuit for CubeCircuit<DOMAIN> {
+        fn profile() -> CircuitProfile {
+            CircuitProfile::new(TEST_CIRCUIT_ID, 1, 4, 10, 32, TEST_INSTANCE_COLUMNS)
+        }
+
+        fn from_witness(bytes: &[u8]) -> Result<Self, c_int> {
+            if bytes.len() != 32 {
+                return Err(RUSTCRYPTO_ERR_INVALID_LENGTH);
+            }
+            Ok(Self {
+                x: Value::known(decode_fr_be(bytes)?),
+            })
+        }
+    }
+
+    type CircuitA = CubeCircuit<0>;
+    type CircuitB = CubeCircuit<1>;
+
+    fn cube_public(x: Fr) -> Fr {
+        x * x * x + x + Fr::from(5u64)
+    }
+
+    fn witness(x: Fr) -> Vec<u8> {
+        encode_fr_be(x).to_vec()
+    }
+
+    fn instances_blob(y: Fr) -> Vec<u8> {
+        encode_instances_v1(&[vec![y]]).expect("instances")
+    }
+
+    fn tamper(proof: &[u8]) -> Vec<u8> {
+        let mut tampered = proof.to_vec();
+        let last = tampered.len() - 1;
+        tampered[last] ^= 1;
+        tampered
+    }
+
+    #[test]
+    fn verify_decodes_once_and_reuses_prepared_vk() {
+        let (vk, _pk, _witness, instances, proof) = {
+            let (vk, pk) = prepare::<CircuitA>(TEST_K).expect("prepare");
+            let x = Fr::from(7u64);
+            let witness = witness(x);
+            let instances = instances_blob(cube_public(x));
+            let proof = prove_with_rng::<CircuitA, _>(
+                &pk,
+                &witness,
+                &instances,
+                StdRng::seed_from_u64(0x88),
+            )
+            .expect("prove");
+            (vk, pk, witness, instances, proof)
+        };
+
+        reset_registry_vk_decode_calls_for_test();
+        verify::<CircuitA>(&vk, &proof, &instances).expect("first verify");
+        assert_eq!(registry_vk_decode_calls_for_test(), 1);
+        verify::<CircuitA>(&vk, &proof, &instances).expect("second verify");
+        assert_eq!(registry_vk_decode_calls_for_test(), 1);
+    }
+
+    #[test]
+    fn failed_proof_does_not_insert_or_replace_cache() {
+        let (vk, _pk, _witness, instances, proof) = {
+            let (vk, pk) = prepare::<CircuitA>(TEST_K).expect("prepare");
+            let x = Fr::from(7u64);
+            let witness = witness(x);
+            let instances = instances_blob(cube_public(x));
+            let proof = prove_with_rng::<CircuitA, _>(
+                &pk,
+                &witness,
+                &instances,
+                StdRng::seed_from_u64(0x89),
+            )
+            .expect("prove");
+            (vk, pk, witness, instances, proof)
+        };
+        let bad_proof = tamper(&proof);
+
+        reset_registry_vk_decode_calls_for_test();
+        verify::<CircuitA>(&vk, &proof, &instances).expect("verify");
+        assert_eq!(registry_vk_decode_calls_for_test(), 1);
+        assert!(verify::<CircuitA>(&vk, &bad_proof, &instances).is_err());
+        assert_eq!(registry_vk_decode_calls_for_test(), 1);
+        verify::<CircuitA>(&vk, &proof, &instances).expect("verify after failure");
+        assert_eq!(registry_vk_decode_calls_for_test(), 1);
+
+        // A failure on a cache miss must not leave an entry behind: the later
+        // successful verify has to decode again.
+        let (vk_alt, _pk, _witness, instances_alt, proof_alt) = {
+            let (vk, pk) = prepare::<CircuitA>(TEST_K_ALT).expect("prepare alt");
+            let x = Fr::from(9u64);
+            let witness = witness(x);
+            let instances = instances_blob(cube_public(x));
+            let proof = prove_with_rng::<CircuitA, _>(
+                &pk,
+                &witness,
+                &instances,
+                StdRng::seed_from_u64(0x8a),
+            )
+            .expect("prove alt");
+            (vk, pk, witness, instances, proof)
+        };
+        let bad_proof_alt = tamper(&proof_alt);
+        assert!(verify::<CircuitA>(&vk_alt, &bad_proof_alt, &instances_alt).is_err());
+        assert_eq!(registry_vk_decode_calls_for_test(), 2);
+        verify::<CircuitA>(&vk_alt, &proof_alt, &instances_alt).expect("verify alt");
+        assert_eq!(registry_vk_decode_calls_for_test(), 3);
+    }
+
+    #[test]
+    fn wrong_instances_do_not_insert_or_replace_cache() {
+        let (vk, _pk, _witness, instances, proof) = {
+            let (vk, pk) = prepare::<CircuitA>(TEST_K).expect("prepare");
+            let x = Fr::from(11u64);
+            let witness = witness(x);
+            let instances = instances_blob(cube_public(x));
+            let proof = prove_with_rng::<CircuitA, _>(
+                &pk,
+                &witness,
+                &instances,
+                StdRng::seed_from_u64(0x8b),
+            )
+            .expect("prove");
+            (vk, pk, witness, instances, proof)
+        };
+        let wrong_instances = instances_blob(cube_public(Fr::from(11u64)) + Fr::from(1u64));
+
+        reset_registry_vk_decode_calls_for_test();
+        verify::<CircuitA>(&vk, &proof, &instances).expect("verify");
+        assert_eq!(registry_vk_decode_calls_for_test(), 1);
+        assert!(verify::<CircuitA>(&vk, &proof, &wrong_instances).is_err());
+        assert_eq!(registry_vk_decode_calls_for_test(), 1);
+        verify::<CircuitA>(&vk, &proof, &instances).expect("verify after wrong instances");
+        assert_eq!(registry_vk_decode_calls_for_test(), 1);
+
+        let (vk_alt, _pk, _witness, instances_alt, proof_alt) = {
+            let (vk, pk) = prepare::<CircuitA>(TEST_K_ALT).expect("prepare alt");
+            let x = Fr::from(13u64);
+            let witness = witness(x);
+            let instances = instances_blob(cube_public(x));
+            let proof = prove_with_rng::<CircuitA, _>(
+                &pk,
+                &witness,
+                &instances,
+                StdRng::seed_from_u64(0x8c),
+            )
+            .expect("prove alt");
+            (vk, pk, witness, instances, proof)
+        };
+        let wrong_instances_alt =
+            instances_blob(cube_public(Fr::from(13u64)) + Fr::from(1u64));
+        assert!(verify::<CircuitA>(&vk_alt, &proof_alt, &wrong_instances_alt).is_err());
+        assert_eq!(registry_vk_decode_calls_for_test(), 2);
+        verify::<CircuitA>(&vk_alt, &proof_alt, &instances_alt).expect("verify alt");
+        assert_eq!(registry_vk_decode_calls_for_test(), 3);
+    }
+
+    #[test]
+    fn two_ks_of_one_type_stay_cached_independently() {
+        let first = {
+            let (vk, pk) = prepare::<CircuitA>(TEST_K).expect("prepare k5");
+            let x = Fr::from(3u64);
+            let witness = witness(x);
+            let instances = instances_blob(cube_public(x));
+            let proof = prove_with_rng::<CircuitA, _>(
+                &pk,
+                &witness,
+                &instances,
+                StdRng::seed_from_u64(0x8d),
+            )
+            .expect("prove k5");
+            (vk, instances, proof)
+        };
+        let second = {
+            let (vk, pk) = prepare::<CircuitA>(TEST_K_ALT).expect("prepare k6");
+            let x = Fr::from(5u64);
+            let witness = witness(x);
+            let instances = instances_blob(cube_public(x));
+            let proof = prove_with_rng::<CircuitA, _>(
+                &pk,
+                &witness,
+                &instances,
+                StdRng::seed_from_u64(0x8e),
+            )
+            .expect("prove k6");
+            (vk, instances, proof)
+        };
+
+        reset_registry_vk_decode_calls_for_test();
+        verify::<CircuitA>(&first.0, &first.2, &first.1).expect("verify k5");
+        assert_eq!(registry_vk_decode_calls_for_test(), 1);
+        verify::<CircuitA>(&second.0, &second.2, &second.1).expect("verify k6");
+        assert_eq!(registry_vk_decode_calls_for_test(), 2);
+        verify::<CircuitA>(&first.0, &first.2, &first.1).expect("verify k5 again");
+        verify::<CircuitA>(&second.0, &second.2, &second.1).expect("verify k6 again");
+        assert_eq!(registry_vk_decode_calls_for_test(), 2);
+    }
+
+    #[test]
+    fn type_id_scope_isolates_same_circuit_id() {
+        // Both types use the same circuit id and identical constraints, so the
+        // VK envelopes are byte-identical. Only the TypeId scope can keep the
+        // prepared entries apart.
+        let (vk_a, pk_a) = prepare::<CircuitA>(TEST_K).expect("prepare A");
+        let (vk_b, pk_b) = prepare::<CircuitB>(TEST_K).expect("prepare B");
+        assert_eq!(vk_a, vk_b);
+        let x = Fr::from(17u64);
+        let witness = witness(x);
+        let instances = instances_blob(cube_public(x));
+        let proof_a = prove_with_rng::<CircuitA, _>(
+            &pk_a,
+            &witness,
+            &instances,
+            StdRng::seed_from_u64(0x8f),
+        )
+        .expect("prove A");
+        let proof_b = prove_with_rng::<CircuitB, _>(
+            &pk_b,
+            &witness,
+            &instances,
+            StdRng::seed_from_u64(0x90),
+        )
+        .expect("prove B");
+
+        reset_registry_vk_decode_calls_for_test();
+        verify::<CircuitA>(&vk_a, &proof_a, &instances).expect("verify A");
+        assert_eq!(registry_vk_decode_calls_for_test(), 1);
+        verify::<CircuitB>(&vk_b, &proof_b, &instances).expect("verify B");
+        assert_eq!(registry_vk_decode_calls_for_test(), 2);
+        verify::<CircuitA>(&vk_a, &proof_a, &instances).expect("verify A again");
+        verify::<CircuitB>(&vk_b, &proof_b, &instances).expect("verify B again");
+        assert_eq!(registry_vk_decode_calls_for_test(), 2);
+    }
+
+    #[test]
+    fn validate_vk_does_not_populate_cache() {
+        let (vk, pk) = prepare::<CircuitA>(TEST_K).expect("prepare");
+        let x = Fr::from(19u64);
+        let witness = witness(x);
+        let instances = instances_blob(cube_public(x));
+        let proof = prove_with_rng::<CircuitA, _>(
+            &pk,
+            &witness,
+            &instances,
+            StdRng::seed_from_u64(0x91),
+        )
+        .expect("prove");
+
+        reset_registry_vk_decode_calls_for_test();
+        assert_eq!(validate_vk::<CircuitA>(&vk), RUSTCRYPTO_OK);
+        assert_eq!(registry_vk_decode_calls_for_test(), 1);
+        verify::<CircuitA>(&vk, &proof, &instances).expect("verify");
+        assert_eq!(registry_vk_decode_calls_for_test(), 2);
+        verify::<CircuitA>(&vk, &proof, &instances).expect("verify again");
+        assert_eq!(registry_vk_decode_calls_for_test(), 2);
+    }
 }
 
 /// Exports a verifier-only C ABI adapter (verify + validators, no keygen or

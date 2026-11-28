@@ -27,7 +27,7 @@ if [[ ! -d "$repo_root/web/groth16-prover/node_modules/@dfinity/pic" ]]; then
 fi
 
 node "$repo_root/web/ic-branch85/extract-fixture.cjs" \
-  "$repo_root/tests/fixtures/halo2_ipa_bn254.hex" \
+  "$repo_root/tests/fixtures/halo2_ipa_bn254_v1.hex" \
   "$artifacts" \
   "$repo_root/tests/fixtures/halo2_ipa_poseidon2_v1.hex"
 
