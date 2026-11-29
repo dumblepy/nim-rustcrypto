@@ -1,5 +1,6 @@
 // PocketIC smoke + measurement for the branch-88 composite verify-only
-// canister (u128, two-path Merkle x2, secret chained hash).
+// canister (u128, two-path Merkle x2, secret chained hash, and the u128
+// statement with 4/8-bit range lookup range checks).
 //
 // Usage:
 //   node ic-smoke.cjs <artifact-dir> <composite.wasm>
@@ -66,6 +67,22 @@ const CIRCUITS = [
     minK: 8,
     instanceValues: 2,
     description: 'secret preimage chained hash (h1, h2)',
+  },
+  {
+    name: 'range_lookup8',
+    method: 'verify_range_lookup8',
+    circuitId: 0x10014,
+    minK: 9,
+    instanceValues: 2,
+    description: 'u128 statement, 8-bit range lookup x3 + add/select/equality',
+  },
+  {
+    name: 'range_lookup4',
+    method: 'verify_range_lookup4',
+    circuitId: 0x10015,
+    minK: 8,
+    instanceValues: 2,
+    description: 'u128 statement, 4-bit range lookup x3 + add/select/equality',
   },
 ];
 
@@ -262,9 +279,18 @@ function splitReply(reply) {
         Buffer.from(await pic.updateCall({ canisterId: canister, method, arg })),
       );
 
-    // Cold/warm per circuit. The order starts with k=8 so the k=9/13 runtime
-    // params generation is measured separately from the k=8 artifact load.
-    const order = ['chained', 'u128', 'merkle2', 'merkle2_domain'];
+    // Cold/warm per circuit. Existing circuits keep the historical order and
+    // therefore the same cold/warm semantics; the two lookup variants are
+    // appended so their first call starts with the k=8/k=9 params grown by the
+    // earlier circuits but a cold VK/proof path.
+    const order = [
+      'chained',
+      'u128',
+      'merkle2',
+      'merkle2_domain',
+      'range_lookup4',
+      'range_lookup8',
+    ];
     const measured = {};
     for (const name of order) {
       const circuit = CIRCUITS.find((entry) => entry.name === name);
@@ -338,6 +364,30 @@ function splitReply(reply) {
     ).status;
     assert.notEqual(crossCircuitStatus, 0, 'cross-circuit proof must fail');
 
+    // The lookup variants are distinct circuit ids/VKs from the u128
+    // bit-decomposition circuit even though the logical statement is the same.
+    const crossCircuitLookupStatus = (
+      await call('verify_range_lookup8', fixtures.u128.arg)
+    ).status;
+    assert.notEqual(
+      crossCircuitLookupStatus,
+      0,
+      'u128 bit-decomposition proof must fail on the 8-bit lookup VK',
+    );
+    const crossCircuitBitStatus = (
+      await call('verify_u128', fixtures.range_lookup8.arg)
+    ).status;
+    assert.notEqual(
+      crossCircuitBitStatus,
+      0,
+      'lookup proof must fail on the u128 bit-decomposition VK',
+    );
+    // 4-bit and 8-bit variants are separate VKs with different tables.
+    const crossWidthStatus = (
+      await call('verify_range_lookup4', fixtures.range_lookup8.arg)
+    ).status;
+    assert.notEqual(crossWidthStatus, 0, 'cross-width lookup proof must fail');
+
     // Proof framing negatives.
     const badEnvelope = Buffer.alloc(1024 * 1024);
     badEnvelope.write('RCH2IPF1', 0, 'ascii');
@@ -369,6 +419,22 @@ function splitReply(reply) {
     assert.notEqual(oversizedGuard.status, 0, 'oversized argument must fail');
     assert.equal(oversizedGuard.copied, false, 'oversized rejected before copy');
 
+    const oversizedLookupGuard = directGuardCheck(
+      wasmPath,
+      'canister_update verify_range_lookup8',
+      oversized.length,
+    );
+    assert.notEqual(
+      oversizedLookupGuard.status,
+      0,
+      'oversized lookup argument must fail',
+    );
+    assert.equal(
+      oversizedLookupGuard.copied,
+      false,
+      'oversized lookup rejected before copy',
+    );
+
     // Alternating VK/circuit operations in a single canister instance. This
     // exercises the multi-k params cache and the per-type prepared-VK cache.
     const alternating = [];
@@ -381,6 +447,11 @@ function splitReply(reply) {
       'merkle2_domain',
       'chained',
       'merkle2',
+      'range_lookup8',
+      'u128',
+      'range_lookup4',
+      'merkle2_domain',
+      'range_lookup8',
     ];
     for (const name of sequence) {
       const circuit = CIRCUITS.find((entry) => entry.name === name);
@@ -396,16 +467,63 @@ function splitReply(reply) {
       });
     }
 
+    // Fresh-canister comparison for the same logical u128 statement. The
+    // shared canister above keeps the k=13 heap high-water, so its memory
+    // pages do not isolate the lookup circuits. These runs install the same
+    // wasm into a new canister per circuit and measure cold/warm independently.
+    const freshComparison = {};
+    for (const name of ['u128', 'range_lookup8', 'range_lookup4']) {
+      const circuit = CIRCUITS.find((entry) => entry.name === name);
+      const fixture = fixtures[name];
+      const fresh = await pic.createCanister();
+      await pic.addCycles(fresh, 5_000_000_000_000n);
+      await pic.installCode({
+        canisterId: fresh,
+        wasm: fs.readFileSync(wasmPath),
+      });
+      const freshCall = async (method, arg) =>
+        splitReply(
+          Buffer.from(
+            await pic.updateCall({ canisterId: fresh, method, arg }),
+          ),
+        );
+      const cyclesBefore = await pic.getCyclesBalance(fresh);
+      const cold = await freshCall(circuit.method, fixture.arg);
+      const cyclesAfter = await pic.getCyclesBalance(fresh);
+      assert.equal(cold.status, 0, `${name} fresh cold verify`);
+      const warm = await freshCall(circuit.method, fixture.arg);
+      assert.equal(warm.status, 0, `${name} fresh warm verify`);
+      freshComparison[name] = {
+        method: circuit.method,
+        circuitId: circuit.circuitId,
+        k: fixture.k,
+        status: cold.status,
+        coldInstructions: cold.instructions.toString(),
+        warmStatus: warm.status,
+        warmInstructions: warm.instructions.toString(),
+        coldMemoryPages: cold.pages,
+        coldMemoryBytes: cold.pages * 65536,
+        warmMemoryPages: warm.pages,
+        warmMemoryBytes: warm.pages * 65536,
+        updateCyclesDebited: (cyclesBefore - cyclesAfter).toString(),
+      };
+    }
+
     const report = {
       runtime: { pocketIc: picVersion, node: process.version },
       wasm,
       circuits: measured,
+      freshComparison,
       negatives: {
         crossCircuitStatus,
+        crossCircuitLookupStatus,
+        crossCircuitBitStatus,
+        crossWidthStatus,
         badEnvelopeStatus,
         v1MagicStatus,
         vkArtifactStatus,
         oversizedDirectGuard: oversizedGuard,
+        oversizedLookupGuard,
       },
       alternating,
       budgets: {

@@ -7,6 +7,8 @@
 #   - two independent depth-32 binary Merkle paths, H(left, right) (min k=13)
 #   - the same two paths with H(domain, left, right) (min k=13)
 #   - secret-preimage chained Poseidon2 hash (min k=8)
+#   - the u128 composite with 8-bit range lookup checks (min k=9)
+#   - the u128 composite with 4-bit range lookup checks (min k=8)
 #
 # The VK for each circuit is generated natively first and then pinned into the
 # wasm at build time through HALO2_IPA_COMPOSITE_*_VK. The canister never
@@ -50,7 +52,7 @@ else
     --manifest-path "$crate_dir/Cargo.toml" \
     -- --out-dir "$artifacts"
 fi
-for fixture in u128 merkle2 merkle2_domain chained; do
+for fixture in u128 merkle2 merkle2_domain chained range_lookup8 range_lookup4; do
   if [[ ! -f "$artifacts/$fixture.vk" || ! -f "$artifacts/$fixture.proof" || ! -f "$artifacts/$fixture.instances" ]]; then
     echo "missing $fixture fixture in $artifacts" >&2
     exit 1
@@ -63,6 +65,8 @@ HALO2_IPA_COMPOSITE_U128_VK="$artifacts/u128.vk" \
 HALO2_IPA_COMPOSITE_MERKLE2_VK="$artifacts/merkle2.vk" \
 HALO2_IPA_COMPOSITE_MERKLE2_DOMAIN_VK="$artifacts/merkle2_domain.vk" \
 HALO2_IPA_COMPOSITE_CHAINED_VK="$artifacts/chained.vk" \
+HALO2_IPA_COMPOSITE_RANGE_LOOKUP_VK="$artifacts/range_lookup8.vk" \
+HALO2_IPA_COMPOSITE_RANGE_LOOKUP4_VK="$artifacts/range_lookup4.vk" \
   cargo build --locked --release \
     --features canister,halo2-ipa-verify-only,halo2-ipa-params-cache,halo2-ipa-params-artifact-multi-verifier-only \
     --manifest-path "$crate_dir/Cargo.toml" \
@@ -102,7 +106,9 @@ for required in \
   "canister_update verify_u128" \
   "canister_update verify_merkle2" \
   "canister_update verify_merkle2_domain" \
-  "canister_update verify_chained"; do
+  "canister_update verify_chained" \
+  "canister_update verify_range_lookup8" \
+  "canister_update verify_range_lookup4"; do
   if ! grep -Fq " T $required" "$symbols"; then
     echo "missing verifier symbol: $required" >&2
     cat "$symbols" >&2
@@ -116,7 +122,7 @@ if grep -Eq '[[:space:]]T[[:space:]].*(_prepare|_prove|_pk_validate|keygen|creat
   exit 1
 fi
 
-echo "wasm symbols: $(wc -l <"$symbols") exports, four verifier update methods present, prover absent"
+echo "wasm symbols: $(wc -l <"$symbols") exports, six verifier update methods present, prover absent"
 
 echo "[4/4] running PocketIC measurements"
 node "$repo_root/web/ic-branch88-composite/ic-smoke.cjs" "$artifacts" "$wasm"
@@ -126,6 +132,14 @@ const fs = require("node:fs");
 const path = require("node:path");
 const [artifactDir] = process.argv.slice(1);
 const report = JSON.parse(fs.readFileSync(path.join(artifactDir, "ic-measurements.json"), "utf8"));
+for (const required of ["range_lookup8", "range_lookup4"]) {
+  if (!report.circuits[required] || !report.freshComparison[required]) {
+    throw new Error(`missing ${required} in the PocketIC report`);
+  }
+  if (report.circuits[required].status !== 0 || report.circuits[required].warmStatus !== 0) {
+    throw new Error(`${required} did not verify`);
+  }
+}
 const imports = report.wasm.imports.map((entry) => entry.module + "." + entry.name).join(", ");
 console.log("IC branch-88 composite verify measurements");
 console.log(`  wasm: ${report.wasm.bytes} bytes, ${report.wasm.functions.total} functions, imports: ${imports}`);
@@ -135,7 +149,11 @@ for (const [name, result] of Object.entries(report.circuits)) {
   console.log(`    negative statuses: tampered-proof ${result.tamperedProofStatus}, wrong-instance ${result.wrongInstancesStatus}, non-canonical ${result.nonCanonicalStatus}, trailing ${result.trailingStatus}`);
 }
 const negatives = report.negatives;
-console.log(`  framing negatives: cross-circuit ${negatives.crossCircuitStatus}, bad-envelope ${negatives.badEnvelopeStatus}, v1-magic ${negatives.v1MagicStatus}, vk-artifact ${negatives.vkArtifactStatus}, oversized ${negatives.oversizedDirectGuard.status} (copied=${negatives.oversizedDirectGuard.copied})`);
+console.log(`  fresh-canister same-statement comparison (independent memory):`);
+for (const [name, result] of Object.entries(report.freshComparison)) {
+  console.log(`    ${name} (id 0x${result.circuitId.toString(16)}, k=${result.k}): cold ${result.coldInstructions}, warm ${result.warmInstructions}, memory ${result.coldMemoryPages} pages (${result.coldMemoryBytes} B), update cycles ${result.updateCyclesDebited}`);
+}
+console.log(`  framing negatives: cross-circuit ${negatives.crossCircuitStatus}, cross-circuit-lookup ${negatives.crossCircuitLookupStatus}, cross-circuit-bit ${negatives.crossCircuitBitStatus}, cross-width ${negatives.crossWidthStatus}, bad-envelope ${negatives.badEnvelopeStatus}, v1-magic ${negatives.v1MagicStatus}, vk-artifact ${negatives.vkArtifactStatus}, oversized ${negatives.oversizedDirectGuard.status} (copied=${negatives.oversizedDirectGuard.copied}), oversized-lookup ${negatives.oversizedLookupGuard.status} (copied=${negatives.oversizedLookupGuard.copied})`);
 console.log(`  alternating calls: ${report.alternating.map((entry) => entry.circuit + "=" + entry.instructions).join(", ")}`);
 ' "$artifacts"
 

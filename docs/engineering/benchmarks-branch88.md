@@ -379,3 +379,46 @@ native / wasm32-wasip1 で small/full-width/boundary scalar と full verify を�
   HashMap seed 用 `random_get` が 1 回だけ発生（MSM probe は 0 回）。
 
 詳細: [`halo2-ipa-msm-wasm.md`](halo2-ipa-msm-wasm.md)。
+
+## 11. Range Lookup Chip（§9）
+
+`RangeLookupChip<4/8>` を opt-in で追加し、既存 bit decomposition と比較した。
+詳細は [`halo2-range-lookup.md`](halo2-range-lookup.md)、vendored Lookup の
+IPA/wasm probe は [`halo2-lookup-probe.md`](halo2-lookup-probe.md)、ICP 統合は
+[`ic-range-lookup-branch88.md`](ic-range-lookup-branch88.md) を参照。
+
+### 11.1 native / wasm benchmark（最小 k）
+
+| case | bit k / PK / proof | lookup4 k / PK / proof | lookup8 k / PK / proof |
+|---|---|---|---|
+| u64_range | 7 / 226,378 / 5,196 | **5 / 21,922 / 1,804** | 9 / 344,482 / 2,060 |
+| u128_range | 8 / 451,658 / 5,260 | **6 / 43,426 / 1,868** | 9 / 344,482 / 2,060 |
+| u128_add_select | 9 / 869,410 / 5,100 | **7 / 275,770 / 4,300** | 9 / 1,099,066 / 4,428 |
+| secret_preimage_echo | 8 / 780,138 / 7,052 | **7 / 448,642 / 7,180** | 9 / 1,788,034 / 7,308 |
+| two_path_packed_merkle | 12 / 12,191,554 / 7,084 | 12 / 14,026,842 / 7,276 | 12 / 14,026,842 / 7,276 |
+
+- 4-bit は最小 k を 1〜2 下げ、最小 k 比較で PK を約 42〜90% 削減。
+- 8-bit は 256 行 table のため k を下げられず、u64/u128 では bit より k が大きい。
+- hash 支配の 2-path は全 variant k=12。lookup は PK +15% なので既存 bit 維持。
+
+### 11.2 ICP（u128 same statement、fresh canister）
+
+| variant | k | cold instructions | warm instructions | cold cycles | pages |
+|---|---:|---:|---:|---:|---:|
+| u128 bit | 9 | 2,582,492,821 | 1,065,542,461 | 2,599,816,074 | 118 |
+| range_lookup8 | 9 | 2,599,711,547 | 1,059,098,210 | 2,615,707,456 | 120 |
+| range_lookup4 | 8 | **1,515,685,512** | **719,411,260** | **1,531,553,293** | 117 |
+
+- 4-bit: **warm -32.49% / cold -41.31% / proof -14.4% / PK -36.7%**（bit k=9 比）。
+- 8-bit: warm -0.60% / cold +0.67%。ばらつき程度であり改善とは主張しない。
+- 負例: tampered proof / wrong instance 8、非canonical 20、trailing 9、
+  cross-circuit / cross-width 8、bad envelope / V1 magic / VK artifact 22、
+  oversized 9（copy 前拒否）。
+- wasm: 7,101,867 B、`ic0` 5 imports、prover/keygen シンボルなし。
+
+### 11.3 採否
+
+**4-bit Lookup を opt-in 第一候補**。8-bit は「既に k>=9 の大規模回路で行余裕が
+必要な場合」に限定。2-path のような hash 支配回路は既存 bit を維持する。
+Browser Worker、Nim staticlink ICP、同一回路の ICP k scaling、8-bit 大規模
+composite、外部監査は未実施。

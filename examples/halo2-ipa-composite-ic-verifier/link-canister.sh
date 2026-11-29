@@ -9,7 +9,7 @@
 # every one of them, which keeps unrelated crypto (and, without the verify-only
 # feature, prover) objects alive. The canister therefore builds as a
 # `staticlib` and this script links the archive with `wasm-ld`, exporting only
-# the four circuit update methods. `--gc-sections` drops everything else, and
+# the six circuit update methods. `--gc-sections` drops everything else, and
 # the final module imports only `ic0`.
 #
 # Usage:
@@ -63,6 +63,8 @@ trap 'rm -f "$tmp"' EXIT
   --export="canister_update verify_merkle2" \
   --export="canister_update verify_merkle2_domain" \
   --export="canister_update verify_chained" \
+  --export="canister_update verify_range_lookup8" \
+  --export="canister_update verify_range_lookup4" \
   --export-memory \
   --no-demangle \
   -O3 \

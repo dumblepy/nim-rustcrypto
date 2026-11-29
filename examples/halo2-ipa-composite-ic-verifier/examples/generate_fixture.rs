@@ -6,11 +6,12 @@
 //! cargo run --release --example generate_fixture --manifest-path \
 //!   examples/halo2-ipa-composite-ic-verifier/Cargo.toml -- \
 //!   --out-dir /tmp/opencode/ic-branch88-composite \
-//!   [--u128-k 9] [--merkle2-k 13] [--merkle2-domain-k 13] [--chained-k 8]
+//!   [--u128-k 9] [--merkle2-k 13] [--merkle2-domain-k 13] [--chained-k 8] \
+//!   [--range-lookup-k 9] [--range-lookup4-k 8]
 //! ```
 //!
 //! For each circuit it writes `<name>.vk`, `.pk`, `.proof`, `.instances`, and
-//! `.witness`. The canister build consumes the four `.vk` files through the
+//! `.witness`. The canister build consumes the `.vk` files through the
 //! `HALO2_IPA_COMPOSITE_*_VK` environment variables.
 //!
 //! The RNG seed is fixed for fixtures only (never use a fixed seed in a
@@ -25,6 +26,7 @@
 use halo2_axiom::halo2curves::bn256::Fr;
 use halo2_ipa_composite_ic_verifier::{
     CHAINED_WITNESS_VALUES, MERKLE_DEPTH, MERKLE_DOMAIN_TAG, MERKLE2_WITNESS_VALUES,
+    RANGE_LOOKUP_WITNESS_VALUES, RANGE_LOOKUP4_ROWS, RANGE_LOOKUP8_ROWS, RangeU128LookupCircuit,
     SecretChainedHashCircuit, TWO_PATH_MERKLE_ROWS, TwoPathMerkleCircuit, U128_WITNESS_VALUES,
     U128Circuit, chained_instance, two_path_merkle_roots, two_path_merkle_rows, u128_instance,
 };
@@ -43,6 +45,8 @@ struct Plan {
     merkle2_k: u32,
     merkle2_domain_k: u32,
     chained_k: u32,
+    range_lookup_k: u32,
+    range_lookup4_k: u32,
 }
 
 impl Default for Plan {
@@ -52,6 +56,8 @@ impl Default for Plan {
             merkle2_k: 13,
             merkle2_domain_k: 13,
             chained_k: 8,
+            range_lookup_k: 9,
+            range_lookup4_k: 8,
         }
     }
 }
@@ -93,6 +99,8 @@ fn parse_args() -> Result<(std::path::PathBuf, Plan), String> {
             "--merkle2-k" => plan.merkle2_k = parse_k(args.next())?,
             "--merkle2-domain-k" => plan.merkle2_domain_k = parse_k(args.next())?,
             "--chained-k" => plan.chained_k = parse_k(args.next())?,
+            "--range-lookup-k" => plan.range_lookup_k = parse_k(args.next())?,
+            "--range-lookup4-k" => plan.range_lookup4_k = parse_k(args.next())?,
             other => return Err(format!("unknown argument: {other}")),
         }
     }
@@ -171,6 +179,24 @@ fn build_u128(k: u32) -> Fixture {
         k,
         halo2_ipa_composite_ic_verifier::U128_ROWS,
         U128_WITNESS_VALUES,
+        instance,
+        witness,
+    )
+}
+
+fn build_range_lookup<C: ApprovedCircuit>(name: &'static str, k: u32, rows: usize) -> Fixture {
+    // Same logical statement and witness as `build_u128`; only the range
+    // primitive changes (lookup table instead of bit decomposition).
+    let a = Fr::from(1u64 << 50) * Fr::from(1u64 << 50) + Fr::from(12_345u64);
+    let b = Fr::from(987_654_321u64);
+    let cond = Fr::from(1u64);
+    let instance = u128_instance(a, b, cond).expect("boolean cond").to_vec();
+    let witness = encode_values(&[a, b, cond]);
+    make_fixture::<C>(
+        name,
+        k,
+        rows,
+        RANGE_LOOKUP_WITNESS_VALUES,
         instance,
         witness,
     )
@@ -310,6 +336,16 @@ fn main() {
         build_merkle(plan.merkle2_k, false),
         build_merkle(plan.merkle2_domain_k, true),
         build_chained(plan.chained_k),
+        build_range_lookup::<RangeU128LookupCircuit<8>>(
+            "range_lookup8",
+            plan.range_lookup_k,
+            RANGE_LOOKUP8_ROWS,
+        ),
+        build_range_lookup::<RangeU128LookupCircuit<4>>(
+            "range_lookup4",
+            plan.range_lookup4_k,
+            RANGE_LOOKUP4_ROWS,
+        ),
     ];
     for fixture in &fixtures {
         write_fixture(&out_dir, fixture);

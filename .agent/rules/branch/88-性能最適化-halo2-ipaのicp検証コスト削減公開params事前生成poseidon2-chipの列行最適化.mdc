@@ -20,6 +20,8 @@ alwaysApply: false
 - [x] k=8〜15 の scaling、u128 / depth-32 Merkle / two-path Merkle / 秘密 preimage 連鎖 hash の native ベンチマークと CI スクリプトを追加（`docs/engineering/benchmarks-branch88.md` §6–9）。
 - [x] WASM の IPA 最終 MSM / field / point / scalar / clone を native と wasm32-wasip1 でプロファイルし、安全に採用できる追加最適化がないことを確認（`docs/engineering/halo2-ipa-msm-wasm.md`）。
 - [x] Groth16 / KZG / Poseidon1 / verify-only シンボル / wasm import / Nim の非回帰監査（`docs/engineering/regression-branch88.md`）。
+- [x] §9 Range Lookup Chip: vendored Lookup の IPA/wasm probe、opt-in `RangeLookupChip<4/8>`、u64/u128、固定 table、MockProver/IPA 負例を実装（`docs/engineering/halo2-lookup-probe.md`、`docs/engineering/halo2-range-lookup.md`）。
+- [x] Range Lookup の native/wasm benchmark と複合 ICP 統合。4-bit は u128 複合で k=9→8、warm -32.5%、cold -41.3%、proof -14.4%、PK -36.7%。8-bit は k=9 のままで warm 差 -0.6%（改善扱いしない）（`docs/engineering/ic-range-lookup-branch88.md`）。
 - [x] 複合回路（u128 / depth-32 Merkle / two-path / chained hash）の PocketIC instructions/cycles を実測（`docs/engineering/ic-composite-branch88.md`）。
 - [x] Poseidon2 packed variant（partial 2 round/row）で hash3 min k 7→6、2-path Merkle k=13→12 を確認（opt-in、`docs/engineering/poseidon2-round-packing.md`）。
 - [x] full-width / boundary / real-proof MSM と k=8..15 の multi-k Params artifact を実測。
@@ -237,3 +239,189 @@ alwaysApply: false
   - 残: 外部監査、#91実回路、Nim staticlink ICP、PK圧縮、4分木。#91固有の変更は別Issue/ADR。
 
 結果は既存 `docs/engineering/benchmarks-branch88.md`、`docs/engineering/halo2-ipa-msm-wasm.md`、`docs/engineering/regression-branch88.md` とbranch ruleに追記し、必要な例・fixture・CIを更新する。実測していない数値を成果として記載しない。#91の実回路・台帳・プロトコル変更は別Issue/ADRに委ねる。
+---
+
+## 9. 追加実装: Halo2 IPA Range Lookup Chip（2026-11-29 追記）
+
+### 9.1 目的・対象範囲
+
+§6.6 の Range Check 最適化を独立した実装タスクとして具体化する。既存 §1〜8 の設計・計測・進捗は履歴として維持する。本節の新規項目は未着手とする。基準は [branch 88 commit 666dc100](https://github.com/dumblepy/nim-rustcrypto/commit/666dc100c00a83eb37dd2b4d07d1fb51fded6ccf) とし、実装着手時に HEAD と #87/#88 の差分を確認する。
+
+- **8-bit Lookup を第一候補、4-bit Lookup を比較候補**として、秘密 Fr の u64/u128 range check を構成可能な汎用 Halo2 Chip を追加する。両候補は同一実装を安全に共有できるなら const generic 等で共通化する。
+- 既存 `GadgetConfig::range_check_u64` / `range_check_u128`（bit decomposition）および `Poseidon2Chip` / `Poseidon2PackedChip` を維持。既存回路・API・VK/PK・fixture を暗黙に変更しない。Lookup は opt-in とする。
+- 目的は論理 statement を変えず、実用的な回路で最小 k、prover 時間、ICP warm verify instructions/cycles、PK サイズを改善すること。単独 Gadget の行数削減のみを採用根拠にしない。
+- `Poseidon2PackedChip` の追加 round packing、MSM/BN254 算術の変更、Merkle arity/depth の変更、1-input 専用資産回路は本節の対象外。Synoria の Note/Nullifier、金額保存則、台帳・UI は [#91](https://github.com/dumblepy/synoria-wallet/issues/91) の責務。Range Lookup の有無は hash profile やプロトコルの値を変更しない。
+- Trusted Setup 不要の BN254 Fr / IPA(BGH19) / Blake2b、full-ZK、公開入力 binding、既存の安全性水準を維持する。Lookup のために KZG へ切り替えたり、独自の未検証 Lookup Argument を追加したりしない。
+
+### 9.2 現行実装と比較基準
+
+参照コード（基準 commit 固定）:
+
+- [`poseidon2_chip.rs` L478–544](https://github.com/dumblepy/nim-rustcrypto/blob/666dc100c00a83eb37dd2b4d07d1fb51fded6ccf/rustcrypto-ffi/src/poseidon2_chip.rs#L478-L544): `range_check` は bit を Boolean 拘束し、固定係数 `2^i` の running accumulator を使用。初期 accumulator を 0、最終 accumulator を入力 Cell に equality constraint で結ぶ。
+- [`poseidon2_halo2.rs` L1914–2090](https://github.com/dumblepy/nim-rustcrypto/blob/666dc100c00a83eb37dd2b4d07d1fb51fded6ccf/rustcrypto-ffi/src/poseidon2_halo2.rs#L1914-L2090): Packed Chip は `Region` と絶対 `base` を受け取り、秘密入力 Cell を拘束する。
+- [`halo2-ipa-params.md`](https://github.com/dumblepy/nim-rustcrypto/blob/666dc100c00a83eb37dd2b4d07d1fb51fded6ccf/docs/engineering/halo2-ipa-params.md): multi-k artifact / strict mode は k=8..15。
+- [`poseidon2-round-packing.md`](https://github.com/dumblepy/nim-rustcrypto/blob/666dc100c00a83eb37dd2b4d07d1fb51fded6ccf/docs/engineering/poseidon2-round-packing.md)、[`ic-composite-branch88.md`](https://github.com/dumblepy/nim-rustcrypto/blob/666dc100c00a83eb37dd2b4d07d1fb51fded6ccf/docs/engineering/ic-composite-branch88.md)。
+
+| 既存計測 | k | rows | raw proof | PK（payload） | 備考 |
+|---|---:|---:|---:|---:|---|
+| u128 複合回路（range×3、select 等） | 9 | 418 | 5,088 B | 869,390 B | ICP warm 1,065,051,303 instructions（envelope proof 5,100 B） |
+| 通常版 2-path Merkle | 13 | 4,224 | 6,880 B | 24,381,230 B | ICP warm 7,302,940,852 instructions（別の同等形状 fixture、envelope 6,892 B） |
+| Packed 版 2-path Merkle | 12 | 2,432 | 7,072 B | 12,191,534 B | native prove 3,423.7 ms。ICP/Browser 未計測 |
+
+これらは合成回路であり s4-token 実回路の測定ではない。Lookup の追加後に同じ commit・同じ statement・同じ security・同じ計測条件で baseline を再生成する。旧計測との差だけで改善を主張しない。
+
+| 方式 | 固定テーブル要素数 | u64 digit 数 | u128 digit 数 | 理論上の range 専用行数（u64 / u128） |
+|---|---:|---:|---:|---|
+| 既存 1-bit | 不要 | 64 | 128 | 65 / 129（accumulator 最終行込み） |
+| 4-bit Lookup | 16 | 16 | 32 | 17 / 33 |
+| 8-bit Lookup | 256 | 8 | 16 | 9 / 17 |
+
+表の Lookup 行数は以下の直列 recurrence を採用したときの設計値。外部 Cell、共有定数、テーブル、selector、blinding、その他 Gadget の配置を含めた回路全体の行数ではない。8-bit table は 256 個の値を持つため、k=8 の 256 行には予約行込みで通常収まらない。最小 k は実際の usable rows と keygen/MockProver で確定する（8-bit は原則 k>=9 を想定）。4-bit は小規模 Deposit 等で k=8 を維持できる可能性がある。12/16-bit Lookup は今回必須としない（特に 16-bit table の 65,536 要素は目的に反する）。
+
+### 9.3 回路設計・拘束式
+
+#### A. 固定テーブルと selector
+
+- vendored `halo2-axiom 0.5.3` の既存 `ConstraintSystem::lookup`、`lookup_table_column`、`complex_selector`、`Layouter::assign_table` を第一候補とする。まず native/IPA の最小 roundtrip で既存 Lookup Argument が正負 fixture とともに機能することを確認し、WASM/ICP 対応を検証する。KZG のサンプルが通るだけでは十分でない。
+- digit 幅 `w` は 4 または 8 のみを承認（型または明示的な構築時検査）。固定テーブル `T_w = {0, 1, ..., 2^w - 1}` を回路設定時に確定し、synthesize 時に同一 TableColumn を一度だけロードする。テーブルの内容を witness や caller から受け取らない。
+- 固定 selector `q_range` は必要な digit 行だけを有効化する。Lookup 式は `q_range * digit ∈ T_w`（無効行は 0 に写像）とし、0 がテーブルに存在することを必須にする。実際の fork で simple selector の Lookup 利用制限を確認し、必要な complex selector を使用する。
+- table の先頭値は 0、残りの使用可能行の埋め値も 0 または承認済み範囲内の値に限定する。予約行・blinding 行は upstream の Lookup Argument の規則に従う。table を任意の Fr で拡張する API、advice table、witness による selector の有効/無効化は禁止。
+- 4-bit/8-bit は別の回路構成として比較する。同一の無タグ table を共有して 4-bit digit が 8-bit 値を受理しないようにする。同じ幅の全 range 呼出しで table/列を共有し、値ごとに table や lookup argument を増やさない。
+
+#### B. digit 分解と入力への binding
+
+`b ∈ {64, 128}`、`m=b/w`、基数 `B=2^w` とする。秘密 Fr 入力 `x` に対し、LE digit `d_i` と running accumulator `a_i` を用いて次を拘束する。
+
+```text
+for i = 0 .. m-1:
+    d_i ∈ {0, ..., B-1}
+    a_(i+1) = a_i + d_i * B^i
+
+a_0 = 0
+a_m = x
+```
+
+- `B^i` は固定列の係数または同等の固定 recurrence（Horner 方式等）で拘束し、自由な witness 係数にしない。LE/BE の取り扱いを仕様に固定し、Fr の byte encoding は既存 canonical BE を維持する。`Fr::to_repr` の実際の endian を確認して digit witness を作成する。
+- `a_0` は定数、`a_m` と入力 Cell は copy/equality constraint で接続する。Range Lookup 単体で Fr 値を整数範囲に拘束する。`2^128 < p`（BN254 scalar field modulus）なので、全 digit の range と再構成が成立すれば field 上の等式が整数範囲の証明となる。
+- 上位 digit の余りが生じる任意 bit 幅は初期公開 API ではサポートしない。必要なら u80（アドレス limb 等、両幅で割り切れる）を追加候補とする。任意幅を追加する場合は最上位 digit の余分な bit を明示的に拘束し、単純な切り上げで許容範囲を広げない。
+- witness generator が範囲を確認して error を返すことは防御的補助にすぎない。不正 digit からの再構成、初期/最終 accumulator の改変、copy の切断を circuit が拒否することが必要。秘密入力や digit を instance に自動公開しない。
+
+#### C. u128 limb と整数演算との接続
+
+- 汎用 `range_check_u128(x)` と、u64 の hi/lo をそれぞれ拘束する操作を区別する。2 limb を利用する呼出側では `x = hi * 2^64 + lo` の結合を拘束し、既存 Cell と equality で接続する。Fr の範囲だけを検査して hi/lo が正規 limb であると仮定しない。
+- 必要なら `range_check_u128_limbs` を追加し、2つの range 済み limb と制約済み合成値を返す。carry を使用する checked addition は `carry ∈ {0,1}`、limb 再構成式・入出力 range・最終 overflow 方針を明示する。checked sum の範囲を既存 `GadgetConfig::add`（field addition）だけに委ねない。
+- 資産保存則、手数料、dummy、refund はアプリ側。今回の必須機能は汎用 range primitive と limb binding であり、資産固有 Gadget をライブラリへ追加しない。
+
+### 9.4 API・配置・ソース構成案
+
+新モジュール案: `rustcrypto-ffi/src/halo2_range_lookup.rs`（`lib.rs` から公開）。実際の命名は既存構成に合わせてよい。以下は設計用擬似シグネチャであり、既存 API として存在するわけではない。
+
+```rust
+// w=4 または w=8 の承認済み構成だけを生成できるようにする。
+pub struct RangeLookupConfig<const W: usize> { /* private columns/table/selectors */ }
+pub struct RangeLookupChip<const W: usize> { /* config */ }
+
+// configure(meta) -> Result<RangeLookupConfig<W>, ...> または型で幅を限定
+// new(config) -> Self
+// load_table(&self, layouter: &mut impl Layouter<Fr>) -> Result<(), Error>
+// rows_u64() -> usize; rows_u128() -> usize
+// range_check_u64(&self, region: &mut Region<'_, Fr>, base: usize,
+//                 input: GadgetValue) -> Result<GadgetValue, Error>
+// range_check_u128(...same...) -> Result<GadgetValue, Error>
+// range_check_u128_limbs(... hi, lo ...) -> Result<..., Error>  // 必要に応じ追加
+```
+
+- `GadgetValue { cell, value }` または既存の同等型を入出力に使い、copy 元の列は equality-enabled を必須とする。外部 `Value<Fr>` を代入し直すだけでなく元 Cell を拘束する。`Value::unknown()` と `without_witnesses()` に対応し、keygen と prove の shape を一致させる。
+- 初期版は `digit`、`acc`、必要なら `input` の advice 列、固定係数列、TableColumn、selector の最小構成を目指す。equality は外部接続・定数拘束に必要な列だけ有効化する。`digit` の copy が不要な設計では equality を増やさない。固定係数や列削減案は採用前に constraint/degree を測定する。
+- 同一 Chip を複数回使う場合、`base..base+rows` の終端 accumulator 行も占有範囲に含める。checked arithmetic で row overflow を拒否する。vendored `SimpleFloorPlanner` が region 開始 row を自動でずらさない点に注意し、単一 advice region の固定 offset と非重複な列/行を使用する。`assign_table` は専用 fixed table column へ一度だけロードし、共有定数列・他 Gadget の fixed/selector 列を上書きしない。
+- 既存汎用 Row Allocator があれば利用する。なければサンプル回路に witness-independent な予約範囲管理（同じ列群の interval 重複検出、最終行含む）を用意し、Range Chip と Packed Chip の組み合わせで検証する。別の列群同士は安全に同一行を利用可能。任意 `assign_region` の安全性を保証したと主張しない。
+- 既存 `GadgetConfig` の設定へ Lookup 列を無条件に追加しない。既存回路の advice/fixed/lookup shape、旧 artifact の互換性を変えない。外部 circuit が `RangeLookupChip` を opt-in で configure し、`ApprovedCircuit` と C ABI macro を使って登録する。
+- 新たな FFI wire format は不要。外部 circuit の revision、ID、承認済み VK digest、PK/VK/Params の manifest を回路形状ごとに固定する。Lookup variant に旧 bit-decomposition VK/PK を流用しない。同じ hash/statement でも回路形状変更時は keygen し直す。C ABI/Nim へ生の秘密 digit を新規公開する必要はない。
+
+### 9.5 安全性テスト・制約レビュー
+
+以下は必須。ホストの事前検査だけで拒否されたテストと、MockProver または実 proof 検証で拘束違反を拒否したテストを区別する。
+
+| テスト | 正例・負例の内容 |
+|---|---|
+| 基本境界 | 0、1、2^w−1、2^w、2^63、2^64−1、2^127、2^128−1（対応する範囲内のみ受理） |
+| 範囲超過 | u64 に 2^64/2^64+1、u128 に 2^128/2^128+1、Fr p−1（−1）、高位 bit、非canonical encoding（codec層）を拒否 |
+| digit Lookup | digit=2^w、p−1、その他の不正値を入れ、後続 accumulator と public claim を整合させても拒否 |
+| 再構成 | 初期 accumulator 非ゼロ、途中/終端改変、係数置換、digit 順序交換、入力 Cell の置換を拒否 |
+| selector/table | active 行の Lookup を省略したテスト専用変種では不正 witness が成立し得ることを示し、production gate で拒否。固定 table 値・shape の違う VK は認可境界で拒否 |
+| limb/carry | hi/lo swap、u64 limb overflow、合成値差替え、checked addition を実装した場合は非boolean carry、carry 不一致、u128 overflow を拒否 |
+| private input | range 済み秘密値を Packed Hash/Select/Addition へ渡す。異なる値を次の Gadget に接続した証明を拒否。公開 instance は呼出側が指定したものだけ |
+| layout | 複数 range 呼出し、隣接 offset、終端行重複、異なる列群との並列配置、table の一度だけのロード、keygen/prove の同一 layout |
+| 実 proof | 4-bit/8-bit 各 variant で IPA prove/verify、誤 instance、改変 proof、別 circuit/VK/revision、trailing、oversized、非canonical の拒否 |
+
+- malicious witness 用の override/skip はテスト専用かつ private に限定し、production API からは選択できないようにする。単なる digest 変更ではなく、他の制約を満たすよう再計算した不正 trace を用いて欠落制約を検出する。
+- 小規模では全 digit を網羅し、u64/u128 は deterministic randomized test で既存 bit-decomposition と受理集合を比較する。テスト用 seed は本番 CSPRNG に使わない。
+- Lookup selector の有効行、table default、argument の transcript、blind rows、degree/quotient、copy をレビューする。upstream Lookup Argument の安全性を弱めず、最終 MSM を実行する。独立監査が未実施なら明記する。
+
+### 9.6 ベンチマーク設計（同一 statement 比較）
+
+`rustcrypto-ffi/examples/halo2_range_lookup_bench.rs`（仮）および `ci/test_halo2_range_lookup*.sh`（仮）を追加。既存 `examples/halo2-ipa-composite-ic-verifier` を拡張するか、新しい汎用 fixture adapter を用意する。
+
+| 比較回路 | variants | 目的 |
+|---|---|---|
+| u64 / u128 単独 | bit / lookup4 / lookup8 | 最小行数・table overhead・最小k |
+| u128 range×3 + add + select | 同上 | 既存 418-row fixture と等価比較 |
+| 複数 u64 limbs、u128 合成・sum | 同上 | range の繰返しと table 共有、integer overflow 拘束 |
+| 秘密 preimage + Packed Hash + range/select | 同上 | Deposit 相当の汎用 shape |
+| domain 付き depth-32 path×2 + Packed Hash + 複数 range/limb + add/select | 同上 | Transfer/Withdraw に近い汎用 shape（Note/台帳なし） |
+
+- 単独 range だけでなく、range が実際に使われ、公開出力への binding に関与する複合回路を測る。range 個数を 1/3/8/16 等で sweep し、同じ秘密性・同じ公開値・同じ overflow 条件を維持する。
+- 比較A: **同一 k** で、Lookup Argument 追加による純粋な proof/PK/verify/prove の増減を測定。比較B: 各 variant の**実際の最小 k** で、table と回路行数の trade-off を測定。k=8/9/10/11/12/13 を中心に必要な形状を選び、上限超過・timeout・OOM を結果として記録する。
+- 2-path Packed Merkle 部分は 2,432 行なので、直列配置のまま Range Check だけを減らしても k=11（2,048 domain）には収まらない。k=12 維持の余裕、Gadget 行数・PK・prover の削減を評価する。Lookup の導入が k を増やす、または同じ k で verifier を重くする場合も採否判断に含める。
+- 指標: digit/accumulator 行数、table 行数、使用可能行数、最小 k、advice/fixed/equality/instance 列、selectors、lookup argument 数、gate degree、quotient/開点、raw/envelope proof、PK/VK/Params、WASM size、keygen/witness/prove/verify 時間、peak memory。
+- native release、Browser Worker（wasm32-unknown-unknown）、wasm32-wasip1、verify-only Rust ICP および Nim staticlink ICP で同じ fixture を検証。ICP は `performance_counter` で verify 区間と全 update の instructions、実際の cycles balance 差、cold/warm/upgrade後/異なる k・VK 交互操作/失敗 proof を測る。Nim native 成功だけで Nim ICP 成功としない。
+- ICP は `halo2-ipa-verify-only` + 承認済み Params の strict mode を用いる。必要な k=8..15 artifact を固定し、runtime 生成 fallback を禁止する。小規模 native 試験の k<8 は strict 配布対象外であることを明記し、ICP 評価では対応 k を選ぶか別途認証済み artifact を追加する。事前ロードと検証費用を分離し、合計費用も記録する。
+- Browser は PK/Params 取得・decode/cache、witness 生成、prove、peak memory を分離。native や WASI の ms を Browser/ICP の数値へ換算しない。warmup 2回以上、原則10回以上、median/p95・サンプル数・測定条件を報告する。高負荷試験の回数削減理由は明記する。
+
+### 9.7 採用基準・非回帰
+
+**機能の追加と、Synoria での採用を分ける。** 安全な汎用 Chip として利用可能でも、特定回路における性能改善は保証しない。
+
+- hard gate: 上記正負テスト、full-ZK、canonical codec、入力 Cell binding、VK/Params pin、fixed table、制約・transcript の健全性を満たす。Lookup のための security 低下、trusted setup、未検証 proof wrapper、独自暗号算術変更は禁止。
+- hard gate: ICP/WASM の import/メモリ/命令数/function complexity 制限を満たし、verify-only で prover/keygen/entropy を要求しない。受理・拒否が runtime trap や未承認 cache 挿入にならない。基準 §7 の制限を維持する。
+- performance gate: (1) 最小 k が下がる、または (2) 同一 k で実用規模の Browser prove/PK/回路配置余裕が改善し、ICP warm verify・proof・メモリの増加が利用側の予算で許容可能であること。改善率とばらつきを報告する。Lookup の計算費用が増える場合には理由を明記して用途別に opt-in する。
+- 8-bit を第一候補とするが、k=8 を維持する小規模回路では 4-bit または既存 bit 方式を選択してよい。複合回路で k が同じなら、ICP warm verify の悪化を重視する。両 Lookup が有利でない場合は既存 bit 方式を推奨し、測定結果を残す。固定の改善率を合格条件として仮定しない。
+- #91 の既存性能目標は本タスクで変更しない。実回路の採用・予算見直しは Synoria 側の別判断。既存 s-token Groth16、KZG、Poseidon1、17列版/Packed版、旧 Range API の非回帰を要求する。
+
+### 9.8 実装順・成果物・完了条件（新規チェックリスト）
+
+- [x] R0: 固定commitで baseline を再現。vendored Lookup API と IPA 最小回路を検証し、table/selector/usable rows の契約を確認（`docs/engineering/halo2-lookup-probe.md`）。IPA/wasm とも動作。`complex_selector` 必須、table 先頭0必須、`Selector::enable` 使用。
+- [x] R1: opt-in の8-bit / 4-bit Range Lookup Chip、u64/u128・Cell binding・table 共有を実装。既存 API 不変（`src/halo2_range_lookup.rs`、22 tests）。
+- [x] R2: 境界/悪意 digit/selector/table/再構成/layout/実 proof の正負テストを追加（22 tests、IPA W=4/W=8）。production は LookupFailure、selector無効のテスト専用変種のみ受理。
+- [x] R3: 同一 statement の bit/4-bit/8-bit benchmark と Packed 複合回路を実装（`examples/halo2_range_lookup_bench.rs`、`ci/benchmarks_halo2_range_lookup.sh`、`docs/engineering/halo2-range-lookup.md`）。native/wasm32-wasip1 は計測、Browser/Nim は未計測。
+- [x] R4: 承認済み外部 circuit、VK pin、strict Params artifact、verify-only canister に RangeU128Lookup<8>/<4> を統合し PocketIC 計測（`docs/engineering/ic-range-lookup-branch88.md`）。Nim staticlink は未計測。
+- [x] R5: 計測・採否・安全性契約・再現手順を docs/CI に追記。4-bit を opt-in 第一候補、8-bit は k>=9 の大規模回路で行余裕が必要な場合に限定、hash 支配の 2-path は既存 bit 維持。
+
+### 9.9 実測結果と採否（R5、2026-11-29）
+
+- native/wasm benchmark: 4-bit は u64/u128/複合で最小 k を bit より 1〜2 下げ、
+  PK を最小 k 比較で約 42〜90% 削減。8-bit は 256 行 table のため k を下げられず、
+  u64/u128 では bit より k が大きい。2-path packed Merkle は hash 行が支配し
+  全 variant k=12、lookup は PK +15%。
+- ICP（同一 statement、fresh canister）:
+  - u128 bit k=9: cold 2,582,492,821 / warm 1,065,542,461
+  - range_lookup8 k=9: cold 2,599,711,547 / warm 1,059,098,210（warm -0.60%、
+    cold +0.67%。改善扱いしない）
+  - range_lookup4 k=8: cold 1,515,685,512 / warm 719,411,260（warm -32.49%、
+    cold -41.31%、proof -14.4%、PK -36.7%）
+- 負例: 範囲外/悪意 digit/再構成/selector/table/limb/layout を MockProver と
+  実 IPA で拒否。cross-circuit / cross-width / bad envelope / oversized も拒否。
+- 採否: **4-bit Lookup を opt-in 第一候補**。8-bit は k>=9 の大規模回路で
+  行余裕が必要な場合に限定。hash 支配の 2-path は既存 bit を維持。
+- 未達/未計測: Browser Worker、Nim staticlink ICP、同一回路の ICP k scaling、
+  8-bit の大規模 composite、cold 内訳、外部監査。strict artifact は k=8..15
+  のため、benchmark の k=5/6/7 は配布用 strict 構成へそのまま使わない。
+
+成果物の候補:
+
+- `rustcrypto-ffi/src/halo2_range_lookup.rs` と unit/integration test（既存の `poseidon2_chip.rs` の range API を置換しない）
+- `rustcrypto-ffi/examples/halo2_range_lookup_bench.rs`、外部 circuit fixture、Browser/ICP/Nim の smoke/benchmark、CI script
+- `docs/engineering/halo2-range-lookup.md`（API、回路式、正負例、計測、制約レビュー）、既存 `benchmarks-branch88.md` / `regression-branch88.md` / `poseidon2-round-packing.md` の関連箇所への追記
+- この branch rule の R0〜R5 進捗と §6.6/§8 A3 の参照更新。固定commit・artifact digest・CI 状態を記録する。
+
+本節は実装指示・設計案であり、Lookup の性能改善や安全性を実測・実証済みとするものではない。既存 §8 の残項目（Nim staticlink ICP、Browser 複合回路、PK 圧縮、外部監査等）を完了扱いに変更しない。追加の Packed Round Packing は #91 実回路の k と性能計測後に再判断する。

@@ -6,7 +6,7 @@
 //! verify-only canister that pins one V2 verifying key per circuit at compile
 //! time.
 //!
-//! Four synthetic, application-independent circuits are provided:
+//! Six synthetic, application-independent circuits are provided:
 //!
 //! | type | circuit id | min `k` | rows | public instance |
 //! |---|---:|---:|---:|---|
@@ -14,6 +14,8 @@
 //! | [`TwoPathMerkleCircuit<32, false>`] | `0x10011` | 13 | 4,224 | `[root_a, root_b]` |
 //! | [`TwoPathMerkleCircuit<32, true>`] | `0x10013` | 13 | 4,224 | `[root_a, root_b]` |
 //! | [`SecretChainedHashCircuit`] | `0x10012` | 8 | 132 | `[h2, h1]` |
+//! | [`RangeU128LookupCircuit<8>`] | `0x10014` | 9 | 55 | `[a + b, cond ? a : b]` |
+//! | [`RangeU128LookupCircuit<4>`] | `0x10015` | 8 | 103 | `[a + b, cond ? a : b]` |
 //!
 //! None of them is an asset, note, nullifier or ledger statement. They only
 //! exercise reusable gadgets (u128 range checks, boolean/conditional select,
@@ -21,15 +23,26 @@
 //! circuits use `H(left, right)` and the domain-separated `H(domain, left,
 //! right)` respectively so the two shapes can be compared on ICP.
 //!
+//! The two `RangeU128LookupCircuit` variants are the same logical statement as
+//! [`U128Circuit`] (`[a + b, cond ? a : b]`) but replace the 128-bit
+//! bit-decomposition range checks with the opt-in
+//! [`RangeLookupChip`](rust_crypto_ffi::halo2_range_lookup::RangeLookupChip).
+//! `W = 8` uses a 256-entry fixed table (min `k = 9`) and `W = 4` a 16-entry
+//! table (min `k = 8`, the lower bound of the approved Params artifact set;
+//! the rows/table alone would also fit `k = 7`). Their VKs/PKs are distinct
+//! from the bit-decomposition circuit; no old key material is reused.
+//!
 //! # Canister request format
 //!
-//! The `canister` feature compiles four update methods, one per circuit:
+//! The `canister` feature compiles six update methods, one per circuit:
 //!
 //! ```text
 //! verify_u128
 //! verify_merkle2
 //! verify_merkle2_domain
 //! verify_chained
+//! verify_range_lookup8
+//! verify_range_lookup4
 //! ```
 //!
 //! Every method accepts `v1 proof bytes || v1 instances bytes` and replies:
@@ -53,14 +66,17 @@
 //! HALO2_IPA_COMPOSITE_MERKLE2_VK
 //! HALO2_IPA_COMPOSITE_MERKLE2_DOMAIN_VK
 //! HALO2_IPA_COMPOSITE_CHAINED_VK
+//! HALO2_IPA_COMPOSITE_RANGE_LOOKUP_VK
+//! HALO2_IPA_COMPOSITE_RANGE_LOOKUP4_VK
 //! ```
 
 use core::ffi::c_int;
 
 use halo2_axiom::circuit::{Cell, Layouter, Region, SimpleFloorPlanner, Value};
 use halo2_axiom::halo2curves::bn256::Fr;
-use halo2_axiom::plonk::{Circuit, ConstraintSystem, Error};
+use halo2_axiom::plonk::{Circuit, Column, ConstraintSystem, Error, Instance};
 use rust_crypto_ffi::halo2_ipa_registry::{ApprovedCircuit, CircuitProfile, decode_fr_be};
+use rust_crypto_ffi::halo2_range_lookup::RangeLookupChip;
 use rust_crypto_ffi::poseidon2_chip::{
     GadgetConfig, GadgetValue, Poseidon2U128ExampleCircuit, Poseidon2U128ExampleConfig,
 };
@@ -81,6 +97,10 @@ pub const MERKLE2_CIRCUIT_ID: u32 = 0x1_0011;
 pub const CHAINED_CIRCUIT_ID: u32 = 0x1_0012;
 /// Two independent domain-separated `H(domain, left, right)` depth-32 paths.
 pub const MERKLE2_DOMAIN_CIRCUIT_ID: u32 = 0x1_0013;
+/// `u128` range/select/equality composite using an 8-bit range lookup table.
+pub const RANGE_LOOKUP8_CIRCUIT_ID: u32 = 0x1_0014;
+/// The same composite using a 4-bit range lookup table (comparison variant).
+pub const RANGE_LOOKUP4_CIRCUIT_ID: u32 = 0x1_0015;
 
 /// Circuit version shared by the synthetic measurement circuits.
 pub const CIRCUIT_VERSION: u32 = 1;
@@ -107,6 +127,8 @@ pub const U128_WITNESS_VALUES: usize = 3;
 pub const MERKLE2_WITNESS_VALUES: usize = 2 + 2 * MERKLE_DEPTH + 2 * MERKLE_DEPTH;
 /// Witness values for [`SecretChainedHashCircuit`] (preimage 3 + tail 2).
 pub const CHAINED_WITNESS_VALUES: usize = 5;
+/// Witness values for a [`RangeU128LookupCircuit`] (`a`, `b`, `cond`).
+pub const RANGE_LOOKUP_WITNESS_VALUES: usize = 3;
 
 const U128_INSTANCE_COLUMNS: &[usize] = &[2];
 const MERKLE2_INSTANCE_COLUMNS: &[usize] = &[2];
@@ -216,6 +238,225 @@ pub fn u128_instance(a: Fr, b: Fr, cond: Fr) -> Option<[Fr; 2]> {
     };
     Some([a + b, selected])
 }
+
+// ---------------------------------------------------------------------------
+// Range lookup composite (u128 statement, opt-in lookup range checks)
+// ---------------------------------------------------------------------------
+
+/// `u128` range/select/equality composite whose range checks use
+/// [`RangeLookupChip`] instead of bit decomposition.
+///
+/// The logical statement is the same as [`U128Circuit`]: secret `a`, `b` are
+/// `u128`, `sum = a + b` must not overflow `u128`, `cond` is boolean, and the
+/// instance column is `[a + b, cond ? a : b]`.
+///
+/// Layout (`R = 128 / W + 1` rows per lookup; `base + R` is the next free row):
+///
+/// ```text
+/// 0            .. R-1         range_check_u128(a)
+/// R            .. 2R-1        range_check_u128(b)
+/// 2R                          add(a, b)
+/// 2R+1         .. 3R          range_check_u128(sum)
+/// 3R+1                        boolean cond
+/// 3R+2                        select(cond, a, b)
+/// 3R+3                        equality(a, b)
+/// ```
+///
+/// `W = 8` uses a 256-entry fixed table (55 rows, min `k = 9`); `W = 4` uses a
+/// 16-entry table (103 rows, min `k = 8`). Only the two approved widths are
+/// accepted by [`RangeLookupChip::configure`]. No raw digit is published: the
+/// instance column only carries the range-checked sum and selection.
+#[derive(Clone, Debug)]
+pub struct RangeU128LookupCircuit<const W: usize> {
+    a: Value<Fr>,
+    b: Value<Fr>,
+    cond: Value<Fr>,
+}
+
+impl<const W: usize> RangeU128LookupCircuit<W> {
+    /// Builds the circuit for secret `a`, `b`, and boolean `cond`.
+    pub fn new(a: Fr, b: Fr, cond: Fr) -> Self {
+        Self {
+            a: Value::known(a),
+            b: Value::known(b),
+            cond: Value::known(cond),
+        }
+    }
+
+    /// Rows used by one `range_check_u128` call (digits plus final accumulator).
+    pub const fn lookup_rows() -> usize {
+        128 / W + 1
+    }
+
+    /// Row of the `add` gadget.
+    pub const fn add_row() -> usize {
+        2 * Self::lookup_rows()
+    }
+
+    /// Base row of the `sum` range check.
+    pub const fn sum_range_base() -> usize {
+        Self::add_row() + 1
+    }
+
+    /// Row of the boolean `cond` constraint.
+    pub const fn cond_row() -> usize {
+        Self::sum_range_base() + Self::lookup_rows()
+    }
+
+    /// Row of the conditional select.
+    pub const fn select_row() -> usize {
+        Self::cond_row() + 1
+    }
+
+    /// Row of the equality gadget.
+    pub const fn equality_row() -> usize {
+        Self::select_row() + 1
+    }
+
+    /// Total rows assigned by the layout.
+    pub const fn rows() -> usize {
+        Self::equality_row() + 1
+    }
+}
+
+impl<const W: usize> Default for RangeU128LookupCircuit<W> {
+    fn default() -> Self {
+        Self {
+            a: Value::unknown(),
+            b: Value::unknown(),
+            cond: Value::unknown(),
+        }
+    }
+}
+
+/// Configuration for [`RangeU128LookupCircuit`].
+#[derive(Clone, Debug)]
+pub struct RangeU128LookupConfig<const W: usize> {
+    lookup: RangeLookupChip<W>,
+    gadgets: GadgetConfig,
+    instance: Column<Instance>,
+}
+
+impl<const W: usize> Circuit<Fr> for RangeU128LookupCircuit<W> {
+    type Config = RangeU128LookupConfig<W>;
+    type FloorPlanner = SimpleFloorPlanner;
+    type Params = ();
+
+    fn without_witnesses(&self) -> Self {
+        Self::default()
+    }
+
+    fn configure(meta: &mut ConstraintSystem<Fr>) -> Self::Config {
+        let lookup = RangeLookupChip::<W>::new(RangeLookupChip::<W>::configure(meta));
+        let gadgets = GadgetConfig::configure(meta);
+        let instance = meta.instance_column();
+        meta.enable_equality(instance);
+        RangeU128LookupConfig {
+            lookup,
+            gadgets,
+            instance,
+        }
+    }
+
+    fn synthesize(
+        &self,
+        config: Self::Config,
+        mut layouter: impl Layouter<Fr>,
+    ) -> Result<(), Error> {
+        let lookup = &config.lookup;
+        let gadgets = &config.gadgets;
+
+        // One table per circuit, shared by every range call.
+        lookup.load_table(&mut layouter)?;
+
+        let (sum_cell, selected_cell) = layouter.assign_region(
+            || "range lookup u128 composite",
+            |mut region| {
+                let a = gadgets.assign_value(&mut region, 0, self.a)?;
+                let b = gadgets.assign_value(&mut region, 1, self.b)?;
+
+                lookup.range_check_u128(&mut region, 0, a)?;
+                lookup.range_check_u128(&mut region, Self::lookup_rows(), b)?;
+
+                let sum = gadgets.add(&mut region, Self::add_row(), a, b)?;
+                // `a, b < 2^128` and `p > 2^254`, so a successful field add is
+                // an integer add; the range check on `sum` rejects overflow.
+                lookup.range_check_u128(&mut region, Self::sum_range_base(), sum)?;
+
+                let cond = gadgets.assign_boolean(&mut region, Self::cond_row(), self.cond)?;
+                let selected = gadgets.select(&mut region, Self::select_row(), cond, a, b)?;
+
+                // Exercise the equality gadget; the bit is constrained but not
+                // published.
+                gadgets.is_equal(&mut region, Self::equality_row(), a, b)?;
+
+                Ok((sum.cell, selected.cell))
+            },
+        )?;
+
+        layouter.constrain_instance(sum_cell, config.instance, 0);
+        layouter.constrain_instance(selected_cell, config.instance, 1);
+        Ok(())
+    }
+}
+
+impl ApprovedCircuit for RangeU128LookupCircuit<8> {
+    fn profile() -> CircuitProfile {
+        CircuitProfile::new(
+            RANGE_LOOKUP8_CIRCUIT_ID,
+            CIRCUIT_VERSION,
+            9,
+            15,
+            RANGE_LOOKUP_WITNESS_VALUES * 32,
+            U128_INSTANCE_COLUMNS,
+        )
+        .with_bounds(256 * 1024, 64 * 1024 * 1024, 2 * 1024 * 1024)
+    }
+
+    fn from_witness(bytes: &[u8]) -> Result<Self, c_int> {
+        decode_range_lookup_witness(bytes)
+    }
+}
+
+impl ApprovedCircuit for RangeU128LookupCircuit<4> {
+    fn profile() -> CircuitProfile {
+        CircuitProfile::new(
+            RANGE_LOOKUP4_CIRCUIT_ID,
+            CIRCUIT_VERSION,
+            8,
+            15,
+            RANGE_LOOKUP_WITNESS_VALUES * 32,
+            U128_INSTANCE_COLUMNS,
+        )
+        .with_bounds(256 * 1024, 64 * 1024 * 1024, 2 * 1024 * 1024)
+    }
+
+    fn from_witness(bytes: &[u8]) -> Result<Self, c_int> {
+        decode_range_lookup_witness(bytes)
+    }
+}
+
+fn decode_range_lookup_witness<const W: usize>(
+    bytes: &[u8],
+) -> Result<RangeU128LookupCircuit<W>, c_int> {
+    if bytes.len() != RANGE_LOOKUP_WITNESS_VALUES * 32 {
+        return Err(RUSTCRYPTO_ERR_INVALID_LENGTH);
+    }
+    let a = decode_fr_be(&bytes[0..32])?;
+    let b = decode_fr_be(&bytes[32..64])?;
+    let cond = decode_fr_be(&bytes[64..96])?;
+    Ok(RangeU128LookupCircuit::new(a, b, cond))
+}
+
+/// Rows assigned by the 8-bit lookup variant at compile time.
+pub const RANGE_LOOKUP8_ROWS: usize = RangeU128LookupCircuit::<8>::rows();
+/// Rows assigned by the 4-bit lookup variant at compile time.
+pub const RANGE_LOOKUP4_ROWS: usize = RangeU128LookupCircuit::<4>::rows();
+
+/// `2^9 - 6 >= 55`, but a 256-row table also needs `2^k >= 256 + blinding + 1`.
+const _: () = assert!(RangeU128LookupCircuit::<8>::rows() == 55);
+/// `2^8 - 6 >= 103`.
+const _: () = assert!(RangeU128LookupCircuit::<4>::rows() == 103);
 
 // ---------------------------------------------------------------------------
 // Two depth-32 binary Merkle paths
@@ -708,6 +949,10 @@ mod canister {
     const APPROVED_MERKLE2_DOMAIN_VK: &[u8] =
         include_bytes!(env!("HALO2_IPA_COMPOSITE_MERKLE2_DOMAIN_VK"));
     const APPROVED_CHAINED_VK: &[u8] = include_bytes!(env!("HALO2_IPA_COMPOSITE_CHAINED_VK"));
+    const APPROVED_RANGE_LOOKUP_VK: &[u8] =
+        include_bytes!(env!("HALO2_IPA_COMPOSITE_RANGE_LOOKUP_VK"));
+    const APPROVED_RANGE_LOOKUP4_VK: &[u8] =
+        include_bytes!(env!("HALO2_IPA_COMPOSITE_RANGE_LOOKUP4_VK"));
 
     /// Fail-closed entropy stub: the verifier never consumes randomness.
     fn no_entropy(_dest: &mut [u8]) -> Result<(), getrandom::Error> {
@@ -841,5 +1086,17 @@ mod canister {
     #[unsafe(export_name = "canister_update verify_chained")]
     pub extern "C" fn verify_chained() {
         run_update::<SecretChainedHashCircuit>(APPROVED_CHAINED_VK);
+    }
+
+    /// `proof || instances` for the 8-bit range lookup composite.
+    #[unsafe(export_name = "canister_update verify_range_lookup8")]
+    pub extern "C" fn verify_range_lookup8() {
+        run_update::<RangeU128LookupCircuit<8>>(APPROVED_RANGE_LOOKUP_VK);
+    }
+
+    /// `proof || instances` for the 4-bit range lookup comparison variant.
+    #[unsafe(export_name = "canister_update verify_range_lookup4")]
+    pub extern "C" fn verify_range_lookup4() {
+        run_update::<RangeU128LookupCircuit<4>>(APPROVED_RANGE_LOOKUP4_VK);
     }
 }
