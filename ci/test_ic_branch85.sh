@@ -13,6 +13,9 @@ artifacts="${1:-$(mktemp -d)}"
 mkdir -p "$artifacts"
 artifacts="$(cd "$artifacts" && pwd)"
 
+# Public params artifacts are generated inputs (gitignored).
+bash "$repo_root/ci/halo2_ipa_params_artifacts.sh"
+
 cargo_target_dir="${CARGO_TARGET_DIR:-$repo_root/rustcrypto-ffi/target}"
 mkdir -p "$cargo_target_dir"
 export CARGO_TARGET_DIR="$(cd "$cargo_target_dir" && pwd)"
@@ -34,13 +37,13 @@ node "$repo_root/web/ic-branch85/extract-fixture.cjs" \
 cd "$repo_root"
 HALO2_IPA_APPROVED_VK="$artifacts/vk.bin" \
   cargo build --locked --release \
-    --features halo2-ipa-verify-only,halo2-ipa-params-cache \
+    --features halo2-ipa-verify-only,halo2-ipa-params-cache,halo2-ipa-params-artifact \
     --manifest-path examples/halo2-ipa-ic-verifier/Cargo.toml \
     --target wasm32-unknown-unknown
 
 HALO2_IPA_APPROVED_VK="$artifacts/poseidon2_vk.bin" \
   cargo build --locked --release \
-    --features halo2-ipa-verify-only,halo2-ipa-params-cache \
+    --features halo2-ipa-verify-only,halo2-ipa-params-cache,halo2-ipa-params-artifact \
     --manifest-path examples/halo2-ipa-poseidon2-ic-verifier/Cargo.toml \
     --target wasm32-unknown-unknown
 

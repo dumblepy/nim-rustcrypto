@@ -44,7 +44,7 @@ Linux x86_64, macOS arm64, `wasm32-unknown-unknown`, and `wasm32-wasip1` ship Ru
 static archives. The Halo2 KZG/BN254 verifier is now available on both wasm targets:
 the committed v1 fixture is verified through the C ABI under Node `WebAssembly`
 (`wasm32-unknown-unknown`) and Node WASI (`wasm32-wasip1`), while native targets keep
-the parallel verification path. See [Halo2 docs](docs/halo2.md) for the exact tested
+the parallel verification path. See [Halo2 KZG docs](docs/halo2-kzg.md) for the exact tested
 runtimes, the vendored `halo2-axiom` feature patch, and security notes.
 
 The **Halo2 IPA/BN254** profile (no trusted setup) and **Poseidon2/BN254** are also
@@ -82,7 +82,8 @@ is still **un-audited**; see
 
 ## Documentation
 
-Per-primitive and per-protocol guides (English):
+See the [documentation index](docs/README.md) for all per-primitive and
+per-protocol guides. Per-primitive and per-protocol guides (English):
 
 ### Hashing and MAC
 
@@ -127,17 +128,11 @@ Per-primitive and per-protocol guides (English):
 - [BN254 fields and curve encodings](docs/bn254.md)
 - [Poseidon / BN254](docs/poseidon-bn254.md)
 - [Poseidon2 / BN254 (Noir/Barretenberg-compatible)](docs/poseidon2-bn254.md)
-- [Poseidon2 / BN254 Halo2 custom gate / IPA circuits](docs/poseidon2-halo2-gate.md)
-- [Poseidon2 / BN254 Halo2 gate on wasm32-wasip1](docs/poseidon2-halo2-wasm.md)
-- [Poseidon2 Halo2 browser Worker / ICP verifier](docs/poseidon2-halo2-browser-icp.md)
-- [Poseidon1 / BN254 Halo2 custom gate (comparison demo)](docs/poseidon1-halo2-gate.md)
 - [Groth16 / BN254 verifier](docs/groth16-bn254.md)
 - [PLONK / BN254 verifier (genshi-core profile)](docs/plonk-bn254.md)
 - [Plonky2 / Goldilocks / FRI verifier](docs/plonky2.md)
-- [Halo2 KZG / BN254 verifier (PSE/Axiom SHPLONK profile)](docs/halo2.md)
-- [Halo2 IPA / BN254 (transparent, no trusted setup)](docs/halo2-ipa.md)
-- [Branch 85 benchmarks (Poseidon1/Poseidon2, IPA 1k/20k)](docs/benchmarks-branch85.md)
-- [ICP canisters (IPA verify / Poseidon2 hash)](docs/ic-branch85.md)
+- [Halo2 KZG / BN254 verifier (PSE/Axiom SHPLONK profile)](docs/halo2-kzg.md)
+- [Halo2 IPA / BN254 (transparent, no trusted setup; circuits, Poseidon gates, wasm/Browser/ICP, params, benchmarks)](docs/halo2-ipa.md)
 - [ZKP verifier dependencies, licenses, and target matrix](docs/zkp-dependencies.md)
 - [Bulletproofs R1CS / Ristretto255 prover and verifier (opt-in PoC)](docs/bulletproofs-r1cs.md)
 

@@ -63,4 +63,4 @@ Nim はルートで
 暫定 smoke 閾値は prove/verify 30 秒、WASM linear memory 256 MiB、
 IC verifier 20 億 instructions。大きな回路、Worker の中断、モバイル、実 canister、
 独立した MPC ceremony と完全な秘密消去の評価は本番アプリ側のリリース審査で行う。
-[ADR の制約とレビュー条件](adr/0070-groth16-prover.md) を参照。
+[ADR の制約とレビュー条件](../../adr/0070-groth16-prover.md) を参照。

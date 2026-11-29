@@ -167,7 +167,7 @@ function directGuardCheck(wasmPath, exportName, argSize) {
   const poseidon2Proof = read('poseidon2_proof.bin');
   const poseidon2Instances = read('poseidon2_instances.bin');
   const poseidon2ApprovedVk = read('poseidon2_vk.bin');
-  assert.equal(poseidon2ApprovedVk.length, 1214, 'Poseidon2 fixture VK length');
+  assert.equal(poseidon2ApprovedVk.length, 702, 'Poseidon2 fixture VK length');
   assert.equal(poseidon2Instances.length, 8 + 4 + 4 + 4 * 32, 'Poseidon2 instances length');
   assert.equal(
     poseidon2Instances.subarray(16, 48).toString('hex'),

@@ -7,7 +7,7 @@ Trusted Setup（秘密のtrapdoor/SRS ceremony）不要の汎用ZK証明を追�
 
 ## 調査結果
 main tree ac043d851706b342df1b38292c0f6df1316682e8 を調査。関連 #69, #70, #79, #83, PR #84。
-- [docs/halo2.md](../blob/main/docs/halo2.md) / [halo2.nim](../blob/main/src/rustcrypto/algorithm/halo2.nim): 公開APIは Halo2KzgBn254 (BN254/KZG/SHPLONK/Blake2b) のVerifierとvalidate helpersのみ。IPA proofは非互換。汎用Halo2 Prover APIなし。
+- [docs/halo2-kzg.md](../blob/main/docs/halo2-kzg.md) / [halo2.nim](../blob/main/src/rustcrypto/algorithm/halo2.nim): 公開APIは Halo2KzgBn254 (BN254/KZG/SHPLONK/Blake2b) のVerifierとvalidate helpersのみ。IPA proofは非互換。汎用Halo2 Prover APIなし。
 - vendored halo2-axiom 0.5.3 の src/poly/ipa/commitment.rs には ParamsIPA とhash-to-curveによる決定的な生成処理がある。ただし存在するだけではBN254 IPAの完全なprove/verify、VK復元、Nim/ICPリンクが可能とは断定できない。
 - 既存BN254 Fr、Circom互換Poseidon、Groth16/R1CSやBulletproofsのFFI・fixture・WASM CIを再利用できるが、異なるfield/PCS/証明形式を変換するだけで互換になるわけではない。
 - 現行Halo2 WASM smokeはNodeのC ABI実行まで。Nim-generated WASM/ICP実行と性能は別途検証が必要。
@@ -28,7 +28,7 @@ main tree ac043d851706b342df1b38292c0f6df1316682e8 を調査。関連 #69, #70, 
 - Verify-only canisterでは幅4固定・小さな関数単位・bounded alloc・no RNG/threads/OS。既存W4のIC Wasm function complexity問題を再発させない。Native/Nim/Node browser/ICPで実行する。
 - Poseidon1 vs Poseidon2を同等用途・securityで比較: 1/2/3/8/9 field hash、Merkle node、2×32 private path、R1CS非線形制約数とmatrix nnz/padding、Halo2 rows/k/lookup、WASM instructions/cycles、hash/証明生成検証時間、proof size。Poseidon2の疎な線形層は有利だが、R1CS乗算制約や複数blockのspongeの実測改善を保証しない。
 - [x] docs/poseidon2-bn254.md、src/rustcrypto/algorithm/poseidon2.nim、rustcrypto-ffi/src/poseidon2.rs、ffi/umbrella export、CI/release、独立参照KAT・異常系・既存Poseidon1回帰を追加。既存APIの変更は禁止。
-- [x] Phase 0でprofileと安全性・性能をレビューし、問題があればblockして別ADRを作る。自動的にPoseidon1へfallbackしない。（性能比較は `docs/poseidon1-halo2-gate.md` / `docs/benchmarks-branch85.md` / `docs/ic-branch85.md` に実測を記録済み。ただしアプリ等価 statement や wasm pages など未計測範囲は残る）
+- [x] Phase 0でprofileと安全性・性能をレビューし、問題があればblockして別ADRを作る。自動的にPoseidon1へfallbackしない。（性能比較は `docs/engineering/halo2-ipa-performance.md` / `docs/engineering/halo2-ipa-performance.md` / `docs/engineering/ic-performance.md` に実測を記録済み。ただしアプリ等価 statement や wasm pages など未計測範囲は残る）
 参考: https://eprint.iacr.org/2023/323 、https://github.com/noir-lang/noir/blob/master/acvm-repo/bn254_blackbox_solver/src/poseidon2.rs 、https://github.com/HorizenLabs/poseidon2 、https://docs.rs/pso-poseidon/latest/pso_poseidon/poseidon2/index.html
 
 ## 2. 汎用API / wire format（概念）
@@ -48,7 +48,7 @@ main tree ac043d851706b342df1b38292c0f6df1316682e8 を調査。関連 #69, #70, 
 - [ ] Ubuntu native、macOS arm64、wasm32-unknown-unknown、wasm32-wasip1 のビルド・実行fixture。Browser Web Workerでprove、同一バイナリをRust/Nim native/両WASMでverify。SharedArrayBuffer不要のsingle-thread fallbackも確認。ICP向けNim static link、Wasm imports/validation/function complexity、PocketIC deploy/verifyの実行例または再現手順。ビルド成功を実行成功とみなさない。（Ubuntu native、両 wasm、Browser Worker、PocketIC は完了。macOS arm64 は CI 定義のみで未実行、ICP 向け Nim static link は未実施）
 - [x] docs/halo2-ipa.md / docs/zkp-dependencies.md / README / release artifacts、symbols、SHA256、toolchain、CI scripts更新。
 - [x] 既存Groth16/KZG/BP/HPKEその他の回帰テスト。誤proof/VK/params/public input/順序/field/curve/profile、切断・末尾余剰、過大長、NULL、不正点、不正k/rounds、malformed fuzz、メモリ上限、繰り返し呼び出し。WASM panic=abort下でtrapしないことを実行テスト。（upstream prover との相互運用 fixture は未作成）
-- [x] 汎用ベンチ（部分実装）: ~1k / ~20k 相当の合成 IPA 回路で row/k、VK/PK/proof size、prove/verify wall time、peak RSS を記録。Poseidon1/Poseidon2 の R1CS 制約数・nnz・native 時間、ICP instructions/pages（cold/warm）も記録。Merkle/128-bit range を含むアプリ等価 statement、WASM pages は未実施（`docs/benchmarks-branch85.md` / `docs/ic-branch85.md`）。
+- [x] 汎用ベンチ（部分実装）: ~1k / ~20k 相当の合成 IPA 回路で row/k、VK/PK/proof size、prove/verify wall time、peak RSS を記録。Poseidon1/Poseidon2 の R1CS 制約数・nnz・native 時間、ICP instructions/pages（cold/warm）も記録。Merkle/128-bit range を含むアプリ等価 statement、WASM pages は未実施（`docs/engineering/halo2-ipa-performance.md` / `docs/engineering/ic-performance.md`）。
 - [x] 検証器を無制限入力・CPU DoS・メモリDoSから保護。profileごとの最大k/次元・VK/証明サイズを事前検査。実測に基づく上限を文書化し、検証失敗で状態変更しない利用例を記載。
 
 ## 完了条件
@@ -74,7 +74,7 @@ Halo2 IPAのtransparent prove/verify、公開入力binding、および独立Pose
 - [x] Halo2 IPA Nim wrapper + WASM/CI + 異常系（Nim 16 tests / `ci/test_halo2_ipa_wasm.sh` 成功）
 - [x] 統合テスト（native / wasm32-unknown-unknown / wasm32-wasip1 の実行 smoke を含む）
 - [x] Poseidon2 の Halo2 custom gate（全64 round を制約、permutation/hash 回路、KAT、IPA example）。
-- [x] Poseidon2 vs Poseidon1 の比較: R1CS 制約数・nnz・native 時間・ICP Poseidon2 hash instructions に加え、同一 k=10・同一 IPA での Halo2 rows/VK/PK/proof 比較を実装・実測（`docs/poseidon1-halo2-gate.md`, `docs/benchmarks-branch85.md`）。width 4・3 入力固定の比較デモであり C ABI 未登録。
+- [x] Poseidon2 vs Poseidon1 の比較: R1CS 制約数・nnz・native 時間・ICP Poseidon2 hash instructions に加え、同一 k=10・同一 IPA での Halo2 rows/VK/PK/proof 比較を実装・実測（`docs/engineering/halo2-ipa-performance.md`, `docs/engineering/halo2-ipa-performance.md`）。width 4・3 入力固定の比較デモであり C ABI 未登録。
 - [x] Browser Web Worker prove（COOP/COEP なし、`crossOriginIsolated=false`、Worker 内 prepare/prove、Node 側独立 verify）
 - [x] Poseidon2 Halo2 回路を `wasm32-wasip1` で keygen/prove/verify 実行（`ci/test_poseidon2_halo2_wasm.sh`）
 - [x] Poseidon2 Halo2 回路を C ABI/Nim に `circuit_id=2`（3 入力固定）として登録し、VK/proof fixture と Nim テストを追加

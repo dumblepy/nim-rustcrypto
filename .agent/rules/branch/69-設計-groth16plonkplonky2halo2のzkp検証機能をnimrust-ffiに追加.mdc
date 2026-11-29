@@ -187,7 +187,7 @@ proc verify*(
 - `rustcrypto-ffi/src/halo2.rs`
 - `src/rustcrypto/algorithm/halo2.nim`
 - `tests/algorithm/test_halo2.nim`
-- `docs/halo2.md`
+- `docs/halo2-kzg.md`
 
 #### 対応プロファイルの選定
 
@@ -344,7 +344,7 @@ Proof生成までNimライブラリとして統合する場合は、回路定義
   `plonky2_v1.hex`, `halo2_kzg_bn254_v1.hex`。
 - fixture 生成器: `rustcrypto-ffi/examples/{groth16,plonk,plonky2,halo2}_fixture.rs`。
 - ドキュメント: `docs/bn254.md`, `poseidon-bn254.md`, `groth16-bn254.md`,
-  `plonk-bn254.md`, `plonky2.md`, `halo2.md`、README / `docs/ffi-low-level.md` 更新。
+  `plonk-bn254.md`, `plonky2.md`, `halo2-kzg.md`、README / `docs/ffi-low-level.md` 更新。
 
 ### 依存バージョン（`Cargo.lock` 固定）
 

@@ -1,0 +1,62 @@
+[package]
+name = "halo2-ipa-composite-ic-verifier"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Verify-only ICP measurement canister for application-independent composite Halo2 IPA circuits"
+
+[lib]
+name = "halo2_ipa_composite_ic_verifier"
+path = "src/lib.rs"
+# The final wasm is linked from this static archive by `link-canister.sh`.
+# A `cdylib` build would ask rustc to export every `#[no_mangle]` symbol of
+# `rustcrypto-ffi`, which keeps unrelated crypto code and exports in the
+# module. The archive plus an explicit wasm-ld export list keeps the module
+# verifier-only.
+crate-type = ["staticlib", "rlib"]
+
+[features]
+default = []
+# Enables the pinned-VK canister entry points. The circuit definitions and
+# `ApprovedCircuit` implementations are always compiled, so the native fixture
+# generator can build this crate before any VK exists.
+canister = []
+# Emits only verifier adapter code from rustcrypto-ffi.
+halo2-ipa-verify-only = ["rustcrypto-ffi/halo2-ipa-verify-only"]
+# Reuses one deterministic `ParamsIPA` per `k` across verify calls in a
+# canister instance (heap-only, lost on upgrade; not a trusted-SRS cache).
+halo2-ipa-params-cache = ["rustcrypto-ffi/halo2-ipa-params-cache"]
+# Embeds the approved public k=8 verifier params artifact (original feature).
+halo2-ipa-params-artifact = ["rustcrypto-ffi/halo2-ipa-params-artifact"]
+# Embeds the approved public verifier params artifacts for k=8..=15 (agent T1).
+# This avoids the runtime `ParamsIPA::new(k)` cost that exceeds the ICP
+# 40e9-instruction update limit for k=13.
+halo2-ipa-params-artifact-multi = ["rustcrypto-ffi/halo2-ipa-params-artifact-multi"]
+halo2-ipa-params-artifact-multi-verifier-only = ["rustcrypto-ffi/halo2-ipa-params-artifact-multi-verifier-only"]
+
+[dependencies]
+rustcrypto-ffi = { path = "../../rustcrypto-ffi" }
+halo2-axiom = { version = "0.5.3" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# `halo2-axiom` unconditionally names `rand_core::OsRng` in an unused
+# `AccumulatorStrategy`. The verifier never instantiates it, but the backend
+# must still compile for wasm32-unknown-unknown. `custom` lets this crate
+# register a fail-closed stub instead of importing `crypto.getRandomValues`
+# through the `js` backend selected by rustcrypto-ffi.
+getrandom = { version = "0.2", features = ["custom"] }
+
+[dev-dependencies]
+rand = { version = "0.8", features = ["std_rng"] }
+
+# Use the same vendored halo2-axiom copy as rustcrypto-ffi so the `Circuit`
+# trait and key types are the same crate instance across the dependency graph.
+[patch.crates-io]
+halo2-axiom = { path = "../../rustcrypto-ffi/third_party/halo2-axiom-0.5.3" }
+
+[profile.release]
+# Optimize for executed instructions (ICP cycle cost) rather than module size.
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = "symbols"

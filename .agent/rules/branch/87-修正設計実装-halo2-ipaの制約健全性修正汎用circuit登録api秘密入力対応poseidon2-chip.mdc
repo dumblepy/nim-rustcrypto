@@ -86,12 +86,12 @@ alwaysApply: false
     ICP canister の cubic + Poseidon2 V2（PocketIC、V2 VK pin）がすべて成功。
   - 外部回路: wasm Browser Worker と verify-only ICP canister も成功。
   - 残る制限: mainnet deploy、firefox/safari、実機、外部回路の Nim 静的リンク。
-- [x] verify-only archive/FFI symbol、release consumer install、既存Groth16/KZG/Poseidon1/その他の回帰、codec fuzz/DoS/panicの試験。docs/halo2-ipa.md、docs/poseidon2-halo2-gate.md、README、release/CI、branch ruleを更新し、commit/version/shaで固定可能な配布物を用意する。
-  - docs: `docs/halo2-ipa.md`、`docs/poseidon2-halo2-gate.md`、
-    `docs/poseidon2-halo2-wasm.md`、`docs/poseidon2-bn254.md`、
-    `docs/ic-branch85.md`、`docs/halo2-ipa-external-circuit*.md`、
-    `docs/halo2-ipa-codec-robustness.md`、`docs/release-artifacts.md`、
-    `docs/halo2-ipa-security-review.md`、README、Nim doc comment を更新。
+- [x] verify-only archive/FFI symbol、release consumer install、既存Groth16/KZG/Poseidon1/その他の回帰、codec fuzz/DoS/panicの試験。docs/halo2-ipa.md、docs/engineering/halo2-ipa-performance.md、README、release/CI、branch ruleを更新し、commit/version/shaで固定可能な配布物を用意する。
+  - docs: `docs/halo2-ipa.md`、`docs/engineering/halo2-ipa-performance.md`、
+    `docs/engineering/halo2-ipa-performance.md`、`docs/poseidon2-bn254.md`、
+    `docs/engineering/ic-performance.md`、`docs/engineering/halo2-ipa-performance.md`、
+    `docs/engineering/security-and-regression.md`、`docs/release-artifacts.md`、
+    `docs/engineering/security-and-regression.md`、README、Nim doc comment を更新。
   - 検証: verify-only の prover symbol 不在、`ci/test_halo2_ipa_codec_robustness.sh`
     （14 + 11 passed）、`ci/test_release_consumer.sh`（隔離 Nimble install +
     consumer 実行）、既存 `nimble test` / `cargo test --lib` の回帰が成功。
@@ -99,7 +99,7 @@ alwaysApply: false
     **未公開・未 commit** であり、version bump と release publication は未実施。
 - [ ] 未監査であることを明示し、独立レビューを前提とする。資産用途の安全性保証・性能目標達成をこのIssueだけで宣言しない。
   - ドキュメントに未監査・非保証を明記済み。内部レビューは
-    `docs/halo2-ipa-security-review.md` に実施し、High 指摘 F-1/F-2 を修正。
+    `docs/engineering/security-and-regression.md` に実施し、High 指摘 F-1/F-2 を修正。
     ただし**第三者による独立セキュリティ監査は未実施**であり、本項目は未完了。
 
 ## 実装結果（2026-11）
@@ -132,7 +132,7 @@ alwaysApply: false
   cubic + Poseidon2 V2 を再実行。外部回路の wasm Browser Worker と
   外部回路 verify-only canister も実行。codec fuzz/DoS、release consumer
   install、archive SHA 記録を追加。内部レビューを
-  `docs/halo2-ipa-security-review.md` に記録し、High 指摘 F-1/F-2 を修正。
+  `docs/engineering/security-and-regression.md` に記録し、High 指摘 F-1/F-2 を修正。
 - 未完了: 第三者独立監査、mainnet deploy、Firefox/Safari/実機、
   外部回路の Nim 静的リンク、release 公開/version bump/commit。
 

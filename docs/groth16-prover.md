@@ -72,6 +72,6 @@ Candid/ICRC/送金 API ではなく、アプリ側で承認済み root、nullifi
 
 ## 検証と本番の境界
 
-[実測と再現コマンド](groth16-prover-validation.md)、[ADR](adr/0070-groth16-prover.md) を参照。
+[実測と再現コマンド](engineering/misc/groth16-prover-validation.md)、[ADR](adr/0070-groth16-prover.md) を参照。
 単独 setup、未監査のビルダー、ライブラリ内部までの完全な秘密消去未保証を含む。
 この追加だけで本番の Shielded UTXO 回路・ceremony が完成したとは扱わない。

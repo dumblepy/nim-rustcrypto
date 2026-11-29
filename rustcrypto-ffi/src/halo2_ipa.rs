@@ -52,7 +52,7 @@
 //!
 //! The unpinned [`rustcrypto_halo2_ipa_bn254_verify`] is kept for compatibility
 //! and explicitly **trusts its caller-supplied VK**. See
-//! `docs/halo2-ipa-security-review.md` F-1 for the relabel finding.
+//! `docs/engineering/security-and-regression.md` F-1 for the relabel finding.
 //!
 //! # Wire formats and artifact revisions
 //!
@@ -125,12 +125,7 @@ use crate::{
 use crate::{
     RUSTCRYPTO_ERR_INVALID_PARAMETER, RUSTCRYPTO_ERR_NULL_OUTPUT, RUSTCRYPTO_ERR_OUTPUT_TOO_SHORT,
 };
-use core::cell::Cell;
-#[cfg(any(
-    feature = "halo2-ipa-params-cache",
-    not(feature = "halo2-ipa-verify-only")
-))]
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 use core::ffi::c_int;
 use halo2_axiom::SerdeFormat;
 use halo2_axiom::circuit::{Layouter, SimpleFloorPlanner, Value};
@@ -576,18 +571,17 @@ where
     Ok(result)
 }
 
-/// Parses a VK envelope of either artifact revision and returns
-/// `(circuit_id, k, vk)`.
-///
-/// The magic must match the circuit id's revision: cubic is V1, Poseidon2 is
-/// V2. A revision/id mismatch is rejected before decoding the payload.
-fn parse_vk(bytes: &[u8]) -> Result<(u32, u32, VerifyingKey<G1Affine>), c_int> {
+struct VkHeader<'a> {
+    circuit_id: u32,
+    k: u32,
+    payload: &'a [u8],
+}
+
+fn parse_vk_header(bytes: &[u8]) -> Result<VkHeader<'_>, c_int> {
     if bytes.len() < VK_HEADER_LEN {
         return Err(RUSTCRYPTO_ERR_INVALID_LENGTH);
     }
-    let magic: &[u8; 8] = bytes[..8]
-        .try_into()
-        .map_err(|_| RUSTCRYPTO_ERR_INVALID_LENGTH)?;
+    let magic: &[u8; 8] = bytes[..8].try_into().map_err(|_| RUSTCRYPTO_ERR_INVALID_LENGTH)?;
     if magic != HALO2_IPA_BN254_VK_V1_MAGIC && magic != HALO2_IPA_BN254_VK_V2_MAGIC {
         return Err(RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY);
     }
@@ -608,20 +602,29 @@ fn parse_vk(bytes: &[u8]) -> Result<(u32, u32, VerifyingKey<G1Affine>), c_int> {
     }
     let payload = &bytes[VK_HEADER_LEN..];
     check_serialized_vk_prefix(payload, k, RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY)?;
-    let vk = if circuit_id == HALO2_IPA_BN254_CIRCUIT_CUBIC_V1 {
+    Ok(VkHeader { circuit_id, k, payload })
+}
+
+fn decode_vk_payload(circuit_id: u32, payload: &[u8]) -> Result<VerifyingKey<G1Affine>, c_int> {
+    #[cfg(test)]
+    note_vk_decode_call();
+    if circuit_id == HALO2_IPA_BN254_CIRCUIT_CUBIC_V1 {
         catch_unwind(AssertUnwindSafe(|| {
             read_vk_payload::<CubicCircuitV1>(payload, RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY)
-        }))
-        .unwrap_or(Err(RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY))?
+        })).unwrap_or(Err(RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY))
     } else if poseidon2_arity(circuit_id).is_some() {
         catch_unwind(AssertUnwindSafe(|| {
             read_vk_payload::<Poseidon2HashCircuit>(payload, RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY)
-        }))
-        .unwrap_or(Err(RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY))?
+        })).unwrap_or(Err(RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY))
     } else {
-        return Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA);
-    };
-    Ok((circuit_id, k, vk))
+        Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
+    }
+}
+
+fn parse_vk(bytes: &[u8]) -> Result<(u32, u32, VerifyingKey<G1Affine>), c_int> {
+    let header = parse_vk_header(bytes)?;
+    let vk = decode_vk_payload(header.circuit_id, header.payload)?;
+    Ok((header.circuit_id, header.k, vk))
 }
 
 /// Walks the canonical `ProvingKey` serialization *without* allocating, so a
@@ -874,38 +877,284 @@ fn parse_instances_for(circuit_id: u32, bytes: &[u8]) -> Result<Vec<Fr>, c_int> 
 }
 
 // ---------------------------------------------------------------------------
-// Deterministic params (optionally cached)
+// Deterministic params (bounded multi-k cache, optional embedded artifact)
 // ---------------------------------------------------------------------------
 
-/// Returns the deterministic IPA params for `k`.
-///
-/// Without the `halo2-ipa-params-cache` feature this regenerates the generator
-/// set from `k` on every call. With the feature, a single-entry thread-local
-/// cache holds one `(k, params)` pair; a hit clones it. The cache is ordinary
-/// heap memory owned by the current canister instance, is lost on upgrade, and
-/// is **not** a trusted-SRS cache: the params are still derived from `k` alone.
-#[cfg(not(feature = "halo2-ipa-params-cache"))]
-pub(crate) fn params_for(k: u32) -> ParamsIPA<G1Affine> {
-    ParamsIPA::<G1Affine>::new(k)
+/// Maximum number of distinct `k` values retained by the params cache.
+const PARAMS_CACHE_MAX_ENTRIES: usize = 4;
+/// Maximum estimated bytes retained by the params cache (64 MiB).
+const PARAMS_CACHE_MAX_BYTES: usize = 64 * 1024 * 1024;
+
+struct CachedParams {
+    k: u32,
+    estimated_bytes: usize,
+    last_used: u64,
+    params: Rc<ParamsIPA<G1Affine>>,
 }
 
-#[cfg(feature = "halo2-ipa-params-cache")]
-pub(crate) fn params_for(k: u32) -> ParamsIPA<G1Affine> {
-    std::thread_local! {
-        static PARAMS_CACHE: RefCell<Option<(u32, ParamsIPA<G1Affine>)>> =
-            const { RefCell::new(None) };
+struct ParamsCache {
+    entries: Vec<CachedParams>,
+    clock: u64,
+}
+
+impl ParamsCache {
+    const fn new() -> Self {
+        Self { entries: Vec::new(), clock: 0 }
     }
-    PARAMS_CACHE.with(|cache| {
-        let mut cache = cache.borrow_mut();
-        if let Some((cached_k, params)) = cache.as_ref() {
-            if *cached_k == k {
-                return params.clone();
+    fn next_clock(&mut self) -> u64 {
+        self.clock = self.clock.wrapping_add(1);
+        self.clock
+    }
+    fn total_bytes(&self) -> usize {
+        self.entries.iter().map(|e| e.estimated_bytes).fold(0usize, usize::saturating_add)
+    }
+    fn lookup(&mut self, k: u32) -> Option<Rc<ParamsIPA<G1Affine>>> {
+        let clock = self.next_clock();
+        self.entries.iter_mut().find(|e| e.k == k).map(|e| {
+            e.last_used = clock;
+            e.params.clone()
+        })
+    }
+    fn insert(&mut self, k: u32, params: Rc<ParamsIPA<G1Affine>>, estimated_bytes: usize) {
+        if estimated_bytes > PARAMS_CACHE_MAX_BYTES {
+            return;
+        }
+        if let Some(i) = self.entries.iter().position(|e| e.k == k) {
+            self.entries.remove(i);
+        }
+        while !self.entries.is_empty()
+            && (self.entries.len() >= PARAMS_CACHE_MAX_ENTRIES
+                || self.total_bytes().saturating_add(estimated_bytes) > PARAMS_CACHE_MAX_BYTES)
+        {
+            if let Some(i) = self.entries.iter().enumerate().min_by_key(|(_, e)| e.last_used).map(|(i, _)| i) {
+                self.entries.remove(i);
+            } else {
+                break;
             }
         }
-        let params = ParamsIPA::<G1Affine>::new(k);
-        *cache = Some((k, params.clone()));
-        params
-    })
+        if self.entries.len() >= PARAMS_CACHE_MAX_ENTRIES
+            || self.total_bytes().saturating_add(estimated_bytes) > PARAMS_CACHE_MAX_BYTES
+        {
+            return;
+        }
+        let last_used = self.next_clock();
+        self.entries.push(CachedParams { k, estimated_bytes, last_used, params });
+    }
+    #[cfg(test)]
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.clock = 0;
+    }
+}
+
+std::thread_local! {
+    static PARAMS_CACHE: RefCell<ParamsCache> = const { RefCell::new(ParamsCache::new()) };
+}
+
+fn estimate_params_bytes(k: u32) -> usize {
+    let rows = 1usize.checked_shl(k).unwrap_or(0);
+    4usize
+        .saturating_add(rows.saturating_mul(32).saturating_mul(2))
+        .saturating_add(64)
+}
+
+#[cfg(feature = "halo2-ipa-params-artifact")]
+fn load_approved_artifact(k: u32) -> Option<ParamsIPA<G1Affine>> {
+    use crate::halo2_ipa_params::{embedded_payload_sha256, load_embedded, ParamsArtifactKind};
+    #[cfg(feature = "halo2-ipa-verify-only")]
+    let kind = ParamsArtifactKind::Verifier;
+    #[cfg(not(feature = "halo2-ipa-verify-only"))]
+    let kind = ParamsArtifactKind::ProverFull;
+    // One pinned digest per approved `k`/kind. A `k` outside the embedded
+    // table yields `None` and therefore no artifact.
+    let digest = embedded_payload_sha256(k, kind)?;
+    match load_embedded(k, kind, digest) {
+        Ok(Some(params)) => Some(params),
+        Ok(None) | Err(_) => None,
+    }
+}
+
+#[cfg(not(feature = "halo2-ipa-params-artifact"))]
+fn load_approved_artifact(_k: u32) -> Option<ParamsIPA<G1Affine>> {
+    None
+}
+
+/// Returns deterministic IPA params for `k`, shared through `Rc`.
+///
+/// This is the compatibility path used by callers that cannot propagate an
+/// error (the external circuit registry). It keeps the historical behavior:
+/// prefer an approved embedded artifact, otherwise fall back to
+/// `ParamsIPA::new(k)`. In the strict artifact-required build the fallback is
+/// *not cached*, so [`params_for_checked`] stays fail-closed. Use
+/// [`params_for_checked`] on verification / proving paths that can fail closed.
+pub(crate) fn params_for(k: u32) -> Rc<ParamsIPA<G1Affine>> {
+    if let Some(params) = PARAMS_CACHE.with(|cache| cache.borrow_mut().lookup(k)) {
+        return params;
+    }
+    #[cfg(feature = "halo2-ipa-params-artifact-required")]
+    let shared = match load_approved_artifact(k) {
+        Some(params) => Rc::new(params),
+        // The compatibility signature cannot return an error. Generate the
+        // params for this call but do **not** cache them, so a later checked
+        // call can never observe an unapproved runtime params as approved.
+        None => {
+            #[cfg(test)]
+            note_params_generation_call();
+            return Rc::new(ParamsIPA::<G1Affine>::new(k));
+        }
+    };
+    #[cfg(not(feature = "halo2-ipa-params-artifact-required"))]
+    let shared = {
+        #[cfg(test)]
+        note_params_generation_call();
+        Rc::new(load_approved_artifact(k).unwrap_or_else(|| ParamsIPA::<G1Affine>::new(k)))
+    };
+    let estimated_bytes = estimate_params_bytes(k);
+    PARAMS_CACHE.with(|cache| cache.borrow_mut().insert(k, shared.clone(), estimated_bytes));
+    shared
+}
+
+/// Returns deterministic IPA params for `k`, failing closed when this build
+/// requires an approved embedded artifact.
+///
+/// * Normal builds: delegates to [`params_for`] (artifact if available, safe
+///   runtime fallback otherwise).
+/// * `halo2-ipa-params-artifact-required`: only an approved, validated
+///   embedded artifact for `k` is accepted. A missing or invalid artifact
+///   returns [`RUSTCRYPTO_ERR_INVALID_PARAMETER`] and never triggers
+///   `ParamsIPA::new(k)` or a cache insert.
+pub(crate) fn params_for_checked(k: u32) -> Result<Rc<ParamsIPA<G1Affine>>, c_int> {
+    if let Some(params) = PARAMS_CACHE.with(|cache| cache.borrow_mut().lookup(k)) {
+        return Ok(params);
+    }
+    #[cfg(feature = "halo2-ipa-params-artifact-required")]
+    {
+        let params =
+            load_approved_artifact(k).ok_or(crate::RUSTCRYPTO_ERR_INVALID_PARAMETER)?;
+        let shared = Rc::new(params);
+        let estimated_bytes = estimate_params_bytes(k);
+        PARAMS_CACHE.with(|cache| cache.borrow_mut().insert(k, shared.clone(), estimated_bytes));
+        Ok(shared)
+    }
+    #[cfg(not(feature = "halo2-ipa-params-artifact-required"))]
+    {
+        Ok(params_for(k))
+    }
+}
+
+#[cfg(test)]
+fn reset_params_cache_for_test() {
+    PARAMS_CACHE.with(|cache| cache.borrow_mut().clear());
+    PARAMS_GENERATION_CALLS.with(|calls| calls.set(0));
+}
+#[cfg(test)]
+fn params_cache_entries_for_test() -> usize {
+    PARAMS_CACHE.with(|cache| cache.borrow().entries.len())
+}
+#[cfg(test)]
+fn params_cache_bytes_for_test() -> usize {
+    PARAMS_CACHE.with(|cache| cache.borrow().total_bytes())
+}
+
+// ---------------------------------------------------------------------------
+// Bounded prepared-VK cache
+// ---------------------------------------------------------------------------
+
+const VK_CACHE_MAX_ENTRIES: usize = 4;
+const VK_CACHE_MAX_BYTES: usize = 8 * 1024 * 1024;
+
+struct CachedVk {
+    scope: u64,
+    digest: [u8; HALO2_IPA_BN254_VK_DIGEST_LEN],
+    circuit_id: u32,
+    k: u32,
+    estimated_bytes: usize,
+    last_used: u64,
+    vk: Rc<VerifyingKey<G1Affine>>,
+}
+
+struct VkCache {
+    entries: Vec<CachedVk>,
+    clock: u64,
+}
+
+impl VkCache {
+    const fn new() -> Self {
+        Self { entries: Vec::new(), clock: 0 }
+    }
+    fn next_clock(&mut self) -> u64 {
+        self.clock = self.clock.wrapping_add(1);
+        self.clock
+    }
+    fn total_bytes(&self) -> usize {
+        self.entries.iter().map(|e| e.estimated_bytes).fold(0usize, usize::saturating_add)
+    }
+    fn lookup(&mut self, scope: u64, digest: &[u8; HALO2_IPA_BN254_VK_DIGEST_LEN], circuit_id: u32, k: u32) -> Option<Rc<VerifyingKey<G1Affine>>> {
+        let clock = self.next_clock();
+        self.entries.iter_mut().find(|e| {
+            e.scope == scope && e.circuit_id == circuit_id && e.k == k && e.digest == *digest
+        }).map(|e| {
+            e.last_used = clock;
+            e.vk.clone()
+        })
+    }
+    fn insert(&mut self, scope: u64, digest: [u8; HALO2_IPA_BN254_VK_DIGEST_LEN], circuit_id: u32, k: u32, vk: Rc<VerifyingKey<G1Affine>>, estimated_bytes: usize) {
+        if estimated_bytes > VK_CACHE_MAX_BYTES {
+            return;
+        }
+        if let Some(i) = self.entries.iter().position(|e| {
+            e.scope == scope && e.circuit_id == circuit_id && e.k == k && e.digest == digest
+        }) {
+            self.entries.remove(i);
+        }
+        while !self.entries.is_empty()
+            && (self.entries.len() >= VK_CACHE_MAX_ENTRIES
+                || self.total_bytes().saturating_add(estimated_bytes) > VK_CACHE_MAX_BYTES)
+        {
+            if let Some(i) = self.entries.iter().enumerate().min_by_key(|(_, e)| e.last_used).map(|(i, _)| i) {
+                self.entries.remove(i);
+            } else {
+                break;
+            }
+        }
+        if self.entries.len() >= VK_CACHE_MAX_ENTRIES
+            || self.total_bytes().saturating_add(estimated_bytes) > VK_CACHE_MAX_BYTES
+        {
+            return;
+        }
+        let last_used = self.next_clock();
+        self.entries.push(CachedVk { scope, digest, circuit_id, k, estimated_bytes, last_used, vk });
+    }
+    #[cfg(test)]
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.clock = 0;
+    }
+}
+
+std::thread_local! {
+    static VK_CACHE: RefCell<VkCache> = const { RefCell::new(VkCache::new()) };
+}
+
+pub(crate) fn lookup_cached_vk(scope: u64, digest: &[u8; HALO2_IPA_BN254_VK_DIGEST_LEN], circuit_id: u32, k: u32) -> Option<Rc<VerifyingKey<G1Affine>>> {
+    VK_CACHE.with(|cache| cache.borrow_mut().lookup(scope, digest, circuit_id, k))
+}
+pub(crate) fn insert_cached_vk(scope: u64, digest: [u8; HALO2_IPA_BN254_VK_DIGEST_LEN], circuit_id: u32, k: u32, vk: Rc<VerifyingKey<G1Affine>>, estimated_bytes: usize) {
+    VK_CACHE.with(|cache| cache.borrow_mut().insert(scope, digest, circuit_id, k, vk, estimated_bytes));
+}
+
+#[cfg(test)]
+fn reset_vk_cache_for_test() {
+    VK_CACHE.with(|cache| cache.borrow_mut().clear());
+    VK_DECODE_CALLS.with(|calls| calls.set(0));
+}
+#[cfg(test)]
+fn vk_cache_entries_for_test() -> usize {
+    VK_CACHE.with(|cache| cache.borrow().entries.len())
+}
+#[cfg(test)]
+fn vk_cache_bytes_for_test() -> usize {
+    VK_CACHE.with(|cache| cache.borrow().total_bytes())
 }
 
 /// Builds a v1 VK/PK blob pair for an approved circuit.
@@ -914,10 +1163,10 @@ fn keygen_blobs<C>(circuit: &C, circuit_id: u32, k: u32) -> Result<(Vec<u8>, Vec
 where
     C: Circuit<Fr, Params = ()>,
 {
-    let params = params_for(k);
-    let vk = keygen_vk(&params, circuit).map_err(|_| RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)?;
+    let params = params_for_checked(k)?;
+    let vk = keygen_vk(&*params, circuit).map_err(|_| RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)?;
     let pk =
-        keygen_pk(&params, vk.clone(), circuit).map_err(|_| RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)?;
+        keygen_pk(&*params, vk.clone(), circuit).map_err(|_| RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)?;
 
     let mut vk_bytes = Vec::new();
     vk.write(&mut vk_bytes, SerdeFormat::Processed)
@@ -1012,7 +1261,7 @@ fn prove_circuit_with_pk<R: RngCore, C: Circuit<Fr>>(
     instance_values: &[Fr],
     rng: R,
 ) -> Result<Vec<u8>, c_int> {
-    let params = params_for(k);
+    let params = params_for_checked(k)?;
     let instance_columns: [&[Fr]; 1] = [instance_values];
     let instances: [&[&[Fr]]; 1] = [&instance_columns];
 
@@ -1021,7 +1270,7 @@ fn prove_circuit_with_pk<R: RngCore, C: Circuit<Fr>>(
     let mut transcript =
         Blake2bWrite::<Vec<u8>, G1Affine, Challenge255<G1Affine>>::init(Vec::new());
     create_proof::<IPACommitmentScheme<G1Affine>, ProverIPA<_>, _, _, _, _>(
-        &params,
+        &*params,
         pk,
         &[circuit],
         &instances,
@@ -1205,6 +1454,28 @@ std::thread_local! {
     static PREPARED_KEY_MATERIAL: RefCell<Option<PreparedKeyMaterial>> =
         const { RefCell::new(None) };
     static CACHED_PROOF: RefCell<Option<CachedProof>> = const { RefCell::new(None) };
+}
+
+#[cfg(test)]
+std::thread_local! {
+    static PARAMS_GENERATION_CALLS: Cell<usize> = const { Cell::new(0) };
+    static VK_DECODE_CALLS: Cell<usize> = const { Cell::new(0) };
+}
+#[cfg(test)]
+fn note_params_generation_call() {
+    PARAMS_GENERATION_CALLS.with(|calls| calls.set(calls.get() + 1));
+}
+#[cfg(test)]
+fn params_generation_calls_for_test() -> usize {
+    PARAMS_GENERATION_CALLS.with(|calls| calls.get())
+}
+#[cfg(test)]
+fn note_vk_decode_call() {
+    VK_DECODE_CALLS.with(|calls| calls.set(calls.get() + 1));
+}
+#[cfg(test)]
+fn vk_decode_calls_for_test() -> usize {
+    VK_DECODE_CALLS.with(|calls| calls.get())
 }
 
 #[cfg(all(test, not(feature = "halo2-ipa-verify-only")))]
@@ -1537,10 +1808,12 @@ fn verify_impl(
         Err(error) => return error,
     };
 
-    let (circuit_id, k, vk) = match parse_vk(vk_bytes) {
-        Ok(vk) => vk,
+    let header = match parse_vk_header(vk_bytes) {
+        Ok(header) => header,
         Err(error) => return error,
     };
+    let circuit_id = header.circuit_id;
+    let k = header.k;
     let instance_column = match parse_instances_for(circuit_id, instances_bytes) {
         Ok(column) => column,
         Err(error) => return error,
@@ -1550,8 +1823,23 @@ fn verify_impl(
         Err(error) => return error,
     };
 
-    let params = params_for(k);
-    let verifier_params = params.verifier_params();
+    let digest = vk_sha256(vk_bytes);
+    let (vk, was_cached) = match lookup_cached_vk(0, &digest, circuit_id, k) {
+        Some(vk) => (vk, true),
+        None => {
+            let vk = match decode_vk_payload(circuit_id, header.payload) {
+                Ok(vk) => vk,
+                Err(error) => return error,
+            };
+            (Rc::new(vk), false)
+        }
+    };
+
+    let params = match params_for_checked(k) {
+        Ok(params) => params,
+        Err(error) => return error,
+    };
+    let verifier_params = (*params).verifier_params();
 
     let position = Rc::new(Cell::new(0usize));
     let reader = CountingReader {
@@ -1576,6 +1864,10 @@ fn verify_impl(
 
     if position.get() != transcript_bytes.len() {
         return RUSTCRYPTO_ERR_INVALID_PROOF_FORMAT;
+    }
+
+    if !was_cached {
+        insert_cached_vk(0, digest, circuit_id, k, vk, vk_bytes.len());
     }
     RUSTCRYPTO_OK
 }
@@ -1932,6 +2224,8 @@ mod tests {
 
     const FIXTURE: &str = include_str!("../../tests/fixtures/halo2_ipa_bn254_v1.hex");
     const POSEIDON2_FIXTURE: &str = include_str!("../../tests/fixtures/halo2_ipa_poseidon2_v1.hex");
+    const POSEIDON2_ARITY12_FIXTURE: &str =
+        include_str!("../../tests/fixtures/halo2_ipa_poseidon2_arity12_v1.hex");
     /// Pre-soundness-fix artifacts kept only to prove rejection.
     const POSEIDON2_LEGACY_FIXTURE: &str =
         include_str!("../../tests/fixtures/halo2_ipa_poseidon2_legacy_v1.hex");
@@ -2615,11 +2909,16 @@ mod tests {
                 RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY
             );
 
-            // Structural parsing cannot distinguish a relabelled legacy
-            // payload: only the approved digest pin does.
+            // branch 88 の 17 advice 列 / 66 行 Poseidon2 形状では、旧 V1
+            // payload は V2 magic に relabel しても現行構造デコードで拒否される。
+            // これは偶発的な拒否であり認可境界ではないため、下の positive
+            // control と pinned verify が示すように VK digest pin は必須のまま。
             let mut relabelled = legacy_vk;
             relabelled[..8].copy_from_slice(HALO2_IPA_BN254_VK_V2_MAGIC);
-            assert_eq!(validate_vk(&relabelled), RUSTCRYPTO_OK);
+            assert_eq!(
+                validate_vk(&relabelled),
+                RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY
+            );
             assert_eq!(
                 validate_vk_pinned(&relabelled, &approved_digest),
                 RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY
@@ -2629,6 +2928,15 @@ mod tests {
                 RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY
             );
         }
+
+        let other_vk = fixture_value(POSEIDON2_ARITY12_FIXTURE, "VK");
+        // Positive control: a decodable current V2 VK for a different arity is
+        // structurally accepted, but the approved digest pin still rejects it.
+        assert_eq!(validate_vk(&other_vk), RUSTCRYPTO_OK);
+        assert_eq!(
+            validate_vk_pinned(&other_vk, &approved_digest),
+            RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY
+        );
     }
 
     #[test]
@@ -3000,7 +3308,9 @@ mod tests {
     #[test]
     fn arbitrary_arity_prepare_prove_verify_roundtrip() {
         for arity in [0usize, 1, 2, 3, 4, 6, 8, 9, 12] {
-            let k = poseidon2_arity_min_k(arity).expect("min k");
+            let k = poseidon2_arity_min_k(arity)
+                .expect("min k")
+                .max(8); // strict artifact builds approve k=8..=15
             let (vk, pk) = generate_poseidon2_arity_key_material_v1(arity, k).expect("keygen");
             assert_eq!(read_u32_be(&vk, 8).unwrap(), arity_circuit_id(arity));
             assert_eq!(read_u32_be(&vk, 12).unwrap(), k);
@@ -3165,7 +3475,7 @@ mod tests {
             } else if circuit_id == HALO2_IPA_BN254_CIRCUIT_POSEIDON2_HASH_V1_BASE + 12 {
                 9
             } else {
-                7
+                8
             };
             let (vk, pk) = generate_key_material_v1(circuit_id, k).expect("keygen");
             assert_eq!(&vk[..8], HALO2_IPA_BN254_VK_V2_MAGIC, "id {circuit_id} VK");
@@ -3517,4 +3827,214 @@ mod tests {
         proof_k9.truncate(len_k9);
         assert_eq!(verify(&vk9, &proof_k9, &instances_a), RUSTCRYPTO_OK);
     }
+    // ------------------------------------------------------------------
+    // Bounded params / prepared-VK caches
+    // ------------------------------------------------------------------
+
+    #[test]
+    fn params_cache_reuses_the_same_rc_for_the_same_k() {
+        reset_params_cache_for_test();
+        let first = params_for(8);
+        let second = params_for(8);
+        assert!(
+            std::rc::Rc::ptr_eq(&first, &second),
+            "same k must return the same shared params"
+        );
+        let expected_generations = if cfg!(feature = "halo2-ipa-params-artifact-required") {
+            0
+        } else {
+            1
+        };
+        assert_eq!(params_generation_calls_for_test(), expected_generations);
+        assert_eq!(params_cache_entries_for_test(), 1);
+    }
+
+    #[test]
+    fn params_cache_retains_multiple_k_without_regeneration() {
+        reset_params_cache_for_test();
+        for k in [8u32, 9, 10, 11] {
+            let _ = params_for(k);
+        }
+        let expected_generations = if cfg!(feature = "halo2-ipa-params-artifact-required") {
+            0
+        } else {
+            4
+        };
+        assert_eq!(params_generation_calls_for_test(), expected_generations);
+        assert_eq!(params_cache_entries_for_test(), 4);
+        for k in [8u32, 9, 10, 11] {
+            let _ = params_for(k);
+        }
+        assert_eq!(
+            params_generation_calls_for_test(),
+            expected_generations,
+            "alternating approved k values must hit the multi-k cache"
+        );
+        assert_eq!(params_cache_entries_for_test(), 4);
+    }
+
+    #[test]
+    fn params_cache_is_bounded_and_evicts_lru() {
+        reset_params_cache_for_test();
+        // Five approved k values with a four-entry bound. All are embedded in
+        // the strict multi-artifact build.
+        for k in [8u32, 9, 10, 11, 12] {
+            let _ = params_for(k);
+        }
+        let expected_generations = if cfg!(feature = "halo2-ipa-params-artifact-required") {
+            0
+        } else {
+            5
+        };
+        assert_eq!(params_cache_entries_for_test(), 4);
+        assert_eq!(params_generation_calls_for_test(), expected_generations);
+        assert!(
+            params_cache_bytes_for_test() <= PARAMS_CACHE_MAX_BYTES,
+            "params cache exceeded its byte bound"
+        );
+        // Repeated requests for an evicted k reload/regenerate it but the cache
+        // still never grows beyond the bound.
+        let _ = params_for(8);
+        assert_eq!(params_cache_entries_for_test(), 4);
+        let expected_after = if cfg!(feature = "halo2-ipa-params-artifact-required") {
+            0
+        } else {
+            6
+        };
+        assert_eq!(params_generation_calls_for_test(), expected_after);
+    }
+
+    #[cfg(feature = "halo2-ipa-params-artifact-required")]
+    #[test]
+    fn required_mode_fails_closed_for_unapproved_k() {
+        reset_params_cache_for_test();
+        // k = 7 is not embedded, so strict mode must fail without generating
+        // params and without inserting a cache entry.
+        assert_eq!(
+            params_for_checked(7).err(),
+            Some(RUSTCRYPTO_ERR_INVALID_PARAMETER)
+        );
+        assert_eq!(params_generation_calls_for_test(), 0);
+        assert_eq!(params_cache_entries_for_test(), 0);
+
+        // Every approved k loads from the embedded artifact (no runtime
+        // generation) and is cached.
+        for k in 8u32..=15 {
+            let params = params_for_checked(k).expect("approved embedded k");
+            let _ = params;
+        }
+        assert_eq!(params_generation_calls_for_test(), 0);
+        assert_eq!(params_cache_entries_for_test(), 4);
+    }
+
+    #[cfg(feature = "halo2-ipa-params-artifact-multi")]
+    #[test]
+    fn multi_feature_loads_artifact_without_runtime_generation() {
+        reset_params_cache_for_test();
+        let params = params_for_checked(9).expect("embedded k=9");
+        let _ = params;
+        assert_eq!(
+            params_generation_calls_for_test(),
+            0,
+            "multi-k embedding must avoid ParamsIPA::new"
+        );
+    }
+
+    #[test]
+    fn second_verify_of_same_vk_does_not_decode_it_again() {
+        reset_vk_cache_for_test();
+        let (vk, proof, instances, _) = fixture_parts();
+        assert_eq!(verify(&vk, &proof, &instances), RUSTCRYPTO_OK);
+        assert_eq!(vk_decode_calls_for_test(), 1);
+        assert_eq!(vk_cache_entries_for_test(), 1);
+        assert!(
+            vk_cache_bytes_for_test() <= VK_CACHE_MAX_BYTES,
+            "VK cache exceeded its byte bound"
+        );
+        assert_eq!(verify(&vk, &proof, &instances), RUSTCRYPTO_OK);
+        assert_eq!(
+            vk_decode_calls_for_test(),
+            1,
+            "warm verify must reuse the cached decoded VK"
+        );
+        assert_eq!(vk_cache_entries_for_test(), 1);
+    }
+
+    #[test]
+    fn failed_verification_does_not_insert_a_vk_cache_entry() {
+        reset_vk_cache_for_test();
+        let (vk, mut proof, instances, _) = fixture_parts();
+        let valid_proof = proof.clone();
+        let last = proof.len() - 1;
+        proof[last] ^= 0x01;
+        assert_ne!(verify(&vk, &proof, &instances), RUSTCRYPTO_OK);
+        assert_eq!(vk_cache_entries_for_test(), 0);
+        assert_eq!(
+            vk_decode_calls_for_test(),
+            1,
+            "the VK is decoded for the attempt but never cached"
+        );
+
+        // A well-formed VK with the wrong public instance also fails after
+        // verification and must not be cached.
+        let wrong = encode_instances_v1(&[vec![Fr::from(999u64)]]).expect("instances");
+        assert_eq!(
+            verify(&vk, &valid_proof, &wrong),
+            RUSTCRYPTO_ERR_VERIFICATION_FAILED
+        );
+        assert_eq!(vk_cache_entries_for_test(), 0);
+    }
+
+    #[test]
+    fn alternating_vks_and_k_never_reuse_a_stale_verifying_key() {
+        reset_vk_cache_for_test();
+        let (cubic_vk, cubic_proof, cubic_instances, _) = fixture_parts();
+        let (poseidon_vk, poseidon_proof, poseidon_instances, _) = poseidon2_fixture_parts();
+
+        // A second cubic VK at a different k (9).
+        let (vk9, pk9) =
+            generate_key_material_v1(HALO2_IPA_BN254_CIRCUIT_CUBIC_V1, 9).expect("keygen k9");
+        let x = Fr::from(7u64);
+        let proof9 = prove_with_rng_v1(&pk9, x, expected_instance(x), OsRng).expect("prove k9");
+        let instances9 = encode_instances_v1(&[vec![expected_instance(x)]]).expect("instances");
+
+        for _ in 0..2 {
+            assert_eq!(
+                verify(&cubic_vk, &cubic_proof, &cubic_instances),
+                RUSTCRYPTO_OK
+            );
+            assert_eq!(verify(&vk9, &proof9, &instances9), RUSTCRYPTO_OK);
+            assert_eq!(
+                verify(&poseidon_vk, &poseidon_proof, &poseidon_instances),
+                RUSTCRYPTO_OK
+            );
+        }
+        assert_eq!(vk_cache_entries_for_test(), 3);
+        assert_eq!(
+            vk_decode_calls_for_test(),
+            3,
+            "each distinct VK is decoded once and then shared"
+        );
+    }
+
+    #[test]
+    fn pinned_wrong_digest_is_rejected_before_params_or_vk_work() {
+        reset_params_cache_for_test();
+        reset_vk_cache_for_test();
+        let (vk, proof, instances, _) = fixture_parts();
+        let mut wrong = vk_sha256(&vk);
+        wrong[0] ^= 0x01;
+        assert_eq!(
+            verify_pinned(&vk, &wrong, &proof, &instances),
+            RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY
+        );
+        assert_eq!(
+            validate_vk_pinned(&vk, &wrong),
+            RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY
+        );
+        assert_eq!(params_generation_calls_for_test(), 0);
+        assert_eq!(vk_decode_calls_for_test(), 0);
+        assert_eq!(vk_cache_entries_for_test(), 0);
+    }
+
 }

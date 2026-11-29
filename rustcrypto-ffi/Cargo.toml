@@ -96,6 +96,19 @@ halo2-ipa-verify-only = []
 # single k). This is heap memory, not a trusted-SRS cache; it is lost on
 # upgrade.
 halo2-ipa-params-cache = []
+# Embeds the committed, pinned public `ParamsIPA` artifacts for k=8 so a
+# verifier can validate and load them instead of regenerating from k.
+halo2-ipa-params-artifact = []
+# Embeds the committed, pinned public `ParamsIPA` artifacts for k=8..=15.
+# The k=8-only feature above keeps its original behavior.
+halo2-ipa-params-artifact-multi = ["halo2-ipa-params-artifact"]
+# Production strict mode: implies the multi-k embedding and makes an approved
+# embedded artifact mandatory. A missing/invalid artifact is an error instead
+# of a silent `ParamsIPA::new(k)` fallback (fail closed).
+halo2-ipa-params-artifact-required = ["halo2-ipa-params-artifact-multi"]
+# Verify-only embedding: package only the verifier-kind artifacts for k=8..=15,
+# omitting the duplicate prover arrays from a canister module.
+halo2-ipa-params-artifact-multi-verifier-only = ["halo2-ipa-params-artifact-multi"]
 
 [[example]]
 name = "bulletproofs_r1cs_web"

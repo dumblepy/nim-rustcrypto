@@ -32,6 +32,10 @@ mod poseidon2_halo2;
 #[path = "../../../rustcrypto-ffi/src/halo2_ipa.rs"]
 #[allow(dead_code)]
 mod halo2_ipa;
+#[cfg(feature = "halo2-ipa-params-artifact")]
+#[path = "../../../rustcrypto-ffi/src/halo2_ipa_params.rs"]
+#[allow(dead_code)]
+mod halo2_ipa_params;
 
 const APPROVED_VK: &[u8] = include_bytes!(env!("HALO2_IPA_APPROVED_VK"));
 

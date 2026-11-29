@@ -51,8 +51,7 @@
 //! also makes the layout independent of the witnesses.
 
 use crate::poseidon2_halo2::{
-    POSEIDON2_HALO2_PERMUTATION_ROWS, Poseidon2Chip, Poseidon2Halo2Config, Poseidon2Input,
-    hash_output,
+    Poseidon2Chip, Poseidon2Halo2Config, Poseidon2Input, hash_circuit_rows, hash_output,
 };
 use halo2_axiom::circuit::{Cell, Layouter, Region, SimpleFloorPlanner, Value};
 use halo2_axiom::halo2curves::bn256::Fr;
@@ -731,7 +730,7 @@ impl<const DEPTH: usize> Circuit<Fr> for Poseidon2MerkleCircuit<DEPTH> {
 
                     let digest = chip.hash(
                         &mut region,
-                        level * POSEIDON2_HALO2_PERMUTATION_ROWS,
+                        level * hash_circuit_rows(2),
                         &[
                             left_input,
                             Poseidon2Input {
@@ -892,7 +891,7 @@ mod tests {
     }
 
     fn merkle_rows(depth: usize) -> usize {
-        depth * POSEIDON2_HALO2_PERMUTATION_ROWS + 4 * depth + 4
+        depth * hash_circuit_rows(2) + 4 * depth + 4
     }
 
     fn sample_path() -> (Fr, [Fr; MERKLE_DEPTH], [Fr; MERKLE_DEPTH]) {

@@ -3,11 +3,11 @@
 //!
 //! The approving verifying key is pinned **at build time** through
 //! `HALO2_IPA_APPROVED_VK`; the module exposes no arbitrary VK, witness,
-//! params, or prover entry point. The pinned VK is the V2-magic
+//! params, or prover entry point. The pinned VK is the 現行-magic
 //! (`RCH2IPV2`) key extracted from `tests/fixtures/halo2_ipa_poseidon2_v1.hex`
 //! (k=8; the `_v1` in the filename refers to the proof/instances codec). The
 //! canister decodes the circuit id from the VK header, so it verifies id 2
-//! proofs only, and rejects V1-magic Poseidon2 keys.
+//! proofs only, and rejects wrong-magic Poseidon2 keys.
 //!
 //! Request: `v1 proof bytes || v1 instances bytes`, where id-2 instances are
 //! `"RCH2IPI1" | 1 column | 4 values` = `[digest, input0, input1, input2]`.
@@ -29,6 +29,10 @@ mod bn254;
 #[path = "../../../rustcrypto-ffi/src/halo2_ipa.rs"]
 #[allow(dead_code)]
 mod halo2_ipa;
+#[cfg(feature = "halo2-ipa-params-artifact")]
+#[path = "../../../rustcrypto-ffi/src/halo2_ipa_params.rs"]
+#[allow(dead_code)]
+mod halo2_ipa_params;
 // The circuit registry decodes circuit id 2 with `Poseidon2HashCircuit`, so
 // the verifier compiles the Poseidon2 hash module and its constants. No C ABI
 // entry point of those modules is reachable from the canister update.
