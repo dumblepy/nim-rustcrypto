@@ -15,6 +15,7 @@ when not defined(wasm32):
   import ./rustcrypto/algorithm/groth16_prover
 import ./rustcrypto/algorithm/plonk
 import ./rustcrypto/algorithm/plonky2
+import ./rustcrypto/algorithm/plonky3
 import ./rustcrypto/algorithm/halo2
 import ./rustcrypto/algorithm/halo2_ipa
 import ./rustcrypto/algorithm/ed25519
@@ -42,6 +43,7 @@ when not defined(wasm32):
   export groth16_prover
 export plonk
 export plonky2
+export plonky3
 export halo2
 export halo2_ipa
 export ed25519

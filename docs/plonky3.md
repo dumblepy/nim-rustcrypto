@@ -1,0 +1,242 @@
+# Plonky3 transparent STARK（experimental）
+
+- Profile id: `0x50330001`
+- Revision: `1`
+- Cargo feature: `plonky3`
+- Verify-only feature: `plonky3-verify-only`
+- 状態: **experimental / 未監査 / mainnet 資産用途で default enable しない**
+
+Plonky3 0.8.0 の `p3-uni-stark` と `p3-fri::HidingFriPcs` を使う透明 STARK。
+Trusted setup、SRS、秘密 PK は不要。既存の Groth16 / PLONK / Halo2 /
+Plonky2 / Poseidon / Bulletproofs とは別 profile・別 namespace で、
+wire format の互換性はない。
+
+設計判断と security の根拠は
+[ADR-0091](adr/ADR-0091-plonky3.md)、実測は
+[benchmarks-plonky3](engineering/benchmarks-plonky3.md) を参照。
+
+## 1. 固定パラメータ
+
+| 項目 | 値 |
+|---|---|
+| base field | Goldilocks `2^64 - 2^32 + 1` |
+| challenge field | degree-5 binomial extension（320-bit） |
+| hash | Poseidon2 Goldilocks width 12、rate 8、capacity 4 |
+| app digest | 4 elements = 32 bytes（256-bit） |
+| PCS | hiding FRI、log_blowup 5、48 queries |
+| grinding | query 16 bits、batch 16 bits、OOD 16 bits |
+| hiding | random codewords 5、Merkle salt 4 |
+| trace | 固定 128 rows、committed degree 8 |
+| proof cap | 1 MiB |
+
+`p3-security` の proven analysis は登録 AIR すべてで 128-bit
+（commitment collision cap）を返す。128-bit を超える余裕はない。
+parameter を下げる caller 指定は存在しない。
+
+## 2. 登録 AIR
+
+| id | 名称 | public values | witness bytes |
+|---|---:|---:|---:|
+| 1 | Poseidon2 preimage | 4 | 64 |
+| 2 | Merkle path（1 path、実装は 2 lane AIR） | 4 | 2120 |
+| 3 | Merkle path 2 | 4 | 2120 |
+| 4 | composite（Merkle2 + u128 gadget） | 8 | 1077 |
+| 5 | u128 gadget | 4 | 49 |
+
+未知の id / revision は decode 前に拒否する。AIR id 2 は id 3 と同じ
+2-lane Merkle AIR の 1-path alias であり、envelope は canonical な id 3 を運ぶ。
+両方の id を lookup で受け付ける。新しい AIR を追加するときは、同じ width/public
+数でも statement が混同しないよう、AIR 固有の constraint tag を追加する。
+
+### 2.1 Poseidon2 preimage（id 1）
+
+- witness: 8 canonical field elements（各 8 bytes LE）= 64 bytes
+- public: 4 elements
+- 意味: `digest = H_preimage(preimage)`。
+- 128 rows のうち first row だけを public digest に bind する。padding rows も
+  有効な permutation でなければならない。
+- profile の hash は sponge ではなく **compression**:
+  `state = [input[0..8] || domain || 0 || 0 || 0]`、`digest = permute(state)[0..4]`。
+  BN254 Poseidon2 の出力とは互換でない。
+
+### 2.2 Merkle path 2（id 3）
+
+- witness layout（little endian、計 2120 bytes）:
+  - leaf0: 4 elements = 32 bytes
+  - leaf1: 4 elements = 32 bytes
+  - path0: 32 levels × 4 elements = 1024 bytes
+  - path1: 32 levels × 4 elements = 1024 bytes
+  - direction0: 32 bits = 4 bytes（bit i = level i）
+  - direction1: 32 bits = 4 bytes
+- public: 4 elements（共通 root）
+- 各 level は `H_internal(left || right)`。`direction=0` は
+  `left=current, right=sibling`、`direction=1` は逆。
+- depth は AIR の periodic column で固定され、witness で短縮できない。
+- padding bits は 0 でなければならない。
+
+### 2.3 u128 gadget（id 5）
+
+- witness layout（49 bytes）:
+  - `u`: u128 LE 16 bytes
+  - `v`: u128 LE 16 bytes
+  - `b`: u128 LE 16 bytes
+  - `select`: 1 byte（0 or 1）
+- public: `x_lo`, `x_hi`, `out_lo`, `out_hi`（各 u64、4 elements）
+- 制約:
+  - `x = select(select, u, v)`
+  - `out = x + b`（u128 checked、carry 連鎖、overflow 拒否）
+  - `b != 0`（8 limb の非零 OR を inverse で拘束。`b=2^64` も有効）
+  - 全 limb は 16-bit に分解・再構成される。
+- 公開 `x_lo/x_hi/out_lo/out_hi` は canonical u64（`< p`）でなければならない。
+  `[p, 2^64)` の値は field 上で alias するため受理しない。`p-1` は受理する。
+- `out` が overflow する witness、`b=0`、非 canonical な公開 u64 は prover が拒否する。
+
+### 2.4 composite（id 4）
+
+- witness layout（1077 bytes）:
+  - gadget witness 49 bytes（u128 gadget と同じ）
+  - leaf1: 4 elements = 32 bytes
+  - path_upper: 31 levels × 4 elements = 992 bytes
+  - direction_upper: 31 bits = 4 bytes
+- public: root 4 elements + `x_lo`, `x_hi`, `out_lo`, `out_hi` = 8 elements
+- lane0 の leaf は `[x_lo, x_hi, out_lo, out_hi]` に固定され、u128 gadget と
+  Merkle root の両方に bind される。lane1 は同じ tree の別 leaf。
+- これは P5 の合成 case であり、Synoria 固有の Note/Nullifier は含まない。
+
+## 3. Wire format
+
+すべて little endian。
+
+### 3.1 Proof envelope（`RCP3PRF1`）
+
+| offset | bytes | field |
+|---:|---:|---|
+| 0 | 8 | magic `RCP3PRF1` |
+| 8 | 2 | version = 1 |
+| 10 | 4 | profile id = `0x50330001` |
+| 14 | 4 | AIR id |
+| 18 | 4 | revision = 1 |
+| 22 | 4 | body length |
+| 26 | n | bincode body（≤ 1 MiB） |
+
+trailing bytes、未知 version/profile/AIR/revision、長さ不一致は拒否する。
+
+### 3.2 Public envelope（`RCP3PUB1`）
+
+同じ 26-byte header を持ち、body は AIR ごとの固定個数の canonical field
+elements。非 canonical 値（`>= p`）は reduce せず拒否する。
+
+### 3.3 Field encoding
+
+Goldilocks element は `u64` LE。`value < 2^64 - 2^32 + 1` を必須とする。
+拡大体は proof 内部（bincode）にのみ現れ、C ABI の public/witness には
+現れない。
+
+## 4. Rust API
+
+```rust
+use rust_crypto_ffi::plonky3::registry::{
+    prove_with_os_entropy, verify_proof, PROFILE_REVISION,
+};
+use rust_crypto_ffi::plonky3::profile::AIR_POSEIDON2_PREIMAGE;
+
+let proof = prove_with_os_entropy(
+    AIR_POSEIDON2_PREIMAGE,
+    PROFILE_REVISION,
+    &witness_bytes,
+    &public_envelope,
+)?;
+verify_proof(
+    AIR_POSEIDON2_PREIMAGE,
+    PROFILE_REVISION,
+    &proof,
+    &public_envelope,
+)?;
+```
+
+- `prove_with_os_entropy`: OS/Web Crypto CSPRNG。entropy 取得失敗は
+  `RandomFailed` で fail closed。固定 seed を使わない。
+- `prove_with_seed`: fixture/テスト専用。本番経路では使わない。
+- `verify_proof`: 独立 expected public values を必須にする。proof 内の
+  public 値を信頼しない。
+- `validate_proof_bytes` / `validate_public_bytes`: 構造検査のみ。
+  暗号検証成功と誤認しないこと。
+
+## 5. C ABI
+
+```c
+int rustcrypto_plonky3_prove(
+    uint32_t profile_id, uint32_t air_id, uint32_t revision,
+    const uint8_t *witness, size_t witness_len,
+    const uint8_t *expected_values, size_t expected_len,
+    uint8_t *output, size_t output_capacity, size_t *written_len);
+
+int rustcrypto_plonky3_verify(
+    uint32_t profile_id, uint32_t air_id, uint32_t revision,
+    const uint8_t *proof, size_t proof_len,
+    const uint8_t *expected_values, size_t expected_len);
+
+int rustcrypto_plonky3_proof_validate(...);
+int rustcrypto_plonky3_public_values_validate(...);
+uint32_t rustcrypto_plonky3_profile_id(void);
+uint32_t rustcrypto_plonky3_profile_revision(void);
+size_t rustcrypto_plonky3_max_proof_len(void);
+```
+
+- すべて caller-owned buffer。Rust 側から所有権を返さない。
+- null + 非 zero length は `NULL_INPUT_WITH_DATA`、output null は
+  `NULL_OUTPUT`、capacity 不足は `OUTPUT_TOO_SHORT`。
+- `plonky3-verify-only` build では `..._prove` symbol と witness decoder を
+  除外する。trace 生成 helper は crate 内に残るが、ABI からは到達できない。
+  `nm` で prove symbol 不在を確認済み。
+- Rust panic は `catch_unwind` で `PANIC` に変換する。`panic=abort` の
+  target では最後の砦にならないため、入力検査を先に行う。
+
+## 6. Nim API
+
+```nim
+import rustcrypto/algorithm/plonky3
+
+let public = Plonky3Stark.encodePublicValues(
+  Plonky3AirPoseidon2Preimage, [1'u64, 2, 3, 4]
+)
+let proof = Plonky3Stark.prove(
+  Plonky3AirPoseidon2Preimage, witness, public
+)
+doAssert Plonky3Stark.verify(
+  Plonky3AirPoseidon2Preimage, proof, public
+)
+```
+
+`Plonky3Stark.verify` は構造的に正しい proof の暗号検証失敗だけ `false` を
+返す。malformed envelope、未知 AIR、非 canonical field、長さ超過は
+`ValueError`。`validateProof` は構造検査であり検証成功ではない。
+
+Nim から plonky3 を含む archive を使う場合は、`--features plonky3` で
+build した static archive を指定する:
+
+```sh
+cargo build --release --features plonky3 --manifest-path rustcrypto-ffi/Cargo.toml --lib
+nim c -r --path:src \
+  -d:rustcryptoPlonky3 \
+  -d:rustCryptoPlonky3Archive=/absolute/path/to/librust_crypto_ffi.a \
+  tests/algorithm/test_plonky3.nim
+```
+
+## 7. 制限・既知の残課題
+
+- 独立監査なし。full-ZK を主張しない。
+- WASI と wasm32-unknown-unknown の実行は Node ホストで確認済み
+  （WASI verify 82 ms、wasm verify 69 ms、wasm prove 3.9 s）。
+  実ブラウザ Worker と PocketIC verify-only canister の実測は未実施。
+- proof が大きい（native 実測で 376,607–903,703 bytes）。1 MiB cap には収まるが、
+  32/128 KiB の raw proof 目標は未達。ICP ingress 料金を含む total cycles は
+  未計測。
+- 128-bit は collision cap ちょうど。upstream の proven report は複数
+  commitment/opening の厳密な union bound を含まないため、同等の bound を
+  適用すると数 bit 下がり得る。digest を増やす場合は新 profile revision。
+- u64/u80/equality gadget の独立 AIR は未提供。u128/select/checked add/
+  nonzero と Merkle2 の合成までは実装済み。
+- bincode body は完全な独自 bounded visitor ではない。proof 最大長と
+  decode 後 shape 検査で bound する。fuzz は今後の課題。
+- zeroize は Rust の全コピーを保証しない。witness/proof を永続化しないこと。

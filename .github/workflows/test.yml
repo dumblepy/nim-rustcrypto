@@ -73,6 +73,25 @@ jobs:
             ${{ runner.temp }}/bulletproofs-r1cs/native-rss.txt
             ${{ runner.temp }}/bulletproofs-r1cs/wasm-measurements.json
 
+      - name: Test Plonky3 transparent STARK (native, WASM, Nim)
+        id: plonky3
+        if: ${{ !cancelled() }}
+        run: ./ci/test_plonky3.sh "$RUNNER_TEMP/plonky3"
+
+      - name: Upload Plonky3 reports
+        if: ${{ !cancelled() && steps.plonky3.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: plonky3-branch91
+          path: |
+            ${{ runner.temp }}/plonky3/environment.txt
+            ${{ runner.temp }}/plonky3/native-bench.csv
+            ${{ runner.temp }}/plonky3/nim-test.txt
+            ${{ runner.temp }}/plonky3/wasi-smoke.txt
+            ${{ runner.temp }}/plonky3/web-smoke.txt
+            ${{ runner.temp }}/plonky3/symbols-prover.txt
+            ${{ runner.temp }}/plonky3/symbols-verify-only.txt
+
       - name: Check vendored halo2-axiom builds without warnings
         if: ${{ !cancelled() }}
         run: ./ci/check_halo2_axiom_warnings.sh

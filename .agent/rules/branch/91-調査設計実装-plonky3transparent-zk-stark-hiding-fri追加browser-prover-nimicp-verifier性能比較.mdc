@@ -127,14 +127,88 @@ Halo2 IPA対照（branch88の合成回路、同等statementの再測定を優先
 
 ## 9. 進捗・完了条件
 
-- [ ] P3-0: 上流・security/full-ZK/parameter・依存license・WASM Phase 0 probe・ADR。blockedなら原因と必要条件を記録し以降の本番向け実装を停止。
-- [ ] P3-1: profile/field/hash/encoding/manifest・standalone Poseidon2 APIとKAT、最小approved AIR・hiding proof正負テスト。
+- [x] P3-0: 上流・security/full-ZK/parameter・依存license・WASM Phase 0 probe・ADR。blockedなら原因と必要条件を記録し以降の本番向け実装を停止。
+- [x] P3-1: profile/field/hash/encoding/manifest・standalone Poseidon2 APIとKAT、最小approved AIR・hiding proof正負テスト。
 - [ ] P3-2: range/limb/carry/boolean/select/nonzero/secret hash/Merkle gadgets・単一AIR複合case、constraint coverageと悪意traceテスト。
-- [ ] P3-3: bounded canonical codec、approved AIR registry、independent expected values、Rust typed API/C ABI/Nim staticlink・fuzz/DoS/positive-negative fixtures。
+- [x] P3-3: bounded canonical codec、approved AIR registry、independent expected values、Rust typed API/C ABI/Nim staticlink・fuzz/DoS/positive-negative fixtures。
 - [ ] P3-4: Browser Worker prover/verify、WASI、ICP verify-only（Rust＋Nim実リンク）・CSPRNG分離・import/symbol audit。
 - [ ] P3-5: P0〜P5の同等statement性能比較、proof/ingress/ICP total cycles/throughput/Browser memory・parameter別trade-off。未達・不採用理由も記録。
 - [ ] P3-6: docs/plonky3.md、docs/engineering/benchmarks-plonky3.md、docs/zkp-dependencies.md、docs/release-artifacts.md、README、branch rule、CI、version/配布物・既存非回帰。必要な未監査/experimental明示。
 - [ ] P3-7: 採用可否レビュー。Synoriaへの引き渡しは固定profile、API/codec、KAT、実測、制限、security根拠を含める。既存s4-token #91は変更しない。新規tokenへの採否は別Issue/ADR、独立監査後にのみ本番enable。
+
+### 実装状況（2026-11-29）
+
+#### 完了
+
+- 上流: Plonky3 **0.8.0** stable に全 `p3-*` を `=0.8.0` で固定。
+  0.9.0-rc.2 は RC のため不採用。license は各 crate `MIT OR Apache-2.0`。
+  `docs/adr/ADR-0091-plonky3.md` に選定・security・WASM・ZK 評価を記録。
+- base field は Goldilocks、challenge field は 5 次拡大（320-bit）。
+  BabyBear 4 次（約124-bit）では 128-bit を満たさないため。
+  FRI log_blowup 5、48 queries、query/batch/OOD PoW 16 bits、
+  hiding random codewords 5、Merkle salt 4。`p3-security` proven で
+  登録 AIR すべて 128-bit（collision cap）。128-bit を超える余裕はない。
+- `rustcrypto-ffi/src/plonky3/`:
+  - `profile.rs`: fixed profile/AIR/wire/FRI constants、canonical field codec。
+  - `hash.rs`: Poseidon2 width 12 compression API + KAT。
+  - `air.rs`: Poseidon2 permutation AIR（30 rounds を 1 row に展開、mask なし）。
+    先頭 row で preimage domain/capacity と public digest を拘束。
+  - `merkle.rs`: depth 32 × 2 path の Merkle AIR。periodic column で depth 固定。
+  - `gadget.rs`: 16-bit limb range、u128 checked add、select、全 limb nonzero、
+    公開 u64 の canonical（`< p`）binding。u64/u80 は limb の zero-extension で表現。
+  - `composite.rs`: Merkle2 + u128 gadget の単一 AIR（P5）。
+  - `registry.rs`: 固定 AIR registry、independent expected values、prove/verify。
+  - `codec.rs`: `RCP3PRF1` / `RCP3PUB1`、bounded length、shape 検査。
+  - `ffi.rs`: C ABI、panic guard、null/短 buffer 検査。
+  - `security.rs`: proven/conjectured security report と 128-bit test。
+- Rust テスト: preimage/u128/Merkle2/composite の正式 prove/verify、異なる
+  randomness の proof、同一 statement の異なる witness の proof、public/proof/
+  tamper/truncate/cross-AIR 拒否、envelope header 全 field の bound、
+  非 canonical field、FFI null/短 buffer。
+- Nim: `src/rustcrypto/algorithm/plonky3.nim`（type-first `Plonky3Stark`）、
+  `tests/algorithm/test_plonky3.nim`、`tests/fixtures/plonky3_v1.hex`。
+  `--features plonky3` archive を `-d:rustcryptoPlonky3` でリンクして
+  verify/prove/負例/entropy 分離を確認。
+- WASM: `wasm32-unknown-unknown` / `wasm32-wasip1` library build。
+  WASI で fixture verify（Node WASI, 66 ms）。wasm32-unknown-unknown の
+  wasm-bindgen adapter で verify + entropy あり prove（Node host,
+  verify 61 ms / prove 3.4 s）。ただし Browser Worker / 実ブラウザ測定ではない。
+- verify-only: `plonky3-verify-only` で `rustcrypto_plonky3_prove` を
+  export しないことを `nm` で確認。
+- 非回帰: 既定 feature の archive/Nim API は変更なし。Plonky3 は optional。
+- CI: `ci/test_plonky3.sh` と `.github/workflows/test.yml` の
+  `Test Plonky3 transparent STARK` step を追加。Rust test、archive symbol
+  audit、WASM builds、WASI/Node wasm smoke、native bench、Nim test を実行。
+- docs: `docs/adr/ADR-0091-plonky3.md`、`docs/plonky3.md`、
+  `docs/engineering/benchmarks-plonky3.md`、`docs/zkp-dependencies.md`、
+  `docs/release-artifacts.md`、`README.md` を更新。
+
+#### 部分完了・残課題
+
+- P3-2: u64/u80 専用 AIR、equality の独立 gadget、constraint coverage matrix、
+  悪意 trace の全パターン（padding/最終 row/selector）は未提供。
+  現状は u128/select/checked add/全 limb nonzero/canonical u64 と
+  Merkle2/composite まで。u64/u80 は 8 limb の zero-extension で表現できることを
+  単体テストで確認。公開 u64 は `[p, 2^64)` を alias 回避のため拒否する。
+- P3-4: Browser Worker prover/verify の実ブラウザ測定、PocketIC 上の
+  verify-only canister（Rust + Nim staticlink）、ICP import/symbol audit は
+  未実施。`dfx` / PocketIC / Playwright ブラウザがこの実行環境にないため
+  blocked。WASI と Node wasm 実行は完了。
+- P3-5: native と WASI/Node wasm のみ実測。ICP instructions、ingress 料金、
+  total cycles、Browser memory、P3 1-path 最適化、P2 multi-arity chain は
+  未測定。native proof は 376,607–903,703 bytes で raw proof 目標未達。
+- P3-6: release archive への plonky3 同梱・SHA-256 固定は未実施
+  （optional feature のため既定 archive は非搭載）。外部監査なしを明記済み。
+- P3-7: 独立監査・本番採用レビューは未実施。experimental のまま。
+  Synoria #91 の s4-token は変更していない。新 token 採否は別 Issue/ADR。
+
+#### 停止・blocked の理由
+
+- ICP/Browser の実測は外部ツール（PocketIC/dfx、実ブラウザ）が必要で、
+  この環境では実行できない。実装と文書は experimental のまま残す。
+- 128-bit を維持したまま raw proof を 32/128 KiB に下げるには、別 PCS または
+  recursive compression の設計が必要で、本 branch の範囲外。
+- 独立監査は外部 gate であり、本 branch では完了できない。
 
 完了条件は、実際のhiding STARK proofの生成・完全検証、承認済みAIRと独立public値binding、全正負テスト・安全なbounded decode、native/Nim/Browser/ICPの再現可能な実測と既存非回帰が確認できること。性能目標未達の場合は結果と採否を明記し、安全性条件に未達の場合は本番採用不可のまま扱う。非hiding方式の動作だけで本Issueを成功扱いしない。
 

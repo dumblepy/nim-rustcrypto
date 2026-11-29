@@ -22,7 +22,11 @@
    [`security-and-regression.md`](security-and-regression.md)
    内部レビュー、VK pinning、verify-only、既存方式の回帰、未監査範囲。
 
-4. **その他**
+4. **Plonky3 native/WASI**
+   [`benchmarks-plonky3.md`](benchmarks-plonky3.md)
+   hiding FRI の P0/P1/P4/P5 native 測定、WASI/Node wasm smoke、目標未達の分析。
+
+5. **その他**
    [`misc/groth16-prover-validation.md`](misc/groth16-prover-validation.md)
    Groth16 prover の実装検証記録。
 

@@ -1,6 +1,12 @@
 import std/os
 
-when defined(rustcryptoBulletproofsR1csPoc):
+when defined(rustcryptoPlonky3):
+  const rustCryptoPlonky3Archive {.strdefine.} = ""
+  when rustCryptoPlonky3Archive.len == 0:
+    {.error: "Set -d:rustCryptoPlonky3Archive=/absolute/path/to/librust_crypto_ffi.a built with --features plonky3.".}
+  const rustCryptoStaticLib* = rustCryptoPlonky3Archive
+  {.passL: quoteShell(rustCryptoStaticLib).}
+elif defined(rustcryptoBulletproofsR1csPoc):
   const rustCryptoBulletproofsArchive {.strdefine.} = ""
   when rustCryptoBulletproofsArchive.len == 0:
     {.error: "Set -d:rustCryptoBulletproofsArchive=/absolute/path/to/librust_crypto_ffi.a built with bulletproofs-r1cs-poc.".}
@@ -97,6 +103,12 @@ const
   RustCryptoErrInvalidCertificate* = 17.cint
   RustCryptoErrDecryptionFailed* = 18.cint
   RustCryptoErrRandomFailed* = 19.cint
+  RustCryptoErrInvalidFieldElement* = 20.cint
+  RustCryptoErrInvalidCurvePoint* = 21.cint
+  RustCryptoErrInvalidProofFormat* = 22.cint
+  RustCryptoErrInvalidVerifyingKey* = 23.cint
+  RustCryptoErrInvalidPublicInputCount* = 24.cint
+  RustCryptoErrInvalidCircuitData* = 25.cint
   RustCryptoErrPanic* = -1.cint
   Secp256k1PublicKeyFormatUncompressed* = 0.cint
   Secp256k1PublicKeyFormatCompressed* = 1.cint
@@ -147,12 +159,6 @@ const
   Halo2KzgBn254ParamsV1Len* = 328
   Halo2KzgBn254MaxProtocolLen* = 2 * 1024 * 1024
   Halo2KzgBn254MaxProofLen* = 16 * 1024 * 1024
-  RustCryptoErrInvalidFieldElement* = 20.cint
-  RustCryptoErrInvalidCurvePoint* = 21.cint
-  RustCryptoErrInvalidProofFormat* = 22.cint
-  RustCryptoErrInvalidVerifyingKey* = 23.cint
-  RustCryptoErrInvalidPublicInputCount* = 24.cint
-  RustCryptoErrInvalidCircuitData* = 25.cint
 
 proc sha256Raw*(
     input: ptr uint8,
@@ -1472,3 +1478,54 @@ when defined(rustcryptoBulletproofsR1csPoc):
   proc bulletproofsR1csValidateRaw*(
       kind: uint32; data: ptr byte; len: csize_t;
   ): cint {.cdecl, importc: "rustcrypto_bulletproofs_r1cs_validate".}
+
+# Plonky3 transparent STARK profile (experimental; built with the `plonky3`
+# Cargo feature). All buffers are caller-owned; this ABI never returns Rust
+# allocations.
+proc plonky3ProveRaw*(
+    profileId: uint32;
+    airId: uint32;
+    revision: uint32;
+    witness: ptr uint8;
+    witnessLen: csize_t;
+    expectedValues: ptr uint8;
+    expectedValuesLen: csize_t;
+    output: ptr uint8;
+    outputCapacity: csize_t;
+    writtenLen: ptr csize_t;
+  ): cint {.cdecl, importc: "rustcrypto_plonky3_prove".}
+
+proc plonky3VerifyRaw*(
+    profileId: uint32;
+    airId: uint32;
+    revision: uint32;
+    proof: ptr uint8;
+    proofLen: csize_t;
+    expectedValues: ptr uint8;
+    expectedValuesLen: csize_t;
+  ): cint {.cdecl, importc: "rustcrypto_plonky3_verify".}
+
+proc plonky3ProofValidateRaw*(
+    profileId: uint32;
+    airId: uint32;
+    revision: uint32;
+    proof: ptr uint8;
+    proofLen: csize_t;
+  ): cint {.cdecl, importc: "rustcrypto_plonky3_proof_validate".}
+
+proc plonky3PublicValuesValidateRaw*(
+    profileId: uint32;
+    airId: uint32;
+    revision: uint32;
+    expectedValues: ptr uint8;
+    expectedValuesLen: csize_t;
+  ): cint {.cdecl, importc: "rustcrypto_plonky3_public_values_validate".}
+
+proc plonky3ProfileIdRaw*(): uint32
+  {.cdecl, importc: "rustcrypto_plonky3_profile_id".}
+
+proc plonky3ProfileRevisionRaw*(): uint32
+  {.cdecl, importc: "rustcrypto_plonky3_profile_revision".}
+
+proc plonky3MaxProofLenRaw*(): csize_t
+  {.cdecl, importc: "rustcrypto_plonky3_max_proof_len".}
