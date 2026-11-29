@@ -20,7 +20,7 @@ alwaysApply: false
 | `src/rustcrypto/algorithm/ffi.nim` | 4つの Halo2 importc 宣言が `when not defined(wasm32)` |
 | `src/rustcrypto/algorithm/halo2.nim` | wasm32 で明示的な compile error |
 | `src/rustcrypto.nim` | wasm32 では Halo2 import/export を除外 |
-| `docs/halo2.md` | Native 対応、unknown-unknown / wasip1 非対応。理由は halo2-axiom の Rayon parallel iterator |
+| `docs/halo2-kzg.md` | Native 対応、unknown-unknown / wasip1 非対応。理由は halo2-axiom の Rayon parallel iterator |
 | `rustcrypto-ffi/examples/halo2_fixture.rs` | Axiom Halo2 の小規模回路、SHPLONK / Blake2b proof、テスト専用 seeded SRS、protocol serialization を生成 |
 | `tests/fixtures/halo2_kzg_bn254_v1.hex` | Native と WASM の互換性検証に使える既存 fixture |
 | `tests/algorithm/test_halo2.nim` | Native の正・負テストあり |
@@ -44,7 +44,7 @@ alwaysApply: false
 
 ## 3. 固定プロファイルと互換性契約
 
-現行 `docs/halo2.md` を規範とする。
+現行 `docs/halo2-kzg.md` を規範とする。
 
 | 項目 | v1（維持） |
 |---|---|
@@ -176,7 +176,7 @@ let valid = Halo2KzgBn254.verify(params, vk, proof, publicInstances)
 - `test.sh` / `.github/workflows/test.yml` の既存 Linux WASM matrix と macOS native matrix を拡張。Groth16/BP の既存テストを削除しない。Cargo --locked、既存 wasm-bindgen-cli の pin、toolchain/cache を活用する。
 - `.github/workflows/release.yml` の既存 wasm32-unknown-unknown / wasm32-wasip1 archive に Halo2 4 symbols があることを `llvm-nm` 等で検査。生成 archive とパッケージインストール経路を既存方式と同等に確認する。
 - fetch/sync tools、nimble version、checksum、archive naming の既存規約を維持。新しい artifact が配布済みと仮定せず、release 後の利用手順を記載する。
-- `docs/halo2.md` の Target support、README の対応表、WASM build、使用例、対応 profile、SRS 注意事項、確認結果、既知制約を実際のテスト結果に合わせて更新する。
+- `docs/halo2-kzg.md` の Target support、README の対応表、WASM build、使用例、対応 profile、SRS 注意事項、確認結果、既知制約を実際のテスト結果に合わせて更新する。
 - ビルド対応と実行確認を区別して記載する。CI artifact に必要に応じて環境情報、dependency feature tree、symbol report を保存する。
 
 ## 9. 進捗（実装順）
@@ -203,7 +203,7 @@ let valid = Halo2KzgBn254.verify(params, vk, proof, publicInstances)
 - [x] Native および既存暗号アルゴリズムの回帰なし、CI / release / install の確認を完了。
   - ローカルの `test.sh` 全通過と release workflow の symbol 検査追加まで。GitHub Actions の実 run と
     実 Release asset の生成は未実施。
-- [x] docs/halo2.md の Target support を既存 Groth16 等と同じ target triple 単位の表記に更新し、未検証ランタイムへの正式対応を主張しない。
+- [x] docs/halo2-kzg.md の Target support を既存 Groth16 等と同じ target triple 単位の表記に更新し、未検証ランタイムへの正式対応を主張しない。
 
 ## 11. 実装結果・調査まとめ（実測で更新）
 
@@ -334,7 +334,7 @@ lifetime / 未使用 import / no-op attribute を修正した。加えて、nati
 ## 参考資料
 
 - #69（既存 Halo2 Verifier 設計）、#70（Groth16 Prover）、#79（BP R1CS WASM）
-- [docs/halo2.md](https://github.com/dumblepy/nim-rustcrypto/blob/main/docs/halo2.md)
+- [docs/halo2-kzg.md](https://github.com/dumblepy/nim-rustcrypto/blob/main/docs/halo2-kzg.md)
 - [Rust Verifier](https://github.com/dumblepy/nim-rustcrypto/blob/main/rustcrypto-ffi/src/halo2.rs)
 - [Native fixture generator](https://github.com/dumblepy/nim-rustcrypto/blob/main/rustcrypto-ffi/examples/halo2_fixture.rs)
 - [Nim API](https://github.com/dumblepy/nim-rustcrypto/blob/main/src/rustcrypto/algorithm/halo2.nim)

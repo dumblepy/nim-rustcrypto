@@ -52,7 +52,7 @@
 //!
 //! The unpinned [`rustcrypto_halo2_ipa_bn254_verify`] is kept for compatibility
 //! and explicitly **trusts its caller-supplied VK**. See
-//! `docs/halo2-ipa-security-review.md` F-1 for the relabel finding.
+//! `docs/engineering/halo2-ipa-security-review.md` F-1 for the relabel finding.
 //!
 //! # Wire formats and artifact revisions
 //!
@@ -960,16 +960,15 @@ fn estimate_params_bytes(k: u32) -> usize {
 
 #[cfg(feature = "halo2-ipa-params-artifact")]
 fn load_approved_artifact(k: u32) -> Option<ParamsIPA<G1Affine>> {
-    #[cfg(not(feature = "halo2-ipa-verify-only"))]
-    use crate::halo2_ipa_params::HALO2_IPA_PARAMS_K8_PROVER_PAYLOAD_SHA256 as PINNED_DIGEST;
-    #[cfg(feature = "halo2-ipa-verify-only")]
-    use crate::halo2_ipa_params::HALO2_IPA_PARAMS_K8_VERIFIER_PAYLOAD_SHA256 as PINNED_DIGEST;
-    use crate::halo2_ipa_params::{ParamsArtifactKind, load_embedded};
+    use crate::halo2_ipa_params::{embedded_payload_sha256, load_embedded, ParamsArtifactKind};
     #[cfg(feature = "halo2-ipa-verify-only")]
     let kind = ParamsArtifactKind::Verifier;
     #[cfg(not(feature = "halo2-ipa-verify-only"))]
     let kind = ParamsArtifactKind::ProverFull;
-    match load_embedded(k, kind, PINNED_DIGEST) {
+    // One pinned digest per approved `k`/kind. A `k` outside the embedded
+    // table yields `None` and therefore no artifact.
+    let digest = embedded_payload_sha256(k, kind)?;
+    match load_embedded(k, kind, digest) {
         Ok(Some(params)) => Some(params),
         Ok(None) | Err(_) => None,
     }
@@ -981,17 +980,66 @@ fn load_approved_artifact(_k: u32) -> Option<ParamsIPA<G1Affine>> {
 }
 
 /// Returns deterministic IPA params for `k`, shared through `Rc`.
+///
+/// This is the compatibility path used by callers that cannot propagate an
+/// error (the external circuit registry). It keeps the historical behavior:
+/// prefer an approved embedded artifact, otherwise fall back to
+/// `ParamsIPA::new(k)`. In the strict artifact-required build the fallback is
+/// *not cached*, so [`params_for_checked`] stays fail-closed. Use
+/// [`params_for_checked`] on verification / proving paths that can fail closed.
 pub(crate) fn params_for(k: u32) -> Rc<ParamsIPA<G1Affine>> {
     if let Some(params) = PARAMS_CACHE.with(|cache| cache.borrow_mut().lookup(k)) {
         return params;
     }
-    #[cfg(test)]
-    note_params_generation_call();
-    let params = load_approved_artifact(k).unwrap_or_else(|| ParamsIPA::<G1Affine>::new(k));
-    let shared = Rc::new(params);
+    #[cfg(feature = "halo2-ipa-params-artifact-required")]
+    let shared = match load_approved_artifact(k) {
+        Some(params) => Rc::new(params),
+        // The compatibility signature cannot return an error. Generate the
+        // params for this call but do **not** cache them, so a later checked
+        // call can never observe an unapproved runtime params as approved.
+        None => {
+            #[cfg(test)]
+            note_params_generation_call();
+            return Rc::new(ParamsIPA::<G1Affine>::new(k));
+        }
+    };
+    #[cfg(not(feature = "halo2-ipa-params-artifact-required"))]
+    let shared = {
+        #[cfg(test)]
+        note_params_generation_call();
+        Rc::new(load_approved_artifact(k).unwrap_or_else(|| ParamsIPA::<G1Affine>::new(k)))
+    };
     let estimated_bytes = estimate_params_bytes(k);
     PARAMS_CACHE.with(|cache| cache.borrow_mut().insert(k, shared.clone(), estimated_bytes));
     shared
+}
+
+/// Returns deterministic IPA params for `k`, failing closed when this build
+/// requires an approved embedded artifact.
+///
+/// * Normal builds: delegates to [`params_for`] (artifact if available, safe
+///   runtime fallback otherwise).
+/// * `halo2-ipa-params-artifact-required`: only an approved, validated
+///   embedded artifact for `k` is accepted. A missing or invalid artifact
+///   returns [`RUSTCRYPTO_ERR_INVALID_PARAMETER`] and never triggers
+///   `ParamsIPA::new(k)` or a cache insert.
+pub(crate) fn params_for_checked(k: u32) -> Result<Rc<ParamsIPA<G1Affine>>, c_int> {
+    if let Some(params) = PARAMS_CACHE.with(|cache| cache.borrow_mut().lookup(k)) {
+        return Ok(params);
+    }
+    #[cfg(feature = "halo2-ipa-params-artifact-required")]
+    {
+        let params =
+            load_approved_artifact(k).ok_or(crate::RUSTCRYPTO_ERR_INVALID_PARAMETER)?;
+        let shared = Rc::new(params);
+        let estimated_bytes = estimate_params_bytes(k);
+        PARAMS_CACHE.with(|cache| cache.borrow_mut().insert(k, shared.clone(), estimated_bytes));
+        Ok(shared)
+    }
+    #[cfg(not(feature = "halo2-ipa-params-artifact-required"))]
+    {
+        Ok(params_for(k))
+    }
 }
 
 #[cfg(test)]
@@ -1115,7 +1163,7 @@ fn keygen_blobs<C>(circuit: &C, circuit_id: u32, k: u32) -> Result<(Vec<u8>, Vec
 where
     C: Circuit<Fr, Params = ()>,
 {
-    let params = params_for(k);
+    let params = params_for_checked(k)?;
     let vk = keygen_vk(&*params, circuit).map_err(|_| RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)?;
     let pk =
         keygen_pk(&*params, vk.clone(), circuit).map_err(|_| RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)?;
@@ -1213,7 +1261,7 @@ fn prove_circuit_with_pk<R: RngCore, C: Circuit<Fr>>(
     instance_values: &[Fr],
     rng: R,
 ) -> Result<Vec<u8>, c_int> {
-    let params = params_for(k);
+    let params = params_for_checked(k)?;
     let instance_columns: [&[Fr]; 1] = [instance_values];
     let instances: [&[&[Fr]]; 1] = [&instance_columns];
 
@@ -1787,7 +1835,10 @@ fn verify_impl(
         }
     };
 
-    let params = params_for(k);
+    let params = match params_for_checked(k) {
+        Ok(params) => params,
+        Err(error) => return error,
+    };
     let verifier_params = (*params).verifier_params();
 
     let position = Rc::new(Cell::new(0usize));
@@ -2858,8 +2909,10 @@ mod tests {
                 RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY
             );
 
-            // branch 88 の 17 列 / 66 行化で旧 payload は relabel 後も decode
-            // できない。これは偶発的な拒否であり認可境界ではない。
+            // branch 88 の 17 advice 列 / 66 行 Poseidon2 形状では、旧 V1
+            // payload は V2 magic に relabel しても現行構造デコードで拒否される。
+            // これは偶発的な拒否であり認可境界ではないため、下の positive
+            // control と pinned verify が示すように VK digest pin は必須のまま。
             let mut relabelled = legacy_vk;
             relabelled[..8].copy_from_slice(HALO2_IPA_BN254_VK_V2_MAGIC);
             assert_eq!(
@@ -2877,6 +2930,8 @@ mod tests {
         }
 
         let other_vk = fixture_value(POSEIDON2_ARITY12_FIXTURE, "VK");
+        // Positive control: a decodable current V2 VK for a different arity is
+        // structurally accepted, but the approved digest pin still rejects it.
         assert_eq!(validate_vk(&other_vk), RUSTCRYPTO_OK);
         assert_eq!(
             validate_vk_pinned(&other_vk, &approved_digest),
@@ -3253,7 +3308,9 @@ mod tests {
     #[test]
     fn arbitrary_arity_prepare_prove_verify_roundtrip() {
         for arity in [0usize, 1, 2, 3, 4, 6, 8, 9, 12] {
-            let k = poseidon2_arity_min_k(arity).expect("min k");
+            let k = poseidon2_arity_min_k(arity)
+                .expect("min k")
+                .max(8); // strict artifact builds approve k=8..=15
             let (vk, pk) = generate_poseidon2_arity_key_material_v1(arity, k).expect("keygen");
             assert_eq!(read_u32_be(&vk, 8).unwrap(), arity_circuit_id(arity));
             assert_eq!(read_u32_be(&vk, 12).unwrap(), k);
@@ -3418,7 +3475,7 @@ mod tests {
             } else if circuit_id == HALO2_IPA_BN254_CIRCUIT_POSEIDON2_HASH_V1_BASE + 12 {
                 9
             } else {
-                7
+                8
             };
             let (vk, pk) = generate_key_material_v1(circuit_id, k).expect("keygen");
             assert_eq!(&vk[..8], HALO2_IPA_BN254_VK_V2_MAGIC, "id {circuit_id} VK");
@@ -3783,7 +3840,12 @@ mod tests {
             std::rc::Rc::ptr_eq(&first, &second),
             "same k must return the same shared params"
         );
-        assert_eq!(params_generation_calls_for_test(), 1);
+        let expected_generations = if cfg!(feature = "halo2-ipa-params-artifact-required") {
+            0
+        } else {
+            1
+        };
+        assert_eq!(params_generation_calls_for_test(), expected_generations);
         assert_eq!(params_cache_entries_for_test(), 1);
     }
 
@@ -3793,14 +3855,19 @@ mod tests {
         for k in [8u32, 9, 10, 11] {
             let _ = params_for(k);
         }
-        assert_eq!(params_generation_calls_for_test(), 4);
+        let expected_generations = if cfg!(feature = "halo2-ipa-params-artifact-required") {
+            0
+        } else {
+            4
+        };
+        assert_eq!(params_generation_calls_for_test(), expected_generations);
         assert_eq!(params_cache_entries_for_test(), 4);
         for k in [8u32, 9, 10, 11] {
             let _ = params_for(k);
         }
         assert_eq!(
             params_generation_calls_for_test(),
-            4,
+            expected_generations,
             "alternating approved k values must hit the multi-k cache"
         );
         assert_eq!(params_cache_entries_for_test(), 4);
@@ -3809,22 +3876,68 @@ mod tests {
     #[test]
     fn params_cache_is_bounded_and_evicts_lru() {
         reset_params_cache_for_test();
-        // Five distinct k values with a four-entry bound. k = 4 keeps the
-        // eviction check cheap; 8..=11 exercise the normal approved domains.
-        for k in [4u32, 8, 9, 10, 11] {
+        // Five approved k values with a four-entry bound. All are embedded in
+        // the strict multi-artifact build.
+        for k in [8u32, 9, 10, 11, 12] {
             let _ = params_for(k);
         }
+        let expected_generations = if cfg!(feature = "halo2-ipa-params-artifact-required") {
+            0
+        } else {
+            5
+        };
         assert_eq!(params_cache_entries_for_test(), 4);
-        assert_eq!(params_generation_calls_for_test(), 5);
+        assert_eq!(params_generation_calls_for_test(), expected_generations);
         assert!(
             params_cache_bytes_for_test() <= PARAMS_CACHE_MAX_BYTES,
             "params cache exceeded its byte bound"
         );
-        // Repeated requests for an evicted k regenerate it but the cache still
-        // never grows beyond the bound.
-        let _ = params_for(4);
+        // Repeated requests for an evicted k reload/regenerate it but the cache
+        // still never grows beyond the bound.
+        let _ = params_for(8);
         assert_eq!(params_cache_entries_for_test(), 4);
-        assert_eq!(params_generation_calls_for_test(), 6);
+        let expected_after = if cfg!(feature = "halo2-ipa-params-artifact-required") {
+            0
+        } else {
+            6
+        };
+        assert_eq!(params_generation_calls_for_test(), expected_after);
+    }
+
+    #[cfg(feature = "halo2-ipa-params-artifact-required")]
+    #[test]
+    fn required_mode_fails_closed_for_unapproved_k() {
+        reset_params_cache_for_test();
+        // k = 7 is not embedded, so strict mode must fail without generating
+        // params and without inserting a cache entry.
+        assert_eq!(
+            params_for_checked(7).err(),
+            Some(RUSTCRYPTO_ERR_INVALID_PARAMETER)
+        );
+        assert_eq!(params_generation_calls_for_test(), 0);
+        assert_eq!(params_cache_entries_for_test(), 0);
+
+        // Every approved k loads from the embedded artifact (no runtime
+        // generation) and is cached.
+        for k in 8u32..=15 {
+            let params = params_for_checked(k).expect("approved embedded k");
+            let _ = params;
+        }
+        assert_eq!(params_generation_calls_for_test(), 0);
+        assert_eq!(params_cache_entries_for_test(), 4);
+    }
+
+    #[cfg(feature = "halo2-ipa-params-artifact-multi")]
+    #[test]
+    fn multi_feature_loads_artifact_without_runtime_generation() {
+        reset_params_cache_for_test();
+        let params = params_for_checked(9).expect("embedded k=9");
+        let _ = params;
+        assert_eq!(
+            params_generation_calls_for_test(),
+            0,
+            "multi-k embedding must avoid ParamsIPA::new"
+        );
     }
 
     #[test]

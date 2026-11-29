@@ -87,7 +87,7 @@ Warning policy:
 ## Update procedure
 
 1. Change the `snark-verifier` / `halo2-base` versions only after reviewing the
-   fixed v1 profile in `docs/halo2.md`.
+   fixed v1 profile in `docs/halo2-kzg.md`.
 2. Copy the new `halo2-axiom-<version>` package from the Cargo registry into
    `rustcrypto-ffi/third_party/`.
 3. Apply the `default` feature edit (remove `multicore`) and declare

@@ -2,6 +2,8 @@
 //!
 //! ```text
 //! cargo run --locked --release --example halo2_ipa_cache_bench
+//! cargo run --locked --release --features halo2-ipa-params-artifact-multi \
+//!   --example halo2_ipa_cache_bench
 //! ```
 //!
 //! The process starts with empty thread-local caches, so the first
@@ -10,21 +12,28 @@
 //! Alternating the cubic and Poseidon2 fixtures exercises the bounded
 //! multi-`k` / multi-VK caches instead of a single-slot cache.
 //!
-//! This example measures the C ABI path. It is not an ICP or browser
-//! benchmark; instruction/cycle counts must be measured separately.
+//! The `params_scaling` section compares `ParamsIPA::new(k)` against loading the
+//! pinned artifact for k = 8/12/13/14/15. With
+//! `halo2-ipa-params-artifact-multi` the artifact bytes come from the embedded
+//! build; without it the example generates a local artifact once (untimed) and
+//! measures only the validation/decode cost of that artifact.
+//!
+//! This example measures the native C ABI / params path. It is not an ICP or
+//! browser benchmark; instruction/cycle counts must be measured separately.
 
 use halo2_axiom::halo2curves::bn256::G1Affine;
 use halo2_axiom::poly::commitment::{Params, ParamsProver};
 use halo2_axiom::poly::ipa::commitment::ParamsIPA;
 use rust_crypto_ffi::halo2_ipa::rustcrypto_halo2_ipa_bn254_verify;
 use rust_crypto_ffi::halo2_ipa_params::{
-    HALO2_IPA_PARAMS_K8_VERIFIER_PAYLOAD_SHA256, ParamsArtifactKind, generate,
-    parse_and_validate,
+    ParamsArtifactKind, embedded_artifact, embedded_payload_sha256, generate, parse_and_validate,
 };
 use std::time::Instant;
 
 const CUBIC: &str = include_str!("../../tests/fixtures/halo2_ipa_bn254_v1.hex");
 const POSEIDON2: &str = include_str!("../../tests/fixtures/halo2_ipa_poseidon2_v1.hex");
+
+const PARAMS_SCALING_K: [u32; 5] = [8, 12, 13, 14, 15];
 
 struct Fixture {
     vk: Vec<u8>,
@@ -67,6 +76,51 @@ fn verify(f: &Fixture) -> i32 {
     )
 }
 
+struct ParamsMeasurement {
+    k: u32,
+    new_ms: f64,
+    artifact_bytes: usize,
+    load_ms: f64,
+    embedded: bool,
+    runtime_generation_avoided: bool,
+}
+
+fn measure_params(k: u32) -> ParamsMeasurement {
+    let start = Instant::now();
+    let generated = ParamsIPA::<G1Affine>::new(k);
+    let new_ms = start.elapsed().as_secs_f64() * 1000.0;
+    assert_eq!(generated.k(), k);
+    drop(generated);
+
+    let kind = ParamsArtifactKind::ProverFull;
+    let digest = embedded_payload_sha256(k, kind);
+    let embedded_bytes = embedded_artifact(k, kind);
+    let owned_artifact;
+    let artifact: &[u8] = match embedded_bytes {
+        Some(bytes) => bytes,
+        None => {
+            owned_artifact = generate(k, kind).expect("generate local artifact");
+            &owned_artifact
+        }
+    };
+
+    let start = Instant::now();
+    let loaded = parse_and_validate(artifact, digest).expect("validate artifact");
+    let load_ms = start.elapsed().as_secs_f64() * 1000.0;
+    assert_eq!(loaded.manifest.k, k);
+    assert_eq!(loaded.params.k(), k);
+
+    let embedded = embedded_bytes.is_some();
+    ParamsMeasurement {
+        k,
+        new_ms,
+        artifact_bytes: artifact.len(),
+        load_ms,
+        embedded,
+        runtime_generation_avoided: embedded,
+    }
+}
+
 fn main() {
     let cubic = fixture(CUBIC);
     let poseidon2 = fixture(POSEIDON2);
@@ -89,7 +143,7 @@ fn main() {
     let start = Instant::now();
     let loaded = parse_and_validate(
         &verifier_artifact,
-        Some(HALO2_IPA_PARAMS_K8_VERIFIER_PAYLOAD_SHA256),
+        embedded_payload_sha256(8, ParamsArtifactKind::Verifier),
     )
     .expect("load verifier artifact");
     let verifier_load_ms = start.elapsed().as_secs_f64() * 1000.0;
@@ -121,6 +175,13 @@ fn main() {
     }
     let alternating_8_verifies_ms = start.elapsed().as_secs_f64() * 1000.0;
 
+    // ---- Params scaling: runtime generation vs artifact load ------------
+    let scaling: Vec<ParamsMeasurement> = PARAMS_SCALING_K
+        .iter()
+        .copied()
+        .map(measure_params)
+        .collect();
+
     println!("{{");
     println!("  \"params_k8_new_ms\": {params_new_ms:.3},");
     println!("  \"params_k8_full_bytes\": {full_bytes},");
@@ -131,6 +192,27 @@ fn main() {
     println!("  \"poseidon2_cold_ms\": {poseidon2_cold_ms:.3},");
     println!("  \"poseidon2_warm_ms\": {poseidon2_warm_ms:.3},");
     println!("  \"alternating_8_verifies_ms\": {alternating_8_verifies_ms:.3},");
-    println!("  \"statuses\": [{cubic_cold}, {cubic_warm}, {poseidon2_cold}, {poseidon2_warm}]");
+    println!("  \"statuses\": [{cubic_cold}, {cubic_warm}, {poseidon2_cold}, {poseidon2_warm}],");
+    println!("  \"params_scaling\": [");
+    for (index, entry) in scaling.iter().enumerate() {
+        let comma = if index + 1 == scaling.len() { "" } else { "," };
+        println!(
+            concat!(
+                "    {{",
+                "\"k\": {}, \"new_ms\": {:.3}, \"artifact_bytes\": {}, ",
+                "\"load_ms\": {:.3}, \"embedded\": {}, ",
+                "\"runtime_generation_avoided\": {}",
+                "}}{}"
+            ),
+            entry.k,
+            entry.new_ms,
+            entry.artifact_bytes,
+            entry.load_ms,
+            entry.embedded,
+            entry.runtime_generation_avoided,
+            comma,
+        );
+    }
+    println!("  ]");
     println!("}}");
 }

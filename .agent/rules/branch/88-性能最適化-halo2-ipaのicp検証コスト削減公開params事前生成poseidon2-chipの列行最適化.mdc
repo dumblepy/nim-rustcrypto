@@ -14,14 +14,17 @@ alwaysApply: false
 - [x] 複数 k の `Rc` params キャッシュ（最大 4 / 64 MiB、LRU）と、検証成功後だけ挿入する VK キャッシュ（最大 4 / 8 MiB）。
 - [x] Poseidon2 Chip を 25 → 17 advice 列へ削減（`input`/`prev` 廃止、`Rotation::prev()` で前 block state を参照、pow2/pow5 の equality 削除）。hash は 66 行。
 - [x] fixture / Nim VK digest / PocketIC VK 長 / 既存テストを branch 88 artifact に更新。
-- [x] native / PocketIC 実測と docs 更新（`docs/halo2-ipa-params.md`、`docs/benchmarks-branch88.md`、`docs/halo2-ipa.md`、`docs/poseidon2-halo2-gate.md`、`docs/ic-branch85.md`、`docs/release-artifacts.md`）。
+- [x] native / PocketIC 実測と docs 更新（`docs/engineering/halo2-ipa-params.md`、`docs/engineering/benchmarks-branch88.md`、`docs/halo2-ipa.md`、`docs/engineering/poseidon2-halo2-gate.md`、`docs/engineering/ic-branch85.md`、`docs/release-artifacts.md`）。
 - [x] ブラウザ Worker の branch 88 回路での再計測（Poseidon2: prepare 810 ms / prove 2,386.5 ms / verify 109.8 ms / proof 3,724 B）。
 - [x] 外部 registry 回路にも prepared-VK キャッシュを追加（complete VK SHA-256 + TypeId scope + circuit_id + k、success-only 挿入、4 entries / 8 MiB）。
-- [x] k=8〜15 の scaling、u128 / depth-32 Merkle / two-path Merkle / 秘密 preimage 連鎖 hash の native ベンチマークと CI スクリプトを追加（`docs/benchmarks-branch88.md` §6–9）。
-- [x] WASM の IPA 最終 MSM / field / point / scalar / clone を native と wasm32-wasip1 でプロファイルし、安全に採用できる追加最適化がないことを確認（`docs/halo2-ipa-msm-wasm.md`）。
-- [x] Groth16 / KZG / Poseidon1 / verify-only シンボル / wasm import / Nim の非回帰監査（`docs/regression-branch88.md`）。
-- [ ] ICP cold 1.3–1.5B instructions は #91 暫定目標に未達。残ボトルネックは IPA 最終 MSM / transcript / wasm arithmetic。
-- [ ] 複合回路（u128 / depth-32 Merkle / two-path / chained hash）の PocketIC instructions/cycles は未計測。native の scaling と既存 hash3/cubic canister の値から外挿しない。
+- [x] k=8〜15 の scaling、u128 / depth-32 Merkle / two-path Merkle / 秘密 preimage 連鎖 hash の native ベンチマークと CI スクリプトを追加（`docs/engineering/benchmarks-branch88.md` §6–9）。
+- [x] WASM の IPA 最終 MSM / field / point / scalar / clone を native と wasm32-wasip1 でプロファイルし、安全に採用できる追加最適化がないことを確認（`docs/engineering/halo2-ipa-msm-wasm.md`）。
+- [x] Groth16 / KZG / Poseidon1 / verify-only シンボル / wasm import / Nim の非回帰監査（`docs/engineering/regression-branch88.md`）。
+- [x] 複合回路（u128 / depth-32 Merkle / two-path / chained hash）の PocketIC instructions/cycles を実測（`docs/engineering/ic-composite-branch88.md`）。
+- [x] Poseidon2 packed variant（partial 2 round/row）で hash3 min k 7→6、2-path Merkle k=13→12 を確認（opt-in、`docs/engineering/poseidon2-round-packing.md`）。
+- [x] full-width / boundary / real-proof MSM と k=8..15 の multi-k Params artifact を実測。
+- [ ] ICP cold は依然 #91 暫定目標に未達（u128 warm 約1.07B、2-path warm 約7.3B instructions）。残ボトルネックは IPA 最終 MSM / transcript / wasm arithmetic。
+- [ ] Nim staticlink ICP、Browser複合fixture、同一回路のICP k scaling、PK圧縮、4分木比較は未実施。
 - [ ] 外部監査は未実施。
 
 ### 実装上の重要な訂正
@@ -36,7 +39,7 @@ alwaysApply: false
   ないため、VK digest pin は引き続き必須。
 
 ## 1. 現状・基準実測
-[ic-branch85.md](https://github.com/dumblepy/nim-rustcrypto/blob/eee67144c508cc06344770026e5d90a68ede5d9e/docs/ic-branch85.md)、[benchmarks-branch85.md](https://github.com/dumblepy/nim-rustcrypto/blob/eee67144c508cc06344770026e5d90a68ede5d9e/docs/benchmarks-branch85.md)、[poseidon2-halo2-browser-icp.md](https://github.com/dumblepy/nim-rustcrypto/blob/eee67144c508cc06344770026e5d90a68ede5d9e/docs/poseidon2-halo2-browser-icp.md)。
+[ic-branch85.md](https://github.com/dumblepy/nim-rustcrypto/blob/eee67144c508cc06344770026e5d90a68ede5d9e/docs/engineering/ic-branch85.md)、[benchmarks-branch85.md](https://github.com/dumblepy/nim-rustcrypto/blob/eee67144c508cc06344770026e5d90a68ede5d9e/docs/engineering/benchmarks-branch85.md)、[poseidon2-halo2-browser-icp.md](https://github.com/dumblepy/nim-rustcrypto/blob/eee67144c508cc06344770026e5d90a68ede5d9e/docs/engineering/poseidon2-halo2-browser-icp.md)。
 - PocketIC k=8 cubic: cold 18,226,479,635 / warm 568,422,557 instructions。
 - PocketIC k=8 Poseidon2 hash3: cold 18,523,734,643 / warm 865,660,902 instructions、proof 5,612 B、54 pages、cold update cycles 18,542,200,989。
 - Browser Worker k=8 hash3: prepare 3,459.9 ms、prove 5,557.5 ms、verify 2,037.2 ms、PK 632,322 B。
@@ -76,13 +79,161 @@ alwaysApply: false
 - 利用側#91の暫定目標（verify-only update cycles Deposit 250M / Transfer・Withdraw 300M、raw proof理想2/5/5 KiB、暫定8/32/32 KiB、prove 300ms/2s/2s）は参照値に留める。現行実測から達成保証はできない。数値未達時は主要ボトルネックと実用上限を記録し、利用側で採用可否を判断する。securityを下げたりtrusted wrapperを導入して目標を満たさない。
 
 ## 完了条件
-- [x] #87の制約健全性修正済み版をbaselineとした再現可能な計測を用意（`docs/benchmarks-branch88.md`、`docs/regression-branch88.md`）。
+- [x] #87の制約健全性修正済み版をbaselineとした再現可能な計測を用意（`docs/engineering/benchmarks-branch88.md`、`docs/engineering/regression-branch88.md`）。
 - [x] 決定的公開Paramsの事前生成・検証済みロード、複数k/複数VK prepared verifier、clone回避または費用測定によりcold/warm/交互操作の費用を改善。未達項目は原因/制約を記録。
 - [x] 安全なPoseidon2 Chipの列・行・開点の最適化案を比較し、採用理由とproof/PK/verify/proveのtrade-offを数値で示す。効果がない場合は既存安全版を維持し理由を記載。
 - [ ] 複合回路とk scalingの実際のICP命令数/実測cycles/limit超過を計測。Browser/Nim/ICPの正負fixture・WASM import検査・verify-only feature・既存方式の回帰を通す。
   - 進捗: Browser/Nim/既存 hash3/cubic ICP、WASM import、verify-only、既存方式の回帰は完了。k=8〜15 と複合回路の native scaling も完了。**複合回路の ICP 計測のみ未実施**。
 - [x] docs/halo2-ipa.md、Poseidon2 gate/ICP benchmark docs、release/CI、branch ruleを更新。外部crateから利用可能なAPI、配布物のrevision/version/digest、最適化前後のデータ・再現手順を公開。
-  - 追加: `docs/halo2-ipa-params.md`、`docs/benchmarks-branch88.md`、`docs/halo2-ipa-msm-wasm.md`、`docs/regression-branch88.md`、`ci/benchmarks_branch88.sh`、`ci/test_halo2_ipa_msm_wasm.sh`。
+  - 追加: `docs/engineering/halo2-ipa-params.md`、`docs/engineering/benchmarks-branch88.md`、`docs/engineering/halo2-ipa-msm-wasm.md`、`docs/engineering/regression-branch88.md`、`ci/benchmarks_branch88.sh`、`ci/test_halo2_ipa_msm_wasm.sh`。
 - [x] 未監査・性能上限・未達条件を明示し、利用側が安全に採用判断できる状態にする。既存Groth16/KZG/Poseidon1や他プロファイルを変更しない。
 
 関連: #85、#86、#87（機能・制約健全性）、[Synoria Wallet #91](https://github.com/dumblepy/synoria-wallet/issues/91)。
+
+---
+
+## 6. 追加最適化フェーズ（2026-11-29 追記・未着手）
+
+### 6.1 方針と新しいbaseline
+
+上記の完了済み項目は取り消さない。§2〜4の「現行」は当初設計時の記述であり、以降の追加作業は branch 88 の17 advice列・複数k Paramsキャッシュ・prepared VK・公開Params artifact実装を出発点とする。追加フェーズでは、単体hashの列削減だけでなく、実用的な複合回路に対する **最小k、ICP warm verify instructions/cycles、Browser Prover時間、PK配布/メモリ** を主指標とする。
+
+参照測定: [benchmarks-branch88.md](https://github.com/dumblepy/nim-rustcrypto/blob/0b730f665774f84907ea77dd4f8219bacd4c49ef/docs/engineering/benchmarks-branch88.md)、[halo2-ipa-msm-wasm.md](https://github.com/dumblepy/nim-rustcrypto/blob/0b730f665774f84907ea77dd4f8219bacd4c49ef/docs/engineering/halo2-ipa-msm-wasm.md)、[regression-branch88.md](https://github.com/dumblepy/nim-rustcrypto/blob/0b730f665774f84907ea77dd4f8219bacd4c49ef/docs/engineering/regression-branch88.md)。着手時に現在のHEAD・#87の残課題・依存バージョンを確認し、固定commitでbaselineを再現する。並行作業中のworking treeの計測値を同一commitの結果として扱わない。
+
+| 指標 | branch 88 の記録値 | 備考 |
+|---|---:|---|
+| hash3 k=8 ICP cold | 1,500,276,675 instructions | 公開Params事前生成あり |
+| hash3 k=8 ICP warm | 718,145,235 instructions | 同上、cache hit |
+| hash3 k=8 proof envelope | 3,724 B | 旧5,612 Bから削減 |
+| hash3 Browser Worker prove | 2,386.5 ms | 単体hashの実測 |
+| Poseidon2 advice / equality columns | 17 / 10 | 旧25 / 26 |
+| u128複合回路 k=9 | 418 rows / proof 5,088 B / PK 869,390 B | native prove 662.9 ms |
+| 1×depth-32 Merkle k=12 | 2,244 rows / proof 6,816 B / PK 12,191,534 B | native prove 3,588.9 ms |
+| 2×depth-32 Merkle k=13 | 4,224 rows / proof 6,880 B / PK 24,381,230 B | native prove 4,648.2 ms |
+| repeated hash k=14 | PK 48,760,622 B | 33 advice列 |
+| repeated hash k=15 | PK 97,519,406 B | 64 MiB PK上限超過、typed APIでの利用可否を要確認 |
+
+複合回路のproofはraw transcript、単体ICP fixtureはenvelopeであり混同しない。上表の複合回路のICP/Browser計測は未実施。native時間からICP命令数を換算しない。2-path Merkleはアプリ固有の所有権・金額保存・Nullifier等を含まないためs4-tokenの実回路の結果ではない。
+
+優先順位:
+
+| 優先度 | 作業 | 判断指標 |
+|---|---|---|
+| P0 | 複合回路のICP実測とfull-width MSM再測定 | 実行上限、warm/cold instructions、cyclesの内訳 |
+| P0 | 必要なkの公開Params事前生成・ロード | runtime Params生成なし、upgrade/cache missも測定 |
+| P1 | Poseidon2 round packing・row layout・Range Check | 同一statementで最小kを下げる |
+| P1 | MSM bucket/window・BN254 WASM算術 | 同一proofのICP warm命令数を削減 |
+| P2 | PK配布・圧縮・上限・クライアントメモリ | 初回/再訪/低メモリ端末のUX |
+| P2 | 4分木/1-input相当の汎用比較 | #91の別ADR用データ、プロトコル変更は本repo対象外 |
+
+§6.2〜6.9は追加要件であり、実装済みという意味ではない。検証結果によって候補を棄却してよいが、理由と測定値を記録する。
+
+### 6.2 P0: 実用規模のICPベンチマークを先行
+
+- 既存 `rustcrypto-ffi/examples/halo2_ipa_scaling_bench.rs` の合成回路を承認済み外部Circuitとして登録し、Nim C ABI/staticlibを実際にリンクしたverify-only ICP canisterでPocketIC計測する。Rust製canisterの測定も対照として残すが、Nim統合の代替とはしない。#87の安全な回路登録・VK pin・row layout・proof上限を前提とする。
+- 小規模のhash3/cubicをcontrolに、u128、秘密preimage連鎖hash、depth-32 path×1/×2、加算・range・boolean/selectを組み合わせた汎用複合回路を用意。Merkle内部hashは `H(left,right)` と `H(domain,left,right)` の違いを明記し、#91に近いdomain付き形状も測る。共通rootへの2本のmembership等を含む追加サンプルは資産固有ロジックを含めない。
+- k=8/9/10/11/12/13/14/15 を測る。最小kでの実回路測定と同一回路を大きいkへ載せたscalingを分ける。特にk=13/14の2-path・複合回路を優先し、計測が予算を超過した場合はそのk/shape・失敗段階・limitを記録。k=16は必要性とメモリ/PK上限を確認してから実施。
+- 事前生成Paramsを使用してcold/warmを区別。install直後、upgrade直後、cache miss、異なるk/VK（6回路相当）交互、連続処理、不正proof（最終MSMまで進む失敗も含む）を測る。未承認VK/Paramsでは重い処理に入らない。計測用に許容命令数を引き上げる場合は明示し、本番相当の上限内で動作するとは主張しない。
+- canister内 `performance_counter` の差分で、入力decode/VK認可・decode/Params load/公開instance commitment/transcript・scalar導出/最終MSM/その他verifyを可能な範囲で分離する。profile計測用instrumentationのoverheadも記録し、通常releaseと照合する。update全体の命令数、cycles balance delta、ingress bytes、wall-clock、memory pagesを別記。Wasm runtime時間はICP命令数ではない。
+- 実運用対象subnet・replica数・Wasm32/64・メッセージ種別のinstruction/memory/ingress上限を実行時点のICP公式仕様と照合する。hard gateはZKPだけでなく台帳等の追加処理に十分な余裕があること。複数updateに分割する場合は合計費用・中断/再開・状態の原子性・DoS対策を別途設計し、単一updateの結果と混同しない。
+- Browser Workerでも同じfixture/shapeを測る。PK/Paramsのdownload/decode/cache、witness生成、prove、verify、peak memory、cancel/worker terminationを分離。低メモリ環境・WebViewは実機未検証なら明記する。warmup 2回以上、可能なら10回以上、median/p95とサンプル数を記録（高コストケースは少数実行の理由を明記）。
+
+### 6.3 P0: 実際のIPA scalar分布を用いたMSM再計測
+
+既存 `halo2_ipa_msm_wasm` は `Fr::from(i * 2654435761 + 1)` を使うため、最大k=12のサンプルでも概ね44-bit以下の整数である。実IPAのFiat-Shamir challenge由来のFrはより広いビット分布を持つ。現行MSM実測（k=12 / 4,096点のWASI median 95.057 ms）を実証明の検証費用として外挿しない。小さいscalarだから必ず速いとは断定せず、実装のwindow走査・bucket使用率を測定する。
+
+- 既存small-scalarケースを比較用に残し、公開固定seedから十分な長さのhash出力をwide reduction（またはrejection sampling）して得たfull-width Fr、実proofの最終MSM scalar/baseを計測専用に抽出したケース、zero/one/p−1/高位bitなどの境界ケースを追加する。seed・sampling方法・bit length分布/zero率を保存する。固定seedは測定専用とし本番proverのCSPRNGを変更しない。
+- k=8/10/12/13/14/15を中心に、実際の最終MSMの全base/scalar（2^k個のgenerator部分と追加点）を使用。nが2^kと完全一致しない場合は実点数を報告。native、Node WASI、PocketICで同一ベクトルを測り、ICPではinstruction差分を得る。最終MSMのみとfull verificationを区別する。
+- native対WASM、small/full-width/real-transcriptの比較を行う。point/scalarの正規化・変換・allocation等を切り分ける。MSM結果は独立の既存実装と一致させる。小規模では素朴MSMとも照合し、zero/identity/重複点等を網羅。`MSM(s)+MSM(-s)=identity` だけでは十分な等価性証明としない。
+- transcript/検証処理の意味は変更しない。prover秘密witness、秘密scalarをログに出さない。計測hookはreleaseでは無効化する。
+
+### 6.4 P0: 対象kの公開Params・VKキャッシュ実運用化
+
+既存のk=8 artifactと複数kキャッシュ実装を再実装しない。現在の計測ではk=8以外はruntime生成へのfallbackがあるため、大規模kでcoldの最悪費用が残る。
+
+- k=9〜15の必要なParamsをoffline generatorで生成し、`RCH2PAR1`の既存検証済みcodecとmanifestを再利用する。実際に使用するkのセットのみをアプリ側で固定する。`g_lagrange`を省略しない。全k一括埋込を必須にせず、build時埋込、導入時認証ロード、段階的初期化を比較する。
+- verifier-only API/外部Circuit adapterに、承認済みartifactを与える再利用経路を整備・実証する。artifact必須モードでは未登録kをfail closedとし、暗黙に高コストの `ParamsIPA::new(k)` を起動しない。互換用途のfallbackと本番用厳格モードを分離する。
+- 既存4 entries/64 MiB Params cache、4 entries/8 MiB prepared VK cacheについて、6 circuit・複数kの交互アクセス時のhit/miss、eviction、peak resident bytesを評価。VK cacheキー/TypeId分離/success-only挿入を維持する。メモリ予算と負荷に基づき上限変更を検討し、無制限cacheは禁止。必要なら信頼済みVKの事前準備と通常のsuccess-only cacheを明確に分ける。
+- Params/PK/VK digestの認可境界は呼出側の固定manifest。`params_digest(k)` のprofile tagとartifact内容SHA-256を混同しない。外部registryのpinned verify、回路revision、旧鍵拒否、hash/point検査、upgrade再ロードを#87と整合させる。初期化の費用をcold verifyから除いて見せるだけでなく、合計費用も報告する。
+
+### 6.5 P1: k削減を優先するPoseidon2 round packing / layout
+
+現行hash3は66 rows（65 permutation rows + IV行）。2本のdepth-32 binary Merkleの直列配置は `2 × 32 × 66 = 4,224` rowsで、Merkle部分だけでk=13を要する。実回路はrange/所有権等の追加行も必要。kを1下げるとdomain sizeは半分になるが、verify全体が半分になるとは限らない。使用可能行数はblinding/rotation/定数列等の余裕を差し引いて算出する。
+
+- 17列版をcontrolとし、RF8/RP56のPoseidon2 profile・全round・定数・行列・IV・padding・domain入力の意味を変えず、partial round 2個/row、必要に応じ4個/row、full roundは別配置、独立hashのparallel lane配置、連鎖hashの固定offset最適化を比較する。列削減単独より最小kを優先する。ただし列増加によるproof/PK/quotient/開点の悪化を同時に評価。
+- 中間stateとx^5に必要な補助変数を明示的に拘束する。2 roundの多項式を単純展開してdegreeを上げる設計と、補助列を使用してdegreeを抑える設計を比較。max gate degree、quotient chunks、rotation、equality columns、permutation argument、selector、fixed columns、最小kをすべて報告。degreeの増加に伴うprover FFT/メモリ費用を無視しない。
+- 2×depth-32 hash-chainでk=12以下を比較上の挑戦目標とする（達成保証ではない）。u128等を含む複合回路でも同じ目標を試す。kを下げられなければ現行回路を残し、理由を報告する。単体hashでの小幅row削減だけを成功基準にしない。
+- `SimpleFloorPlanner` のregion開始row固定という#87の制約を踏まえ、row allocator/重複検知とwitness-independent layoutを確認。single regionに固定offsetを割り当て、同じ列・rowへの上書きを拒否する設計を優先する。固定列・selector・advice・copy constraintの重複、keygen/prove shape不一致を負例化。既存floor plannerの変更は他方式への非回帰を検証する。
+- KAT全arity 0..12、特に0/3/6/9/12のsponge最終block、各roundの中間値・s-box補助値・IV・capacity/paddingの改変、切断copy constraint、秘密入力からのdigest置換、誤ったroot・非boolean方向をテスト。後続roundまで再計算したmalicious witnessで拒否を確認。回路最適化で旧artifactとVK/PKが変わる場合は新revision/digest/fixtureを生成し、承認済み旧/新profileを明確に分ける。
+- 採用条件: 同一statement・同一securityで、実用規模の最小kまたはICP warm verifyを再現可能に改善し、proof/PK/Browser prove/peak memoryの悪化が許容範囲に収まること。どれか一つだけ改善しても全体の費用を比較する。改善が不確実なら17列版維持。
+
+### 6.6 P1: Range Check・共通Gadgetの最適化
+
+- 現行bit-decompositionのu64/u128 range checkをbaselineに、4/8-bit lookup、必要に応じ12/16-bit lookup、複数limbのpacked range gate、Boolean/Select/Additionの列・行共有を比較する。表の行数（例: 16-bit tableは65,536 entries）もdomain sizeに効くため、lookup導入だけでkが減ると仮定しない。lookup argumentの追加commitment/開点・table/fixed polynomial費用を含めて評価する。
+- u128は64-bit limb×2の正規表現とcarry、sumの範囲、field wraparound不許可を維持する。lookupの分解/再合成が同じ制約済みCellに結び付くこと、未使用table行やpaddingを不正利用できないことを確認。rangeをprover側チェックだけに置き換えない。
+- 64/128-bit境界、2^64/2^128 overflow、p近傍、非canonical Fr、carry/limbの改変、非boolean、condition改変を負例にする。単独range回路だけでなくMerkle＋複数range＋selectの複合回路でrows/k/verify/proveを測定する。
+- アプリ固有の金額保存則やNote形式はSynoria側。汎用Gadgetとして安全な加算・carry・範囲制約を提供し、既存公開APIを維持する。
+
+### 6.7 P1: IPA最終MSM・BN254 WASM算術
+
+§6.3のfull-width/real-transcript計測でhotspotを特定した後に実装する。既存 `best_multiexp` がすでにbucket法で高速化されていること、cloneの計測費用が小さいことを踏まえ、根拠のない再実装はしない。
+
+- 現行window選択、single-thread経路、bucket蓄積、affine/projective変換、batch normalization/inversion、field mul/square/reductionを計測。kとscalar分布ごとにwindow幅を小さな候補集合でsweepし、実際のICP instructionsとメモリを比較する。固定基底の事前計算・window tableを検討する場合は、公開generatorのprovenance、table検証、Params/cache/wasmサイズ、初期化とwarm費用を含める。事前計算の費用を隠さない。
+- upstream halo2curvesの利用可能な安全な実装・feature、BN254 base field（Fq）とscalar field（Fr）のMontgomery multiplication/squaring、座標表現・点加算、Wasm32向け整数演算/limb配置の差を調査する。必要なpatchは小さく分離し、上流revision・license・根拠を記録。WASM SIMD等は対象ICP runtimeで利用可と実証できた場合のみ採用する。native専用asmやthreads/atomics/JS/WebCrypto/OS RNGをICPへ持ち込まない。
+- variable-time MSM等を検討する場合は公開scalarのみのverifier専用経路に限定し、秘密scalarを扱うprover/keygenへ流用しない。サイドチャネル・定数時間性の要件をレビューする。
+- 既存MSMと点の一致、field演算の独立実装との一致、zero/identity/境界scalar/重複点、ランダムfull-width、実証明の正負fixtureで差分テスト。最終MSMの省略・近似・未検証accumulator受理・point checkの無根拠な省略・security parameter低下を禁止。transcript/PCS/公開入力bindingは不変。
+- 採用候補ごとに、同一proof・同一Params・同一VKでnative/WASI/PocketICの測定を行う。Wasm function complexity、binary size、heap、stack、IC import、再現性を確認する。差が測定ノイズ内なら既存安全実装を維持。目標未達でも安全性を弱めない。
+- clone削減は既存 `Rc` cacheで改善済みであり、追加の所有権最適化は実測で主要費用と判明した場合だけ優先する。
+
+### 6.8 P2: PK配布サイズ・Browser Proverメモリ
+
+- 複合回路のPKはk=13で約24.38 MB、k=14で約48.76 MB、k=15で約97.52 MB（既存synthetic shape）。現行64 MiB上限を超えるケースを、外部registryの実際のprepare/prove/validate/FFI/WASMで確認する。benchmarkの直接Halo2 APIで生成できることと公開APIで利用可能なことを区別する。
+- 最優先はkと列/固定多項式の削減。次に公開artifactの可逆圧縮（例: gzip/Brotli/zstdのうち利用環境で安全・実行可能な方式）、分割配布、オンデマンド取得、hashで固定したcacheを比較。圧縮bytesだけでなく展開後サイズ・展開時間・peak memory・PK decode・prove時間を計測。高圧縮率を保証しない。
+- 圧縮されたpayloadと展開後canonical PKの両digestをmanifestで管理し、展開前/後の長さ上限・bounded decode・破損/trailing拒否・decompression bomb対策を実装する。PK/VK/Paramsの対応を照合。64 MiB上限の変更は必要性・DoS・WebView memoryを確認し明示的なprofile設定でのみ行う。一律の上限撤廃は禁止。
+- 公開Params/PK/VKの配布・キャッシュに秘密witnessを混在させない。Browserでは単一thread Workerをbaselineとし、必要なら対応環境のみのparallel proverを別測定する。ICP verifier-only構成にはproverをlinkしない。cancel/error時のwitness破棄、PKコピー削減、Workerの終了・再起動時の挙動も確認する。
+- 汎用的なartifact codec/loaderとベンチマークを本repoの対象とし、Synoriaのダウンロード先・UI・キャッシュ保持方針は#91の責務とする。
+
+### 6.9 P2: 4分木と1-input相当回路の比較（アプリ側ADR用）
+
+本repoでは資産固有のNote protocolや回路の入出力数を変更しない。既存#91の2分木depth-32・2-in/2-outは維持される前提で、以下は選択肢を評価するためのアプリ非依存ベンチマークとする。採用可否はSynoria Wallet側の別ADRで判断する。
+
+- **4分木:** 2分木depth32と4分木depth16は同じ理論容量2^32 leaves。4分木は各levelに兄弟3個・位置2bitの拘束が必要。domain付きhashはbinaryで3入力、quaternaryで5入力となり、rate=3では後者は2 permutationが必要なため、1 pathあたりのpermutation数が単純に半減するとは限らない。現在のhash profileと同一domain分離条件でrows/k/constraints/PK/proof/ICP verify、path byte数、native tree append費用を測定する。全4位置の選択・順序・範囲制約、全siblingのbinding、異なるroot拒否を試験する。
+- **1-input相当:** depth-32 membership×1と×2の同じGadget/Range構成を比較し、k=12対k=13の違いを実測。round packing後の各最小kも測定する。実際の1-input専用Transfer/Withdrawは#91の別回路・VK・Circuit ID、値保存、二重消費防止、dummyとの整合性が必要。回路IDやproof shapeから消費Note数が判明し得るため、匿名性集合・メタデータ漏洩と負荷削減のtrade-offをアプリ側で検討する。dummyを使っても固定回路のk/MSMは自動的に減らない。
+- s4-tokenが新規独立poolであることを利用して別プロトコルを検討できるが、承認なしにMerkle arity/depth、Note hash、回路数、nullifier domain、既存poolを変更しない。既存Groth16 s-token、p/s2/s3-tokenには手を付けない。ライブラリ側は比較可能な汎用Gadgetと測定値を提供する。
+
+## 7. 追加フェーズの性能・安全性gate
+
+従来#91の目標は維持し、今回の観測値から達成を約束しない。目標の引き下げ・回路形式変更・安全性変更には別の採用判断が必要。
+
+| 指標 | Deposit | Transfer | Withdraw |
+|---|---:|---:|---:|
+| raw proof size 理想 | ≤2 KiB | ≤5 KiB | ≤5 KiB |
+| raw proof size 暫定 | ≤8 KiB | ≤32 KiB | ≤32 KiB |
+| Browser prover median | ≤300 ms | ≤2 s | ≤2 s |
+| verify-only update cycles | ≤250 M | ≤300 M | ≤300 M |
+
+上記は利用側の参照目標であり合成回路の実測値とは別。hash3 k=8 warm 718M instructionsの時点で検証目標との乖離がある。ICPのinstructionsとupdate cyclesを同一視せず、対象subnetの課金条件に従い実測する。
+
+- hard gate: 正しいfull-ZK proofを受理し、悪意あるwitness・誤った公開値・未承認artifact・異回路proofを拒否すること。承認済みParams/VK/PKとprofileの固定、最終MSM、CSPRNG、canonical codecを維持する。#87の残課題を取り込んだ固定commitで再検証する。
+- hard gate: ICPの現行instruction/ingress/memory/wasm function complexity上限内で、cold/warm/upgrade/異なるk交互/失敗proofが安全に実行されること。単なるruntime生成fallbackでcoldの大幅超過を許容しない。実回路・台帳処理の余裕は#91で最終判定。
+- performance gate: 同一statementで最適化前後のrows/k、proof、PK/Params/VK/WASM、Browser witness/prove、ICP verify-only instructions/total cycles、peak memoryを比較。複数回計測で改善と副作用を評価し、改善なしなら安全な現行版を選択する。目標未達はblocked/未達として記録し、利用側の明示的採用判断を必要とする。
+- release gate: 新旧profile/fixtureを正しく区別し、外部Circuitを含むNim静的リンクICP、Browser Worker、wasm32-unknown-unknown/wasip1、verify-only archive、Groth16/KZG/Poseidon1の非回帰を通す。`ci/test_poseidon2_halo2_wasm.sh`等、前回未実行のテストを最終固定commitで再実行する。CIへの組み込み、commit/version/SHA-256で固定可能な配布物、未監査範囲と再現手順を更新する。
+- 外部監査は未実施のままなら明示し、今回の性能計測を資産用途の安全性保証としない。新しい暗号算術・回路最適化を第三者レビューなしで本番資産へ適用する判断は行わない。
+
+## 8. 追加フェーズの実装順・進捗管理
+
+- [x] A0: baselineを固定し、#87の残課題を確認。上記§6.1の実測値を同一環境で再現する（`docs/engineering/benchmarks-branch88.md`、`docs/engineering/regression-branch88.md`）。
+- [x] A1: k=8..15 の公開Paramsを事前生成し、`halo2-ipa-params-artifact-multi` / `...-required` で認証ロード。未承認kは fail-closed。runtime生成なしのload時間を k=8/12/13/14/15 で実測（`docs/engineering/halo2-ipa-params.md`）。
+  - 残: 外部Circuit/Nim staticlink ICP への strict artifact 適用は registry 経路まで実装。Nim staticlink の実測は未実施。
+  - 補足: `halo2-ipa-params-artifact-multi-verifier-only` により verify-only wasm は 7,077,476 B。
+- [x] A2: u128 / 連鎖hash / 2-path Merkle（plain/domain付き）の PocketIC を実測し、上限超過も記録。full-width/boundary/real-verify MSM も実測（`docs/engineering/ic-composite-branch88.md`、`docs/engineering/halo2-ipa-msm-wasm.md`）。
+  - 残: Browser Worker の複合fixture、同一回路のICP k scaling、Nim staticlink canister は未計測。
+- [x] A3: Poseidon2 partial round 2個/row の packed variant を実装・比較。hash3 66→38 rows / min k 7→6、2×depth-32 Merkle k=13→12、PK 約半減。既存17列版を default として維持し opt-in 推奨（`docs/engineering/poseidon2-round-packing.md`）。
+  - 残: Range Lookup は未実装。packed variant の VK/PK/fixture/revision は未採用。
+- [x] A4: full-width / boundary / real-proof full verify を native/wasm で計測。small scalar から実IPAを外挿できないことを確認し、安全な追加MSM最適化は採用せず既存実装を維持（`docs/engineering/halo2-ipa-msm-wasm.md`）。
+- [ ] A5: PK codec/配布サイズ・クライアントメモリ、複数k/VK cacheの交互運用を評価。1-path/2-path・binary/quaternaryの汎用比較を#91へ引き渡す。
+  - 進捗: 複数k/VK交互（3 k / 4 VK）、PK 24.38 MB (k=13) の wasm/ICP 利用、verify-only 専用埋込で wasm 11.26→7.08 MB を実測。PK圧縮・分割配布・4分木比較は未実施。
+- [x] A6: 統合・正負テスト・回帰・再現可能な性能測定・release/CI・docs更新。未達項目、採用しなかった候補、残存リスクを明記。
+  - 残: 外部監査、#91実回路、Nim staticlink ICP、PK圧縮、4分木。#91固有の変更は別Issue/ADR。
+
+結果は既存 `docs/engineering/benchmarks-branch88.md`、`docs/engineering/halo2-ipa-msm-wasm.md`、`docs/engineering/regression-branch88.md` とbranch ruleに追記し、必要な例・fixture・CIを更新する。実測していない数値を成果として記載しない。#91の実回路・台帳・プロトコル変更は別Issue/ADRに委ねる。

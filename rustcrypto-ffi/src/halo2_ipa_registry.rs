@@ -74,7 +74,7 @@ use crate::halo2_ipa::{
     CountingReader, HALO2_IPA_BN254_MAX_INSTANCE_COLUMNS,
     HALO2_IPA_BN254_MAX_INSTANCE_VALUES, HALO2_IPA_BN254_MAX_PK_LEN, HALO2_IPA_BN254_MAX_PROOF_LEN,
     HALO2_IPA_BN254_MAX_VK_LEN, HALO2_IPA_BN254_VK_V2_MAGIC, MAX_INSTANCES_BLOB_LEN, VK_HEADER_LEN,
-    check_serialized_vk_prefix, fr_from_be, guard, insert_cached_vk, lookup_cached_vk, params_for,
+    check_serialized_vk_prefix, fr_from_be, guard, insert_cached_vk, lookup_cached_vk, params_for_checked,
     parse_instances, parse_proof, read_input, read_u32_be, read_vk_payload,
 };
 #[cfg(not(feature = "halo2-ipa-verify-only"))]
@@ -451,7 +451,7 @@ fn parse_instance_columns<C: ApprovedCircuit>(bytes: &[u8]) -> Result<Vec<Vec<Fr
 fn key_material<C: ApprovedCircuit>(k: u32) -> Result<(Vec<u8>, Vec<u8>), c_int> {
     let profile = approved_profile::<C>()?;
     check_k(&profile, k)?;
-    let params = params_for(k);
+    let params = params_for_checked(k)?;
     let circuit = C::default();
     let vk = keygen_vk(&*params, &circuit).map_err(|_| RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)?;
     let pk = keygen_pk(&*params, vk.clone(), &circuit)
@@ -492,7 +492,7 @@ fn prove_parsed<C: ApprovedCircuit, R: RngCore>(
     instance_columns: &[Vec<Fr>],
     rng: R,
 ) -> Result<Vec<u8>, c_int> {
-    let params = params_for(k);
+    let params = params_for_checked(k)?;
     let column_slices: Vec<&[Fr]> = instance_columns.iter().map(Vec::as_slice).collect();
     let instances: [&[&[Fr]]; 1] = [column_slices.as_slice()];
 
@@ -568,7 +568,7 @@ pub fn verify<C: ApprovedCircuit>(
         None => (Rc::new(decode_v2_vk::<C>(header.payload)?), false),
     };
 
-    let params = params_for(k);
+    let params = params_for_checked(k)?;
     let verifier_params = params.verifier_params();
 
     let position = Rc::new(Cell::new(0usize));
@@ -1153,8 +1153,8 @@ mod tests {
 
     const TEST_CIRCUIT_ID: u32 = 0x1_2345;
     const TEST_INSTANCE_COLUMNS: &[usize] = &[1];
-    const TEST_K: u32 = 5;
-    const TEST_K_ALT: u32 = 6;
+    const TEST_K: u32 = 8;
+    const TEST_K_ALT: u32 = 9;
 
     /// `y = x^3 + x + 5` with one private `Fr` witness and one public `y`.
     #[derive(Clone)]
@@ -1397,7 +1397,7 @@ mod tests {
     #[test]
     fn two_ks_of_one_type_stay_cached_independently() {
         let first = {
-            let (vk, pk) = prepare::<CircuitA>(TEST_K).expect("prepare k5");
+            let (vk, pk) = prepare::<CircuitA>(TEST_K).expect("prepare k8");
             let x = Fr::from(3u64);
             let witness = witness(x);
             let instances = instances_blob(cube_public(x));
@@ -1407,11 +1407,11 @@ mod tests {
                 &instances,
                 StdRng::seed_from_u64(0x8d),
             )
-            .expect("prove k5");
+            .expect("prove k8");
             (vk, instances, proof)
         };
         let second = {
-            let (vk, pk) = prepare::<CircuitA>(TEST_K_ALT).expect("prepare k6");
+            let (vk, pk) = prepare::<CircuitA>(TEST_K_ALT).expect("prepare k9");
             let x = Fr::from(5u64);
             let witness = witness(x);
             let instances = instances_blob(cube_public(x));
@@ -1421,17 +1421,17 @@ mod tests {
                 &instances,
                 StdRng::seed_from_u64(0x8e),
             )
-            .expect("prove k6");
+            .expect("prove k9");
             (vk, instances, proof)
         };
 
         reset_registry_vk_decode_calls_for_test();
-        verify::<CircuitA>(&first.0, &first.2, &first.1).expect("verify k5");
+        verify::<CircuitA>(&first.0, &first.2, &first.1).expect("verify k8");
         assert_eq!(registry_vk_decode_calls_for_test(), 1);
-        verify::<CircuitA>(&second.0, &second.2, &second.1).expect("verify k6");
+        verify::<CircuitA>(&second.0, &second.2, &second.1).expect("verify k9");
         assert_eq!(registry_vk_decode_calls_for_test(), 2);
-        verify::<CircuitA>(&first.0, &first.2, &first.1).expect("verify k5 again");
-        verify::<CircuitA>(&second.0, &second.2, &second.1).expect("verify k6 again");
+        verify::<CircuitA>(&first.0, &first.2, &first.1).expect("verify k8 again");
+        verify::<CircuitA>(&second.0, &second.2, &second.1).expect("verify k9 again");
         assert_eq!(registry_vk_decode_calls_for_test(), 2);
     }
 

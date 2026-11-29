@@ -53,7 +53,7 @@
 //!
 //! This is a demonstration circuit, not an audited generic frontend. The
 //! Poseidon2 parameters and their provenance are unchanged from
-//! [`crate::poseidon2`]; see `docs/poseidon2-halo2-gate.md`.
+//! [`crate::poseidon2`]; see `docs/engineering/poseidon2-halo2-gate.md`.
 
 use crate::poseidon2::{
     POSEIDON2_BN254_MAX_INPUTS, POSEIDON2_BN254_RATE, POSEIDON2_BN254_WIDTH,
@@ -1224,6 +1224,1024 @@ impl Circuit<Fr> for Poseidon2HashCircuit {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Packed round layout (two partial rounds per row)
+// ---------------------------------------------------------------------------
+
+/// Rows occupied by one permutation in the packed layout.
+///
+/// One row per full round (8 rows), two partial rounds per row (56 / 2 = 28
+/// rows) and one final output row: `8 + 28 + 1 = 37`.
+pub const POSEIDON2_PACKED_PERMUTATION_ROWS: usize = 37;
+
+const PACKED_FIRST_PARTIAL_ROW: usize = 4;
+const PACKED_PARTIAL_PAIR_ROWS: usize = POSEIDON2_HALO2_PARTIAL_ROUNDS / 2;
+const PACKED_LAST_PARTIAL_ROW: usize = PACKED_FIRST_PARTIAL_ROW + PACKED_PARTIAL_PAIR_ROWS;
+const PACKED_FINAL_ROW: usize = POSEIDON2_PACKED_PERMUTATION_ROWS - 1;
+
+/// Number of rows used by [`Poseidon2PackedPermutationCircuit`].
+pub fn packed_permutation_circuit_rows() -> usize {
+    POSEIDON2_PACKED_PERMUTATION_ROWS
+}
+
+/// Number of rows used by [`Poseidon2PackedHashCircuit`] for `input_count`
+/// inputs.
+///
+/// The sponge still assigns the length IV in its own row, so the layout is
+/// `37 * permutations + 1` rows.
+pub fn packed_hash_circuit_rows(input_count: usize) -> usize {
+    hash_permutation_count(input_count) * POSEIDON2_PACKED_PERMUTATION_ROWS + 1
+}
+
+/// Full-round index handled by packed row `row`, or `None` for partial/final
+/// rows.
+#[inline(always)]
+fn packed_full_round(row: usize) -> Option<usize> {
+    if row < RF_FIRST {
+        Some(row)
+    } else if (PACKED_LAST_PARTIAL_ROW..PACKED_FINAL_ROW).contains(&row) {
+        Some(P_END + (row - PACKED_LAST_PARTIAL_ROW))
+    } else {
+        None
+    }
+}
+
+#[inline(always)]
+fn packed_is_partial_pair_row(row: usize) -> bool {
+    (PACKED_FIRST_PARTIAL_ROW..PACKED_LAST_PARTIAL_ROW).contains(&row)
+}
+
+/// Per-row fixed round constants for the packed layout.
+///
+/// Full rows use all four columns (one per lane). Partial pairs use column 0
+/// for the first round (`state[0] + RC_a`) and column 1 for the second round
+/// (`temp[0] + RC_b`).
+fn packed_row_round_constants(row: usize) -> [Fr; 4] {
+    if let Some(round) = packed_full_round(row) {
+        return core::array::from_fn(|index| round_constant(round, index));
+    }
+    if packed_is_partial_pair_row(row) {
+        let first = RF_FIRST + 2 * (row - PACKED_FIRST_PARTIAL_ROW);
+        let second = first + 1;
+        return [
+            round_constant(first, 0),
+            round_constant(second, 0),
+            Fr::from(0u64),
+            Fr::from(0u64),
+        ];
+    }
+    [Fr::from(0u64); 4]
+}
+
+#[inline(always)]
+fn internal_matrix_of(state: &[Fr; 4]) -> [Fr; 4] {
+    let mut sum = Fr::from(0u64);
+    for value in state.iter() {
+        sum += *value;
+    }
+    core::array::from_fn(|index| diagonal_constant(index) * state[index] + sum)
+}
+
+/// Witness values for one packed permutation block.
+#[derive(Clone, Debug)]
+struct PackedTrace {
+    /// Start state of every packed row (length [`POSEIDON2_PACKED_PERMUTATION_ROWS`]).
+    state: Vec<[Fr; 4]>,
+    /// Internal-matrix output of the first round of a partial pair.
+    temp: Vec<[Fr; 4]>,
+    /// S-box squares; lane 0 is the first partial round, lane 1 the second.
+    pow2: Vec<[Fr; 4]>,
+    /// S-box fifth powers; lane 0 is the first partial round, lane 1 the second.
+    pow5: Vec<[Fr; 4]>,
+}
+
+/// Test-only injection used to build malicious packed witnesses.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug)]
+enum PackedTamper {
+    State { row: usize, lane: usize, value: Fr },
+    Pow2 { row: usize, lane: usize, value: Fr },
+    Pow5 { row: usize, lane: usize, value: Fr },
+    Temp { row: usize, lane: usize, value: Fr },
+}
+
+/// Builds the packed witness row by row. When `tamper` is given, only the
+/// affected cell is replaced and every later value is recomputed from it, so
+/// the malicious witness is internally consistent except for the gate that
+/// anchors the tampered cell.
+fn build_packed_trace(input: [Fr; 4], tamper: Option<PackedTamper>) -> PackedTrace {
+    let zero = [Fr::from(0u64); 4];
+    let mut state = vec![zero; POSEIDON2_PACKED_PERMUTATION_ROWS];
+    let mut temp = vec![zero; POSEIDON2_PACKED_PERMUTATION_ROWS];
+    let mut pow2 = vec![zero; POSEIDON2_PACKED_PERMUTATION_ROWS];
+    let mut pow5 = vec![zero; POSEIDON2_PACKED_PERMUTATION_ROWS];
+
+    let mut current = input;
+    external_matrix(&mut current);
+
+    for row in 0..POSEIDON2_PACKED_PERMUTATION_ROWS {
+        if let Some(PackedTamper::State {
+            row: target,
+            lane,
+            value,
+        }) = tamper
+        {
+            if target == row {
+                current[lane] = value;
+            }
+        }
+        state[row] = current;
+
+        if row == PACKED_FINAL_ROW {
+            break;
+        }
+
+        if let Some(round) = packed_full_round(row) {
+            let mut lane_pow2 = [Fr::from(0u64); 4];
+            let mut lane_pow5 = [Fr::from(0u64); 4];
+            for index in 0..4 {
+                let u = current[index] + round_constant(round, index);
+                lane_pow2[index] = u * u;
+                lane_pow5[index] = lane_pow2[index] * lane_pow2[index] * u;
+            }
+            match tamper {
+                Some(PackedTamper::Pow2 {
+                    row: target,
+                    lane,
+                    value,
+                }) if target == row => {
+                    let u = current[lane] + round_constant(round, lane);
+                    lane_pow2[lane] = value;
+                    lane_pow5[lane] = lane_pow2[lane] * lane_pow2[lane] * u;
+                }
+                Some(PackedTamper::Pow5 {
+                    row: target,
+                    lane,
+                    value,
+                }) if target == row => {
+                    lane_pow5[lane] = value;
+                }
+                _ => {}
+            }
+            pow2[row] = lane_pow2;
+            pow5[row] = lane_pow5;
+            let mut next = lane_pow5;
+            external_matrix(&mut next);
+            current = next;
+        } else {
+            let first = RF_FIRST + 2 * (row - PACKED_FIRST_PARTIAL_ROW);
+            let second = first + 1;
+
+            let u = current[0] + round_constant(first, 0);
+            let mut first_pow2 = u * u;
+            let mut first_pow5 = first_pow2 * first_pow2 * u;
+            match tamper {
+                Some(PackedTamper::Pow2 {
+                    row: target,
+                    lane: 0,
+                    value,
+                }) if target == row => {
+                    first_pow2 = value;
+                    first_pow5 = first_pow2 * first_pow2 * u;
+                }
+                Some(PackedTamper::Pow5 {
+                    row: target,
+                    lane: 0,
+                    value,
+                }) if target == row => {
+                    first_pow5 = value;
+                }
+                _ => {}
+            }
+            pow2[row][0] = first_pow2;
+            pow5[row][0] = first_pow5;
+
+            let mut intermediate =
+                internal_matrix_of(&[first_pow5, current[1], current[2], current[3]]);
+            if let Some(PackedTamper::Temp {
+                row: target,
+                lane,
+                value,
+            }) = tamper
+            {
+                if target == row {
+                    intermediate[lane] = value;
+                }
+            }
+            temp[row] = intermediate;
+
+            let v = intermediate[0] + round_constant(second, 0);
+            let mut second_pow2 = v * v;
+            let mut second_pow5 = second_pow2 * second_pow2 * v;
+            match tamper {
+                Some(PackedTamper::Pow2 {
+                    row: target,
+                    lane: 1,
+                    value,
+                }) if target == row => {
+                    second_pow2 = value;
+                    second_pow5 = second_pow2 * second_pow2 * v;
+                }
+                Some(PackedTamper::Pow5 {
+                    row: target,
+                    lane: 1,
+                    value,
+                }) if target == row => {
+                    second_pow5 = value;
+                }
+                _ => {}
+            }
+            pow2[row][1] = second_pow2;
+            pow5[row][1] = second_pow5;
+
+            current = internal_matrix_of(&[
+                second_pow5,
+                intermediate[1],
+                intermediate[2],
+                intermediate[3],
+            ]);
+        }
+    }
+
+    PackedTrace {
+        state,
+        temp,
+        pow2,
+        pow5,
+    }
+}
+
+fn packed_trace(input: [Fr; 4]) -> PackedTrace {
+    build_packed_trace(input, None)
+}
+
+/// Builds the packed witness from a full 65-row round trace.
+///
+/// This path is used by the sponge because a test-only `Prev` tamper replaces
+/// the previous block's final row in the trace; extracting rows instead of
+/// recomputing from the block input keeps that tampered row visible to the next
+/// block's absorption gate.
+fn packed_trace_from_round_trace(trace: &[[Fr; 4]]) -> PackedTrace {
+    let zero = [Fr::from(0u64); 4];
+    let mut state = vec![zero; POSEIDON2_PACKED_PERMUTATION_ROWS];
+    for row in 0..PACKED_FIRST_PARTIAL_ROW {
+        state[row] = trace[row];
+    }
+    for pair in 0..PACKED_PARTIAL_PAIR_ROWS {
+        state[PACKED_FIRST_PARTIAL_ROW + pair] = trace[RF_FIRST + 2 * pair];
+    }
+    for row in PACKED_LAST_PARTIAL_ROW..PACKED_FINAL_ROW {
+        state[row] = trace[P_END + (row - PACKED_LAST_PARTIAL_ROW)];
+    }
+    state[PACKED_FINAL_ROW] = trace[POSEIDON2_HALO2_ROUNDS];
+
+    let mut temp = vec![zero; POSEIDON2_PACKED_PERMUTATION_ROWS];
+    let mut pow2 = vec![zero; POSEIDON2_PACKED_PERMUTATION_ROWS];
+    let mut pow5 = vec![zero; POSEIDON2_PACKED_PERMUTATION_ROWS];
+
+    for row in 0..POSEIDON2_PACKED_PERMUTATION_ROWS {
+        if let Some(round) = packed_full_round(row) {
+            for index in 0..4 {
+                let u = state[row][index] + round_constant(round, index);
+                pow2[row][index] = u * u;
+                pow5[row][index] = pow2[row][index] * pow2[row][index] * u;
+            }
+        } else if packed_is_partial_pair_row(row) {
+            let first = RF_FIRST + 2 * (row - PACKED_FIRST_PARTIAL_ROW);
+            let second = first + 1;
+            let u = state[row][0] + round_constant(first, 0);
+            pow2[row][0] = u * u;
+            pow5[row][0] = pow2[row][0] * pow2[row][0] * u;
+            temp[row] =
+                internal_matrix_of(&[pow5[row][0], state[row][1], state[row][2], state[row][3]]);
+            let v = temp[row][0] + round_constant(second, 0);
+            pow2[row][1] = v * v;
+            pow5[row][1] = pow2[row][1] * pow2[row][1] * v;
+        }
+    }
+
+    PackedTrace {
+        state,
+        temp,
+        pow2,
+        pow5,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Packed configuration and gates
+// ---------------------------------------------------------------------------
+
+/// Configuration for the packed Poseidon2 circuits and chip.
+///
+/// Twenty-one advice columns: `state[4]`, `absorb[4]`, `pow2[4]`, `pow5[4]`,
+/// `temp[4]` and `raw`. Full rounds occupy one row each and use all four S-box
+/// lanes; two consecutive partial rounds share one row. The maximum custom-gate
+/// degree is 3, so the variant stays well below the vendored degree-5 cap.
+#[derive(Clone, Debug)]
+pub struct Poseidon2PackedHalo2Config {
+    state: [Column<Advice>; 4],
+    absorb: [Column<Advice>; 4],
+    pow2: [Column<Advice>; 4],
+    pow5: [Column<Advice>; 4],
+    temp: [Column<Advice>; 4],
+    raw: Column<Advice>,
+    round_constant: [Column<Fixed>; 4],
+    instance: Column<Instance>,
+    s_init: Selector,
+    s_sponge_init: Selector,
+    s_full_sbox: Selector,
+    s_full: Selector,
+    s_partial_pair: Selector,
+}
+
+fn configure_poseidon2_packed(meta: &mut ConstraintSystem<Fr>) -> Poseidon2PackedHalo2Config {
+    let state_columns = core::array::from_fn(|_| meta.advice_column());
+    let absorb_columns = core::array::from_fn(|_| meta.advice_column());
+    let pow2_columns = core::array::from_fn(|_| meta.advice_column());
+    let pow5_columns = core::array::from_fn(|_| meta.advice_column());
+    let temp_columns = core::array::from_fn(|_| meta.advice_column());
+    let raw = meta.advice_column();
+    let round_constant_columns = core::array::from_fn(|_| meta.fixed_column());
+    let instance = meta.instance_column();
+
+    let constants = meta.fixed_column();
+    meta.enable_constant(constants);
+
+    for column in state_columns
+        .iter()
+        .chain(absorb_columns.iter())
+        .chain(core::iter::once(&raw))
+    {
+        meta.enable_equality(*column);
+    }
+    meta.enable_equality(instance);
+
+    let s_init = meta.selector();
+    let s_sponge_init = meta.selector();
+    let s_full_sbox = meta.selector();
+    let s_full = meta.selector();
+    let s_partial_pair = meta.selector();
+
+    // Non-sponge permutation: state == M(absorb).
+    meta.create_gate("poseidon2 packed initial external matrix", |meta| {
+        let enabled = meta.query_selector(s_init);
+        let absorb: [Expression<Fr>; 4] =
+            core::array::from_fn(|i| meta.query_advice(absorb_columns[i], Rotation::cur()));
+        let state: [Expression<Fr>; 4] =
+            core::array::from_fn(|i| meta.query_advice(state_columns[i], Rotation::cur()));
+        let mixed = external_matrix_expr(absorb);
+        (0..4)
+            .map(|i| enabled.clone() * (state[i].clone() - mixed[i].clone()))
+            .collect::<Vec<_>>()
+    });
+
+    // Sponge absorption: state == M(state_prev + absorb).
+    meta.create_gate("poseidon2 packed sponge initial external matrix", |meta| {
+        let enabled = meta.query_selector(s_sponge_init);
+        let input: [Expression<Fr>; 4] = core::array::from_fn(|i| {
+            meta.query_advice(state_columns[i], Rotation::prev())
+                + meta.query_advice(absorb_columns[i], Rotation::cur())
+        });
+        let state: [Expression<Fr>; 4] =
+            core::array::from_fn(|i| meta.query_advice(state_columns[i], Rotation::cur()));
+        let mixed = external_matrix_expr(input);
+        (0..4)
+            .map(|i| enabled.clone() * (state[i].clone() - mixed[i].clone()))
+            .collect::<Vec<_>>()
+    });
+
+    // Full-round S-box over all four lanes.
+    meta.create_gate("poseidon2 packed full s-box square", |meta| {
+        let enabled = meta.query_selector(s_full_sbox);
+        (0..4)
+            .map(|i| {
+                let state = meta.query_advice(state_columns[i], Rotation::cur());
+                let pow2 = meta.query_advice(pow2_columns[i], Rotation::cur());
+                let round_constant = meta.query_fixed(round_constant_columns[i], Rotation::cur());
+                let u = state + round_constant;
+                enabled.clone() * (pow2 - u.clone() * u)
+            })
+            .collect::<Vec<_>>()
+    });
+
+    meta.create_gate("poseidon2 packed full s-box fifth power", |meta| {
+        let enabled = meta.query_selector(s_full_sbox);
+        (0..4)
+            .map(|i| {
+                let state = meta.query_advice(state_columns[i], Rotation::cur());
+                let pow2 = meta.query_advice(pow2_columns[i], Rotation::cur());
+                let pow5 = meta.query_advice(pow5_columns[i], Rotation::cur());
+                let round_constant = meta.query_fixed(round_constant_columns[i], Rotation::cur());
+                let u = state + round_constant;
+                enabled.clone() * (pow5 - pow2.clone() * pow2 * u)
+            })
+            .collect::<Vec<_>>()
+    });
+
+    // Full round transition: next == M(pow5).
+    meta.create_gate("poseidon2 packed full round", |meta| {
+        let enabled = meta.query_selector(s_full);
+        let next: [Expression<Fr>; 4] =
+            core::array::from_fn(|i| meta.query_advice(state_columns[i], Rotation::next()));
+        let s_boxed: [Expression<Fr>; 4] =
+            core::array::from_fn(|i| meta.query_advice(pow5_columns[i], Rotation::cur()));
+        let mixed = external_matrix_expr(s_boxed);
+        (0..4)
+            .map(|i| enabled.clone() * (next[i].clone() - mixed[i].clone()))
+            .collect::<Vec<_>>()
+    });
+
+    // First partial round: b = [pow5_0, state_1, state_2, state_3];
+    // temp = M_internal(b).
+    meta.create_gate("poseidon2 packed partial first square", |meta| {
+        let enabled = meta.query_selector(s_partial_pair);
+        let state = meta.query_advice(state_columns[0], Rotation::cur());
+        let pow2 = meta.query_advice(pow2_columns[0], Rotation::cur());
+        let round_constant = meta.query_fixed(round_constant_columns[0], Rotation::cur());
+        let u = state + round_constant;
+        vec![enabled * (pow2 - u.clone() * u)]
+    });
+
+    meta.create_gate("poseidon2 packed partial first fifth power", |meta| {
+        let enabled = meta.query_selector(s_partial_pair);
+        let state = meta.query_advice(state_columns[0], Rotation::cur());
+        let pow2 = meta.query_advice(pow2_columns[0], Rotation::cur());
+        let pow5 = meta.query_advice(pow5_columns[0], Rotation::cur());
+        let round_constant = meta.query_fixed(round_constant_columns[0], Rotation::cur());
+        let u = state + round_constant;
+        vec![enabled * (pow5 - pow2.clone() * pow2 * u)]
+    });
+
+    meta.create_gate("poseidon2 packed partial first internal matrix", |meta| {
+        let enabled = meta.query_selector(s_partial_pair);
+        let b: [Expression<Fr>; 4] = core::array::from_fn(|i| {
+            if i == 0 {
+                meta.query_advice(pow5_columns[0], Rotation::cur())
+            } else {
+                meta.query_advice(state_columns[i], Rotation::cur())
+            }
+        });
+        let temp: [Expression<Fr>; 4] =
+            core::array::from_fn(|i| meta.query_advice(temp_columns[i], Rotation::cur()));
+        let sum = b[0].clone() + b[1].clone() + b[2].clone() + b[3].clone();
+        (0..4)
+            .map(|i| {
+                let diagonal = Expression::Constant(diagonal_constant(i));
+                enabled.clone() * (temp[i].clone() - (diagonal * b[i].clone() + sum.clone()))
+            })
+            .collect::<Vec<_>>()
+    });
+
+    // Second partial round: c = [pow5_1, temp_1, temp_2, temp_3];
+    // next = M_internal(c).
+    meta.create_gate("poseidon2 packed partial second square", |meta| {
+        let enabled = meta.query_selector(s_partial_pair);
+        let temp = meta.query_advice(temp_columns[0], Rotation::cur());
+        let pow2 = meta.query_advice(pow2_columns[1], Rotation::cur());
+        let round_constant = meta.query_fixed(round_constant_columns[1], Rotation::cur());
+        let v = temp + round_constant;
+        vec![enabled * (pow2 - v.clone() * v)]
+    });
+
+    meta.create_gate("poseidon2 packed partial second fifth power", |meta| {
+        let enabled = meta.query_selector(s_partial_pair);
+        let temp = meta.query_advice(temp_columns[0], Rotation::cur());
+        let pow2 = meta.query_advice(pow2_columns[1], Rotation::cur());
+        let pow5 = meta.query_advice(pow5_columns[1], Rotation::cur());
+        let round_constant = meta.query_fixed(round_constant_columns[1], Rotation::cur());
+        let v = temp + round_constant;
+        vec![enabled * (pow5 - pow2.clone() * pow2 * v)]
+    });
+
+    meta.create_gate("poseidon2 packed partial second internal matrix", |meta| {
+        let enabled = meta.query_selector(s_partial_pair);
+        let c: [Expression<Fr>; 4] = core::array::from_fn(|i| {
+            if i == 0 {
+                meta.query_advice(pow5_columns[1], Rotation::cur())
+            } else {
+                meta.query_advice(temp_columns[i], Rotation::cur())
+            }
+        });
+        let next: [Expression<Fr>; 4] =
+            core::array::from_fn(|i| meta.query_advice(state_columns[i], Rotation::next()));
+        let sum = c[0].clone() + c[1].clone() + c[2].clone() + c[3].clone();
+        (0..4)
+            .map(|i| {
+                let diagonal = Expression::Constant(diagonal_constant(i));
+                enabled.clone() * (next[i].clone() - (diagonal * c[i].clone() + sum.clone()))
+            })
+            .collect::<Vec<_>>()
+    });
+
+    Poseidon2PackedHalo2Config {
+        state: state_columns,
+        absorb: absorb_columns,
+        pow2: pow2_columns,
+        pow5: pow5_columns,
+        temp: temp_columns,
+        raw,
+        round_constant: round_constant_columns,
+        instance,
+        s_init,
+        s_sponge_init,
+        s_full_sbox,
+        s_full,
+        s_partial_pair,
+    }
+}
+
+impl Poseidon2PackedHalo2Config {
+    /// Instance column created by [`Poseidon2PackedChip::configure`].
+    pub fn instance_column(&self) -> Column<Instance> {
+        self.instance
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Packed block assignment
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, Default)]
+struct PackedSkip {
+    /// Disable the full-round S-box gates on this packed row (tests only).
+    full_sbox: Option<usize>,
+    /// Disable the full-round transition gate on this packed row (tests only).
+    full: Option<usize>,
+    /// Disable all partial-pair gates on this packed row (tests only).
+    partial_pair: Option<usize>,
+}
+
+struct PackedBlockCells {
+    absorb: [Cell; 4],
+    state: Vec<[Cell; 4]>,
+}
+
+fn assign_packed_block(
+    region: &mut Region<'_, Fr>,
+    config: &Poseidon2PackedHalo2Config,
+    base: usize,
+    trace: Value<PackedTrace>,
+    absorb: Value<[Fr; 4]>,
+    absorbed: usize,
+    absorb_sources: &[Cell],
+    sponge: bool,
+    constrain_unused_absorb: bool,
+    skip: PackedSkip,
+) -> Result<PackedBlockCells, Error> {
+    if absorbed > 4 {
+        return Err(Error::Synthesis);
+    }
+
+    for row in 0..POSEIDON2_PACKED_PERMUTATION_ROWS {
+        let constants = packed_row_round_constants(row);
+        for (index, column) in config.round_constant.iter().enumerate() {
+            region.assign_fixed(*column, base + row, constants[index]);
+        }
+    }
+
+    if sponge {
+        config.s_sponge_init.enable(region, base)?;
+    } else {
+        config.s_init.enable(region, base)?;
+    }
+
+    for row in 0..POSEIDON2_PACKED_PERMUTATION_ROWS {
+        if packed_full_round(row).is_some() {
+            if skip.full_sbox != Some(row) {
+                config.s_full_sbox.enable(region, base + row)?;
+            }
+            if skip.full != Some(row) {
+                config.s_full.enable(region, base + row)?;
+            }
+        } else if packed_is_partial_pair_row(row) && skip.partial_pair != Some(row) {
+            config.s_partial_pair.enable(region, base + row)?;
+        }
+    }
+
+    let absorb_cells = core::array::from_fn(|i| {
+        region
+            .assign_advice(
+                config.absorb[i],
+                base,
+                absorb.map(|values| Assigned::from(values[i])),
+            )
+            .cell()
+    });
+
+    for i in 0..4 {
+        if i < absorbed {
+            let source = absorb_sources.get(i).ok_or(Error::Synthesis)?;
+            region.constrain_equal(absorb_cells[i], *source);
+        } else if sponge && constrain_unused_absorb {
+            region.constrain_constant(absorb_cells[i], Fr::from(0u64))?;
+        }
+    }
+
+    let trace = trace.as_ref();
+    let mut state_cells = Vec::with_capacity(POSEIDON2_PACKED_PERMUTATION_ROWS);
+    for row in 0..POSEIDON2_PACKED_PERMUTATION_ROWS {
+        let cells = core::array::from_fn(|i| {
+            region
+                .assign_advice(
+                    config.state[i],
+                    base + row,
+                    trace.map(|trace| Assigned::from(trace.state[row][i])),
+                )
+                .cell()
+        });
+        for i in 0..4 {
+            region.assign_advice(
+                config.pow2[i],
+                base + row,
+                trace.map(|trace| Assigned::from(trace.pow2[row][i])),
+            );
+            region.assign_advice(
+                config.pow5[i],
+                base + row,
+                trace.map(|trace| Assigned::from(trace.pow5[row][i])),
+            );
+            region.assign_advice(
+                config.temp[i],
+                base + row,
+                trace.map(|trace| Assigned::from(trace.temp[row][i])),
+            );
+        }
+        state_cells.push(cells);
+    }
+
+    Ok(PackedBlockCells {
+        absorb: absorb_cells,
+        state: state_cells,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Packed chip
+// ---------------------------------------------------------------------------
+
+/// Options for the packed sponge assignment.
+///
+/// Production always uses [`PackedOptions::strict`]. The other fields are
+/// private escape hatches used by the test suite only.
+#[derive(Clone, Debug)]
+struct PackedOptions {
+    constrain_unused_absorb: bool,
+    enforce_prev_state: bool,
+    iv_binding: bool,
+    sponge_tamper: Option<SpongeTamper>,
+    packed_tamper: Option<(usize, PackedTamper)>,
+    skip_partial_pair: Option<usize>,
+    skip_full_row: Option<usize>,
+}
+
+impl PackedOptions {
+    const fn strict() -> Self {
+        Self {
+            constrain_unused_absorb: true,
+            enforce_prev_state: true,
+            iv_binding: true,
+            sponge_tamper: None,
+            packed_tamper: None,
+            skip_partial_pair: None,
+            skip_full_row: None,
+        }
+    }
+}
+
+/// Reusable packed Poseidon2 sponge/permutation chip.
+#[derive(Clone, Debug)]
+pub struct Poseidon2PackedChip {
+    config: Poseidon2PackedHalo2Config,
+}
+
+impl Poseidon2PackedChip {
+    /// Configures the packed Poseidon2 gates.
+    pub fn configure(meta: &mut ConstraintSystem<Fr>) -> Poseidon2PackedHalo2Config {
+        configure_poseidon2_packed(meta)
+    }
+
+    /// Builds a packed chip from a config returned by [`Self::configure`].
+    pub fn new(config: Poseidon2PackedHalo2Config) -> Self {
+        Self { config }
+    }
+
+    /// Returns the underlying configuration.
+    pub fn config(&self) -> &Poseidon2PackedHalo2Config {
+        &self.config
+    }
+
+    /// Constrains one width-4 permutation over `input` cells.
+    pub fn permutation(
+        &self,
+        region: &mut Region<'_, Fr>,
+        base: usize,
+        input: [Poseidon2Input; 4],
+    ) -> Result<[Cell; 4], Error> {
+        let input_value = value4(input.map(|entry| entry.value));
+        let trace = input_value.map(packed_trace);
+        let input_cells = input.map(|entry| entry.cell);
+        let block = assign_packed_block(
+            region,
+            &self.config,
+            base,
+            trace,
+            input_value,
+            4,
+            &input_cells,
+            false,
+            true,
+            PackedSkip::default(),
+        )?;
+        Ok(block.state[PACKED_FINAL_ROW])
+    }
+
+    /// Constrains the Noir/Barretenberg sponge over `inputs`.
+    pub fn hash(
+        &self,
+        region: &mut Region<'_, Fr>,
+        base: usize,
+        inputs: &[Poseidon2Input],
+    ) -> Result<[Cell; 4], Error> {
+        self.hash_with_options(region, base, inputs, PackedOptions::strict())
+    }
+
+    fn hash_with_options(
+        &self,
+        region: &mut Region<'_, Fr>,
+        base: usize,
+        inputs: &[Poseidon2Input],
+        options: PackedOptions,
+    ) -> Result<[Cell; 4], Error> {
+        let len = inputs.len();
+        if len > POSEIDON2_BN254_MAX_INPUTS {
+            return Err(Error::Synthesis);
+        }
+        let permutations = hash_permutation_count(len);
+        let full = len / POSEIDON2_HALO2_RATE;
+        let remainder = len % POSEIDON2_HALO2_RATE;
+        let iv = length_iv(len);
+        let input_cells: Vec<Cell> = inputs.iter().map(|input| input.cell).collect();
+
+        let values: Value<Vec<Fr>> = inputs.iter().map(|input| input.value).collect();
+        let blocks = values.map(|values| sponge_witnesses(&values));
+        let blocks = blocks.map(|mut blocks| {
+            if let Some(tamper) = options.sponge_tamper {
+                apply_sponge_tamper(&mut blocks, tamper);
+            }
+            blocks
+        });
+        let blocks = blocks.as_ref();
+
+        let mut constant_iv = [Fr::from(0u64); 4];
+        constant_iv[3] = iv;
+        match options.sponge_tamper {
+            Some(SpongeTamper::Iv(witness)) => {
+                let mut witness_iv = [Fr::from(0u64); 4];
+                witness_iv[3] = witness;
+                for i in 0..4 {
+                    let cell = region
+                        .assign_advice(
+                            self.config.state[i],
+                            base,
+                            Value::known(Assigned::from(witness_iv[i])),
+                        )
+                        .cell();
+                    if options.iv_binding {
+                        region.constrain_constant(cell, constant_iv[i])?;
+                    }
+                }
+            }
+            _ => {
+                for i in 0..4 {
+                    region.assign_advice_from_constant(
+                        || format!("poseidon2 packed length IV {i}"),
+                        self.config.state[i],
+                        base,
+                        constant_iv[i],
+                    )?;
+                }
+            }
+        }
+
+        let mut digest: Option<[Cell; 4]> = None;
+
+        for block_index in 0..permutations {
+            let block = blocks.map(|blocks| &blocks[block_index]);
+            let block_base = base + 1 + block_index * POSEIDON2_PACKED_PERMUTATION_ROWS;
+            let absorbed = if block_index < full {
+                POSEIDON2_HALO2_RATE
+            } else {
+                remainder
+            };
+            let input_offset = block_index * POSEIDON2_HALO2_RATE;
+            let absorb_sources = input_cells
+                .get(input_offset..input_offset + absorbed)
+                .ok_or(Error::Synthesis)?;
+
+            let mut skip = PackedSkip::default();
+            if block_index == 0 {
+                skip.partial_pair = options.skip_partial_pair;
+                if let Some(row) = options.skip_full_row {
+                    skip.full = Some(row);
+                    skip.full_sbox = Some(row);
+                }
+            }
+            if !options.enforce_prev_state {
+                if let Some(SpongeTamper::Prev {
+                    block: attacked, ..
+                }) = options.sponge_tamper
+                {
+                    if block_index + 1 == attacked {
+                        skip.full = Some(PACKED_FINAL_ROW - 1);
+                        skip.full_sbox = Some(PACKED_FINAL_ROW - 1);
+                    }
+                }
+            }
+
+            let trace = block.map(|block| match options.packed_tamper {
+                Some((target, tamper)) if target == block_index => {
+                    build_packed_trace(block.input, Some(tamper))
+                }
+                _ => packed_trace_from_round_trace(&block.trace),
+            });
+
+            let assigned = assign_packed_block(
+                region,
+                &self.config,
+                block_base,
+                trace,
+                block.map(|block| block.absorb),
+                absorbed,
+                absorb_sources,
+                true,
+                options.constrain_unused_absorb,
+                skip,
+            )?;
+
+            digest = Some(assigned.state[PACKED_FINAL_ROW]);
+        }
+
+        digest.ok_or(Error::Synthesis)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Packed permutation and hash circuits
+// ---------------------------------------------------------------------------
+
+/// Halo2 circuit constraining one packed Poseidon2 permutation.
+///
+/// Instance column (8 rows): `[input0..input3, output0..output3]`.
+#[derive(Clone, Debug)]
+pub struct Poseidon2PackedPermutationCircuit {
+    input: Value<[Fr; 4]>,
+}
+
+impl Poseidon2PackedPermutationCircuit {
+    /// Builds a packed permutation circuit for a known input state.
+    pub fn new(input: [Fr; 4]) -> Self {
+        Self {
+            input: Value::known(input),
+        }
+    }
+}
+
+impl Default for Poseidon2PackedPermutationCircuit {
+    fn default() -> Self {
+        Self {
+            input: Value::unknown(),
+        }
+    }
+}
+
+impl Circuit<Fr> for Poseidon2PackedPermutationCircuit {
+    type Config = Poseidon2PackedHalo2Config;
+    type FloorPlanner = SimpleFloorPlanner;
+    type Params = ();
+
+    fn without_witnesses(&self) -> Self {
+        Self::default()
+    }
+
+    fn configure(meta: &mut ConstraintSystem<Fr>) -> Self::Config {
+        configure_poseidon2_packed(meta)
+    }
+
+    fn synthesize(
+        &self,
+        config: Self::Config,
+        mut layouter: impl Layouter<Fr>,
+    ) -> Result<(), Error> {
+        let trace = self.input.map(packed_trace);
+        let block = layouter.assign_region(
+            || "packed poseidon2 permutation",
+            |mut region| {
+                assign_packed_block(
+                    &mut region,
+                    &config,
+                    0,
+                    trace,
+                    self.input,
+                    0,
+                    &[],
+                    false,
+                    true,
+                    PackedSkip::default(),
+                )
+            },
+        )?;
+
+        for i in 0..4 {
+            layouter.constrain_instance(block.absorb[i], config.instance, i);
+        }
+        for i in 0..4 {
+            layouter.constrain_instance(block.state[PACKED_FINAL_ROW][i], config.instance, 4 + i);
+        }
+        Ok(())
+    }
+}
+
+/// Halo2 circuit constraining the packed Noir/Barretenberg Poseidon2 sponge.
+///
+/// Instance column (`1 + n` rows): `[digest, input0, .., input_{n-1}]`.
+#[derive(Clone, Debug, Default)]
+pub struct Poseidon2PackedHashCircuit {
+    inputs: Vec<Value<Fr>>,
+}
+
+impl Poseidon2PackedHashCircuit {
+    /// Builds a circuit for known inputs. `inputs.len()` must be `0..=12`.
+    pub fn new(inputs: &[Fr]) -> Self {
+        Self {
+            inputs: inputs.iter().copied().map(Value::known).collect(),
+        }
+    }
+}
+
+impl Circuit<Fr> for Poseidon2PackedHashCircuit {
+    type Config = Poseidon2PackedHalo2Config;
+    type FloorPlanner = SimpleFloorPlanner;
+    type Params = ();
+
+    fn without_witnesses(&self) -> Self {
+        Self {
+            inputs: self.inputs.iter().map(|_| Value::unknown()).collect(),
+        }
+    }
+
+    fn configure(meta: &mut ConstraintSystem<Fr>) -> Self::Config {
+        configure_poseidon2_packed(meta)
+    }
+
+    fn synthesize(
+        &self,
+        config: Self::Config,
+        mut layouter: impl Layouter<Fr>,
+    ) -> Result<(), Error> {
+        let len = self.inputs.len();
+        if len > POSEIDON2_BN254_MAX_INPUTS {
+            return Err(Error::Synthesis);
+        }
+
+        let chip = Poseidon2PackedChip::new(config.clone());
+        let values: Value<Vec<Fr>> = self.inputs.iter().copied().collect();
+
+        let (raw_cells, digest_cells) = layouter.assign_region(
+            || "packed poseidon2 hash",
+            |mut region| {
+                let values_ref = values.as_ref();
+                let mut inputs = Vec::with_capacity(len);
+                let mut raw_cells = Vec::with_capacity(len);
+
+                for index in 0..len {
+                    let cell = region
+                        .assign_advice(
+                            config.raw,
+                            index,
+                            values_ref.map(|values| Assigned::from(values[index])),
+                        )
+                        .cell();
+                    raw_cells.push(cell);
+                    inputs.push(Poseidon2Input {
+                        cell,
+                        value: self.inputs[index],
+                    });
+                }
+
+                let digest = chip.hash(&mut region, 0, &inputs)?;
+                Ok((raw_cells, digest))
+            },
+        )?;
+
+        layouter.constrain_instance(digest_cells[0], config.instance, 0);
+        for (index, cell) in raw_cells.iter().enumerate() {
+            layouter.constrain_instance(*cell, config.instance, 1 + index);
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2262,6 +3280,515 @@ mod tests {
             let vk = keygen_vk(&params, &circuit.without_witnesses())
                 .expect("keygen must not require witnesses");
             drop(vk);
+        }
+    }
+}
+
+#[cfg(test)]
+mod packed_tests {
+    use super::*;
+    use halo2_axiom::dev::MockProver;
+    use halo2_axiom::halo2curves::ff::PrimeField as _;
+
+    fn ark_fr(value: Fr) -> ark_bn254::Fr {
+        ark_bn254::Fr::from_le_bytes_mod_order(value.to_repr().as_ref())
+    }
+
+    fn ark_inputs(inputs: &[Fr]) -> Vec<ark_bn254::Fr> {
+        inputs.iter().map(|value| ark_fr(*value)).collect()
+    }
+
+    fn packed_minimum_k(rows: usize) -> u32 {
+        let mut cs = ConstraintSystem::<Fr>::default();
+        let _ = Poseidon2PackedHashCircuit::configure(&mut cs);
+        let mut k = 1u32;
+        loop {
+            let n = 1usize << k;
+            if n >= cs.minimum_rows() && rows <= n - (cs.blinding_factors() + 1) {
+                return k;
+            }
+            k += 1;
+        }
+    }
+
+    fn default_minimum_k(rows: usize) -> u32 {
+        let mut cs = ConstraintSystem::<Fr>::default();
+        let _ = Poseidon2HashCircuit::configure(&mut cs);
+        let mut k = 1u32;
+        loop {
+            let n = 1usize << k;
+            if n >= cs.minimum_rows() && rows <= n - (cs.blinding_factors() + 1) {
+                return k;
+            }
+            k += 1;
+        }
+    }
+
+    fn packed_raw_k(rows: usize, instance_len: usize) -> u32 {
+        packed_minimum_k(rows).max(packed_minimum_k(instance_len))
+    }
+
+    #[derive(Clone, Debug)]
+    struct RawPackedHashCircuit {
+        inputs: Vec<Fr>,
+        options: PackedOptions,
+        publish_inputs: bool,
+    }
+
+    impl Circuit<Fr> for RawPackedHashCircuit {
+        type Config = Poseidon2PackedHalo2Config;
+        type FloorPlanner = SimpleFloorPlanner;
+        type Params = ();
+
+        fn without_witnesses(&self) -> Self {
+            self.clone()
+        }
+
+        fn configure(meta: &mut ConstraintSystem<Fr>) -> Self::Config {
+            Poseidon2PackedChip::configure(meta)
+        }
+
+        fn synthesize(
+            &self,
+            config: Self::Config,
+            mut layouter: impl Layouter<Fr>,
+        ) -> Result<(), Error> {
+            let chip = Poseidon2PackedChip::new(config.clone());
+            let inputs_values = self.inputs.clone();
+            let options = self.options.clone();
+
+            let (raw_cells, digest) = layouter.assign_region(
+                || "raw packed poseidon2 hash",
+                |mut region| {
+                    let mut cells = Vec::with_capacity(inputs_values.len());
+                    let mut inputs = Vec::with_capacity(inputs_values.len());
+                    for (index, value) in inputs_values.iter().enumerate() {
+                        let cell = region
+                            .assign_advice(config.raw, index, Value::known(Assigned::from(*value)))
+                            .cell();
+                        cells.push(cell);
+                        inputs.push(Poseidon2Input {
+                            cell,
+                            value: Value::known(*value),
+                        });
+                    }
+                    let digest = chip.hash_with_options(&mut region, 0, &inputs, options)?;
+                    Ok((cells, digest))
+                },
+            )?;
+
+            layouter.constrain_instance(digest[0], config.instance, 0);
+            if self.publish_inputs {
+                for (index, cell) in raw_cells.iter().enumerate() {
+                    layouter.constrain_instance(*cell, config.instance, 1 + index);
+                }
+            }
+            Ok(())
+        }
+    }
+
+    fn run_raw(circuit: &RawPackedHashCircuit, instance: Vec<Fr>) -> MockProver<Fr> {
+        let k = packed_raw_k(
+            packed_hash_circuit_rows(circuit.inputs.len()),
+            instance.len(),
+        );
+        MockProver::run(k, circuit, vec![instance]).expect("mock prover run")
+    }
+
+    fn packed_options(
+        sponge_tamper: Option<SpongeTamper>,
+        packed_tamper: Option<(usize, PackedTamper)>,
+        constrain_unused_absorb: bool,
+    ) -> PackedOptions {
+        PackedOptions {
+            constrain_unused_absorb,
+            enforce_prev_state: true,
+            iv_binding: true,
+            sponge_tamper,
+            packed_tamper,
+            skip_partial_pair: None,
+            skip_full_row: None,
+        }
+    }
+
+    /// Digest committed to by the (possibly tampered) packed witness.
+    fn packed_digest_with_tamper(
+        inputs: &[Fr],
+        sponge_tamper: Option<SpongeTamper>,
+        packed_tamper: Option<(usize, PackedTamper)>,
+    ) -> Fr {
+        let mut blocks = sponge_witnesses(inputs);
+        if let Some(tamper) = sponge_tamper {
+            apply_sponge_tamper(&mut blocks, tamper);
+        }
+        let mut digest = Fr::from(0u64);
+        for (index, block) in blocks.iter().enumerate() {
+            let trace = match packed_tamper {
+                Some((target, tamper)) if target == index => {
+                    build_packed_trace(block.input, Some(tamper))
+                }
+                _ => packed_trace_from_round_trace(&block.trace),
+            };
+            digest = trace.state[PACKED_FINAL_ROW][0];
+        }
+        digest
+    }
+
+    fn packed_instance(inputs: &[Fr], digest: Fr) -> Vec<Fr> {
+        let mut instance = vec![digest];
+        instance.extend_from_slice(inputs);
+        instance
+    }
+
+    #[test]
+    fn packed_layout_report_and_minimum_k() {
+        let mut cs = ConstraintSystem::<Fr>::default();
+        let _ = Poseidon2PackedHashCircuit::configure(&mut cs);
+        println!(
+            "packed Poseidon2 gate: degree={} advice={} fixed={} selectors={} blinding={} minimum_rows={}",
+            cs.degree(),
+            cs.num_advice_columns(),
+            cs.num_fixed_columns(),
+            cs.num_selectors(),
+            cs.blinding_factors(),
+            cs.minimum_rows()
+        );
+        assert_eq!(cs.num_advice_columns(), 21);
+        assert_eq!(cs.num_selectors(), 5);
+        assert!(cs.degree() <= 5, "packed gate degree exceeds halo2 cap");
+
+        assert_eq!(packed_permutation_circuit_rows(), 37);
+        assert_eq!(packed_hash_circuit_rows(3), 38);
+        assert_eq!(packed_hash_circuit_rows(12), 149);
+
+        for n in 0..=POSEIDON2_BN254_MAX_INPUTS {
+            assert!(
+                packed_hash_circuit_rows(n) < hash_circuit_rows(n),
+                "packed layout did not reduce rows for n = {n}"
+            );
+            let packed_k = packed_minimum_k(packed_hash_circuit_rows(n));
+            let default_k = default_minimum_k(hash_circuit_rows(n)).max(default_minimum_k(n + 1));
+            let packed_k = packed_k.max(packed_minimum_k(n + 1));
+            assert!(
+                packed_k <= default_k,
+                "packed layout increased k for n = {n}: packed={packed_k} default={default_k}"
+            );
+        }
+
+        // Two depth-32 Merkle paths: 2 * 32 * 38 = 2,432 rows, which fits in
+        // k = 12; the 17-column layout needs 4,224 rows (k = 13).
+        let two_path_packed = 2 * 32 * packed_hash_circuit_rows(2);
+        let two_path_default = 2 * 32 * hash_circuit_rows(2);
+        assert!(packed_minimum_k(two_path_packed) <= 12);
+        assert_eq!(default_minimum_k(two_path_default), 13);
+    }
+
+    #[test]
+    fn packed_hash_kat_matches_native_for_all_arities() {
+        for n in 0..=POSEIDON2_BN254_MAX_INPUTS {
+            let inputs: Vec<Fr> = (1..=n as u64).map(Fr::from).collect();
+            let expected = halo_fr(crate::poseidon2::poseidon2_bn254_hash_impl(&ark_inputs(
+                &inputs,
+            )));
+            assert_eq!(hash_output(&inputs), expected, "helper n = {n}");
+
+            let circuit = Poseidon2PackedHashCircuit::new(&inputs);
+            let instance = hash_public_inputs(&inputs);
+            let k =
+                packed_minimum_k(packed_hash_circuit_rows(n)).max(packed_minimum_k(instance.len()));
+            let prover = MockProver::run(k, &circuit, vec![instance]).expect("mock prover run");
+            prover.assert_satisfied();
+            assert!(prover.verify().is_ok(), "packed KAT n = {n}");
+        }
+    }
+
+    #[test]
+    fn packed_permutation_matches_standalone() {
+        for input in [
+            [0u64, 0, 0, 0],
+            [1, 2, 3, 4],
+            [7, 8, 9, 10],
+            [11, 12, 13, 14],
+        ] {
+            let input = input.map(Fr::from);
+            let circuit = Poseidon2PackedPermutationCircuit::new(input);
+            let k = packed_minimum_k(packed_permutation_circuit_rows())
+                .max(packed_minimum_k(permutation_public_inputs(input).len()));
+            let prover = MockProver::run(k, &circuit, vec![permutation_public_inputs(input)])
+                .expect("mock prover run");
+            prover.assert_satisfied();
+        }
+    }
+
+    #[test]
+    fn packed_every_row_transition_is_constrained() {
+        let inputs: Vec<Fr> = (1..=3u64).map(Fr::from).collect();
+        let block_input = sponge_witnesses(&inputs)[0].input;
+        let honest = packed_trace(block_input);
+
+        for row in 1..POSEIDON2_PACKED_PERMUTATION_ROWS {
+            let tamper = PackedTamper::State {
+                row,
+                lane: 0,
+                value: honest.state[row][0] + Fr::from(1u64),
+            };
+            let malicious = packed_digest_with_tamper(&inputs, None, Some((0, tamper)));
+            assert_ne!(malicious, hash_output(&inputs));
+
+            let constrained = RawPackedHashCircuit {
+                inputs: inputs.clone(),
+                options: packed_options(None, Some((0, tamper)), true),
+                publish_inputs: true,
+            };
+            assert!(
+                run_raw(&constrained, packed_instance(&inputs, malicious))
+                    .verify()
+                    .is_err(),
+                "packed row {row} transition is not constrained"
+            );
+
+            // Recompute the witness with only the anchoring gate disabled.
+            // The malicious witness must then satisfy the rest of the layout,
+            // which shows the rejection came from that row's boundary gate.
+            let previous = row - 1;
+            let mut options = packed_options(None, Some((0, tamper)), true);
+            if packed_is_partial_pair_row(previous) {
+                options.skip_partial_pair = Some(previous);
+            } else {
+                options.skip_full_row = Some(previous);
+            }
+            let unconstrained = RawPackedHashCircuit {
+                inputs: inputs.clone(),
+                options,
+                publish_inputs: true,
+            };
+            run_raw(&unconstrained, packed_instance(&inputs, malicious)).assert_satisfied();
+        }
+    }
+
+    #[test]
+    fn packed_every_partial_pair_auxiliary_is_constrained() {
+        let inputs: Vec<Fr> = (1..=3u64).map(Fr::from).collect();
+        let block_input = sponge_witnesses(&inputs)[0].input;
+        let honest = packed_trace(block_input);
+
+        for row in PACKED_FIRST_PARTIAL_ROW..PACKED_LAST_PARTIAL_ROW {
+            let tampers = [
+                PackedTamper::Temp {
+                    row,
+                    lane: 0,
+                    value: honest.temp[row][0] + Fr::from(1u64),
+                },
+                PackedTamper::Pow2 {
+                    row,
+                    lane: 0,
+                    value: honest.pow2[row][0] + Fr::from(1u64),
+                },
+                PackedTamper::Pow5 {
+                    row,
+                    lane: 1,
+                    value: honest.pow5[row][1] + Fr::from(1u64),
+                },
+            ];
+            for tamper in tampers {
+                let malicious = packed_digest_with_tamper(&inputs, None, Some((0, tamper)));
+                let circuit = RawPackedHashCircuit {
+                    inputs: inputs.clone(),
+                    options: packed_options(None, Some((0, tamper)), true),
+                    publish_inputs: true,
+                };
+                assert!(
+                    run_raw(&circuit, packed_instance(&inputs, malicious))
+                        .verify()
+                        .is_err(),
+                    "packed partial row {row} auxiliary cell is not constrained: {tamper:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn packed_full_round_sbox_is_constrained() {
+        let inputs: Vec<Fr> = (1..=3u64).map(Fr::from).collect();
+        let block_input = sponge_witnesses(&inputs)[0].input;
+        let honest = packed_trace(block_input);
+
+        for row in (0..PACKED_FIRST_PARTIAL_ROW).chain(PACKED_LAST_PARTIAL_ROW..PACKED_FINAL_ROW) {
+            let tamper = PackedTamper::Pow5 {
+                row,
+                lane: 0,
+                value: honest.pow5[row][0] + Fr::from(1u64),
+            };
+            let malicious = packed_digest_with_tamper(&inputs, None, Some((0, tamper)));
+            let circuit = RawPackedHashCircuit {
+                inputs: inputs.clone(),
+                options: packed_options(None, Some((0, tamper)), true),
+                publish_inputs: true,
+            };
+            assert!(
+                run_raw(&circuit, packed_instance(&inputs, malicious))
+                    .verify()
+                    .is_err(),
+                "packed full row {row} S-box is not constrained"
+            );
+        }
+    }
+
+    #[test]
+    fn packed_unused_absorb_lane_is_constrained_to_zero() {
+        for n in [0usize, 1, 3, 4, 6, 9, 12] {
+            let inputs: Vec<Fr> = (1..=n as u64).map(Fr::from).collect();
+            let full = n / POSEIDON2_HALO2_RATE;
+            let remainder = n % POSEIDON2_HALO2_RATE;
+            let permutations = hash_permutation_count(n);
+            let honest = hash_output(&inputs);
+
+            for block in 0..permutations {
+                let absorbed = if block < full {
+                    POSEIDON2_HALO2_RATE
+                } else {
+                    remainder
+                };
+                for lane in absorbed..4 {
+                    let value = Fr::from(0xdead_beefu64) + Fr::from(block as u64 * 4 + lane as u64);
+                    let tamper = SpongeTamper::Absorb { block, lane, value };
+                    let malicious = packed_digest_with_tamper(&inputs, Some(tamper), None);
+                    assert_ne!(malicious, honest);
+
+                    let constrained = RawPackedHashCircuit {
+                        inputs: inputs.clone(),
+                        options: packed_options(Some(tamper), None, true),
+                        publish_inputs: true,
+                    };
+                    assert!(
+                        run_raw(&constrained, packed_instance(&inputs, malicious))
+                            .verify()
+                            .is_err(),
+                        "packed absorb accepted n={n} block={block} lane={lane}"
+                    );
+
+                    let unconstrained = RawPackedHashCircuit {
+                        inputs: inputs.clone(),
+                        options: packed_options(Some(tamper), None, false),
+                        publish_inputs: true,
+                    };
+                    run_raw(&unconstrained, packed_instance(&inputs, malicious)).assert_satisfied();
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn packed_length_iv_cannot_be_altered() {
+        for n in [0usize, 1, 3, 4, 6, 9, 12] {
+            let inputs: Vec<Fr> = (1..=n as u64).map(Fr::from).collect();
+            let tamper = SpongeTamper::Iv(length_iv(n) + Fr::from(1u64));
+            let malicious = packed_digest_with_tamper(&inputs, Some(tamper), None);
+            assert_ne!(malicious, hash_output(&inputs));
+
+            let constrained = RawPackedHashCircuit {
+                inputs: inputs.clone(),
+                options: packed_options(Some(tamper), None, true),
+                publish_inputs: true,
+            };
+            assert!(
+                run_raw(&constrained, packed_instance(&inputs, malicious))
+                    .verify()
+                    .is_err(),
+                "packed tampered IV accepted n={n}"
+            );
+
+            let mut options = packed_options(Some(tamper), None, true);
+            options.iv_binding = false;
+            let unconstrained = RawPackedHashCircuit {
+                inputs: inputs.clone(),
+                options,
+                publish_inputs: true,
+            };
+            run_raw(&unconstrained, packed_instance(&inputs, malicious)).assert_satisfied();
+        }
+    }
+
+    #[test]
+    fn packed_inter_block_state_cannot_be_altered() {
+        for n in [4usize, 6, 9, 12] {
+            let inputs: Vec<Fr> = (1..=n as u64).map(Fr::from).collect();
+            let tamper = SpongeTamper::Prev {
+                block: 1,
+                lane: 2,
+                value: Fr::from(0x1234_5678u64),
+            };
+            let malicious = packed_digest_with_tamper(&inputs, Some(tamper), None);
+            assert_ne!(malicious, hash_output(&inputs));
+
+            let constrained = RawPackedHashCircuit {
+                inputs: inputs.clone(),
+                options: packed_options(Some(tamper), None, true),
+                publish_inputs: true,
+            };
+            assert!(
+                run_raw(&constrained, packed_instance(&inputs, malicious))
+                    .verify()
+                    .is_err(),
+                "packed tampered inter-block state accepted n={n}"
+            );
+
+            let mut options = packed_options(Some(tamper), None, true);
+            options.enforce_prev_state = false;
+            let unconstrained = RawPackedHashCircuit {
+                inputs: inputs.clone(),
+                options,
+                publish_inputs: true,
+            };
+            run_raw(&unconstrained, packed_instance(&inputs, malicious)).assert_satisfied();
+        }
+    }
+
+    #[test]
+    fn packed_digest_and_secret_input_binding() {
+        for n in [0usize, 1, 3, 4, 6, 9, 12] {
+            let inputs: Vec<Fr> = (1..=n as u64).map(Fr::from).collect();
+            let digest = hash_output(&inputs);
+
+            // Correct digest accepted with only the digest public.
+            let circuit = RawPackedHashCircuit {
+                inputs: inputs.clone(),
+                options: PackedOptions::strict(),
+                publish_inputs: false,
+            };
+            run_raw(&circuit, vec![digest]).assert_satisfied();
+
+            // Wrong digest with the honest witness is rejected.
+            let mut wrong = vec![digest + Fr::from(1u64)];
+            wrong.extend_from_slice(&inputs);
+            let circuit = RawPackedHashCircuit {
+                inputs: inputs.clone(),
+                options: PackedOptions::strict(),
+                publish_inputs: true,
+            };
+            assert!(run_raw(&circuit, wrong).verify().is_err());
+
+            // Changing a private input without changing the published digest
+            // is rejected; changing both is accepted. The empty input has no
+            // lane to change.
+            if let Some(first) = inputs.first() {
+                let mut changed = inputs.clone();
+                changed[0] = *first + Fr::from(1u64);
+                let changed_digest = hash_output(&changed);
+                assert_ne!(changed_digest, digest);
+                let circuit = RawPackedHashCircuit {
+                    inputs: changed.clone(),
+                    options: PackedOptions::strict(),
+                    publish_inputs: false,
+                };
+                assert!(run_raw(&circuit, vec![digest]).verify().is_err());
+                let circuit = RawPackedHashCircuit {
+                    inputs: changed,
+                    options: PackedOptions::strict(),
+                    publish_inputs: false,
+                };
+                run_raw(&circuit, vec![changed_digest]).assert_satisfied();
+            }
         }
     }
 }

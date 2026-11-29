@@ -66,7 +66,7 @@ use std::time::Instant;
 ///
 /// The circuits for `k >= 13` could otherwise grow to `~2^k` rows (the k=15
 /// domain is 32768 rows). We cap the assigned rows and document the cap in the
-/// JSON (`repeated_max_rows`) and in `docs/benchmarks-branch88.md`; at least one
+/// JSON (`repeated_max_rows`) and in `docs/engineering/benchmarks-branch88.md`; at least one
 /// k=15 case is still measured on this bounded circuit.
 const REPEATED_MAX_ROWS: usize = 8_192;
 
@@ -934,7 +934,7 @@ fn main() {
     println!("  \"limitations\": [");
     println!("    \"Native Linux release build only; not wasm/PocketIC.\",");
     println!(
-        "    \"ICP instruction counts and cycles for these composite circuits are not measured by this example (see docs/benchmarks-branch88.md).\","
+        "    \"ICP instruction counts and cycles for these composite circuits are not measured by this example (see docs/engineering/benchmarks-branch88.md).\","
     );
     println!("    \"Timings are a single run on the recorded host and are not medians.\",");
     println!(

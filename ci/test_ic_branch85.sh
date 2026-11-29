@@ -13,6 +13,9 @@ artifacts="${1:-$(mktemp -d)}"
 mkdir -p "$artifacts"
 artifacts="$(cd "$artifacts" && pwd)"
 
+# Public params artifacts are generated inputs (gitignored).
+bash "$repo_root/ci/halo2_ipa_params_artifacts.sh"
+
 cargo_target_dir="${CARGO_TARGET_DIR:-$repo_root/rustcrypto-ffi/target}"
 mkdir -p "$cargo_target_dir"
 export CARGO_TARGET_DIR="$(cd "$cargo_target_dir" && pwd)"
