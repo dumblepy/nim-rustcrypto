@@ -4,7 +4,7 @@
 について、**native release** で実測した結果と再現手順をまとめる。WASM の
 命令数・cycle はここでは測っていない。ICP の canister instructions / memory /
 cycle は [`ic-branch85.md`](ic-branch85.md) に、ブラウザ Worker の証明時間は
-[`halo2-ipa.md`](halo2-ipa.md) に記録している。
+[`halo2-ipa.md`](../halo2-ipa.md) に記録している。
 
 対象実装:
 
@@ -258,7 +258,7 @@ wall time / peak RSS（`rss.txt`）:
 4. **WASM instructions / cycles は本ベンチでは未計測。** ここに載せたのは
    native release の時間と RSS のみ。WASM の実行時間・cycle・ICP
    instructions は [`ic-branch85.md`](ic-branch85.md) と
-   [`halo2-ipa.md`](halo2-ipa.md) に別途記録している（推測値は載せない）。
+   [`halo2-ipa.md`](../halo2-ipa.md) に別途記録している（推測値は載せない）。
 5. **R1CS に Halo2 の row/padding は無い。** `constraints` は R1CS の
    制約数、`witness_variables` は witness 数であり、Halo2 の `k` や
    padded rows ではない。JSON では該当フィールドを `null` としている。

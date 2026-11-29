@@ -294,3 +294,88 @@ bash ci/benchmarks_branch88.sh /tmp/opencode/bench-branch88
   `poseidon1-vs-2.json`、`poseidon1_halo2_ipa.json`、
   `poseidon2_halo2_ipa.json` を含む。環境は rustc 1.99.1 / cargo 1.99.1、
   Linux x86_64、8 vCPU。
+
+## 10. 追加最適化フェーズ（§6）の結果
+
+branch rule §6 の追加フェーズで実装・実測した内容の要約。詳細は各ドキュメントを
+参照する。
+
+### 10.1 複数 k 公開 Params artifact / strict mode
+
+- k=8..15 の prover/verifier artifact を生成（合計約 8.1 MiB、`g_lagrange` 保持）。
+- `halo2-ipa-params-artifact-multi` で k=8..15 を埋込。
+- `halo2-ipa-params-artifact-required` は未承認 k で `ParamsIPA::new(k)` を
+  起動せず fail closed。registry の verify/keygen/prove も checked 経路。
+- runtime 生成 vs artifact load（native、1 run）:
+
+| k | `ParamsIPA::new(k)` | artifact load | artifact B |
+|---:|---:|---:|---:|
+| 8 | 269.3 ms | 15.7 ms | 16,516 |
+| 12 | 2,689.2 ms | 255.5 ms | 262,276 |
+| 13 | 5,550.5 ms | 320.1 ms | 524,420 |
+| 14 | 9,691.9 ms | 674.7 ms | 1,048,708 |
+| 15 | 23,998.3 ms | 1,636.5 ms | 2,097,284 |
+
+詳細: [`halo2-ipa-params.md`](halo2-ipa-params.md)。
+
+### 10.2 複合回路 PocketIC
+
+verify-only Rust canister（VK build-time pin、外部 registry）で実測。
+
+| 回路 | k | cold instructions | warm instructions | memory pages |
+|---|---:|---:|---:|---:|
+| chained hash | 8 | 1,658,918,867 | 841,131,655 | 118 |
+| u128 | 9 | 2,581,923,913 | 1,065,051,303 | 121 |
+| 2-path Merkle | 13 | 31,195,530,559 | 7,302,940,852 | 228 |
+| 2-path Merkle + domain | 13 | 7,739,813,897 | 7,306,525,509 | 282 |
+
+- k=8 artifact のみの build では u128 k=9 と Merkle k=13 が 40B instructions
+  上限を超過。k≥9 の runtime Params 生成は不可。
+- verify-only 専用埋込
+  `halo2-ipa-params-artifact-multi-verifier-only` で wasm を
+  11,257,137 B → **7,077,476 B** に削減。
+- 4 VK / 3 k の交互呼出しで status 0、cache thrashing なし。
+- 負例: tampered proof/instance 8、非canonical 20、trailing 9、
+  cross-circuit 8、bad envelope/V1 22、oversized 9（copy 前拒否）。
+
+詳細: [`ic-composite-branch88.md`](ic-composite-branch88.md)。
+
+### 10.3 packed Poseidon2（partial round 2個/row）
+
+既存17列版は default のまま、opt-in variant として追加。
+
+| case | rows | min k | PK B | proof B |
+|---|---:|---:|---:|---:|
+| hash3 default | 66 | 7 | 185,198 | 3,648 |
+| hash3 packed | 38 | **6** | 93,038 | 3,840 |
+| hash12 default | 261 | 9 | 738,158 | 3,776 |
+| hash12 packed | 149 | **8** | 369,518 | 3,968 |
+| 2×depth-32 default | 4,224 | 13 | 24,381,230 | 6,880 |
+| 2×depth-32 packed | 2,432 | **12** | 12,191,534 | 7,072 |
+
+gate degree 4、advice 21、KAT・round/IV/padding/capacity/秘密入力の負例を維持。
+2-path Merkle で k=13→12、PK 約半減。proof は約 +3〜5%。
+詳細: [`poseidon2-round-packing.md`](poseidon2-round-packing.md)。
+
+### 10.4 full-width / real-transcript MSM
+
+native / wasm32-wasip1 で small/full-width/boundary scalar と full verify を分離。
+
+| k | 点数 | native full ms | wasm full ms |
+|---:|---:|---:|---:|
+| 8 | 256 | 3.844 | 37.532 |
+| 10 | 1,024 | 12.084 | 157.733 |
+| 12 | 4,096 | 39.071 | 429.490 |
+| 13 | 8,192 | 36.853 | 580.404 |
+| 14 | 16,384 | 69.384 | 853.816 |
+
+- full-width は small scalar の約 2〜6 倍。旧 k=12 wasm 95 ms は small scalar の
+  値で、full-width では約 429 ms。
+- full verify k=8: native cold 148.885 / warm 6.331 ms、wasm cold 1,964.385 /
+  warm 94.976 ms。
+- 実最終 MSM の厳密ベクトル抽出は未実施（`final_msm_extracted:false`）。
+- 安全な追加 MSM/window 最適化は採用せず、既存実装を維持。
+- wasm imports は WASI のみ、atomics/threads/JS なし。full verify の VK decode で
+  HashMap seed 用 `random_get` が 1 回だけ発生（MSM probe は 0 回）。
+
+詳細: [`halo2-ipa-msm-wasm.md`](halo2-ipa-msm-wasm.md)。

@@ -179,8 +179,13 @@ branch 88 で Poseidon2 Halo2 回路は 25 → 17 advice 列、hash は 65 → 6
 `tests/fixtures/halo2_ipa_poseidon2_v1.hex`（VK 702 B、proof 3,724 B、k=8）と
 `tests/fixtures/halo2_ipa_poseidon2_arity12_v1.hex`（k=9）である。
 
+公開 params artifact（`rustcrypto-ffi/artifacts/*.bin`）はビルド入力の生成物
+であり、git にはコミットしない。release/CI では
+`bash ci/halo2_ipa_params_artifacts.sh` で生成し、Rust 定数に固定した
+payload SHA-256 と照合してから artifact feature をビルドする。
+
 consumer が古い 25 列版 archive を使うと、新しい fixture の proof は検証
 できない。release archive を作り直し、VK digest（branch 88 の hash3 VK は
 `8f65b031a0c61f1fc5790602e2cd0279a001e89f1c40b9385e5348bbb0b16d82`）と
 artifact を再 pin すること。公開 params artifact の再生成・検証方法は
-[`halo2-ipa-params.md`](halo2-ipa-params.md) を参照。
+[`halo2-ipa.md`](halo2-ipa.md) を参照。

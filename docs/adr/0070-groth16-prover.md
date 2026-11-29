@@ -118,7 +118,7 @@ C ABI の有効なポインタ・確保容量・非重複は呼出元の契約�
   WASI は ICP canister ABI ではなく、WASI の成功を ICP 実行実績とみなさない。
 - smoke の暫定予算: 各証明/検証 30 秒、WASM committed linear memory 256 MiB、
   IC verifier 20 億 instructions。小規模デモの回帰検出用であり本番回路の SLA ではない。
-- 実測は `groth16-prover-validation.md`。linear memory high water と peak RSS は区別する。
+- 実測は `docs/engineering/groth16-prover-validation.md`。linear memory high water と peak RSS は区別する。
   PocketIC の update cycles 差は ingress/execution 等を含み、mainnet 料金を保証しない。
 - 本番リリース前に circuit completeness/soundness、乱数、setup provenance、serialization、
   witness lifecycle、ブラウザ/Worker の拒否サービス耐性を独立レビューする。

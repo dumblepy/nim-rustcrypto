@@ -6,7 +6,7 @@ Rust 実装:
 - `rustcrypto-ffi/examples/poseidon2_halo2_ipa.rs` — IPA prove/verify の実測デモ
 
 Poseidon2 のネイティブ実装・定数の来歴は
-[`poseidon2-bn254.md`](poseidon2-bn254.md) のまま変更していない。本ドキュメントは
+[`poseidon2-bn254.md`](../poseidon2-bn254.md) のまま変更していない。本ドキュメントは
 **Halo2 回路だけ**を対象にした追加実装である。
 
 ## 1. 何を制約するか
@@ -376,6 +376,15 @@ n=3、k=10 の実測（Ubuntu native、release、1 回の実行。時間は実�
   ICP は Poseidon2 V2 VK を pin した verify-only canister を PocketIC で
   実行済み（status 0、cold/warm 命令数を記録）。canister 内での
   proving / keygen は実装も試行もしていない。
+
+## 8.1 追加の packed variant（opt-in）
+
+§6.5 の追加最適化として、partial round を 2個/row に詰める
+`Poseidon2PackedHashCircuit` を追加した（既存17列版は default のまま）。
+hash3 66→38 rows / min k 7→6、2×depth-32 Merkle 4,224→2,432 rows /
+k=13→12、PK 約半減。gate degree 4、advice 21。KAT・全round・IV・
+padding/capacity・秘密入力の負例を維持している。
+詳細と採否は [`poseidon2-round-packing.md`](poseidon2-round-packing.md) を参照。
 
 ## 9. 明示的な未達・ギャップ
 

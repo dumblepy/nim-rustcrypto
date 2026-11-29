@@ -52,6 +52,9 @@
 ### 2.1 verify-only ビルド
 
 ```
+cd /application
+bash ci/halo2_ipa_params_artifacts.sh   # artifacts are generated, not committed
+
 cd /application/rustcrypto-ffi
 cargo build --locked --release --lib --features halo2-ipa-verify-only
 ```

@@ -52,7 +52,7 @@ your own threat model.
 "build" means the Rust staticlib compiles. For Halo2, the committed v1 fixture is also
 verified through the C ABI on both wasm targets (`ci/test_halo2_wasm.sh`). Other wasm
 runtimes and wasm performance were not measured; do not extend the claim beyond the
-executed hosts listed in `docs/halo2.md`.
+executed hosts listed in `docs/halo2-kzg.md`.
 
 `halo2-axiom` 0.5.3 is vendored with a default-feature change (remove `multicore`)
 so wasm can build without atomics, plus warning-only cleanups. See
@@ -106,9 +106,9 @@ this branch. Verified in the development container (2026-11-27):
 - The verify-only feature `halo2-ipa-verify-only` excludes prover/keygen and the
   `prepare`/`prove` symbols. The ICP verifier canister builds with it and has
   only the five `ic0` imports (no `__wbindgen`/`getrandom`/Web Crypto imports).
-  See `docs/ic-branch85.md` for the PocketIC measurements.
+  See `docs/halo2-ipa.md` for the PocketIC measurements.
 - Browser Web Worker proving and native benchmark reports are documented in
-  `docs/halo2-ipa.md` and `docs/benchmarks-branch85.md`.
+  `docs/halo2-ipa.md`.
 
 ### Poseidon2 / BN254 constants
 
@@ -161,10 +161,9 @@ comment and tests are explicit about this distinction.
 
 The table is a status record. A successful compile alone is not treated as
 success; the wasm entries are actual Node/WASI/Chromium executions and the ICP
-entries are PocketIC update calls. Measurement references:
-`docs/benchmarks-branch85.md`, `docs/ic-branch85.md`, `docs/halo2-ipa.md`,
-`docs/poseidon2-halo2-gate.md`, `docs/poseidon2-halo2-wasm.md`,
-`docs/poseidon1-halo2-gate.md`. Mainnet cycle quotes and a production `dfx`
+entries are PocketIC update calls. Measurement references and circuit details are
+in `docs/halo2-ipa.md`; native Poseidon2 API/KAT details are in
+`docs/poseidon2-bn254.md`. Mainnet cycle quotes and a production `dfx`
 deployment are not included.
 
 ## Native smoke benchmark (indicative only)
@@ -185,5 +184,5 @@ validation: Linux x86_64 49,496,168 bytes (~47.2 MiB), `wasm32-unknown-unknown`
 33,142,524 bytes (~31.6 MiB), `wasm32-wasip1` 32,237,204 bytes (~30.7 MiB). These
 are raw `.a` sizes, not compressed release assets. Memory usage, instruction
 counts, and wasm runtime timings are outside this native smoke benchmark; the
-branch-85 wasm/ICP measurements are in `docs/benchmarks-branch85.md` and
-`docs/ic-branch85.md`.
+branch-85 wasm/ICP measurements are in `docs/halo2-ipa.md` and the historical
+records under `docs/engineering/`.
