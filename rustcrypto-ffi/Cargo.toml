@@ -52,6 +52,20 @@ sha3 = "0.11.0"
 x25519-dalek = { version = "2", default-features = false, features = ["zeroize", "static_secrets"] }
 x509-cert = "0.2.5"
 zeroize = "1.8"
+p3-air = { version = "=0.8.0", default-features = false, optional = true }
+p3-challenger = { version = "=0.8.0", default-features = false, optional = true }
+p3-commit = { version = "=0.8.0", default-features = false, optional = true }
+p3-dft = { version = "=0.8.0", default-features = false, optional = true }
+p3-field = { version = "=0.8.0", default-features = false, optional = true }
+p3-fri = { version = "=0.8.0", default-features = false, optional = true }
+p3-goldilocks = { version = "=0.8.0", default-features = false, optional = true }
+p3-matrix = { version = "=0.8.0", default-features = false, optional = true }
+p3-merkle-tree = { version = "=0.8.0", default-features = false, optional = true }
+p3-symmetric = { version = "=0.8.0", default-features = false, optional = true }
+p3-uni-stark = { version = "=0.8.0", default-features = false, optional = true }
+p3-util = { version = "=0.8.0", default-features = false, optional = true }
+p3-security = { version = "=0.8.0", default-features = false, optional = true }
+rand10 = { version = "=0.10.1", package = "rand", features = ["std", "std_rng", "sys_rng"], optional = true }
 
 [patch.crates-io]
 # halo2-axiom 0.5.3 enables `multicore` by default, which is a hard compile
@@ -76,6 +90,7 @@ rand_core = { version = "0.6.4", features = ["getrandom"] }
 getrandom = { version = "0.2", features = ["js"] }
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom = { version = "0.4", features = ["wasm_js"] }
 wasm-bindgen = { version = "=0.2.129", optional = true }
 
 [dev-dependencies]
@@ -109,6 +124,44 @@ halo2-ipa-params-artifact-required = ["halo2-ipa-params-artifact-multi"]
 # Verify-only embedding: package only the verifier-kind artifacts for k=8..=15,
 # omitting the duplicate prover arrays from a canister module.
 halo2-ipa-params-artifact-multi-verifier-only = ["halo2-ipa-params-artifact-multi"]
+p3-air = ["dep:p3-air"]
+p3-challenger = ["dep:p3-challenger"]
+p3-commit = ["dep:p3-commit"]
+p3-dft = ["dep:p3-dft"]
+p3-field = ["dep:p3-field"]
+p3-fri = ["dep:p3-fri"]
+p3-goldilocks = ["dep:p3-goldilocks"]
+p3-matrix = ["dep:p3-matrix"]
+p3-merkle-tree = ["dep:p3-merkle-tree"]
+p3-symmetric = ["dep:p3-symmetric"]
+p3-uni-stark = ["dep:p3-uni-stark"]
+p3-util = ["dep:p3-util"]
+p3-security = ["dep:p3-security"]
+rand10 = ["dep:rand10"]
+# Transparent Plonky3 STARK with the hiding FRI PCS. Optional so the default
+# static archive and the wasm builds of existing algorithms are unchanged.
+plonky3 = [
+  "p3-air",
+  "p3-challenger",
+  "p3-commit",
+  "p3-dft",
+  "p3-field",
+  "p3-fri",
+  "p3-goldilocks",
+  "p3-matrix",
+  "p3-merkle-tree",
+  "p3-symmetric",
+  "p3-uni-stark",
+  "p3-util",
+  "p3-security",
+  "rand10",
+]
+# Verifier-only Plonky3 build: excludes the witness/trace generation and
+# proving entry points. The verifier still needs the hiding PCS type, but it
+# must not construct an RNG or consume entropy.
+plonky3-verify-only = ["plonky3"]
+# Browser/Worker adapter for the experimental Plonky3 profile.
+plonky3-web = ["plonky3", "dep:wasm-bindgen"]
 
 [[example]]
 name = "bulletproofs_r1cs_web"
@@ -118,6 +171,27 @@ required-features = ["bulletproofs-r1cs-web-poc"]
 [[example]]
 name = "bulletproofs_r1cs_interop"
 required-features = ["bulletproofs-r1cs-poc"]
+
+[[example]]
+name = "plonky3_bench"
+required-features = ["plonky3"]
+
+[[example]]
+name = "plonky3_fixture"
+required-features = ["plonky3"]
+
+[[example]]
+name = "plonky3_param_sweep"
+required-features = ["plonky3"]
+
+[[example]]
+name = "plonky3_wasi"
+required-features = ["plonky3"]
+
+[[example]]
+name = "plonky3_web"
+crate-type = ["cdylib"]
+required-features = ["plonky3-web"]
 
 [[example]]
 name = "halo2_verify_web"

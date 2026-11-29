@@ -32,6 +32,8 @@ mod hkdf;
 mod hmac;
 mod oid;
 mod plonk_bn254;
+#[cfg(feature = "plonky3")]
+pub mod plonky3;
 mod plonky2;
 mod poseidon;
 pub mod poseidon2;

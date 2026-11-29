@@ -16,6 +16,8 @@ import ./algorithm/test_poseidon2
 import ./algorithm/test_poseidon2_umbrella
 import ./algorithm/test_plonk
 import ./algorithm/test_plonky2
+when defined(rustcryptoPlonky3):
+  import ./algorithm/test_plonky3
 import ./algorithm/test_halo2
 import ./algorithm/test_halo2_multi
 import ./algorithm/test_halo2_umbrella

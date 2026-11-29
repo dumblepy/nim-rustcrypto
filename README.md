@@ -7,7 +7,7 @@ Nim bindings to RustCrypto through a small Rust FFI static library. High-level A
 
 ## Features (summary)
 
-Hashing (SHA-256, SHA3-256, Keccak-256, BLAKE2, Poseidon1/BN254, **Poseidon2/BN254**), HMAC, HKDF, PBKDF2, scrypt, Argon2id, bcrypt, AEAD (ChaCha20-Poly1305, AES-256-GCM, AES-256-GCM-SIV), secp256k1 (ECDSA, Schnorr, recoverable ECDSA), Ed25519, NIST P-256 / P-384 ECDSA, **BLS12-381** (low-level curve/pairing via [`blst`](https://github.com/supranational/blst), `bls-signatures`-compatible minimal-pk-size signing, and minimal-signature-size G2-pk / G1-sig AUG hash-to-G1 verification), RSA (sign/verify, OAEP, PKCS#1 v1.5), X.509 minimal parsing, PKCS#8 / SPKI / PEM for supported keys, plus **Bitcoin**, **Lightning (BOLT-11 signing)**, **Ethereum**, **JWT** helpers, and **zero-knowledge proof verifiers** (Groth16/BN254, a fixed PLONK/BN254 profile, Plonky2/Goldilocks, a fixed Halo2 KZG/BN254 profile, and a **transparent Halo2 IPA/BN254 profile with no trusted setup**).
+Hashing (SHA-256, SHA3-256, Keccak-256, BLAKE2, Poseidon1/BN254, **Poseidon2/BN254**), HMAC, HKDF, PBKDF2, scrypt, Argon2id, bcrypt, AEAD (ChaCha20-Poly1305, AES-256-GCM, AES-256-GCM-SIV), secp256k1 (ECDSA, Schnorr, recoverable ECDSA), Ed25519, NIST P-256 / P-384 ECDSA, **BLS12-381** (low-level curve/pairing via [`blst`](https://github.com/supranational/blst), `bls-signatures`-compatible minimal-pk-size signing, and minimal-signature-size G2-pk / G1-sig AUG hash-to-G1 verification), RSA (sign/verify, OAEP, PKCS#1 v1.5), X.509 minimal parsing, PKCS#8 / SPKI / PEM for supported keys, plus **Bitcoin**, **Lightning (BOLT-11 signing)**, **Ethereum**, **JWT** helpers, and **zero-knowledge proof verifiers** (Groth16/BN254, a fixed PLONK/BN254 profile, Plonky2/Goldilocks, a fixed Halo2 KZG/BN254 profile, a **transparent Halo2 IPA/BN254 profile with no trusted setup**, and an **experimental transparent Plonky3 hiding-FRI profile**).
 
 ## Installation
 
@@ -46,6 +46,12 @@ the committed v1 fixture is verified through the C ABI under Node `WebAssembly`
 (`wasm32-unknown-unknown`) and Node WASI (`wasm32-wasip1`), while native targets keep
 the parallel verification path. See [Halo2 KZG docs](docs/halo2-kzg.md) for the exact tested
 runtimes, the vendored `halo2-axiom` feature patch, and security notes.
+
+The **Plonky3** profile is an optional Cargo feature (`plonky3`, or
+`plonky3-verify-only`). Its library builds on native, `wasm32-unknown-unknown` and
+`wasm32-wasip1`; runtime Browser/ICP measurements are not yet performed. It is
+experimental and not enabled for mainnet asset custody. See
+[Plonky3 docs](docs/plonky3.md) and [ADR-0091](docs/adr/ADR-0091-plonky3.md).
 
 The **Halo2 IPA/BN254** profile (no trusted setup) and **Poseidon2/BN254** are also
 verified on both wasm targets. Their wasm smokes execute the committed KATs/fixture
@@ -131,6 +137,7 @@ per-protocol guides. Per-primitive and per-protocol guides (English):
 - [Plonky2 / Goldilocks / FRI verifier](docs/plonky2.md)
 - [Halo2 KZG / BN254 verifier (PSE/Axiom SHPLONK profile)](docs/halo2-kzg.md)
 - [Halo2 IPA / BN254 (transparent, no trusted setup; circuits, Poseidon gates, wasm/Browser/ICP, params, benchmarks)](docs/halo2-ipa.md)
+- [Plonky3 transparent STARK / hiding FRI (experimental; Goldilocks, Poseidon2, Merkle/u128 AIRs, native benchmarks)](docs/plonky3.md)
 - [ZKP verifier dependencies, licenses, and target matrix](docs/zkp-dependencies.md)
 - [Bulletproofs R1CS / Ristretto255 prover and verifier (opt-in PoC)](docs/bulletproofs-r1cs.md)
 

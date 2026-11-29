@@ -157,7 +157,7 @@ The same fixture is exercised through the C ABI by
 `ci/test_halo2_wasm.sh` builds both archives, checks the four Halo2 symbols with
 `llvm-nm`, and runs the native and both wasm smoke tests. The wasm runtimes above are
 the environments this repository actually executes; other wasm hosts are not claimed.
-GitHub Actions runs this script in the `ZKP integration` job (with
+GitHub Actions runs this script in the `ZKP Halo2 KZG / IPA (native + WASM)` job (with
 `environment.txt` / `symbols.txt` artifacts). `test.sh`, used by the Linux Docker and
 macOS jobs, runs the generic Rust/Nim suites (which include native Halo2 unit and
 integration tests) and builds both wasm archives, but does not repeat this dedicated

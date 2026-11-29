@@ -19,7 +19,13 @@ profiles/APIs, not replacements for the existing KZG/Groth16 verifiers.
 | `qp-plonky2-verifier` | 1.6.0 | MIT OR Apache-2.0 | Plonky2 verifier-side types/serializer | all |
 | `snark-verifier` | 0.2.7 | MIT | Halo2/PSE-Axiom KZG verifier | all |
 | `halo2-axiom` (via `halo2-base`) | 0.5.3 (vendored feature patch) | MIT OR Apache-2.0 | Halo2 proof system types | all |
-| `bincode` | 1.3.3 | MIT | Halo2 protocol encoding | all |
+| `bincode` | 1.3.3 | MIT | Halo2 protocol encoding / Plonky3 proof body | all |
+| `p3-uni-stark` | 0.8.0 | MIT OR Apache-2.0 | Plonky3 uni-STARK prover/verifier (optional `plonky3`) | native, wasm build |
+| `p3-fri` | 0.8.0 | MIT OR Apache-2.0 | hiding FRI PCS | native, wasm build |
+| `p3-goldilocks` | 0.8.0 | MIT OR Apache-2.0 | Goldilocks field and Poseidon2 width 12 | native, wasm build |
+| `p3-merkle-tree` | 0.8.0 | MIT OR Apache-2.0 | hiding Merkle MMCS | native, wasm build |
+| `p3-security` | 0.8.0 | MIT OR Apache-2.0 | proven security accounting | native, wasm build |
+| `rand` | 0.10.1 | MIT OR Apache-2.0 | prover CSPRNG seed material (`rand10` alias) | all |
 
 Other transitive dependencies retain their own licenses. See the generated
 `Cargo.lock` and each crate's repository for the authoritative list.
@@ -58,7 +64,33 @@ executed hosts listed in `docs/halo2-kzg.md`.
 so wasm can build without atomics, plus warning-only cleanups. See
 `rustcrypto-ffi/third_party/PATCH.md` for provenance, the exact change list, and
 update steps. `ci/check_halo2_axiom_warnings.sh` enforces `-D warnings` for native
-and both wasm targets in the `ZKP integration` job.
+and both wasm targets in the `ZKP vendored halo2-axiom warnings` job.
+
+## Branch 91: Plonky3 transparent STARK (2026-11-29)
+
+`plonky3` is an optional Cargo feature. The default static archive, existing
+proof formats, fixtures and Nim APIs are unchanged. All `p3-*` crates are pinned
+to `=0.8.0` in `Cargo.lock`; all report `MIT OR Apache-2.0` on crates.io.
+
+| Crate | Version | License | Role | Notes |
+|---|---|---|---|---|
+| `p3-uni-stark` | 0.8.0 | MIT OR Apache-2.0 | uni-STARK prove/verify | edition 2024, Rust 1.99 stable |
+| `p3-fri` | 0.8.0 | MIT OR Apache-2.0 | `HidingFriPcs`, `TwoAdicFriPcs` (non-hiding unused) | hiding random codewords 5 |
+| `p3-goldilocks` | 0.8.0 | MIT OR Apache-2.0 | 64-bit field, Poseidon2 width 12 | scalar path on wasm |
+| `p3-merkle-tree` | 0.8.0 | MIT OR Apache-2.0 | `MerkleTreeHidingMmcs` | salt 4 elements |
+| `p3-security` | 0.8.0 | MIT OR Apache-2.0 | proven soundness report | 128-bit collision cap |
+| `rand` | 0.10.1 | MIT OR Apache-2.0 | `StdRng`, `SysRng` | `rand10` dependency alias |
+| `getrandom` | 0.4.2 | MIT OR Apache-2.0 | wasm32-unknown-unknown entropy | `wasm_js` feature on wasm |
+
+Target matrix: native Linux x86_64 build+test, `wasm32-unknown-unknown` and
+`wasm32-wasip1` library build. The wasm builds do not enable atomics, threads,
+rayon, or COOP/COEP. Node-host WASI and wasm32-unknown-unknown verify/prove
+smokes are executed by `ci/test_plonky3.sh`; real browser Worker and ICP
+runtime measurements are out of scope for this branch. `plonky3-verify-only` omits the `rustcrypto_plonky3_prove` symbol.
+
+Upstream advisory follow-up (GHSA-vj64-rjf3-w3v7, #2590/#2591) is recorded in
+`docs/adr/ADR-0091-plonky3.md`. Batch-stark, lookups, WHIR, recursion and
+aggregation are deliberately not used by this profile.
 
 ## Branch 85: transparent IPA / Poseidon2 (2026-11-27)
 

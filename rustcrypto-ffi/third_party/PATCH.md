@@ -80,7 +80,7 @@ Warning policy:
   runs the warning check.
 - CI: `ci/check_halo2_axiom_warnings.sh` runs
   `cargo rustc -p halo2-axiom --lib -- -D warnings` for native and both wasm
-  targets. It is wired into the `ZKP integration` job.
+  targets. It is wired into the `ZKP vendored halo2-axiom warnings` job.
 - CI does not run `cargo fix` (it would mutate the tree). Apply fixes locally,
   review, and commit.
 

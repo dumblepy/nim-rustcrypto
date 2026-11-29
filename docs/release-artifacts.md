@@ -16,10 +16,30 @@ Linux x86_64 ホストでビルドする 3 target の static archive が対象�
 | `wasm32-unknown-unknown` | `librust_crypto_ffi-wasm32-unknown-unknown.a` | `rustcrypto-ffi/target/wasm32-unknown-unknown/release/librust_crypto_ffi.a` |
 | `wasm32-wasip1` | `librust_crypto_ffi-wasm32-wasip1.a` | `rustcrypto-ffi/target/wasm32-wasip1/release/librust_crypto_ffi.a` |
 
+既定の archive は Plonky3 を含まない。Plonky3 を使う consumer は
+`plonky3` feature で別 archive をビルドし、`-d:rustcryptoPlonky3` と
+`-d:rustCryptoPlonky3Archive=<path>` で明示する。配布物に含める場合は
+version と SHA-256 を別途固定し、`docs/plonky3.md` の制限を明記する。
+
 これらは `src/rustcrypto/tools/sync_local_rustcrypto_ffi.nim` により、パッケージ内の
 `src/rustcrypto/vendor/rustcrypto-ffi/<target>/` と、`XDG_CACHE_HOME` 配下の
 `rustcrypto/ffi/v<version>/<target>/` へコピーされる。`vendor/` は
 `.gitignore` 対象であり、リポジトリへ commit しない。
+
+### Plonky3 optional archive（参考値）
+
+`--features plonky3` でビルドした native archive は、既定 archive とは別物である。
+2026-11-29 の CI 実行（`ci/test_plonky3.sh`）では次の値だった。release asset
+としては未公開・未固定であり、再現性を保証する値ではない。
+
+| kind | size (bytes) | SHA-256 |
+|---|---:|---|
+| native prover | 65,284,920 | `5dbf7d800920585d999c705a28623d9cac8fb37de685fa52fb44be3e5793806f` |
+| native verify-only | 63,077,848 | `35bf5cb8e0848b71e0546dce5114cc7ab95e7c05897e9843f4dafd7a22f65ade` |
+| wasm32-unknown-unknown prover | 40,583,806 | `d13200671d54cbb53d51ff0bf262fd6c585c3eb831c2c33d2bf43289146ddd7c` |
+| wasm32-unknown-unknown verify-only | 38,641,406 | `e98f876a21880f174c2091e52de31dfa95c4f033948edf32e2e9653a4f82fe3c` |
+| wasm32-wasip1 prover | 39,684,886 | `f309fbd8112da58c9f73aa78b8618725c928b5c9ca81c0eabc2ba27478ace2d2` |
+
 
 ## 2. 検証コマンド
 
