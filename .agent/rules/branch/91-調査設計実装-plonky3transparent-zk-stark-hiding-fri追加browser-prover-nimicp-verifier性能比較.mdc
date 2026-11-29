@@ -74,6 +74,18 @@ Bulletproofs の公開 API・wire format・fixture は変更しない。
   - [x] 利用側への引き渡し条件と、未達性能の扱いを明記
   - 受け入れ条件: 実装状態と資料が一致し、既存 s4-token を変更しない。
 
+- [x] P3-8: CI 実行時間の最適化（2026-11-29）
+  - [x] `zkp-integration` 単一ジョブを、Cargo ビルドを共有できる単位の並列ジョブへ分割
+    （Halo2 KZG/IPA、Poseidon2、Plonky3、Bulletproofs、Groth16、Halo2 IPA browser、
+    PocketIC、vendored halo2-axiom lint）
+  - [x] 合否判定を持たない測定（branch-85 native bench、Plonky3 の native bench /
+    FRI parameter sweep）を PR ゲートから外し、`workflow_dispatch` 時のみ実行
+    （`PLONKY3_RUN_BENCHMARKS` で制御）
+  - [x] 同一 PR の古い実行を `concurrency` で打ち切り
+  - [x] wasm-bindgen-cli のソースビルドを prebuilt 取得へ置換し、Cargo registry /
+    npm / Playwright のキャッシュを追加
+  - 受け入れ条件: 合否判定を持つ検証を 1 件も削除せず、critical path を短縮する。
+
 ## 設計制約
 
 - profile: `0x50330001` revision 1。Goldilocks base field、degree-5 extension

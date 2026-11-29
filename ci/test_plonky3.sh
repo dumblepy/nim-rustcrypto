@@ -4,9 +4,17 @@
 # This is intentionally separate from test.sh: the Plonky3 profile is an
 # optional Cargo feature and its static archive is not part of the default
 # release asset. The script builds both the prover archive and the
-# verify-only archive, audits the exported symbols, runs the Rust tests and
-# benchmarks, and links the Nim wrapper against the prover archive.
+# verify-only archive, audits the exported symbols, runs the Rust tests,
+# optionally runs the measurement commands, and links the Nim wrapper against
+# the prover archive.
+#
+# Environment:
+#   PLONKY3_RUN_BENCHMARKS=0  skip `plonky3_bench` and `plonky3_param_sweep`.
+#   Measurement output is not a pass/fail gate, so PR CI sets it to 0 and the
+#   full run (default 1) is reserved for manual/local reproduction.
 set -euo pipefail
+
+run_benchmarks="${PLONKY3_RUN_BENCHMARKS:-1}"
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 out_dir="${1:-$repo_root/.plonky3-ci}"
@@ -93,13 +101,19 @@ fi
 echo "==> archive SHA-256"
 sha256sum "$out_dir"/librust_crypto_ffi-plonky3*.a > "$out_dir/archive-sha256.txt"
 
-echo "==> Native benchmark"
-cargo run --locked --release --features plonky3 --example plonky3_bench \
-  | tee "$out_dir/native-bench.csv"
+if [[ "$run_benchmarks" == "1" ]]; then
+  echo "==> Native benchmark"
+  cargo run --locked --release --features plonky3 --example plonky3_bench \
+    | tee "$out_dir/native-bench.csv"
 
-echo "==> FRI parameter sweep"
-cargo run --locked --release --features plonky3 --example plonky3_param_sweep \
-  | tee "$out_dir/param-sweep.csv"
+  echo "==> FRI parameter sweep"
+  cargo run --locked --release --features plonky3 --example plonky3_param_sweep \
+    | tee "$out_dir/param-sweep.csv"
+else
+  # 出力ディレクトリを再利用したときに古い測定結果を artifact へ混ぜない。
+  rm -f "$out_dir/native-bench.csv" "$out_dir/param-sweep.csv"
+  echo "==> Skipping native benchmark and FRI parameter sweep (PLONKY3_RUN_BENCHMARKS=0)"
+fi
 
 echo "==> WASI verifier smoke"
 cargo build --locked --release --features plonky3 --target wasm32-wasip1 --example plonky3_wasi

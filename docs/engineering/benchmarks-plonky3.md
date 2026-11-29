@@ -9,7 +9,10 @@
 - prover RNG: fixed seed（再現用）。本番は OS CSPRNG。
 - sample: prove 5 回、verify 10 回。warmup は明示せず、初回を含む。
   prove seed は `1000..1004`、verify は最後の proof を再利用する。
-- 出典: `./ci/test_plonky3.sh` の full CI run（`native-bench.csv`）。
+- 出典: `./ci/test_plonky3.sh` の測定付き実行（`native-bench.csv`）。
+  PR の CI ゲートでは測定を省く（`PLONKY3_RUN_BENCHMARKS=0`）ため、
+  この表の再取得は `workflow_dispatch` 実行かローカルで
+  `PLONKY3_RUN_BENCHMARKS=1 ./ci/test_plonky3.sh <out>` を実行する。
 
 測定コマンド:
 
@@ -51,7 +54,10 @@ seed ごとに数 KB 変動する。同じ seed なら同一バイト列にな�
 ## 1.1 FRI parameter sweep（P0 preimage）
 
 `cargo run --release --features plonky3 --example plonky3_param_sweep`。
-full CI でも実行され、`param-sweep.csv` に保存される（`ci/test_plonky3.sh:100`）。
+測定専用のため PR ゲートでは実行せず、`workflow_dispatch` 実行か
+`PLONKY3_RUN_BENCHMARKS=1 ./ci/test_plonky3.sh` のときだけ
+`param-sweep.csv` に保存される（`ci/test_plonky3.sh` の
+「FRI parameter sweep」ステップ）。
 
 | log_blowup | queries | batch_pow | query_pow | ood_pow | proven_bits | proof bytes | prove ms | verify ms |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -75,7 +81,7 @@ full CI でも実行され、`param-sweep.csv` に保存される（`ci/test_plo
 ## 1.2 WASI / wasm32 runtime smoke
 
 `ci/test_plonky3.sh` は fixture を実際に wasm で検証する
-（WASI は `ci/test_plonky3.sh:104`、wasm-bindgen は同 111 以降）。
+（`WASI verifier smoke` と `wasm32-unknown-unknown adapter smoke` の各ステップ）。
 
 | host | target | 操作 | 時間 |
 |---|---|---|---:|

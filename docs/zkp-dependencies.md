@@ -64,7 +64,7 @@ executed hosts listed in `docs/halo2-kzg.md`.
 so wasm can build without atomics, plus warning-only cleanups. See
 `rustcrypto-ffi/third_party/PATCH.md` for provenance, the exact change list, and
 update steps. `ci/check_halo2_axiom_warnings.sh` enforces `-D warnings` for native
-and both wasm targets in the `ZKP integration` job.
+and both wasm targets in the `ZKP vendored halo2-axiom warnings` job.
 
 ## Branch 91: Plonky3 transparent STARK (2026-11-29)
 

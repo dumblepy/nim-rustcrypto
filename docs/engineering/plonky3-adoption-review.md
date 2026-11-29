@@ -101,7 +101,7 @@ verify は width から proven security を再計算し、128-bit 未満なら�
   `94`–`121`）。
 - Rust panic は `catch_unwind` で `PANIC` に変換（`ffi.rs:26`–`31`）。
 - native は `nm`、wasm は `llvm-nm` で verify-only archive の symbol を監査する
-  （`ci/test_plonky3.sh:44`–`91`）。wasm verify-only に `prove` がなく
+  （`ci/test_plonky3.sh` の archive / symbol audit ステップ）。wasm verify-only に `prove` がなく
   `verify` があることを CI で確認する。
 
 ### 3.4 Nim API
@@ -155,7 +155,7 @@ verify は width から proven security を再計算し、128-bit 未満なら�
 
 | ホスト | 状態 | 根拠 |
 |---|---|---|
-| native Linux x86_64 | build / test / bench の手順と実測記録あり | `ci/test_plonky3.sh:96`–`102`、`benchmarks-plonky3.md:23`–`46` |
+| native Linux x86_64 | build / test / bench の手順と実測記録あり | `ci/test_plonky3.sh`（`Native benchmark` / `FRI parameter sweep`）、`benchmarks-plonky3.md:23`–`46` |
 | `wasm32-wasip1` | library build + Node 24 WASI で P0 verify（192 ms） | `benchmarks-plonky3.md:75`–`86` |
 | `wasm32-unknown-unknown` | library build + Node 24 + wasm-bindgen で P0 verify（143 ms）/ prove（4.1 s） | `benchmarks-plonky3.md:75`–`86` |
 | 実ブラウザ Worker | 未実施（スコープ外） | `docs/plonky3.md:268` |
@@ -209,7 +209,8 @@ atomics / threads / rayon / COOP/COEP を要求しない（`ADR-0091:43`–`46`�
 | Node 24 wasm-bindgen / `wasm32-unknown-unknown` | verify | 62–143 ms（run 差） |
 | Node 24 wasm-bindgen / `wasm32-unknown-unknown` | prove（entropy あり） | 4.1–4.2 s |
 
-- 再現: `ci/test_plonky3.sh`（WASI は 104 行、wasm-bindgen は 111 行以降）。
+- 再現: `ci/test_plonky3.sh`（`WASI verifier smoke` と
+  `wasm32-unknown-unknown adapter smoke` の各ステップ）。
 - 出典: `benchmarks-plonky3.md:75`–`86`。
 - WASI verify は前回 102 ms から 192 ms に増えた。Node/host/build 差を
   切り分けていないため、単一の比較に使わない。
