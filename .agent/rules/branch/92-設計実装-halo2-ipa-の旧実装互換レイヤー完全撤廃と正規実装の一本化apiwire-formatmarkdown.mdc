@@ -1,0 +1,198 @@
+---
+description: 92-設計実装-halo2-ipa-の旧実装互換レイヤー完全撤廃と正規実装の一本化apiwire-formatmarkdown ブランチでの開発時に読み込む
+alwaysApply: false
+---
+## 目的
+
+Halo2 IPA / BN254 の正規実装を、現在の健全性修正済み実装に一本化する。利用者が V1 / V2 を意識する必要がない状態にする。
+
+- 誤った旧実装はサポート対象外。旧実装、旧形式、互換レイヤー、旧名の alias、移行モード、旧 artifact、旧実装を説明する現行文書を削除する。
+- 現在の健全性修正済み Poseidon2 回路、汎用外部回路、性能最適化、セキュリティ境界を正規実装とする。単なる V2 へのデフォルト切替ではなく、実装・形式・命名の単一化を行う。
+- 破壊的変更を許容する。旧 artifact の読み込み・変換・自動 fallback は実装しない。Git の履歴の書き換えは不要。
+- 本 Issue は実装方針兼設計書。実装時には正規仕様を `docs/halo2-ipa.md` に反映し、重複する設計記述を整理する。
+
+## 1. 現状調査
+
+調査基準: [main @ e747899f](https://github.com/dumblepy/nim-rustcrypto/tree/e747899f34e9e682b930d6cb6645568ac89aff84)。
+
+| 対象 | 現状の問題 |
+| --- | --- |
+| [Rust core](https://github.com/dumblepy/nim-rustcrypto/blob/main/rustcrypto-ffi/src/halo2_ipa.rs#L159) | VK/PK magic が二系統で、回路 ID による magic 分岐があった。proof / instances、keygen / prove helper 等の名前に世代接尾辞が残っていた。 |
+| [外部回路 registry](https://github.com/dumblepy/nim-rustcrypto/blob/main/rustcrypto-ffi/src/halo2_ipa_registry.rs) | 旧世代専用の VK header 処理、旧 proof codec 名、params digest の世代名入りドメインが残っていた。 |
+| [Nim API](https://github.com/dumblepy/nim-rustcrypto/blob/main/src/rustcrypto/algorithm/halo2_ipa.nim) / [FFI](https://github.com/dumblepy/nim-rustcrypto/blob/main/src/rustcrypto/algorithm/ffi.nim#L131) | 回路定数に V1 が残り、コメントで複数 revision を説明。 |
+| [Poseidon2 keygen](https://github.com/dumblepy/nim-rustcrypto/blob/main/rustcrypto-ffi/src/halo2_ipa.rs#L1176) | 固定3入力 id=2 と arity=3 の id=0x103 が同じ `Poseidon2HashCircuit` を使う一方、旧 ID が維持されている。 |
+| [codec robustness](https://github.com/dumblepy/nim-rustcrypto/blob/main/rustcrypto-ffi/tests/halo2_ipa_codec_robustness.rs#L906) / [fixtures](https://github.com/dumblepy/nim-rustcrypto/tree/main/tests/fixtures) | cross-revision 前提のテスト、旧 Poseidon2 fixture、修正済みながら V1 と命名された fixture が存在する。 |
+| [Halo2 IPA 仕様](https://github.com/dumblepy/nim-rustcrypto/blob/main/docs/halo2-ipa.md) | 旧世代の比較・旧 artifact の移行・複数 magic の wire format が現行仕様に混在。README、release-artifacts、security 文書等にも波及。 |
+
+注意: 旧 Poseidon2 の健全性問題と、cubic の旧 envelope 名、proof/instances の旧名称は区別する。cubic の制約自体が誤っていると断定するものではない。
+
+## 2. To-Be アーキテクチャ
+
+```text
+Nim Halo2IpaBn254 / C ABI / Rust / Web / ICP
+        |
+        v
+正規 API (prepare / prove / verify / validate)
+        |
+        v
+共通 envelope codec + bounds / canonicality / circuit profile 検証
+        |
+        +-- built-in circuit (cubic / Poseidon2 fixed arity)
+        +-- ApprovedCircuit registry (外部回路)
+        |
+        v
+健全性修正済み制約 + Halo2 IPA / BN254
+        |
+        v
+既存の透明 params / artifact 検証 / cache
+```
+
+回路ごとの数学的処理や profile の差は許容するが、過去の実装世代に応じた dispatch は MUST NOT。組み込み・外部回路で envelope の構造検査と encode/decode を共通化する。回路固有の payload decode、instance shape、k の制約は各 profile に委譲する。KZG や他の ZKP 方式には変更を波及させない。
+
+### 2.1 命名・公開 API
+
+Rust の公開・内部識別子、Nim の公開定数、テスト、fixture、サンプルを世代非依存の名前に統一する。公開名は次のとおり。
+
+- Rust: `HALO2_IPA_BN254_VK_MAGIC` / `HALO2_IPA_BN254_PK_MAGIC` /
+  `HALO2_IPA_BN254_PROOF_MAGIC` / `HALO2_IPA_BN254_INSTANCES_MAGIC`、
+  `HALO2_IPA_BN254_CIRCUIT_CUBIC` / `CubicCircuit` / `CubicConfig`、
+  `HALO2_IPA_BN254_CIRCUIT_POSEIDON2_HASH_BASE`、`generate_key_material` /
+  `encode_proof` / `encode_instances` / `prove_with_rng` /
+  `prove_poseidon2_arity_with_rng`、registry は世代を持たない共通 codec 名
+  （`parse_vk_header` / `decode_vk_payload` / `parse_vk` / `parse_pk` /
+  `encode_vk` / `encode_pk`）。
+- Nim: `Halo2IpaBn254CircuitCubic` / `Halo2IpaBn254CircuitPoseidon2HashBase`、
+  instances magic 値 `RCH2IPIN`。
+
+旧世代の接尾辞付き識別子、旧 magic 定数、旧固定 3 入力定数・helper は
+alias / wrapper なしで削除する。全呼び出し元を同時に更新する。既に正規名の
+`rustcrypto_halo2_ipa_bn254_prepare/prove/verify/verify_pinned` 等の C ABI、Nim の
+marker type `Halo2IpaBn254`、registry の export macro は、必要のない改名を
+行わない。
+
+### 2.2 回路 ID
+
+- cubic デモ回路 (id=1) の機能は維持し、正規 codec へ統合する。回路演算式は変更しない。
+- Poseidon2 は `0x100 + arity`（arity 0..=12）を唯一の登録方式とする。固定3入力も arity=3（0x103）を使う。旧固定3入力 id=2 は互換目的のみの重複登録として廃止し、予約済み ID として再利用しない。id=2 の prepare/parse は拒否する。
+- 固定3入力の専用公開定数・旧固定3入力専用 helper は削除し、利用者は `preparePoseidon2Hash` と `provePoseidon2Hash` 等を使う。利便性のための helper は必要なら arity 方式に統合したもののみとする。
+- 旧 id=2 と arity=3 の min-k、witness/instances、制約の同等性をテストで確認し、3入力の機能を失わないこと。k の下限は実際の回路要件に基づく。
+  - 実装結果: `poseidon2_arity_min_k(3) = 7` を API の下限として維持する。一方、committed arity 3 fixture と ICP/wasm の配布 artifact は、params artifact の承認範囲（`k = 8..=15`）と既存性能基準に合わせて `k = 8` で生成する（`k >= 7` なので正規）。k=7 を強制すると artifact 非収載により cold verify が約 8.3B instructions へ回帰するため。
+- 外部登録 ID（>=0x10000）、`ApprovedCircuit`、アプリケーション固有の `CircuitProfile::circuit_version`、複数 instance 列、秘密 witness の契約は維持する。これらはライブラリの旧実装互換ではない。
+
+### 2.3 Wire format — 単一仕様
+
+設計提案: バージョン番号のない 8-byte ASCII magic を新たに定義し、すべての回路で使用する。既存の修正済み実装の payload、制約、transcript、BE エンコードを維持し、外側の形式識別子だけを統一する。下記 magic を実装の正規値とする。
+
+| Artifact | magic (8 bytes) | 後続 |
+| --- | --- | --- |
+| VK | RCH2IPVK | circuit_id u32 BE / k u32 BE / vk_len u32 BE / VK payload |
+| PK | RCH2IPPK | circuit_id u32 BE / k u32 BE / pk_len u32 BE / PK payload |
+| proof | RCH2IPPF | proof_len u32 BE / transcript bytes |
+| instances | RCH2IPIN | column_count u32 BE / 各列の value_count u32 BE と canonical Fr (32-byte BE) の列 |
+
+VK/PK header 20 bytes、proof header 12 bytes。既存の上限、exact length、checked arithmetic、trailing byte 拒否、canonical field encoding、内部 k / selector / payload のチェックを維持する。
+- `vk_magic_for_circuit` / `pk_magic_for_circuit` および複数 magic 受理条件を削除。各 artifact に対し正規 magic 一つのみを受理する。
+- 旧 magic の判定による分岐、旧 envelope の変換、二重 parser、relabel による移行は MUST NOT。
+- 旧 artifact は正規 keygen/prove から再生成し、正規の独立した信頼経路で配布する。既存ファイルの先頭8バイトを置き換えるだけの更新は禁止。
+- wire format 変更に伴い正規 VK digest が変化する。VK/PK/proof/instances、pin、manifest、配布物を一括更新し、新旧混在を防ぐ。
+
+### 2.4 安全性と params/cache
+
+- 現在の健全性修正済み Poseidon2 の制約（未使用入力スロットのゼロ制約を含む）、公開値の束縛、秘密 witness、現在の最適化済み列/行構成を維持する。古い回路への回帰や別 gadget への意図しない切替は禁止。
+- magic や deserialize 成功は VK の認可ではない。正規 API の利用例、Web/ICP の信頼境界では独立して配布・固定した SHA-256 VK digest を使う `verifyPinned` / `verify_pinned` を標準とする。digest は正規 envelope 全体を覆い、照合は params 生成・重い decode より前に行う。
+- unpinned verify/validate は caller が既に信頼する VK を扱う明示的な低レベル機能として維持する。旧 revision の互換機能とは区別し、「互換 API」という説明をやめる。未承認 VK を自動的に承認してはならない。
+- `params_digest(k)` の旧世代名入りドメインは正規の固定識別子 `RCH2IP-PARAMS` に統一し、依存する期待値/pin を更新する。これは params 本体の digest ではないことを仕様に明記する。
+- `halo2_ipa_params.rs` の params artifact codec version / derivation revision / profile ID、外部回路の circuit version、WASM adapter ABI version、Cargo/package version、Poseidon2 という方式名、upstream Halo2 の内部 serialization version は独立した意味を持つため維持する。WASM worker ABI の破壊的変更は必要に応じて既存 ABI version を更新し、旧プロトコルとの並行サポートは追加しない。
+- params 自体の生成法、検証済み artifact の SHA-256、fail-closed の required mode、multi-k / decoded VK cache、cache scope、verify-only feature と prover symbol の排除は維持する。envelope digest の変更に伴う cache key を整合させる。
+- FFI の既存エラーコード、バッファ所有権、panic 防止、C ABI 互換型を維持する。誤った artifact は定義済みエラーとして拒否する。
+
+## 3. 変更対象
+
+| 層 | 主要ファイル / 範囲 |
+| --- | --- |
+| Rust | `rustcrypto-ffi/src/halo2_ipa.rs`, `halo2_ipa_registry.rs`, `halo2_ipa_params.rs`, `lib.rs`、関連する Poseidon2/range lookup 呼び出し元 |
+| Nim | `src/rustcrypto/algorithm/halo2_ipa.nim`, `ffi.nim`, `src/rustcrypto.nim`、関連テスト |
+| Examples / adapters | `rustcrypto-ffi/examples/halo2_ipa_*.rs`, Poseidon1/2 IPA examples、`examples/halo2-ipa-*`, `web/halo2-ipa-*`, `web/ic-*` |
+| CI / release | `ci/*halo2*ipa*`, ICP smoke、benchmarks、params 生成、fixture 抽出、`.github/workflows/test.yml`, `release.yml`, `makefile`, `rustcrypto.nimble` 等を横断検索 |
+| Fixtures / tests | `tests/fixtures/halo2_ipa_*.hex`, `rustcrypto-ffi/tests/halo2_ipa_codec_robustness.rs`, core/registry unit tests、Nim umbrella / scheme separation / WASM / ICP tests |
+
+fixture は `halo2_ipa_bn254.hex`, `halo2_ipa_poseidon2.hex` (arity 3), `halo2_ipa_poseidon2_arity12.hex`, `halo2_ipa_external_chain.hex` 等に改名し、正規 generator で再生成する。旧世代名付き fixture は削除し、参照も全て除去。旧回路を復元するテスト用実装は残さない。固定 seed はテスト専用、本番乱数は変更しない。
+
+## 4. Markdown / 設計文書の全面更新 (必須)
+
+- `README.md`、`docs/halo2-ipa.md`、`docs/README.md`、`docs/poseidon2-bn254.md`、`docs/zkp-dependencies.md`、`docs/release-artifacts.md`、`docs/ffi-low-level.md`（該当箇所）、`docs/engineering/halo2-ipa-performance.md`、`docs/engineering/security-and-regression.md`、`docs/engineering/ic-performance.md`、`examples/halo2-ipa-external-circuit/README.md` を確認・修正。
+- 上記以外の全 tracked Markdown、ADR、Rust/Nim doc comment、サンプル、`.agent/rules/branch/*.mdc` も検索し、現行設計を説明する旧 revision/compatibility 記述は更新・削除する。過去の測定値を最新の実測値として改変せず、条件と測定時点を明示するか古く無用な記述を削除する。
+- 旧世代のプロファイル比較・移行・複数 magic・互換モード等の節・表・目次・アンカーを廃止。正規プロファイル、正規 circuit ID、wire format、鍵生成、証明生成・検証、VK pinning、params の説明だけで完結させる。
+- すべてのコード例は無印 API と正規 fixture で動作すること。古いシンボル・パス・アンカー・旧 artifact の推奨を残さない。セキュリティ上必要な「未承認 VK を信頼しない」という説明は削らず、世代に依存しない形で記述する。
+- 正規仕様の single source of truth は `docs/halo2-ipa.md`。README 等は要約とリンクを中心にし、仕様の重複を減らす。
+
+## 5. 実装順序（TDD）
+
+- [x] 影響調査: 全 tracked files から旧識別子、magic、fixture パス、旧 circuit ID、互換分岐を列挙し、対象の全呼び出し元を把握する。
+- [x] Rust の新 codec と正規 circuit profile のテストを先行作成する。codec を単一化し、組み込み/registry を同じ契約にする。
+- [x] keygen/prove/verify/validate/pinned/cache/params digest を更新し、旧 API・分岐・旧 fixture を削除する。
+- [x] 正規 fixture・VK pin を generator で再生成し、Rust の unit/integration tests を実行する。旧 fixture の単純 relabel は行わない。
+- [x] Rust staticlib を再ビルドし、Nim FFI 定数・高レベル API・umbrella export とテストを更新する。
+- [x] WASM/WASI/browser worker/ICP/native examples、CI、release/bench scripts を更新する。
+- [x] Markdown、doc comments、実装に対応する agent rules を更新し、リンク・サンプルを検査する。
+- [x] 全ターゲットの回帰検証、旧識別子の残存監査、配布物の検査を行う。結果と測定条件を PR に記録する。
+
+## 6. テスト・受入条件
+
+### 正常系
+- [x] cubic、Poseidon2 arity=0..12（特に3、12）、外部登録回路が同一 magic の VK/PK/proof/instances を用い、prepare → prove → verify が成功する。複数列/秘密入力/公開入力の契約が維持される。
+- [x] Rust/Nim/C ABI/Browser/WASM/ICP 間で正規 artifact の生成・読み込み・検証が相互運用できる。実装世代を指定する API/引数/feature は不要。
+- [x] 既存 Poseidon2 native hash との一致、健全性回帰テスト、packed/lookup/composite の正しい既存テストを維持する。
+- [x] Native と wasm32-wasip1 / wasm32-unknown-unknown、browser worker、PocketIC、verify-only を既存 CI で検証する。例: `cargo test --locked --lib halo2_ipa`, `cargo test --locked --test halo2_ipa_codec_robustness`, `ci/test_halo2_ipa_wasm.sh`, `ci/test_halo2_ipa_web.sh`, `ci/test_halo2_ipa_external_wasm.sh`, `ci/test_halo2_ipa_external_ic.sh`, `ci/test_ic_branch88_composite.sh`、Nim の既存 test tasks。実行不能な環境は理由を PR に明記し、未検証を成功扱いしない。
+
+### 異常系・安全性
+- [x] 任意の非正規 magic（1 byte 変異等）、誤った ID/廃止 ID、k、非 canonical Fr、truncated/oversized/trailing payload、異なる artifact kind、異なる public input/proof/key を拒否する。NULL/length/buffer 不整合で panic しない。
+- [x] 旧形式はすべて拒否する（開発時に旧 magic の入力を確認するが、完成コードには旧 fixture、旧 magic 定数、旧 decoder を残さず、非正規 magic を機械的に生成する負例に置換）。
+- [x] 正規 magic でも未承認の decodable VK を pinned 経路で拒否することを現行形式の別回路/別鍵等から作る負例で確認する。magic だけで認可しないことを保証。
+- [x] params required mode は不正/未承認 artifact で fail-closed、cache は profile/scope/digest/k に従う。verify-only の prover symbols 不在を維持する。
+- [x] 現行性能基準と同一回路・k・target・feature で主要 proof/verify 指標（時間、proof サイズ、WASM サイズ、ICP instructions、cache cold/warm）を比較する。意図しない回帰があれば理由を記録し解消する。
+
+### 残存監査
+- [x] 旧世代 magic・旧接尾辞付き識別子・旧 fixture 名の残存監査を実行し、Halo2 IPA の旧実装世代を意味する該当箇所がゼロであることを確認する。ファイル名や `legacy` / `compatibility` / 日本語「互換」「旧」も文脈別に確認する。
+- [x] 上記は例示の検索式であり、全ファイル・呼び出し元の監査を代替しない。無関係な KZG/Groth16/PLONK、upstream vendor の V1 floor planner、独立した codec/ABI/circuit version を誤削除しない。
+- [x] 正規利用者向けドキュメント・ソース・テスト・配布物のいずれにも旧実装を選択、実行、再現、配布する経路が存在しない。
+
+## 7. 完了時の利用イメージ
+
+Nim のアプリケーションは従来の marker type から正規回路を使用するだけでよい（例: cubic の `Halo2IpaBn254.prepare(Halo2IpaBn254CircuitCubic, 8'u32)`、Poseidon2 の `Halo2IpaBn254.preparePoseidon2Hash`）。Rust でも正規無印 helper または registry を使う。検証境界では独立した承認済み VK pin を用いる。
+
+利用者は回路、arity、k、信頼する鍵を選ぶが、実装世代は選ばない。
+
+## 8. 実装完了記録（2026-11-29）
+
+### 正規値
+
+- magic: VK `RCH2IPVK` / PK `RCH2IPPK` / proof `RCH2IPPF` / instances `RCH2IPIN`（各 artifact 1 magic のみ）。
+- circuit id: cubic `1`、Poseidon2 `0x100 + arity`（arity 0..=12、3 入力は `0x103`）、外部 `>= 0x10000`。予約 `2` は prepare/parse/prove/verify で拒否。
+- `params_digest` domain: `RCH2IP-PARAMS`。
+- 共通 envelope codec は `halo2_ipa.rs` の `parse_key_envelope` / `encode_vk_envelope` / `encode_pk_envelope` に一本化し、registry はそれを再利用する。
+
+### 再生成 fixture
+
+| file | circuit | k | VK SHA-256 |
+|---|---:|---:|---|
+| `halo2_ipa_bn254.hex` | 1 | 8 | `bb89f1ac51b585114b7d500a3534b085da6da74404dcbfe1b3985d1e7c7f0fda` |
+| `halo2_ipa_poseidon2.hex` | 0x103 | 8 | `fa95ba371951e00820a1ea9b6f8b1a940b0c76bab8f4398b55800acf43b449f8` |
+| `halo2_ipa_poseidon2_arity12.hex` | 0x10c | 9 | `441f79c7cf69c39401dc870a8536c0404275a7c8dffee8b0713b899c70507936` |
+| `halo2_ipa_external_chain.hex` | 0x10001 | 6 | `bdb8b836c0d5ae4b583f04b2a351ca41a8570313ba21a3fd49fea9919c990fee` |
+
+旧 fixture 6 ファイル（`*_v1.hex`, `*_legacy_v1.hex`）は削除。すべて正規 generator
+で再生成し、先頭 magic の置換は行っていない。
+
+### 検証結果
+
+- Rust: `cargo test --locked --lib halo2_ipa` 54 passed、`cargo test --locked --test halo2_ipa_codec_robustness` 14 passed、verify-only lib 10 / codec 11 passed、`cargo check --locked --examples` pass。
+- Nim: `nimble test -y` 全 suite 成功（312 checks）。`test_halo2_ipa.nim` / `test_halo2_ipa_umbrella.nim` 成功。
+- wasm: `ci/test_halo2_ipa_wasm.sh`、`ci/test_halo2_ipa_web.sh`（Chromium Worker）、`ci/test_halo2_ipa_external_wasm.sh` pass。
+- ICP: `ci/test_halo2_ipa_external_ic.sh`、`ci/test_ic_branch85.sh`、`ci/test_ic_branch88_composite.sh` pass。
+- 性能: cubic / Poseidon2 arity 3 とも k=8 で branch 88 と同一回路・k・target。ICP cold/warm は同等（Poseidon2 cold 1.50B / warm 719M）。k=7 は params artifact 非収載で cold 約 8.3B に回帰するため、committed fixture は k=8、API の最小 k は 7 のまま。
+- 残存監査: 旧 magic / 旧識別子 / 旧 fixture / 互換説明は 0 件。`halo2_ipa_bench.rs` 等の `branch85/88`・`v1` は測定 report schema / RNG seed の識別子であり、artifact 世代ではない。
+
+## 非対象
+
+Halo2 KZG、その他 ZKP の形式変更、暗号方式自体の置き換え、依存 crate の更新、追加の性能最適化、Git 履歴や過去の Issue/PR の改変は本 Issue の対象外。

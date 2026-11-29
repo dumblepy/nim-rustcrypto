@@ -1,4 +1,4 @@
-// Runs the Halo2 IPA/BN254 v1 fixture smoke test in a wasm runtime.
+// Runs the Halo2 IPA/BN254 fixture smoke test in a wasm runtime.
 //
 // Usage:
 //   node ci/halo2_ipa_wasm_smoke.mjs path/to/halo2_ipa_verify.wasm       # wasm32-wasip1 (_start)

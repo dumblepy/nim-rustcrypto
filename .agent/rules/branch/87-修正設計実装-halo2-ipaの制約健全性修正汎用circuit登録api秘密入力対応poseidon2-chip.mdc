@@ -15,7 +15,7 @@ alwaysApply: false
 - width=4, rate=3, capacity=1。全blockでcapacity吸収値を0に拘束し、partial/empty blockで未使用rate laneも0に拘束する。capacity **state** を0にするのではなく、capacityへの加算値を0にすること。
 - 例: 実入力をcopy constraintした後、未使用吸収セルに constrain_constant(cell, Fr::ZERO) を適用（実際のHalo2 API・定数列に合わせる）。length IV、block間state copy、padding、round constants、全round、digest抽出も確認。Noir/Barretenberg互換profile（t4/rate3/x5/RF8/RP56、非ゼロrate倍数の最終block規則）を変えない。
 - 改変した吸収値に合わせてinput/state/pow2/pow5/後続全round/digestを再計算した悪意あるwitnessを構成し、MockProverで拒否。単に正規prover helperが入力不一致を拒否するだけでは不十分。可能なら実proof生成/verify負例も追加。全arity 0..12、特に0/1/2/3/4/6/9/12、複数blockの途中/末尾、capacity/padding別、length IV/copy constraint改変を網羅する。
-- 制約変更はVK/PKを変える。旧hash回路用artifactを新しい健全な回路のものとして受理しない。影響範囲を調査し、必要なcircuit revision/ID・profile migration・旧回路の無効化方針を明示する。脆弱な互換経路を残さない。既存fixtureを再生成し、旧artifactの拒否を試験。native Poseidon2の正しい出力は維持する。
+- 制約変更はVK/PKを変える。未承認 artifact を新しい健全な回路のものとして受理しない。影響範囲を調査し、必要なcircuit version/ID・profileの承認方針を明示する。未承認 VK の経路を残さない。fixtureを再生成し、未承認 artifact の拒否を試験。native Poseidon2の正しい出力は維持する。
 
 ## 2. 汎用Halo2 IPA API / コンパイル時Circuit adapter
 現状: halo2_ipa.rsのvalid_circuit_id、parse_vk/parse_pk、parse_instances_for、key_material、prove dispatch、およびNimラッパーはcubicと公開入力Poseidon2 hash回路（id 1, 2, 0x100+n）を固定登録する。VerifyingKey::read / ProvingKey::readは具体Circuit型が必要であり、単に新IDをバイト列で渡しても利用できない。
@@ -23,7 +23,7 @@ alwaysApply: false
 設計:
 - Halo2のtyped Rust APIを外部crateから利用できる形で公開する。概念: prepare<C: Circuit<Fr>>(circuit, approved config)、prove<C>(PK, circuit/witness, expected instances, CSPRNG)、verify<C>(VK, proof, expected instances, params)。Circuit::Params、floor planner、without_witnesses、layoutの固定・再現性、VK/PK復元、既存wire形式との整合性を明文化。trait境界は実際のvendored Halo2仕様に合わせる。既存BHG/BGH19プロファイルのopening strategy・SingleStrategyによる最終MSM・Blake2b transcriptを維持。
 - 利用側Rust crateが承認済みCircuit型をコンパイル時に登録し、C ABIとBrowser WASMで同じadapter/registryを生成・共有できるようにする（trait/macro/生成コード等を比較）。任意実行コード・動的回路descriptor・未承認VKの外部入力による実行は禁止。アプリ側でCircuit ID/バージョン/schema/k/VK/Params digestをpinする。
-- Circuitごとのwitness encoding、公開instance列数/値数、min/max k、proof/PK/VK上限を型・registryに紐付ける。既存RCH2IPV1/RCH2IPP1/RCH2IPF1/RCH2IPI1 codecは意味を維持し、必要な変更は新versionを明示。正規32-byte BE Fr、非canonical/trailing bytes/未知ID/異なる回路・鍵・公開値を拒否。少なくとも1列17公開Frを扱う外部回路例を含める。
+- Circuitごとのwitness encoding、公開instance列数/値数、min/max k、proof/PK/VK上限を型・registryに紐付ける。VK/PK/proof/instancesの単一envelope codec（`RCH2IPVK` / `RCH2IPPK` / `RCH2IPPF` / `RCH2IPIN`）は意味を維持し、circuit idによるmagic分岐を持たない。正規32-byte BE Fr、非canonical/trailing bytes/未知ID/異なる回路・鍵・公開値を拒否。少なくとも1列17公開Frを扱う外部回路例を含める。
 - 呼出側が独立にexpectedPublicInstancesを渡す契約を維持。信頼済みPK/VKのdigest固定、decode/allocate前のbounded validation、panic=abort wasmでtrapしないことを検証。既存C ABI/Nim type-first APIは壊さず拡張する。verify-only featureとC ABIの分離も維持し、外部Circuit登録のビルド方法を文書化する。
 - 外部アプリcrateが独自Circuitを定義し、rustcrypto本体ソースを書き換えずにnative prepare/prove/verify、Browser WASM prove、Nim staticlink verifyができる最小例を追加。汎用FFIを装うための単体hash証明の合成はしない。
 - Proverの乱数はOS/browser CSPRNG。既存one-shot cacheに保持するwitness/一時コピーの寿命を見直し、zeroize・cancel/error/短い出力buffer再試行時の安全な破棄を検証。verify-onlyでは秘密・RNG・proverを必要としない。
@@ -43,15 +43,14 @@ alwaysApply: false
     `malicious_digest_is_not_accepted_as_the_correct_function`、
     `inter_block_prev_copy_cannot_be_altered`、`length_iv_cannot_be_altered`。
     実装担当の報告）。
-  - 旧鍵/回路: V2 artifact revision（`RCH2IPV2` / `RCH2IPP2`）を標準対応とし、
-    V1-magic Poseidon2 鍵は拒否する。旧 V1 fixture は `*_legacy_v1.hex` として
-    **拒否テスト専用**に保持する。V2 magic の relabel は構造検証では区別
-    できないため、承認済み VK SHA-256 の pin（`verify_pinned` / Nim
-    `verifyPinned`）を必須とする。
-    `legacy_v1_poseidon2_v2_relabel_is_rejected_by_pinning` が、V1 構造拒否と
-    relabel 後の pin 不一致拒否の両方を確認。
-  - fixture: `tests/fixtures/halo2_ipa_poseidon2_v1.hex` /
-    `halo2_ipa_poseidon2_arity12_v1.hex` は V2。`cargo test --lib` 259 passed、
+  - 旧鍵/回路: 正規実装は健全性修正済みの Poseidon2 回路と単一 canonical
+    envelope である。未承認 VK の拒否は、承認済み VK SHA-256 の pin
+    （`verify_pinned` / Nim `verifyPinned`）で行う。非正規 magic を付けた VK は
+    構造検証で拒否し、magic や構造検証の成功を認可境界にしない。
+    `unapproved_vk_relabel_is_rejected_by_pinning` が、非正規 magic の構造拒否と
+    同じ envelope 形式の未承認 VK の pin 不一致拒否を確認する。
+  - fixture: `tests/fixtures/halo2_ipa_poseidon2.hex` /
+    `halo2_ipa_poseidon2_arity12.hex`。`cargo test --lib` 259 passed、
     Nim `nimble test` 全件成功、`ci/test_poseidon2_halo2_wasm.sh` は
     native / wasm32-wasip1 で成功。
 - [x] 外部crateの独自複合Circuitを登録し、既存rustcryptoソース変更なしでprepare/prove/verify。独立した公開instance（17値以上の例を含む）・VK pinning、誤入力/誤鍵/異回路/改変proof/不正encoding/過大入力を拒否。
@@ -68,7 +67,7 @@ alwaysApply: false
     export することを確認。
   - 検証: wasm32-unknown-unknown、Browser Worker（COOP/COEP なし）、
     verify-only ICP canister（PocketIC）まで成功。fixture は
-    `tests/fixtures/halo2_ipa_external_chain_v1.hex`。
+    `tests/fixtures/halo2_ipa_external_chain.hex`。
   - 未完了: 外部回路の Nim 静的リンク。
 - [x] Poseidon2 Chipで秘密preimageとMerkle path、連鎖hash、range/boolean/selectの制約が正しく動く。witness-only計算・未拘束セル・不用意な公開入力への漏洩がない。
   - Rust: `Poseidon2Chip` / `Poseidon2Input` と `poseidon2_chip.rs` の
@@ -78,12 +77,12 @@ alwaysApply: false
     非 boolean direction・改ざん sibling / parent・range overflow /
     field wraparound・未拘束セル・公開漏洩の負例を含む。
 - [x] Rust native、Nim native、wasm32-unknown-unknown / wasm32-wasip1の正負fixture、Browser Worker（COOP/COEP不要の単一スレッド）、Nimから静的リンクしたICP canisterのPocketIC検証を通す。同一artifact/proofの相互運用を確認する。buildだけでは完了としない。
-  - V2 実績: Rust native（`cargo test --lib` 259 passed、codec robustness
+  - 実績: Rust native（`cargo test --lib` 259 passed、codec robustness
     14 passed）、Nim native（`nimble test` 全件成功、pinned API テスト含む）、
     `wasm32-wasip1` Poseidon2 prove/verify、wasm32-wasip1 /
     wasm32-unknown-unknown の C ABI fixture smoke、Browser Worker
-    （COOP/COEP 不要・crossOriginIsolated=false）の cubic + Poseidon2 V2、
-    ICP canister の cubic + Poseidon2 V2（PocketIC、V2 VK pin）がすべて成功。
+    （COOP/COEP 不要・crossOriginIsolated=false）の cubic + Poseidon2、
+    ICP canister の cubic + Poseidon2（PocketIC、VK pin）がすべて成功。
   - 外部回路: wasm Browser Worker と verify-only ICP canister も成功。
   - 残る制限: mainnet deploy、firefox/safari、実機、外部回路の Nim 静的リンク。
 - [x] verify-only archive/FFI symbol、release consumer install、既存Groth16/KZG/Poseidon1/その他の回帰、codec fuzz/DoS/panicの試験。docs/halo2-ipa.md、docs/engineering/halo2-ipa-performance.md、README、release/CI、branch ruleを更新し、commit/version/shaで固定可能な配布物を用意する。
@@ -109,12 +108,13 @@ alwaysApply: false
   capacity への加算値を 0 にする。全 arity 0..=12・複数 block・空入力・
   partial block について、改変 absorb から state/pow2/pow5/全 round/digest を
   再計算した malicious witness が拒否されることを確認した。
-- Artifact revision: Poseidon2 の VK/PK は `RCH2IPV2` / `RCH2IPP2`、cubic は
-  V1 のまま。id 2 / `0x100+n` の意味と proof/instances codec は維持し、
-  V1-magic の Poseidon2 artifact は拒否する。fixture は V2 で再生成し、旧 V1 は
-  `*_legacy_v1.hex` として拒否テスト専用に保持する。V2 magic の relabel は
-  構造検証では区別できないため、承認済み VK SHA-256 を pin する
-  `verify_pinned` / Nim `verifyPinned` を追加し、旧 artifact の relabel を拒否する。
+- Artifact format: all circuits use the single canonical envelope
+  (`RCH2IPVK` / `RCH2IPPK` / `RCH2IPPF` / `RCH2IPIN`). Poseidon2 is registered
+  only as `0x100+n`; the fixed 3-input id `2` is reserved and rejected. fixture
+  は canonical envelope で再生成し、非正規 magic は構造検証で拒否する。
+  magic や構造検証の成功は認可境界ではないため、承認済み VK SHA-256 を pin する
+  `verify_pinned` / Nim `verifyPinned` を追加し、同じ envelope 形式の未承認 VK を
+  拒否する。
 - External sample soundness: `ChainCircuit` / `LinearCircuit` に
   `acc_0 == input_0` の copy constraint を追加し、malicious witness 負例と
   fixture 再生成を実施。verify-only feature を追加し、外部回路を
@@ -129,7 +129,7 @@ alwaysApply: false
   boolean/select/equality/nonzero/range gadget と秘密 Merkle path 回路
   （公開 root のみ）を追加。
 - Integration: Browser Worker（COOP/COEP なし）と PocketIC canister で
-  cubic + Poseidon2 V2 を再実行。外部回路の wasm Browser Worker と
+  cubic + Poseidon2 を再実行。外部回路の wasm Browser Worker と
   外部回路 verify-only canister も実行。codec fuzz/DoS、release consumer
   install、archive SHA 記録を追加。内部レビューを
   `docs/engineering/security-and-regression.md` に記録し、High 指摘 F-1/F-2 を修正。

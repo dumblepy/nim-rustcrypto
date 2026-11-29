@@ -10,13 +10,13 @@
 # Usage: ci/test_halo2_ipa_external_ic.sh [artifact-dir]
 #
 # The script fails on any assertion mismatch: fixture proof verification,
-# tampered proof, wrong instances, bad envelope, V1-magic / VK artifacts,
-# non-canonical and trailing bytes, oversized input, WASM imports other than
-# `ic0`, or prover symbols in the module.
+# tampered proof, wrong instances, bad envelope, non-canonical-magic / VK
+# artifacts, non-canonical and trailing bytes, oversized input, WASM imports
+# other than `ic0`, or prover symbols in the module.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-fixture="$repo_root/tests/fixtures/halo2_ipa_external_chain_v1.hex"
+fixture="$repo_root/tests/fixtures/halo2_ipa_external_chain.hex"
 artifacts="${1:-$(mktemp -d)}"
 mkdir -p "$artifacts"
 artifacts="$(cd "$artifacts" && pwd)"
@@ -110,7 +110,7 @@ console.log("IC external ChainCircuit verify measurements");
 console.log(`  wasm: ${report.wasm.bytes} bytes, ${report.wasm.functions.total} functions, imports: ${imports}`);
 console.log(`  circuit: id ${report.fixture.circuitId}, k ${report.fixture.k}, VK ${report.fixture.vkBytes} bytes, proof ${report.fixture.proofBytes} bytes, instances ${report.fixture.instancesBytes} bytes`);
 console.log(`  verify: status ${verify.status}, cold ${verify.coldInstructions} instructions, warm ${verify.warmInstructions} instructions, memory ${verify.memoryBytes} bytes (${verify.memoryPages} pages)`);
-console.log(`  negative statuses: proof ${verify.tamperedProofStatus}, instances ${verify.wrongInstancesStatus}, bad-envelope ${verify.badEnvelopeStatus}, v1-magic ${verify.v1MagicStatus}, vk-artifact ${verify.vkArtifactStatus}, non-canonical ${verify.nonCanonicalStatus}, trailing ${verify.trailingStatus}, oversized ${verify.oversizedDirectGuard.status}`);
+console.log(`  negative statuses: proof ${verify.tamperedProofStatus}, instances ${verify.wrongInstancesStatus}, bad-envelope ${verify.badEnvelopeStatus}, non-canonical-magic ${verify.nonCanonicalMagicStatus}, vk-artifact ${verify.vkArtifactStatus}, non-canonical ${verify.nonCanonicalStatus}, trailing ${verify.trailingStatus}, oversized ${verify.oversizedDirectGuard.status}`);
 ' "$artifacts"
 
 echo "Measurements: $artifacts/ic-measurements.json"

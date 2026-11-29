@@ -133,28 +133,27 @@ sha256sum -c rustcrypto-ffi-v0.1.14-wasm32-wasip1.tar.gz.sha256
 version を上げ、新しい SHA-256 を固定する。consumer 側では少なくとも
 `rustcrypto` の version と、利用する target archive の SHA-256 を lock して扱う。
 
-## 5. Poseidon2 V2 artifact への移行と旧 V1 の拒否
+## 5. Halo2 IPA の canonical envelope
 
-Poseidon2 sponge の未使用吸収レーンと capacity 加算値に対する P0 健全性修正で、
-Poseidon2 の VK/PK が変わった。現在の Poseidon2 artifact は次の V2 envelope を
-使う。
+Halo2 IPA の VK/PK/proof/instances は、cubic・Poseidon2・外部回路で共通の
+canonical envelope を使う。現在の Poseidon2 artifact もこの形式で生成する。
 
-| 種別 | V2 | 備考 |
+| 種別 | magic | 備考 |
 |---|---|---|
-| Poseidon2 VK | `RCH2IPV2` | cubic id 1 は V1 `RCH2IPV1` のまま |
-| Poseidon2 PK | `RCH2IPP2` | cubic id 1 は V1 `RCH2IPP1` のまま |
-| proof | `RCH2IPF1` | revision 非依存 |
-| instances | `RCH2IPI1` | revision 非依存 |
+| VK | `RCH2IPVK` | circuit id / k / payload 長を含む 20-byte header |
+| PK | `RCH2IPPK` | circuit id / k / payload 長を含む 20-byte header |
+| proof | `RCH2IPPF` | 12-byte header + transcript |
+| instances | `RCH2IPIN` | 12-byte header + 各列の canonical Fr |
 
-Poseidon2 は **V2 のみ**をサポートし、V1-magic の Poseidon2 artifact は
-受理しない。V1 fixture はリポジトリに含めない。committed fixture
-（`halo2_ipa_poseidon2_v1.hex`、`halo2_ipa_poseidon2_arity12_v1.hex`）は V2
-である。したがって、consumer が参照する vendor archive も
-**P0 修正後の V2 を含むビルドでなければならない**。古い V1 時代の archive を
-そのまま使うと、Poseidon2 の VK/PK 検証・proof verify が失敗するか、旧回路を
-新回路として扱う危険な状態になる。本スクリプトはビルドした archive とインストール
-済み archive の SHA-256 一致を確認するが、archive 内部の V2 magic を個別に
-再検査するものではない。Poseidon2 の V1 拒否自体は Rust/Nim のテストで確認する。
+正規 magic は artifact ごとに 1 つだけであり、回路 ID による magic の切替は
+ない。非正規 magic は受理しない。committed fixture
+（`halo2_ipa_bn254.hex`、`halo2_ipa_poseidon2.hex`、
+`halo2_ipa_poseidon2_arity12.hex`、`halo2_ipa_external_chain.hex`）も
+canonical envelope で生成・再生成する。したがって、consumer が参照する vendor
+archive もこの形式を含むビルドでなければならない。本スクリプトはビルドした
+archive とインストール済み archive の SHA-256 一致を確認するが、archive 内部の
+magic を個別に再検査するものではない。canonical magic の受理と非正規 magic の
+拒否は Rust/Nim のテストで確認する。
 
 ## 6. 制約・未完了事項
 
@@ -170,14 +169,15 @@ Poseidon2 は **V2 のみ**をサポートし、V1-magic の Poseidon2 artifact 
   上記実行環境での記録である。将来のリリースでは version と SHA-256 を必ず
   再取得して固定すること。
 
-## 7. branch 88 の Poseidon2 layout revision
+## 7. Poseidon2 の列/行最適化
 
-branch 88 で Poseidon2 Halo2 回路は 25 → 17 advice 列、hash は 65 → 66 行
-（sponge の長さ IV 行）へ変わった。envelope magic は V2
-（`RCH2IPV2` / `RCH2IPP2`）のままだが、VK/PK は新しい回路形状で再生成されて
-いる。committed fixture は
-`tests/fixtures/halo2_ipa_poseidon2_v1.hex`（VK 702 B、proof 3,724 B、k=8）と
-`tests/fixtures/halo2_ipa_poseidon2_arity12_v1.hex`（k=9）である。
+Poseidon2 Halo2 回路は 25 → 17 advice 列、hash は 65 → 66 行（sponge の長さ
+IV 行）へ変わった。artifact は共通の canonical envelope（VK `RCH2IPVK` /
+PK `RCH2IPPK` / proof `RCH2IPPF` / instances `RCH2IPIN`）を使い、VK/PK は
+この回路形状で再生成されている。committed fixture は
+`tests/fixtures/halo2_ipa_poseidon2.hex`（VK 702 B、proof 3,724 B、
+k=8）と
+`tests/fixtures/halo2_ipa_poseidon2_arity12.hex`（k=9）である。
 
 公開 params artifact（`rustcrypto-ffi/artifacts/*.bin`）はビルド入力の生成物
 であり、git にはコミットしない。release/CI では
@@ -185,7 +185,8 @@ branch 88 で Poseidon2 Halo2 回路は 25 → 17 advice 列、hash は 65 → 6
 payload SHA-256 と照合してから artifact feature をビルドする。
 
 consumer が古い 25 列版 archive を使うと、新しい fixture の proof は検証
-できない。release archive を作り直し、VK digest（branch 88 の hash3 VK は
-`8f65b031a0c61f1fc5790602e2cd0279a001e89f1c40b9385e5348bbb0b16d82`）と
-artifact を再 pin すること。公開 params artifact の再生成・検証方法は
+できない。release archive を作り直し、VK digest（Poseidon2 arity 3 は
+`fa95ba371951e00820a1ea9b6f8b1a940b0c76bab8f4398b55800acf43b449f8`）と
+artifact を再 pin すること。
+公開 params artifact の再生成・検証方法は
 [`halo2-ipa.md`](halo2-ipa.md) を参照。

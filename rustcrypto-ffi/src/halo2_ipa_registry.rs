@@ -51,17 +51,17 @@
 //! [`params_digest`] are SHA-256 helpers for that purpose. [`verify`] trusts
 //! its caller-supplied VK; the digest pin must be checked by the application
 //! (or by the built-in pinned C ABI for the built-in circuits) before calling
-//! it, because magic/structural checks cannot reject a legacy payload that was
-//! relabelled with the V2 magic.
+//! it, because magic/structural checks are not artifact authorization.
 //!
 //! # Wire format
 //!
-//! External circuits always use the V2 key envelopes while sharing the V1
-//! header layout and the V1 proof/instance formats:
+//! External circuits use the same canonical envelopes as the built-in circuits:
 //!
 //! ```text
-//! VK: "RCH2IPV2" | circuit_id u32 BE | k u32 BE | vk_len u32 BE | vk
-//! PK: "RCH2IPP2" | circuit_id u32 BE | k u32 BE | pk_len u32 BE | pk
+//! VK: "RCH2IPVK" | circuit_id u32 BE | k u32 BE | vk_len u32 BE | vk
+//! PK: "RCH2IPPK" | circuit_id u32 BE | k u32 BE | pk_len u32 BE | pk
+//! proof:     "RCH2IPPF" | proof_len u32 BE | transcript bytes
+//! instances: "RCH2IPIN" | column_count u32 BE | per-column values
 //! ```
 //!
 //! All input validation happens before decoding or indexing, and every C ABI
@@ -73,14 +73,15 @@
 use crate::halo2_ipa::{
     CountingReader, HALO2_IPA_BN254_MAX_INSTANCE_COLUMNS,
     HALO2_IPA_BN254_MAX_INSTANCE_VALUES, HALO2_IPA_BN254_MAX_PK_LEN, HALO2_IPA_BN254_MAX_PROOF_LEN,
-    HALO2_IPA_BN254_MAX_VK_LEN, HALO2_IPA_BN254_VK_V2_MAGIC, MAX_INSTANCES_BLOB_LEN, VK_HEADER_LEN,
-    check_serialized_vk_prefix, fr_from_be, guard, insert_cached_vk, lookup_cached_vk, params_for_checked,
-    parse_instances, parse_proof, read_input, read_u32_be, read_vk_payload,
+    HALO2_IPA_BN254_MAX_VK_LEN, HALO2_IPA_BN254_VK_MAGIC, KeyEnvelope, MAX_INSTANCES_BLOB_LEN,
+    check_serialized_vk_prefix, decode_vk_payload_with_circuit, fr_from_be, guard,
+    insert_cached_vk, lookup_cached_vk, params_for_checked, parse_instances, parse_key_envelope,
+    parse_proof, read_input,
 };
 #[cfg(not(feature = "halo2-ipa-verify-only"))]
 use crate::halo2_ipa::{
-    HALO2_IPA_BN254_PK_V2_MAGIC, PK_HEADER_LEN, encode_proof_v1, parse_pk_with_circuit,
-    push_u32_be, write_output,
+    HALO2_IPA_BN254_PK_MAGIC, encode_pk_envelope, encode_proof, encode_vk_envelope,
+    parse_pk_with_circuit, write_output,
 };
 use crate::{
     RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA, RUSTCRYPTO_ERR_INVALID_LENGTH,
@@ -109,7 +110,6 @@ use halo2_axiom::transcript::{Blake2bWrite, TranscriptWriterBuffer};
 #[cfg(not(feature = "halo2-ipa-verify-only"))]
 use rand_core::{OsRng, RngCore};
 use std::any::TypeId;
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 #[cfg(not(feature = "halo2-ipa-verify-only"))]
 use std::cell::RefCell;
@@ -118,7 +118,7 @@ use zeroize::Zeroize;
 
 /// Lowest circuit id reserved for externally registered circuits.
 ///
-/// Built-in ids (`1`, `2`, `0x100 + 0..=12`) are below this range, so an
+/// Built-in ids (`1`, `0x100 + 0..=12`) are below this range, so an
 /// external adapter can never shadow a built-in circuit.
 pub const HALO2_IPA_EXTERNAL_CIRCUIT_ID_BASE: u32 = 0x1_0000;
 
@@ -280,44 +280,6 @@ pub fn decode_fr_be(bytes: &[u8]) -> Result<Fr, c_int> {
 // Envelopes
 // ---------------------------------------------------------------------------
 
-#[cfg(not(feature = "halo2-ipa-verify-only"))]
-fn encode_v2_vk(circuit_id: u32, k: u32, vk_bytes: &[u8]) -> Result<Vec<u8>, c_int> {
-    if vk_bytes.is_empty() || vk_bytes.len() > HALO2_IPA_BN254_MAX_VK_LEN {
-        return Err(RUSTCRYPTO_ERR_INVALID_LENGTH);
-    }
-    let vk_len = u32::try_from(vk_bytes.len()).map_err(|_| RUSTCRYPTO_ERR_INVALID_LENGTH)?;
-    let mut out = Vec::with_capacity(VK_HEADER_LEN + vk_bytes.len());
-    out.extend_from_slice(HALO2_IPA_BN254_VK_V2_MAGIC);
-    push_u32_be(&mut out, circuit_id);
-    push_u32_be(&mut out, k);
-    push_u32_be(&mut out, vk_len);
-    out.extend_from_slice(vk_bytes);
-    Ok(out)
-}
-
-#[cfg(not(feature = "halo2-ipa-verify-only"))]
-fn encode_v2_pk(circuit_id: u32, k: u32, pk_bytes: &[u8]) -> Result<Vec<u8>, c_int> {
-    if pk_bytes.is_empty() || pk_bytes.len() > HALO2_IPA_BN254_MAX_PK_LEN {
-        return Err(RUSTCRYPTO_ERR_INVALID_LENGTH);
-    }
-    let pk_len = u32::try_from(pk_bytes.len()).map_err(|_| RUSTCRYPTO_ERR_INVALID_LENGTH)?;
-    let mut out = Vec::with_capacity(PK_HEADER_LEN + pk_bytes.len());
-    out.extend_from_slice(HALO2_IPA_BN254_PK_V2_MAGIC);
-    push_u32_be(&mut out, circuit_id);
-    push_u32_be(&mut out, k);
-    push_u32_be(&mut out, pk_len);
-    out.extend_from_slice(pk_bytes);
-    Ok(out)
-}
-
-/// Parsed V2 VK envelope header. The payload is still opaque bytes; it is
-/// decoded separately so a cached prepared VK can skip `VerifyingKey::read`.
-struct VkHeader<'a> {
-    circuit_id: u32,
-    k: u32,
-    payload: &'a [u8],
-}
-
 #[cfg(test)]
 std::thread_local! {
     static REGISTRY_VK_DECODE_CALLS: Cell<usize> = const { Cell::new(0) };
@@ -338,56 +300,45 @@ fn reset_registry_vk_decode_calls_for_test() {
     REGISTRY_VK_DECODE_CALLS.with(|calls| calls.set(0));
 }
 
-/// Validates every structural property of a V2 VK envelope without decoding
-/// the serialized `VerifyingKey` payload.
-fn parse_v2_vk_header<C: ApprovedCircuit>(bytes: &[u8]) -> Result<VkHeader<'_>, c_int> {
+/// Validates every structural property of a VK envelope without decoding the
+/// serialized `VerifyingKey` payload.
+fn parse_vk_header<C: ApprovedCircuit>(bytes: &[u8]) -> Result<KeyEnvelope<'_>, c_int> {
     let profile = approved_profile::<C>()?;
-    if bytes.len() < VK_HEADER_LEN {
+    let envelope = parse_key_envelope(
+        bytes,
+        HALO2_IPA_BN254_VK_MAGIC,
+        HALO2_IPA_BN254_MAX_VK_LEN,
+        RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY,
+    )?;
+    if envelope.payload.len() > profile.max_vk_len {
         return Err(RUSTCRYPTO_ERR_INVALID_LENGTH);
     }
-    if &bytes[..8] != HALO2_IPA_BN254_VK_V2_MAGIC {
-        // V1 keys, including old vulnerable Poseidon2 artifacts, are never
-        // accepted as external-circuit keys.
-        return Err(RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY);
-    }
-    let circuit_id = read_u32_be(bytes, 8).map_err(|_| RUSTCRYPTO_ERR_INVALID_LENGTH)?;
-    let k = read_u32_be(bytes, 12).map_err(|_| RUSTCRYPTO_ERR_INVALID_LENGTH)?;
-    let vk_len = read_u32_be(bytes, 16).map_err(|_| RUSTCRYPTO_ERR_INVALID_LENGTH)? as usize;
-    if vk_len == 0
-        || vk_len > profile.max_vk_len
-        || vk_len > HALO2_IPA_BN254_MAX_VK_LEN
-        || bytes.len() != VK_HEADER_LEN + vk_len
-    {
-        return Err(RUSTCRYPTO_ERR_INVALID_LENGTH);
-    }
-    if circuit_id != profile.circuit_id {
+    if envelope.circuit_id != profile.circuit_id {
         return Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA);
     }
-    check_k(&profile, k).map_err(|_| RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY)?;
-    let payload = &bytes[VK_HEADER_LEN..];
-    check_serialized_vk_prefix(payload, k, RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY)?;
-    Ok(VkHeader {
-        circuit_id,
-        k,
-        payload,
-    })
+    check_k(&profile, envelope.k).map_err(|_| RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY)?;
+    check_serialized_vk_prefix(
+        envelope.payload,
+        envelope.k,
+        RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY,
+    )?;
+    Ok(envelope)
 }
 
-/// Decodes a V2 VK payload that already passed [`parse_v2_vk_header`].
-fn decode_v2_vk<C: ApprovedCircuit>(payload: &[u8]) -> Result<VerifyingKey<G1Affine>, c_int> {
+/// Decodes a VK payload that already passed [`parse_vk_header`].
+fn decode_vk_payload<C: ApprovedCircuit>(
+    payload: &[u8],
+) -> Result<VerifyingKey<G1Affine>, c_int> {
     #[cfg(test)]
     note_registry_vk_decode_call();
-    catch_unwind(AssertUnwindSafe(|| {
-        read_vk_payload::<C>(payload, RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY)
-    }))
-    .unwrap_or(Err(RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY))
+    decode_vk_payload_with_circuit::<C>(payload, RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY)
 }
 
-fn parse_v2_vk<C: ApprovedCircuit>(
+fn parse_vk<C: ApprovedCircuit>(
     bytes: &[u8],
 ) -> Result<(u32, u32, VerifyingKey<G1Affine>), c_int> {
-    let header = parse_v2_vk_header::<C>(bytes)?;
-    let vk = decode_v2_vk::<C>(header.payload)?;
+    let header = parse_vk_header::<C>(bytes)?;
+    let vk = decode_vk_payload::<C>(header.payload)?;
     Ok((header.circuit_id, header.k, vk))
 }
 
@@ -402,31 +353,23 @@ fn circuit_scope<C: ApprovedCircuit>() -> u64 {
 }
 
 #[cfg(not(feature = "halo2-ipa-verify-only"))]
-fn parse_v2_pk<C: ApprovedCircuit>(bytes: &[u8]) -> Result<(u32, u32, ProvingKey<G1Affine>), c_int> {
+fn parse_pk<C: ApprovedCircuit>(bytes: &[u8]) -> Result<(u32, u32, ProvingKey<G1Affine>), c_int> {
     let profile = approved_profile::<C>()?;
-    if bytes.len() < PK_HEADER_LEN {
+    let envelope = parse_key_envelope(
+        bytes,
+        HALO2_IPA_BN254_PK_MAGIC,
+        HALO2_IPA_BN254_MAX_PK_LEN,
+        RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA,
+    )?;
+    if envelope.payload.len() > profile.max_pk_len {
         return Err(RUSTCRYPTO_ERR_INVALID_LENGTH);
     }
-    if &bytes[..8] != HALO2_IPA_BN254_PK_V2_MAGIC {
+    if envelope.circuit_id != profile.circuit_id {
         return Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA);
     }
-    let circuit_id = read_u32_be(bytes, 8).map_err(|_| RUSTCRYPTO_ERR_INVALID_LENGTH)?;
-    let k = read_u32_be(bytes, 12).map_err(|_| RUSTCRYPTO_ERR_INVALID_LENGTH)?;
-    let pk_len = read_u32_be(bytes, 16).map_err(|_| RUSTCRYPTO_ERR_INVALID_LENGTH)? as usize;
-    if pk_len == 0
-        || pk_len > profile.max_pk_len
-        || pk_len > HALO2_IPA_BN254_MAX_PK_LEN
-        || bytes.len() != PK_HEADER_LEN + pk_len
-    {
-        return Err(RUSTCRYPTO_ERR_INVALID_LENGTH);
-    }
-    if circuit_id != profile.circuit_id {
-        return Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA);
-    }
-    check_k(&profile, k).map_err(|_| RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)?;
-    let payload = &bytes[PK_HEADER_LEN..];
-    let pk = parse_pk_with_circuit::<C>(payload, k)?;
-    Ok((circuit_id, k, pk))
+    check_k(&profile, envelope.k).map_err(|_| RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)?;
+    let pk = parse_pk_with_circuit::<C>(envelope.payload, envelope.k)?;
+    Ok((envelope.circuit_id, envelope.k, pk))
 }
 
 fn parse_instance_columns<C: ApprovedCircuit>(bytes: &[u8]) -> Result<Vec<Vec<Fr>>, c_int> {
@@ -464,11 +407,11 @@ fn key_material<C: ApprovedCircuit>(k: u32) -> Result<(Vec<u8>, Vec<u8>), c_int>
     pk.write(&mut pk_bytes, halo2_axiom::SerdeFormat::Processed)
         .map_err(|_| RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)?;
 
-    let vk_blob = encode_v2_vk(profile.circuit_id, k, &vk_bytes)?;
-    let pk_blob = encode_v2_pk(profile.circuit_id, k, &pk_bytes)?;
-    // `parse_v2_vk` / `parse_v2_pk` reject envelopes above the profile bounds,
-    // so a keygen that exceeds them would produce a key that `prepare` hands
-    // out but `prove` / `verify` refuse. Fail at generation time instead.
+    let vk_blob = encode_vk_envelope(profile.circuit_id, k, &vk_bytes)?;
+    let pk_blob = encode_pk_envelope(profile.circuit_id, k, &pk_bytes)?;
+    // `parse_vk` / `parse_pk` reject envelopes above the profile bounds, so a
+    // keygen that exceeds them would produce a key that `prepare` hands out but
+    // `prove` / `verify` refuse. Fail at generation time instead.
     if vk_blob.len() > profile.max_vk_len || pk_blob.len() > profile.max_pk_len {
         return Err(RUSTCRYPTO_ERR_INVALID_PARAMETER);
     }
@@ -477,8 +420,9 @@ fn key_material<C: ApprovedCircuit>(k: u32) -> Result<(Vec<u8>, Vec<u8>), c_int>
 
 /// Deterministically keygens an approved external circuit for `k`.
 ///
-/// Returns the V2 VK and PK envelopes. No randomness is used: `ParamsIPA` is
-/// derived from `k` and `keygen_*` is deterministic for a fixed circuit layout.
+/// Returns the canonical VK and PK envelopes. No randomness is used:
+/// `ParamsIPA` is derived from `k` and `keygen_*` is deterministic for a fixed
+/// circuit layout.
 #[cfg(not(feature = "halo2-ipa-verify-only"))]
 pub fn prepare<C: ApprovedCircuit>(k: u32) -> Result<(Vec<u8>, Vec<u8>), c_int> {
     key_material::<C>(k)
@@ -507,13 +451,13 @@ fn prove_parsed<C: ApprovedCircuit, R: RngCore>(
         &mut transcript,
     )
     .map_err(|_| RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)?;
-    encode_proof_v1(&transcript.finalize())
+    encode_proof(&transcript.finalize())
 }
 
 /// Proves an approved external circuit with a caller-supplied CSPRNG.
 ///
-/// `expected_instances` is the V1 instances envelope supplied by the caller and
-/// is passed to the prover unchanged. `witness` must be exactly
+/// `expected_instances` is the canonical instances envelope supplied by the
+/// caller and is passed to the prover unchanged. `witness` must be exactly
 /// `profile().witness_len` bytes.
 #[cfg(not(feature = "halo2-ipa-verify-only"))]
 pub fn prove_with_rng<C: ApprovedCircuit, R: RngCore>(
@@ -526,7 +470,7 @@ pub fn prove_with_rng<C: ApprovedCircuit, R: RngCore>(
     if witness.len() != profile.witness_len {
         return Err(RUSTCRYPTO_ERR_INVALID_LENGTH);
     }
-    let (_, k, pk) = parse_v2_pk::<C>(pk_blob)?;
+    let (_, k, pk) = parse_pk::<C>(pk_blob)?;
     let instance_columns = parse_instance_columns::<C>(expected_instances)?;
     let circuit = C::from_witness(witness)?;
     prove_parsed::<C, R>(k, &pk, circuit, &instance_columns, rng)
@@ -552,20 +496,20 @@ pub fn verify<C: ApprovedCircuit>(
     proof_blob: &[u8],
     expected_instances: &[u8],
 ) -> Result<(), c_int> {
-    let header = parse_v2_vk_header::<C>(vk_blob)?;
+    let header = parse_vk_header::<C>(vk_blob)?;
     let circuit_id = header.circuit_id;
     let k = header.k;
     let instance_columns = parse_instance_columns::<C>(expected_instances)?;
     let transcript_bytes = parse_proof(proof_blob)?;
 
-    // The digest covers the complete V2 envelope, so any header or payload
-    // change is a different cache key. The scope separates external circuit
-    // types even when they reuse a circuit id.
+    // The digest covers the complete envelope, so any header or payload change
+    // is a different cache key. The scope separates external circuit types even
+    // when they reuse a circuit id.
     let digest = vk_digest(vk_blob);
     let scope = circuit_scope::<C>();
     let (vk, was_cached) = match lookup_cached_vk(scope, &digest, circuit_id, k) {
         Some(vk) => (vk, true),
-        None => (Rc::new(decode_v2_vk::<C>(header.payload)?), false),
+        None => (Rc::new(decode_vk_payload::<C>(header.payload)?), false),
     };
 
     let params = params_for_checked(k)?;
@@ -603,26 +547,26 @@ pub fn verify<C: ApprovedCircuit>(
     Ok(())
 }
 
-/// Structurally validates a V2 VK envelope, including decoding it with the
+/// Structurally validates a VK envelope, including decoding it with the
 /// registered circuit type.
 pub fn validate_vk<C: ApprovedCircuit>(vk_blob: &[u8]) -> c_int {
-    match parse_v2_vk::<C>(vk_blob) {
+    match parse_vk::<C>(vk_blob) {
         Ok(_) => RUSTCRYPTO_OK,
         Err(error) => error,
     }
 }
 
-/// Structurally validates a V2 PK envelope, including the bounded layout scan
-/// and decoding it with the registered circuit type.
+/// Structurally validates a PK envelope, including the bounded layout scan and
+/// decoding it with the registered circuit type.
 #[cfg(not(feature = "halo2-ipa-verify-only"))]
 pub fn validate_pk<C: ApprovedCircuit>(pk_blob: &[u8]) -> c_int {
-    match parse_v2_pk::<C>(pk_blob) {
+    match parse_pk::<C>(pk_blob) {
         Ok(_) => RUSTCRYPTO_OK,
         Err(error) => error,
     }
 }
 
-/// Validates the revision-independent proof envelope.
+/// Validates the proof envelope.
 pub fn validate_proof(proof_blob: &[u8]) -> c_int {
     match parse_proof(proof_blob) {
         Ok(_) => RUSTCRYPTO_OK,
@@ -630,8 +574,7 @@ pub fn validate_proof(proof_blob: &[u8]) -> c_int {
     }
 }
 
-/// Validates the revision-independent instances envelope and this circuit's
-/// exact column shape.
+/// Validates the instances envelope and this circuit's exact column shape.
 pub fn validate_instances<C: ApprovedCircuit>(instances_blob: &[u8]) -> c_int {
     match parse_instance_columns::<C>(instances_blob) {
         Ok(_) => RUSTCRYPTO_OK,
@@ -659,18 +602,18 @@ pub fn pk_digest(pk_blob: &[u8]) -> [u8; 32] {
     key_digest(pk_blob)
 }
 
-/// Digest binding the transparent IPA params **profile/version** to `k`.
+/// Digest binding the transparent IPA params **profile** to `k`.
 ///
 /// The params themselves are derived deterministically from `k` (no trusted
 /// setup), so pinning this digest plus the VK digest pins the whole setup
 /// profile. This is **not** a cryptographic digest of the generated
 /// `ParamsIPA` contents: it hashes a domain tag and `k`, so a change to the
-/// generator derivation would not change this value. Rename/replace it only
-/// together with a profile revision; do not treat it as content binding.
+/// generator derivation would not change this value. Do not treat it as content
+/// binding.
 pub fn params_digest(k: u32) -> [u8; 32] {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
-    hasher.update(b"RCH2IP-PARAMS-V2");
+    hasher.update(b"RCH2IP-PARAMS");
     hasher.update(k.to_be_bytes());
     hasher.finalize().into()
 }
@@ -798,7 +741,7 @@ fn prove_status<C: ApprovedCircuit>(
         return Ok(RUSTCRYPTO_ERR_NULL_OUTPUT);
     }
     let pk_bytes = read_input(pk_ptr, pk_len, profile.max_pk_len, RUSTCRYPTO_ERR_INVALID_LENGTH)?;
-    let (circuit_id, k, pk) = parse_v2_pk::<C>(pk_bytes)?;
+    let (circuit_id, k, pk) = parse_pk::<C>(pk_bytes)?;
 
     let witness_expected = profile.witness_len;
     let witness_bytes: &[u8] = if witness_expected == 0 {
@@ -862,7 +805,7 @@ fn prove_status<C: ApprovedCircuit>(
     })
 }
 
-/// C ABI-compatible prepare entry point for `C` (used by the export macro).
+/// C ABI prepare entry point for `C` (used by the export macro).
 #[cfg(not(feature = "halo2-ipa-verify-only"))]
 pub fn ffi_prepare<C: ApprovedCircuit>(
     k: u32,
@@ -879,7 +822,7 @@ pub fn ffi_prepare<C: ApprovedCircuit>(
     })
 }
 
-/// C ABI-compatible prove entry point for `C` (used by the export macro).
+/// C ABI prove entry point for `C` (used by the export macro).
 #[cfg(not(feature = "halo2-ipa-verify-only"))]
 pub fn ffi_prove<C: ApprovedCircuit>(
     pk_ptr: *const u8,
@@ -908,7 +851,7 @@ pub fn ffi_prove<C: ApprovedCircuit>(
     })
 }
 
-/// C ABI-compatible verify entry point for `C` (used by the export macro).
+/// C ABI verify entry point for `C` (used by the export macro).
 pub fn ffi_verify<C: ApprovedCircuit>(
     vk_ptr: *const u8,
     vk_len: usize,
@@ -952,7 +895,7 @@ pub fn ffi_verify<C: ApprovedCircuit>(
     })
 }
 
-/// C ABI-compatible VK validate entry point for `C`.
+/// C ABI VK validate entry point for `C`.
 pub fn ffi_validate_vk<C: ApprovedCircuit>(vk_ptr: *const u8, vk_len: usize) -> c_int {
     guard(|| {
         let profile = match approved_profile::<C>() {
@@ -968,7 +911,7 @@ pub fn ffi_validate_vk<C: ApprovedCircuit>(vk_ptr: *const u8, vk_len: usize) -> 
     })
 }
 
-/// C ABI-compatible PK validate entry point for `C`.
+/// C ABI PK validate entry point for `C`.
 #[cfg(not(feature = "halo2-ipa-verify-only"))]
 pub fn ffi_validate_pk<C: ApprovedCircuit>(pk_ptr: *const u8, pk_len: usize) -> c_int {
     guard(|| {
@@ -985,7 +928,7 @@ pub fn ffi_validate_pk<C: ApprovedCircuit>(pk_ptr: *const u8, pk_len: usize) -> 
     })
 }
 
-/// C ABI-compatible proof validate entry point (circuit independent).
+/// C ABI proof validate entry point (circuit independent).
 pub fn ffi_validate_proof(proof_ptr: *const u8, proof_len: usize) -> c_int {
     guard(|| {
         let bytes = match read_input(
@@ -1001,7 +944,7 @@ pub fn ffi_validate_proof(proof_ptr: *const u8, proof_len: usize) -> c_int {
     })
 }
 
-/// C ABI-compatible instances validate entry point for `C`.
+/// C ABI instances validate entry point for `C`.
 pub fn ffi_validate_instances<C: ApprovedCircuit>(
     instances_ptr: *const u8,
     instances_len: usize,
@@ -1142,7 +1085,7 @@ macro_rules! halo2_ipa_export_circuit {
 #[cfg(all(test, not(feature = "halo2-ipa-verify-only")))]
 mod tests {
     use super::*;
-    use crate::halo2_ipa::{encode_fr_be, encode_instances_v1};
+    use crate::halo2_ipa::{encode_fr_be, encode_instances};
     use halo2_axiom::circuit::{Layouter, SimpleFloorPlanner, Value};
     use halo2_axiom::plonk::{
         Advice, Assigned, Column, ConstraintSystem, Error, Expression, Instance, Selector,
@@ -1263,7 +1206,7 @@ mod tests {
     }
 
     fn instances_blob(y: Fr) -> Vec<u8> {
-        encode_instances_v1(&[vec![y]]).expect("instances")
+        encode_instances(&[vec![y]]).expect("instances")
     }
 
     fn tamper(proof: &[u8]) -> Vec<u8> {

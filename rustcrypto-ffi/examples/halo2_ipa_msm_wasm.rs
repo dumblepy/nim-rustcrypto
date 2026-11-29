@@ -13,7 +13,7 @@
 //! * boundary scalar vectors (zero, one, p−1, high-bit, sparse single bit,
 //!   dense full-width, duplicated values), checked at a small size against a
 //!   naive `sum(scalar_i * base_i)` and timed at `k = 12`,
-//! * the committed Poseidon2 hash3 `k = 8` fixture through the real C ABI
+//! * the committed Poseidon2 arity-3 `k = 8` fixture through the real C ABI
 //!   `rustcrypto_halo2_ipa_bn254_verify` (full `verify_proof`), measured
 //!   separately from the isolated MSM,
 //! * BN254 `Fr` field multiplication and addition loops,
@@ -78,8 +78,8 @@ const BOUNDARY_VERIFY_SIZE: usize = 16;
 /// measurement-only seed; it never feeds the production prover CSPRNG.
 const FULL_WIDTH_SEED: &[u8] = b"branch88/halo2-ipa-msm-wasm/full-width/v1";
 
-/// The committed Poseidon2 hash3 `k = 8` fixture, verified through the C ABI.
-const POSEIDON2_FIXTURE: &str = include_str!("../../tests/fixtures/halo2_ipa_poseidon2_v1.hex");
+/// The committed Poseidon2 arity-3 `k = 8` fixture, verified through the C ABI.
+const POSEIDON2_FIXTURE: &str = include_str!("../../tests/fixtures/halo2_ipa_poseidon2.hex");
 const FULL_VERIFY_REPS: usize = 5;
 
 const FIELD_MUL_ITERATIONS: usize = 100_000;
@@ -513,11 +513,11 @@ fn fixture_value(name: &str) -> Option<Vec<u8>> {
         .and_then(unhex)
 }
 
-/// Full `verify_proof` of the committed Poseidon2 hash3 `k = 8` fixture through
+/// Full `verify_proof` of the committed Poseidon2 arity-3 `k = 8` fixture through
 /// the same C ABI the Nim wrapper uses.
 ///
 /// The first call is recorded separately (`cold_ms`) because it pays for
-/// `ParamsIPA::new(8)` generation and VK decode. The remaining calls use the
+/// `ParamsIPA::new(7)` generation and VK decode. The remaining calls use the
 /// thread-local prepared-VK / Params caches, like a warm canister. The fixture
 /// proof is the committed one; nothing is regenerated.
 fn bench_full_verify() -> FullVerifyResult {
@@ -527,8 +527,8 @@ fn bench_full_verify() -> FullVerifyResult {
         fixture_value("INSTANCES"),
     ) else {
         return FullVerifyResult {
-            fixture: "halo2_ipa_poseidon2_v1.hex",
-            k: 8,
+            fixture: "halo2_ipa_poseidon2.hex",
+            k: 7,
             proof_bytes: 0,
             cold_ms: 0.0,
             timing: Timing {
@@ -565,8 +565,8 @@ fn bench_full_verify() -> FullVerifyResult {
         samples.push(start.elapsed().as_secs_f64() * 1000.0);
         if status != 0 {
             return FullVerifyResult {
-                fixture: "halo2_ipa_poseidon2_v1.hex",
-                k: 8,
+                fixture: "halo2_ipa_poseidon2.hex",
+                k: 7,
                 proof_bytes: proof.len(),
                 cold_ms,
                 timing: summarize(&samples),
@@ -589,8 +589,8 @@ fn bench_full_verify() -> FullVerifyResult {
     };
 
     FullVerifyResult {
-        fixture: "halo2_ipa_poseidon2_v1.hex",
-        k: 8,
+        fixture: "halo2_ipa_poseidon2.hex",
+        k: 7,
         proof_bytes: proof.len(),
         cold_ms,
         timing: summarize(&samples),
@@ -603,8 +603,8 @@ fn bench_full_verify() -> FullVerifyResult {
 /// Placeholder used for the entropy-audit wasm run.
 fn skipped_full_verify() -> FullVerifyResult {
     FullVerifyResult {
-        fixture: "halo2_ipa_poseidon2_v1.hex",
-        k: 8,
+        fixture: "halo2_ipa_poseidon2.hex",
+        k: 7,
         proof_bytes: 0,
         cold_ms: 0.0,
         timing: Timing {

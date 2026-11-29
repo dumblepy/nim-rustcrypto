@@ -9,7 +9,7 @@
 //! `prepare` returns the same simple framing as the built-in browser adapter:
 //!
 //! ```text
-//! vk_len u32 BE | vk (V2 envelope) | pk (V2 envelope)
+//! vk_len u32 BE | vk (canonical envelope) | pk (canonical envelope)
 //! ```
 //!
 //! `prove` takes ownership of the witness `Vec<u8>` and zeroizes it on return.
@@ -120,7 +120,7 @@ pub fn prepare(k: u32) -> Result<Vec<u8>, JsValue> {
     frame_keys(&vk, &pk)
 }
 
-/// Proves with the V2 PK, a 16-value canonical BE `Fr` witness, and the V1
+/// Proves with the PK, a 16-value canonical BE `Fr` witness, and the
 /// instances blob. The caller-owned witness buffer is zeroized on return.
 ///
 /// Uses the browser CSPRNG through `prove::<ChainCircuit>` (`OsRng`).
@@ -145,7 +145,7 @@ pub fn verify(vk: &[u8], proof: &[u8], instances: &[u8]) -> Result<bool, JsValue
     }
 }
 
-/// SHA-256 of the V2 VK envelope, for application-side pinning.
+/// SHA-256 of the VK envelope, for application-side pinning.
 #[wasm_bindgen]
 pub fn vk_sha256(vk: &[u8]) -> Vec<u8> {
     vk_digest(vk).to_vec()

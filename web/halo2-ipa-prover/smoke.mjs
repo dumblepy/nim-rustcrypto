@@ -115,10 +115,10 @@ assert.ok(cubic.prove.proofBytes > 0);
 assert.ok(cubic.prepare.vkBytes > 0);
 assert.ok(cubic.prepare.pkBytes > 0);
 
-// --- Circuit 2 result object (3-input Poseidon2 hash) ----------------------
+// --- Poseidon2 arity-3 result object ---------------------------------------
 const poseidon2 = result.circuits.poseidon2;
 assert.ok(poseidon2, "missing Poseidon2 circuit result");
-assert.equal(poseidon2.circuitId, 2);
+assert.equal(poseidon2.circuitId, 0x103);
 assert.equal(poseidon2.k, 8);
 assert.equal(poseidon2.prepare.inWorker, true);
 assert.equal(poseidon2.prove.inWorker, true);
@@ -132,7 +132,7 @@ assert.equal(poseidon2.wrongDigest.ok, false, "wrong digest was accepted");
 assert.equal(poseidon2.tamperedProof.ok, false, "tampered Poseidon2 proof was accepted");
 assert.equal(poseidon2.digest, POSEIDON2_DIGEST_HEX);
 assert.deepEqual(poseidon2.inputs, ["1", "2", "3"]);
-// "RCH2IPI1" | 1 column | 4 values | digest | input0 | input1 | input2
+// "RCH2IPIN" | 1 column | 4 values | digest | input0 | input1 | input2
 assert.equal(poseidon2.instances.length, 8 + 4 + 4 + 4 * 32);
 const poseidon2Instances = Uint8Array.from(poseidon2.instances);
 assert.equal(
@@ -222,7 +222,7 @@ const report = {
     verify_ms: poseidon2.verify.ms,
     wasm_bytes: wasm.length,
     detail: {
-      circuit_id: 2,
+      circuit_id: 0x103,
       k: 8,
       input_count: 3,
       digest: poseidon2.digest,

@@ -3,7 +3,8 @@
 // Usage: node extract-fixture.cjs <fixture.hex> <artifact-dir>
 //
 // Writes vk.bin / proof.bin / instances.bin / witness.bin. The VK is the
-// V2-magic (`RCH2IPV2`) key pinned by the verify-only canister at build time.
+// canonical-magic (`RCH2IPVK`) key pinned by the verify-only canister at build
+// time.
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -46,5 +47,5 @@ for (const [name, fileName] of Object.entries(sections)) {
   sizes[name] = bytes.length;
 }
 
-assert.equal(values.VK.slice(0, 16), '5243483249505632', 'VK must use RCH2IPV2 magic');
+assert.equal(values.VK.slice(0, 16), '524348324950564b', 'VK must use RCH2IPVK magic');
 console.log(JSON.stringify(sizes));

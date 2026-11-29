@@ -7,7 +7,7 @@
 //! ```
 //!
 //! Without arguments the fixture is written to
-//! `tests/fixtures/halo2_ipa_external_chain_v1.hex` and the profile minimum
+//! `tests/fixtures/halo2_ipa_external_chain.hex` and the profile minimum
 //! `k = 6` is used. The witness is the canonical BE `Fr` encoding of the
 //! private inputs `1..=16`; the public instance column is the 17 values
 //! `[acc_1, .., acc_15, input_0, input_15]` computed by
@@ -28,7 +28,7 @@ use halo2_ipa_external_circuit::{
 };
 use rand::SeedableRng;
 use rand::rngs::StdRng;
-use rust_crypto_ffi::halo2_ipa::{encode_fr_be, encode_instances_v1};
+use rust_crypto_ffi::halo2_ipa::{encode_fr_be, encode_instances};
 use rust_crypto_ffi::halo2_ipa_registry::{
     ApprovedCircuit, params_digest, prepare, prove_with_rng, verify, vk_digest,
 };
@@ -80,7 +80,7 @@ fn main() {
 
     let output_path = output_arg.unwrap_or_else(|| {
         format!(
-            "{}/../../tests/fixtures/halo2_ipa_external_chain_v1.hex",
+            "{}/../../tests/fixtures/halo2_ipa_external_chain.hex",
             env!("CARGO_MANIFEST_DIR")
         )
     });
@@ -93,7 +93,7 @@ fn main() {
         .iter()
         .flat_map(|value| encode_fr_be(*value))
         .collect();
-    let instances = encode_instances_v1(&[public.clone()]).expect("instances encoding");
+    let instances = encode_instances(&[public.clone()]).expect("instances encoding");
 
     // Deterministic transparent keygen through the public registry API.
     let (vk, pk) = prepare::<ChainCircuit>(k).expect("prepare should succeed");

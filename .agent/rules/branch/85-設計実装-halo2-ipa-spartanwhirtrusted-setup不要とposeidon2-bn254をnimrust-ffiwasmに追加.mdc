@@ -77,13 +77,13 @@ Halo2 IPAのtransparent prove/verify、公開入力binding、および独立Pose
 - [x] Poseidon2 vs Poseidon1 の比較: R1CS 制約数・nnz・native 時間・ICP Poseidon2 hash instructions に加え、同一 k=10・同一 IPA での Halo2 rows/VK/PK/proof 比較を実装・実測（`docs/engineering/halo2-ipa-performance.md`, `docs/engineering/halo2-ipa-performance.md`）。width 4・3 入力固定の比較デモであり C ABI 未登録。
 - [x] Browser Web Worker prove（COOP/COEP なし、`crossOriginIsolated=false`、Worker 内 prepare/prove、Node 側独立 verify）
 - [x] Poseidon2 Halo2 回路を `wasm32-wasip1` で keygen/prove/verify 実行（`ci/test_poseidon2_halo2_wasm.sh`）
-- [x] Poseidon2 Halo2 回路を C ABI/Nim に `circuit_id=2`（3 入力固定）として登録し、VK/proof fixture と Nim テストを追加
+- [x] Poseidon2 Halo2 回路を C ABI/Nim に任意 arity `0x100+n`（n=0..=12）として登録し、VK/proof fixture と Nim テストを追加（3 入力は arity 3 = `0x103`。固定 3 入力専用 ID `2` は予約済みで拒否）
 - [x] IPA params cache feature（cold 18.2B → warm 568M instructions、約 32 分の 1）
 - [x] ICP canister（Halo2 IPA verify + Poseidon2 hash）を PocketIC で実行。mainnet deploy / dfx / Candid UI は未対応。
 - [x] 検証専用 feature `halo2-ipa-verify-only` と canister の import 最小化（`ic0` 5 関数のみ）
 - [x] 1k / 20k 相当の汎用 IPA 合成ベンチ + 環境/RSS/JSON レポート（アプリ等価ではない）
 - [x] 汎用回路記述子 / Noir frontend / Poseidon2 回路の任意 arity 登録（任意 arity `0..=12` は `0x100+n` として登録済み。汎用回路記述子 / Noir frontend は未実装）
-- [x] Poseidon2 Halo2 回路の browser Worker prove（circuit id 2、Chromium）と ICP canister verify（circuit id 2 VK を pin、PocketIC cold/warm 計測）。ICP canister 内 proving は未試行。
+- [x] Poseidon2 Halo2 回路の browser Worker prove（arity 3、circuit id `0x103`、Chromium）と ICP canister verify（arity 3 の VK を pin、PocketIC cold/warm 計測）。ICP canister 内 proving は未試行。
 
 ### 進捗（2026-11-28 追記）
 - [x] Halo2 IPA の prepare/prove 二重実行を Rust 側 one-shot キャッシュで解消。Nim はサイズ取得と本体で C ABI を 2 回呼ぶが、keygen / 証明生成（`OsRng` 消費）は 1 回だけ。キャッシュは `circuit_id`/`k`/PK/witness/instances が一致する場合のみ再利用し、異なる statement には流用しない。メモリ上の one-shot であり trusted SRS ではない。公開 API / C ABI シグネチャは不変。
@@ -95,14 +95,14 @@ Halo2 IPAのtransparent prove/verify、公開入力binding、および独立Pose
 - 検証器は VK を pin する利用側責務を前提とし、VK/PK/proof/instances の長さ・magic・canonical Fr・trailing bytes・k 上限を decode/allocate 前に検査する。
 - **検証 strategy は `SingleStrategy` を使う**。`AccumulatorStrategy` は検証中に `OsRng` で乱数スカラーを生成するため、wasm32-unknown-unknown（getrandom 未提供/stub）で失敗する。単一証明検証には `SingleStrategy` が適切で、RNG/I/O 非依存の要件も満たす。
 - 証明は OS CSPRNG で blinding する。test fixture のみ固定 seed を使う。
-- circuit は crate 内登録（初期実装は `CubicV1: y = x^3 + x + 5`）とし、任意コードを入力から実行しない。Poseidon2 の Halo2 custom gate は別モジュール（`poseidon2_halo2.rs`）で全64 round を制約し、circuit id 2（3 入力固定）と `0x100+n`（n=0..=12）として C ABI/Nim に登録済み。
+- circuit は crate 内登録（初期実装は `CubicCircuit: y = x^3 + x + 5`）とし、任意コードを入力から実行しない。Poseidon2 の Halo2 custom gate は別モジュール（`poseidon2_halo2.rs`）で全64 round を制約し、`0x100+n`（n=0..=12、3 入力は arity 3 = `0x103`）として C ABI/Nim に登録済み。
 - Halo2 custom gate は degree cap 5 に対応するため `x^5` を `pow2` / `pow5` の 2 ゲートに分割し、round 定数は fixed 列（VK コミット）で供給する。65 行/permutation、全 round の selector 無効化テストで各 round が実際に制約されていることを確認。
 - Browser Worker は COOP/COEP なし・`crossOriginIsolated=false`（SharedArrayBuffer 非依存）で prepare/prove を実行し、Node 側の独立 wasm でも proof を検証する。
 - ICP verifier は `halo2-ipa-verify-only` で prover/keygen と prepare/prove/pk_validate シンボルを除外し、`halo2-axiom` を `default-features=false` + vendored patch でビルドする。wasm import は `ic0` 5 関数のみ（`__wbindgen`/`getrandom`/Web Crypto なし）。Poseidon2 hash canister も同様に import を `ic0` のみに保つ。
 - ICP verify の 18.2B instructions は毎回の `ParamsIPA::new(k)`（k=8）が支配的。mainnet cycle quote ではない。
 - `halo2-ipa-params-cache` を追加し、thread-local 単一スロットに `(k, ParamsIPA)` を保持する。同一 canister instance の 2 回目以降は 568M instructions（cold 18.2B の約 1/32）。heap のみで upgrade で失われ、信頼済み SRS キャッシュではない。
-- Poseidon2 Halo2 は `circuit_id=2`（3 入力固定）として C ABI/Nim に登録した。witness=96 byte、公開入力 `[digest, in0, in1, in2]`、k>=7。fixture は `tests/fixtures/halo2_ipa_poseidon2_v1.hex`。任意 arity は `circuit_id = 0x100 + n`（n=0..=12）で登録し、witness=`32n` byte、公開入力=`n+1` 値、最小 k は行数から計算（0..3→7、4..9→8、10..12→9）。arity 12 の fixture は `tests/fixtures/halo2_ipa_poseidon2_arity12_v1.hex`。
+- Poseidon2 Halo2 は任意 arity `circuit_id = 0x100 + n`（n=0..=12、3 入力は arity 3 = `0x103`）として C ABI/Nim に登録した。witness=`32n` byte、公開入力=`n+1` 値、最小 k は行数から計算（0..3→7、4..9→8、10..12→9）。fixture は `tests/fixtures/halo2_ipa_poseidon2.hex`（arity 3）と `tests/fixtures/halo2_ipa_poseidon2_arity12.hex`（arity 12）。固定 3 入力専用 ID `2` は予約済みで拒否する。
 - Poseidon1 Halo2 は width 4・3 入力固定の比較デモとして実装した（C ABI 未登録）。同一 k=10 で Poseidon1 は Poseidon2 より VK/PK/proof が小さい（VK 682 vs 1,194 B、PK 1,475,438 vs 2,524,654 B、proof 3,488 vs 5,728 B）が、prove/verify 時間は実行ノイズが大きい。
-- Poseidon2 Halo2 回路は `wasm32-wasip1` で keygen/prove/verify を実行済み。wasm は約 9.98 MB、keygen 約 11–12 s / prove 約 6 s / verify 約 0.15 s（Node WASI、この環境）。Browser Worker では circuit id 2 を Chromium で prepare/prove/verify 済み（wasm 約 3.97 MB、prepare 約 3.5 s / prove 約 5.6 s / verify 約 2.0 s、`crossOriginIsolated=false`）。ICP では circuit id 2 の verify-only canister を PocketIC で実行（cold 18.52B / warm 866M instructions、54 pages、imports は `ic0` のみ）。canister 内 proving は未試行。
+- Poseidon2 Halo2 回路は `wasm32-wasip1` で keygen/prove/verify を実行済み。wasm は約 9.98 MB、keygen 約 11–12 s / prove 約 6 s / verify 約 0.15 s（Node WASI、この環境）。Browser Worker では arity 3（id `0x103`）を Chromium で prepare/prove/verify 済み（wasm 約 3.97 MB、prepare 約 3.5 s / prove 約 5.6 s / verify 約 2.0 s、`crossOriginIsolated=false`）。ICP では arity 3 の verify-only canister を PocketIC で実行（cold 18.52B / warm 866M instructions、54 pages、imports は `ic0` のみ）。canister 内 proving は未試行。
 - Poseidon2 は pso-poseidon 0.5.0 / Noir `bn254_blackbox_solver` v1.0.0-beta.22 の定数のみ vendoring し、既存 `ark-bn254` 0.5 の `Fr` で実装した（ark 0.6 の二重依存なし）。公開 hash は Noir/Barretenberg sponge であり、psonet の常時最終 permutation framing とは非ゼロ3倍数で異なる。
 - wasm 検証は「build 成功」ではなく Node 上で fixture/KAT を実行して確認した。Halo2 IPA の unknown-target module は他コード由来の host import を持つため、全 import を throw stub に置換して verify が RNG を呼ばないことを確認している。

@@ -41,7 +41,7 @@ use halo2_ipa_composite_ic_verifier::{
 };
 use rand::SeedableRng;
 use rand::rngs::StdRng;
-use rust_crypto_ffi::halo2_ipa::{encode_fr_be, encode_instances_v1};
+use rust_crypto_ffi::halo2_ipa::{encode_fr_be, encode_instances};
 use rust_crypto_ffi::halo2_ipa_registry::{
     ApprovedCircuit, params_digest, pk_digest, prepare, prove_with_rng, verify, vk_digest,
 };
@@ -179,7 +179,7 @@ fn make_fixture<C: ApprovedCircuit>(
 ) -> Fixture {
     let profile = C::profile();
     let (vk, pk) = prepare::<C>(k).expect("deterministic keygen should succeed");
-    let instances = encode_instances_v1(&[instance.clone()]).expect("instances encoding");
+    let instances = encode_instances(&[instance.clone()]).expect("instances encoding");
     let mut rng = StdRng::from_seed(FIXTURE_SEED);
     let proof = prove_with_rng::<C, _>(&pk, &witness, &instances, &mut rng)
         .expect("proof generation should succeed");

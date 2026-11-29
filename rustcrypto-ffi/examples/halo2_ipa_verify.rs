@@ -1,4 +1,4 @@
-//! Halo2 IPA/BN254 v1 fixture smoke test for native and wasm32-wasip1.
+//! Halo2 IPA/BN254 fixture smoke test for native and wasm32-wasip1.
 //!
 //! Usage: `cargo run --example halo2_ipa_verify`
 //!
@@ -15,7 +15,7 @@ use rust_crypto_ffi::halo2_ipa::{
     rustcrypto_halo2_ipa_bn254_verify, rustcrypto_halo2_ipa_bn254_vk_validate,
 };
 
-const FIXTURE: &str = include_str!("../../tests/fixtures/halo2_ipa_bn254_v1.hex");
+const FIXTURE: &str = include_str!("../../tests/fixtures/halo2_ipa_bn254.hex");
 
 const RUSTCRYPTO_OK: i32 = 0;
 const RUSTCRYPTO_ERR_VERIFICATION_FAILED: i32 = 8;

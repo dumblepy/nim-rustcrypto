@@ -241,14 +241,14 @@ function splitReply(reply) {
     const proof = read(`${circuit.name}.proof`);
     const instances = read(`${circuit.name}.instances`);
     const witness = read(`${circuit.name}.witness`);
-    assert.equal(vk.subarray(0, 8).toString('ascii'), 'RCH2IPV2', 'V2 VK magic');
+    assert.equal(vk.subarray(0, 8).toString('ascii'), 'RCH2IPVK', 'canonical VK magic');
     assert.equal(vk.readUInt32BE(8), circuit.circuitId, `${circuit.name} circuit id`);
     const k = vk.readUInt32BE(12);
     assert(k >= circuit.minK, `${circuit.name} k must be >= ${circuit.minK}`);
-    assert.equal(proof.subarray(0, 8).toString('ascii'), 'RCH2IPF1', 'proof magic');
+    assert.equal(proof.subarray(0, 8).toString('ascii'), 'RCH2IPPF', 'proof magic');
     assert.equal(
       instances.subarray(0, 8).toString('ascii'),
-      'RCH2IPI1',
+      'RCH2IPIN',
       'instances magic',
     );
     assert.equal(instances.readUInt32BE(8), 1, 'one instance column');
@@ -281,7 +281,7 @@ function splitReply(reply) {
     const proof = read(`${entry.fixture}.proof`);
     const instances = read(`${entry.fixture}.instances`);
     const witness = read(`${entry.fixture}.witness`);
-    assert.equal(vk.subarray(0, 8).toString('ascii'), 'RCH2IPV2', 'V2 VK magic');
+    assert.equal(vk.subarray(0, 8).toString('ascii'), 'RCH2IPVK', 'canonical VK magic');
     assert.equal(
       vk.readUInt32BE(8),
       entry.circuitId,
@@ -292,10 +292,10 @@ function splitReply(reply) {
       entry.k,
       `${entry.name} VK header k must equal the pinned k`,
     );
-    assert.equal(proof.subarray(0, 8).toString('ascii'), 'RCH2IPF1', 'proof magic');
+    assert.equal(proof.subarray(0, 8).toString('ascii'), 'RCH2IPPF', 'proof magic');
     assert.equal(
       instances.subarray(0, 8).toString('ascii'),
-      'RCH2IPI1',
+      'RCH2IPIN',
       'instances magic',
     );
     assert.equal(instances.readUInt32BE(8), 1, 'one instance column');
@@ -454,18 +454,20 @@ function splitReply(reply) {
 
     // Proof framing negatives.
     const badEnvelope = Buffer.alloc(1024 * 1024);
-    badEnvelope.write('RCH2IPF1', 0, 'ascii');
+    badEnvelope.write('RCH2IPPF', 0, 'ascii');
     badEnvelope.writeUInt32BE(0xffffffff, 8);
     const badEnvelopeStatus = (await call('verify_u128', badEnvelope)).status;
     assert.notEqual(badEnvelopeStatus, 0, 'impossible proof length must fail');
 
-    const v1MagicArtifact = Buffer.concat([
+    const nonCanonicalMagicArtifact = Buffer.concat([
       Buffer.alloc(158),
       fixtures.u128.instances,
     ]);
-    v1MagicArtifact.write('RCH2IPV1', 0, 'ascii');
-    const v1MagicStatus = (await call('verify_u128', v1MagicArtifact)).status;
-    assert.notEqual(v1MagicStatus, 0, 'V1-magic artifact must fail');
+    nonCanonicalMagicArtifact.write('RCH2IPZZ', 0, 'ascii');
+    const nonCanonicalMagicStatus = (
+      await call('verify_u128', nonCanonicalMagicArtifact)
+    ).status;
+    assert.notEqual(nonCanonicalMagicStatus, 0, 'non-canonical magic must fail');
 
     const vkArtifactStatus = (
       await call('verify_u128', Buffer.concat([fixtures.u128.vk, fixtures.u128.instances]))
@@ -758,7 +760,7 @@ function splitReply(reply) {
         crossCircuitBitStatus,
         crossWidthStatus,
         badEnvelopeStatus,
-        v1MagicStatus,
+        nonCanonicalMagicStatus,
         vkArtifactStatus,
         oversizedDirectGuard: oversizedGuard,
         oversizedLookupGuard,

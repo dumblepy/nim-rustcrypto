@@ -33,10 +33,10 @@ The release assets themselves are not published or committed by this check; see
 [release artifacts](docs/release-artifacts.md) for the exact commands, the current
 measured hashes, and how to pin a future release by version + SHA-256.
 
-The installed archives must contain the **V2 Poseidon2 artifacts**
-(`RCH2IPV2` / `RCH2IPP2`). Do not treat an old V1-magic Poseidon2 archive as the
-fixed circuit: V1 Poseidon2 keys are rejected, and only cubic circuit id 1 keeps
-the V1 envelopes.
+Halo2 IPA artifacts use one canonical envelope per kind: VK `RCH2IPVK`, PK
+`RCH2IPPK`, proof `RCH2IPPF`, instances `RCH2IPIN`. The installed archives must
+contain this canonical format. There is no per-circuit magic and no alternate
+envelope path: only the canonical magic is accepted.
 
 ## Target support
 
@@ -52,20 +52,18 @@ verified on both wasm targets. Their wasm smokes execute the committed KATs/fixt
 under Node. The Poseidon2 cdylib has zero host imports; the IPA verifier is executed
 with every imported host function replaced by a throwing stub, proving the verify
 path does not request RNG or OS services. Browser Web Worker proving (cubic id 1
-and Poseidon2 hash3 id 2), verify-only ICP canisters with an IPA params cache
-(PocketIC-measured, including circuit id 2 VK pinning but not in-canister
-proving), a registered 3-input Poseidon2 hash circuit (id 2) with arbitrary
-arity `0x100+n`, and a Poseidon2 Halo2 custom-gate `wasm32-wasip1` prove/verify
-run are included.
+and Poseidon2 arity 3 id `0x103`), verify-only ICP canisters with an IPA params
+cache (PocketIC-measured, including VK pinning but not in-canister proving), a
+registered Poseidon2 hash circuit (arity `0..=12`, ids `0x100 + n`), and a
+Poseidon2 Halo2 custom-gate `wasm32-wasip1` prove/verify run are included.
 
-> **Poseidon2 artifact revision (V2).** The P0 soundness fix zero-constrains every
-> unused sponge absorb lane and the capacity addend, which changes the Poseidon2
-> VK/PK. Poseidon2 keys now use the V2 envelopes `RCH2IPV2` / `RCH2IPP2`; cubic
-> id 1 keeps V1 `RCH2IPV1` / `RCH2IPP1`, and proof/instances stay `RCH2IPF1` /
-> `RCH2IPI1`. Poseidon2 supports **V2 only**: V1-magic Poseidon2 keys are
-> rejected, and the V1 fixture/artifact is not shipped. The committed Poseidon2
-> fixtures and the wasm/browser/ICP results above are V2. Do not accept a pinned
-> old V1 VK/proof as the new circuit.
+> **Single canonical format.** All Halo2 IPA circuits (cubic id `1`, Poseidon2
+> `0x100 + arity`, and external circuits `>= 0x10000`) use the same envelopes:
+> VK `RCH2IPVK`, PK `RCH2IPPK`, proof `RCH2IPPF`, instances `RCH2IPIN`.
+> Poseidon2 uses only `0x100 + arity`; arity 3 is the 3-input circuit at `0x103`,
+> and the fixed 3-input id `2` is reserved and rejected. See the
+> [Halo2 IPA docs](docs/halo2-ipa.md) for the wire format, keygen, proof,
+> verification, VK pinning, and params details.
 
 The same profile now exposes a reusable **`Poseidon2Chip`** (pass already-assigned
 cells, copy-constrain them, publish only caller-selected cells) and a compile-time

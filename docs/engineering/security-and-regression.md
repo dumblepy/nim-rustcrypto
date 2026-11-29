@@ -17,9 +17,9 @@ Halo2 IPA / Poseidon2 / Range Lookup / verify-only の内部レビューと
 - prepared-VK cache は complete VK envelope SHA-256 + circuit scope +
   circuit_id + k をキーにし、**検証成功後だけ**挿入する。
   envelope の構造検証と digest pin は毎回実施する。
-- VK digest pin は引き続き必須。現行 17 列/66 行形状では旧 V1/V2 payload を
-  V2 magic に relabel しても decode できないが、これは偶発的な拒否であり
-  認可境界ではない。
+- VK digest pin は引き続き必須。構造検証（magic / circuit id / 内部 VK）だけでは
+  未承認 VK と承認済み VK を区別できず、同じ envelope 形式のまま VK を差し替える
+  ことはできる。認可境界は独立に配布した承認済み VK の SHA-256 digest である。
 - Poseidon2 の全 round、IV、padding、未使用 rate/capacity lane、
   copy constraint、digest、秘密入力 binding は維持している。
 - Range Lookup は固定 table、`complex_selector`、入力 Cell への copy
@@ -31,15 +31,17 @@ Halo2 IPA / Poseidon2 / Range Lookup / verify-only の内部レビューと
 
 ## 2. 既知の重要ポイント
 
-### VK pinning
+### params digest
 `params_digest(k)` は profile tag と `k` の識別子であり、params 内容の
 digest ではない。params artifact の content pin には
 `parse_and_validate(bytes, Some(sha256))` を使う。
 
-### 旧 artifact
-旧 V1-magic Poseidon2 鍵は拒否する。旧 payload の V2 magic relabel は
-現行形状では decode できないが、これは偶発的な拒否であり、任意の
-decodable な未承認 V2 VK を拒否するには VK digest pin が必要。
+### VK pinning と未承認 VK
+magic や構造検証の成功は VK の認可ではない。未承認の decodable VK を拒否するには、
+アプリケーションが独立に配布・固定した承認済み VK の SHA-256 digest を
+`verify_pinned` / Nim `verifyPinned` に渡す。unpinned `verify` は caller VK を
+信頼する低レベル関数であり、承認済み artifact の検証には使わない。自動承認は
+行わない。
 
 ### Range Lookup
 - `q_range * digit` は complex selector 必須（simple selector は
@@ -59,7 +61,7 @@ decodable な未承認 V2 VK を拒否するには VK digest pin が必要。
 
 | 対象 | 結果 |
 |---|---|
-| `cargo test --locked --lib` | **314 passed / 0 failed** |
+| `cargo test --locked --lib` | 314 passed / 0 failed（branch 88 時点の全件。本ブランチは §3.1 の対象 suite を再実行） |
 | `halo2_range_lookup` | 22 passed |
 | `poseidon2_chip` | 24 passed |
 | `poseidon2_halo2` | 32 passed（packed 追加後） |
@@ -74,6 +76,28 @@ decodable な未承認 V2 VK を拒否するには VK digest pin が必要。
 | 同 + verify-only | 11 passed |
 | external circuit example | 12 passed |
 | Nim `test_halo2_ipa.nim` | 全 OK |
+
+### 3.1 本ブランチ（canonical 一本化）の再検証
+
+2026-11-29、canonical fixture 再生成後に実行した。native は Linux x86_64、
+wasm は Node WASI / WebAssembly と headless Chromium、ICP は PocketIC。
+
+| 検証 | 結果 |
+|---|---|
+| `cargo test --locked --lib halo2_ipa` | 54 passed / 0 failed |
+| `cargo test --locked --test halo2_ipa_codec_robustness` | 14 passed / 0 failed |
+| 同 `--features halo2-ipa-verify-only` | lib 10 / codec 11 passed |
+| `cargo check --locked --examples` | pass |
+| `nimble test -y` | 全 suite 成功（312 checks） |
+| `ci/test_halo2_ipa_wasm.sh` | pass（wasm32-wasip1 / wasm32-unknown-unknown） |
+| `ci/test_halo2_ipa_web.sh` | pass（Chromium Worker、`crossOriginIsolated=false`） |
+| `ci/test_halo2_ipa_external_wasm.sh` | pass（外部 ChainCircuit Worker） |
+| `ci/test_halo2_ipa_external_ic.sh` | pass（cold 3,709,715,998 / warm 311,292,672 instructions） |
+| `ci/test_ic_branch85.sh` | pass（cubic cold 1,304,103,380 / warm 550,985,776、Poseidon2 cold 1,501,172,523 / warm 719,197,327） |
+| `ci/test_ic_branch88_composite.sh` | pass |
+
+`ci/test_ic_branch85.sh` の Poseidon2 arity 3 は `k = 8`（params artifact の
+承認範囲 `8..=15` と既存性能基準に合わせる。API の最小 `k` は 7）。
 
 ## 4. verify-only シンボル / wasm
 

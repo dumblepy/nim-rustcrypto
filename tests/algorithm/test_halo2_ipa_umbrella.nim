@@ -2,8 +2,13 @@ import std/strutils
 import unittest
 import ../../src/rustcrypto
 
-const Fixture = staticRead("../fixtures/halo2_ipa_bn254_v1.hex")
-const Poseidon2Fixture = staticRead("../fixtures/halo2_ipa_poseidon2_v1.hex")
+const Fixture = staticRead("../fixtures/halo2_ipa_bn254.hex")
+const Poseidon2Fixture = staticRead("../fixtures/halo2_ipa_poseidon2.hex")
+
+proc magicBytes(magic: string): seq[byte] =
+  ## ASCII bytes of an artifact magic, for prefix comparisons.
+  for ch in magic:
+    result.add byte(ord(ch))
 
 proc fixtureValue(fixture: string; name: string): seq[byte] =
   ## Parses a `NAME=hex` fixture line; accepts lowercase and uppercase hex.
@@ -23,11 +28,9 @@ proc fixtureValue(fixture: string; name: string): seq[byte] =
 
 suite "halo2 ipa through the rustcrypto umbrella module":
   test "constants are exported":
-    check Halo2IpaBn254CircuitCubicV1 == 1'u32
-    check Halo2IpaBn254CircuitPoseidon2Hash3V1 == 2'u32
-    check Halo2IpaBn254CircuitPoseidon2HashV1Base == 0x100'u32
+    check Halo2IpaBn254CircuitCubic == 1'u32
+    check Halo2IpaBn254CircuitPoseidon2HashBase == 0x100'u32
     check Halo2IpaBn254MinK == 4'u32
-    check Halo2IpaBn254Poseidon2Hash3MinK == 7'u32
     check Halo2IpaBn254MaxK == 16'u32
     check Halo2IpaBn254MaxVkLen > 0
     check Halo2IpaBn254MaxPkLen > 0
@@ -40,6 +43,9 @@ suite "halo2 ipa through the rustcrypto umbrella module":
       verifyingKey = fixtureValue(Fixture, "VK")
       proof = fixtureValue(Fixture, "PROOF")
       instances = fixtureValue(Fixture, "INSTANCES")
+    check verifyingKey[0 ..< 8] == magicBytes("RCH2IPVK")
+    check proof[0 ..< 8] == magicBytes("RCH2IPPF")
+    check instances[0 ..< 8] == magicBytes("RCH2IPIN")
     check Halo2IpaBn254.validateVerifyingKey(verifyingKey)
     check Halo2IpaBn254.validateProof(proof)
     check Halo2IpaBn254.validatePublicInstances(instances)
@@ -52,6 +58,14 @@ suite "halo2 ipa through the rustcrypto umbrella module":
       instances = fixtureValue(Poseidon2Fixture, "INSTANCES")
       witness = fixtureValue(Poseidon2Fixture, "WITNESS")
     check witness.len == 3 * Bn254FrLen
+    check verifyingKey[0 ..< 8] == magicBytes("RCH2IPVK")
+    check proof[0 ..< 8] == magicBytes("RCH2IPPF")
+    check instances[0 ..< 8] == magicBytes("RCH2IPIN")
+    # Canonical arity-3 circuit id (0x103), not the reserved fixed id 2.
+    var circuitId: uint32
+    for index in 8 ..< 12:
+      circuitId = (circuitId shl 8) or uint32(verifyingKey[index])
+    check circuitId == Halo2IpaBn254CircuitPoseidon2HashBase + 3'u32
     check Halo2IpaBn254.validateVerifyingKey(verifyingKey)
     check Halo2IpaBn254.validateProof(proof)
     check Halo2IpaBn254.validatePublicInstances(instances)

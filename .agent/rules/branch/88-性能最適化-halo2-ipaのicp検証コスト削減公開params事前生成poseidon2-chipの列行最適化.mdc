@@ -24,7 +24,7 @@ alwaysApply: false
 - [x] Range Lookup の native/wasm benchmark と複合 ICP 統合。4-bit は u128 複合で k=9→8、warm -32.5%、cold -41.3%、proof -14.4%、PK -36.7%。8-bit は k=9 のままで warm 差 -0.6%（改善扱いしない）（`docs/engineering/ic-performance.md`）。
 - [x] Range Lookup の range-count 1/3/8/16 sweep、8-bit 大規模 composite、および同一回路の ICP k=8/9..13 scaling を実測（`docs/engineering/halo2-ipa-performance.md`、`docs/engineering/ic-performance.md`）。
 - [x] 複合回路（u128 / depth-32 Merkle / two-path / chained hash）の PocketIC instructions/cycles を実測（`docs/engineering/ic-performance.md`）。
-- [x] Poseidon2 packed variant（partial 2 round/row）で hash3 min k 7→6、2-path Merkle k=13→12 を確認（opt-in、`docs/engineering/halo2-ipa-performance.md`）。
+- [x] Poseidon2 packed variant（partial 2 round/row）で arity 3 min k 7→6、2-path Merkle k=13→12 を確認（opt-in、`docs/engineering/halo2-ipa-performance.md`）。
 - [x] full-width / boundary / real-proof MSM と k=8..15 の multi-k Params artifact を実測。
 - [ ] ICP cold は依然 #91 暫定目標に未達（u128 warm 約1.07B、2-path warm 約7.3B instructions）。残ボトルネックは IPA 最終 MSM / transcript / wasm arithmetic。
 - [ ] Nim staticlink ICP、Browser複合fixture、同一回路のICP k scaling、PK圧縮、4分木比較は未実施。
@@ -37,15 +37,15 @@ alwaysApply: false
   コミットするため `g_lagrange` も必要とする。`g` のみの verifier params は
   MSM 長不一致で panic する。verifier artifact も full point set とし、
   削減効果は hash-to-curve / Lagrange 変換の再実行回避に限定する。
-- branch 88 の Poseidon2 列/行変更により、旧 V1/V2 Poseidon2 payload は
-  magic relabel 後も現行回路では decode できない。ただしこれは認可境界では
+- branch 88 の Poseidon2 列/行変更により、この最適化前の Poseidon2 payload は
+  magic を付け替えても現行回路では decode できない。ただしこれは認可境界では
   ないため、VK digest pin は引き続き必須。
 
 ## 1. 現状・基準実測
 [`docs/engineering/ic-performance.md`](../../../docs/engineering/ic-performance.md)（ICP）、[`docs/engineering/halo2-ipa-performance.md`](../../../docs/engineering/halo2-ipa-performance.md)（benchmark / Browser）。
 - PocketIC k=8 cubic: cold 18,226,479,635 / warm 568,422,557 instructions。
-- PocketIC k=8 Poseidon2 hash3: cold 18,523,734,643 / warm 865,660,902 instructions、proof 5,612 B、54 pages、cold update cycles 18,542,200,989。
-- Browser Worker k=8 hash3: prepare 3,459.9 ms、prove 5,557.5 ms、verify 2,037.2 ms、PK 632,322 B。
+- PocketIC k=8 Poseidon2 arity 3: cold 18,523,734,643 / warm 865,660,902 instructions、proof 5,612 B、54 pages、cold update cycles 18,542,200,989。
+- Browser Worker k=8 arity 3: prepare 3,459.9 ms、prove 5,557.5 ms、verify 2,037.2 ms、PK 632,322 B。
 - native k=10 同一3入力statement: Poseidon1 65 rows/12 advice/VK 682 B/PK 1,475,438 B/proof 3,488 B、Poseidon2 65 rows/25 advice/VK 1,194 B/PK 2,524,654 B/proof 5,728 B。timeは少数実行で順位を保証しない。
 - 上記はcubic/全入力公開hash等のデモで、#87の制約修正前の測定値。未拘束レーンを含む可能性があり、同等安全性の実回路のベースラインとはしない。修正済み版を再測定してから最適化前後を比較する。
 - IPAのproofサイズは列数・開点数・k等に依存。単独verifyの最終MSMはdomain sizeに依存する。k=8の結果を大規模回路へ単純に外挿しない。
@@ -86,7 +86,7 @@ alwaysApply: false
 - [x] 決定的公開Paramsの事前生成・検証済みロード、複数k/複数VK prepared verifier、clone回避または費用測定によりcold/warm/交互操作の費用を改善。未達項目は原因/制約を記録。
 - [x] 安全なPoseidon2 Chipの列・行・開点の最適化案を比較し、採用理由とproof/PK/verify/proveのtrade-offを数値で示す。効果がない場合は既存安全版を維持し理由を記載。
 - [ ] 複合回路とk scalingの実際のICP命令数/実測cycles/limit超過を計測。Browser/Nim/ICPの正負fixture・WASM import検査・verify-only feature・既存方式の回帰を通す。
-  - 進捗: Browser/Nim/既存 hash3/cubic ICP、WASM import、verify-only、既存方式の回帰は完了。k=8〜15 と複合回路の native scaling も完了。**複合回路の ICP 計測のみ未実施**。
+  - 進捗: Browser/Nim/既存 arity 3/cubic ICP、WASM import、verify-only、既存方式の回帰は完了。k=8〜15 と複合回路の native scaling も完了。**複合回路の ICP 計測のみ未実施**。
 - [x] docs/halo2-ipa.md、Poseidon2 gate/ICP benchmark docs、release/CI、branch ruleを更新。外部crateから利用可能なAPI、配布物のrevision/version/digest、最適化前後のデータ・再現手順を公開。
   - 追加: `docs/engineering/halo2-ipa-performance.md`、`docs/engineering/security-and-regression.md`、`ci/benchmarks_branch88.sh`、`ci/test_halo2_ipa_msm_wasm.sh`。
 - [x] 未監査・性能上限・未達条件を明示し、利用側が安全に採用判断できる状態にする。既存Groth16/KZG/Poseidon1や他プロファイルを変更しない。
@@ -105,10 +105,10 @@ alwaysApply: false
 
 | 指標 | branch 88 の記録値 | 備考 |
 |---|---:|---|
-| hash3 k=8 ICP cold | 1,500,276,675 instructions | 公開Params事前生成あり |
-| hash3 k=8 ICP warm | 718,145,235 instructions | 同上、cache hit |
-| hash3 k=8 proof envelope | 3,724 B | 旧5,612 Bから削減 |
-| hash3 Browser Worker prove | 2,386.5 ms | 単体hashの実測 |
+| arity 3 k=8 ICP cold | 1,500,276,675 instructions | 公開Params事前生成あり |
+| arity 3 k=8 ICP warm | 718,145,235 instructions | 同上、cache hit |
+| arity 3 k=8 proof envelope | 3,724 B | 旧5,612 Bから削減 |
+| arity 3 Browser Worker prove | 2,386.5 ms | 単体hashの実測 |
 | Poseidon2 advice / equality columns | 17 / 10 | 旧25 / 26 |
 | u128複合回路 k=9 | 418 rows / proof 5,088 B / PK 869,390 B | native prove 662.9 ms |
 | 1×depth-32 Merkle k=12 | 2,244 rows / proof 6,816 B / PK 12,191,534 B | native prove 3,588.9 ms |
@@ -134,7 +134,7 @@ alwaysApply: false
 ### 6.2 P0: 実用規模のICPベンチマークを先行
 
 - 既存 `rustcrypto-ffi/examples/halo2_ipa_scaling_bench.rs` の合成回路を承認済み外部Circuitとして登録し、Nim C ABI/staticlibを実際にリンクしたverify-only ICP canisterでPocketIC計測する。Rust製canisterの測定も対照として残すが、Nim統合の代替とはしない。#87の安全な回路登録・VK pin・row layout・proof上限を前提とする。
-- 小規模のhash3/cubicをcontrolに、u128、秘密preimage連鎖hash、depth-32 path×1/×2、加算・range・boolean/selectを組み合わせた汎用複合回路を用意。Merkle内部hashは `H(left,right)` と `H(domain,left,right)` の違いを明記し、#91に近いdomain付き形状も測る。共通rootへの2本のmembership等を含む追加サンプルは資産固有ロジックを含めない。
+- 小規模のarity 3/cubicをcontrolに、u128、秘密preimage連鎖hash、depth-32 path×1/×2、加算・range・boolean/selectを組み合わせた汎用複合回路を用意。Merkle内部hashは `H(left,right)` と `H(domain,left,right)` の違いを明記し、#91に近いdomain付き形状も測る。共通rootへの2本のmembership等を含む追加サンプルは資産固有ロジックを含めない。
 - k=8/9/10/11/12/13/14/15 を測る。最小kでの実回路測定と同一回路を大きいkへ載せたscalingを分ける。特にk=13/14の2-path・複合回路を優先し、計測が予算を超過した場合はそのk/shape・失敗段階・limitを記録。k=16は必要性とメモリ/PK上限を確認してから実施。
 - 事前生成Paramsを使用してcold/warmを区別。install直後、upgrade直後、cache miss、異なるk/VK（6回路相当）交互、連続処理、不正proof（最終MSMまで進む失敗も含む）を測る。未承認VK/Paramsでは重い処理に入らない。計測用に許容命令数を引き上げる場合は明示し、本番相当の上限内で動作するとは主張しない。
 - canister内 `performance_counter` の差分で、入力decode/VK認可・decode/Params load/公開instance commitment/transcript・scalar導出/最終MSM/その他verifyを可能な範囲で分離する。profile計測用instrumentationのoverheadも記録し、通常releaseと照合する。update全体の命令数、cycles balance delta、ingress bytes、wall-clock、memory pagesを別記。Wasm runtime時間はICP命令数ではない。
@@ -157,17 +157,17 @@ alwaysApply: false
 - k=9〜15の必要なParamsをoffline generatorで生成し、`RCH2PAR1`の既存検証済みcodecとmanifestを再利用する。実際に使用するkのセットのみをアプリ側で固定する。`g_lagrange`を省略しない。全k一括埋込を必須にせず、build時埋込、導入時認証ロード、段階的初期化を比較する。
 - verifier-only API/外部Circuit adapterに、承認済みartifactを与える再利用経路を整備・実証する。artifact必須モードでは未登録kをfail closedとし、暗黙に高コストの `ParamsIPA::new(k)` を起動しない。互換用途のfallbackと本番用厳格モードを分離する。
 - 既存4 entries/64 MiB Params cache、4 entries/8 MiB prepared VK cacheについて、6 circuit・複数kの交互アクセス時のhit/miss、eviction、peak resident bytesを評価。VK cacheキー/TypeId分離/success-only挿入を維持する。メモリ予算と負荷に基づき上限変更を検討し、無制限cacheは禁止。必要なら信頼済みVKの事前準備と通常のsuccess-only cacheを明確に分ける。
-- Params/PK/VK digestの認可境界は呼出側の固定manifest。`params_digest(k)` のprofile tagとartifact内容SHA-256を混同しない。外部registryのpinned verify、回路revision、旧鍵拒否、hash/point検査、upgrade再ロードを#87と整合させる。初期化の費用をcold verifyから除いて見せるだけでなく、合計費用も報告する。
+- Params/PK/VK digestの認可境界は呼出側の固定manifest。`params_digest(k)` のprofile tagとartifact内容SHA-256を混同しない。外部registryのpinned verify、回路version、未承認VK拒否、hash/point検査、upgrade再ロードを#87と整合させる。初期化の費用をcold verifyから除いて見せるだけでなく、合計費用も報告する。
 
 ### 6.5 P1: k削減を優先するPoseidon2 round packing / layout
 
-現行hash3は66 rows（65 permutation rows + IV行）。2本のdepth-32 binary Merkleの直列配置は `2 × 32 × 66 = 4,224` rowsで、Merkle部分だけでk=13を要する。実回路はrange/所有権等の追加行も必要。kを1下げるとdomain sizeは半分になるが、verify全体が半分になるとは限らない。使用可能行数はblinding/rotation/定数列等の余裕を差し引いて算出する。
+現行arity 3は66 rows（65 permutation rows + IV行）。2本のdepth-32 binary Merkleの直列配置は `2 × 32 × 66 = 4,224` rowsで、Merkle部分だけでk=13を要する。実回路はrange/所有権等の追加行も必要。kを1下げるとdomain sizeは半分になるが、verify全体が半分になるとは限らない。使用可能行数はblinding/rotation/定数列等の余裕を差し引いて算出する。
 
 - 17列版をcontrolとし、RF8/RP56のPoseidon2 profile・全round・定数・行列・IV・padding・domain入力の意味を変えず、partial round 2個/row、必要に応じ4個/row、full roundは別配置、独立hashのparallel lane配置、連鎖hashの固定offset最適化を比較する。列削減単独より最小kを優先する。ただし列増加によるproof/PK/quotient/開点の悪化を同時に評価。
 - 中間stateとx^5に必要な補助変数を明示的に拘束する。2 roundの多項式を単純展開してdegreeを上げる設計と、補助列を使用してdegreeを抑える設計を比較。max gate degree、quotient chunks、rotation、equality columns、permutation argument、selector、fixed columns、最小kをすべて報告。degreeの増加に伴うprover FFT/メモリ費用を無視しない。
 - 2×depth-32 hash-chainでk=12以下を比較上の挑戦目標とする（達成保証ではない）。u128等を含む複合回路でも同じ目標を試す。kを下げられなければ現行回路を残し、理由を報告する。単体hashでの小幅row削減だけを成功基準にしない。
 - `SimpleFloorPlanner` のregion開始row固定という#87の制約を踏まえ、row allocator/重複検知とwitness-independent layoutを確認。single regionに固定offsetを割り当て、同じ列・rowへの上書きを拒否する設計を優先する。固定列・selector・advice・copy constraintの重複、keygen/prove shape不一致を負例化。既存floor plannerの変更は他方式への非回帰を検証する。
-- KAT全arity 0..12、特に0/3/6/9/12のsponge最終block、各roundの中間値・s-box補助値・IV・capacity/paddingの改変、切断copy constraint、秘密入力からのdigest置換、誤ったroot・非boolean方向をテスト。後続roundまで再計算したmalicious witnessで拒否を確認。回路最適化で旧artifactとVK/PKが変わる場合は新revision/digest/fixtureを生成し、承認済み旧/新profileを明確に分ける。
+- KAT全arity 0..12、特に0/3/6/9/12のsponge最終block、各roundの中間値・s-box補助値・IV・capacity/paddingの改変、切断copy constraint、秘密入力からのdigest置換、誤ったroot・非boolean方向をテスト。後続roundまで再計算したmalicious witnessで拒否を確認。回路最適化でVK/PKが変わる場合は新digest/fixtureを生成し、承認済みprofileを明確にする。
 - 採用条件: 同一statement・同一securityで、実用規模の最小kまたはICP warm verifyを再現可能に改善し、proof/PK/Browser prove/peak memoryの悪化が許容範囲に収まること。どれか一つだけ改善しても全体の費用を比較する。改善が不確実なら17列版維持。
 
 ### 6.6 P1: Range Check・共通Gadgetの最適化
@@ -215,12 +215,12 @@ alwaysApply: false
 | Browser prover median | ≤300 ms | ≤2 s | ≤2 s |
 | verify-only update cycles | ≤250 M | ≤300 M | ≤300 M |
 
-上記は利用側の参照目標であり合成回路の実測値とは別。hash3 k=8 warm 718M instructionsの時点で検証目標との乖離がある。ICPのinstructionsとupdate cyclesを同一視せず、対象subnetの課金条件に従い実測する。
+上記は利用側の参照目標であり合成回路の実測値とは別。arity 3 k=8 warm 718M instructionsの時点で検証目標との乖離がある。ICPのinstructionsとupdate cyclesを同一視せず、対象subnetの課金条件に従い実測する。
 
 - hard gate: 正しいfull-ZK proofを受理し、悪意あるwitness・誤った公開値・未承認artifact・異回路proofを拒否すること。承認済みParams/VK/PKとprofileの固定、最終MSM、CSPRNG、canonical codecを維持する。#87の残課題を取り込んだ固定commitで再検証する。
 - hard gate: ICPの現行instruction/ingress/memory/wasm function complexity上限内で、cold/warm/upgrade/異なるk交互/失敗proofが安全に実行されること。単なるruntime生成fallbackでcoldの大幅超過を許容しない。実回路・台帳処理の余裕は#91で最終判定。
 - performance gate: 同一statementで最適化前後のrows/k、proof、PK/Params/VK/WASM、Browser witness/prove、ICP verify-only instructions/total cycles、peak memoryを比較。複数回計測で改善と副作用を評価し、改善なしなら安全な現行版を選択する。目標未達はblocked/未達として記録し、利用側の明示的採用判断を必要とする。
-- release gate: 新旧profile/fixtureを正しく区別し、外部Circuitを含むNim静的リンクICP、Browser Worker、wasm32-unknown-unknown/wasip1、verify-only archive、Groth16/KZG/Poseidon1の非回帰を通す。`ci/test_poseidon2_halo2_wasm.sh`等、前回未実行のテストを最終固定commitで再実行する。CIへの組み込み、commit/version/SHA-256で固定可能な配布物、未監査範囲と再現手順を更新する。
+- release gate: 承認済み profile/fixture を正しく扱い、外部Circuitを含むNim静的リンクICP、Browser Worker、wasm32-unknown-unknown/wasip1、verify-only archive、Groth16/KZG/Poseidon1の非回帰を通す。`ci/test_poseidon2_halo2_wasm.sh`等、前回未実行のテストを最終固定commitで再実行する。CIへの組み込み、commit/version/SHA-256で固定可能な配布物、未監査範囲と再現手順を更新する。
 - 外部監査は未実施のままなら明示し、今回の性能計測を資産用途の安全性保証としない。新しい暗号算術・回路最適化を第三者レビューなしで本番資産へ適用する判断は行わない。
 
 ## 8. 追加フェーズの実装順・進捗管理
@@ -231,7 +231,7 @@ alwaysApply: false
   - 補足: `halo2-ipa-params-artifact-multi-verifier-only` により verify-only wasm は 7,077,476 B。
 - [x] A2: u128 / 連鎖hash / 2-path Merkle（plain/domain付き）の PocketIC を実測し、上限超過も記録。full-width/boundary/real-verify MSM も実測（`docs/engineering/ic-performance.md`、`docs/engineering/halo2-ipa-performance.md`）。
   - 残: Browser Worker の複合fixture、同一回路のICP k scaling、Nim staticlink canister は未計測。
-- [x] A3: Poseidon2 partial round 2個/row の packed variant を実装・比較。hash3 66→38 rows / min k 7→6、2×depth-32 Merkle k=13→12、PK 約半減。既存17列版を default として維持し opt-in 推奨（`docs/engineering/halo2-ipa-performance.md`）。
+- [x] A3: Poseidon2 partial round 2個/row の packed variant を実装・比較。arity 3 66→38 rows / min k 7→6、2×depth-32 Merkle k=13→12、PK 約半減。既存17列版を default として維持し opt-in 推奨（`docs/engineering/halo2-ipa-performance.md`）。
   - 残: Range Lookup は未実装。packed variant の VK/PK/fixture/revision は未採用。
 - [x] A4: full-width / boundary / real-proof full verify を native/wasm で計測。small scalar から実IPAを外挿できないことを確認し、安全な追加MSM最適化は採用せず既存実装を維持（`docs/engineering/halo2-ipa-performance.md`）。
 - [ ] A5: PK codec/配布サイズ・クライアントメモリ、複数k/VK cacheの交互運用を評価。1-path/2-path・binary/quaternaryの汎用比較を#91へ引き渡す。
@@ -336,7 +336,7 @@ pub struct RangeLookupChip<const W: usize> { /* config */ }
 - 初期版は `digit`、`acc`、必要なら `input` の advice 列、固定係数列、TableColumn、selector の最小構成を目指す。equality は外部接続・定数拘束に必要な列だけ有効化する。`digit` の copy が不要な設計では equality を増やさない。固定係数や列削減案は採用前に constraint/degree を測定する。
 - 同一 Chip を複数回使う場合、`base..base+rows` の終端 accumulator 行も占有範囲に含める。checked arithmetic で row overflow を拒否する。vendored `SimpleFloorPlanner` が region 開始 row を自動でずらさない点に注意し、単一 advice region の固定 offset と非重複な列/行を使用する。`assign_table` は専用 fixed table column へ一度だけロードし、共有定数列・他 Gadget の fixed/selector 列を上書きしない。
 - 既存汎用 Row Allocator があれば利用する。なければサンプル回路に witness-independent な予約範囲管理（同じ列群の interval 重複検出、最終行含む）を用意し、Range Chip と Packed Chip の組み合わせで検証する。別の列群同士は安全に同一行を利用可能。任意 `assign_region` の安全性を保証したと主張しない。
-- 既存 `GadgetConfig` の設定へ Lookup 列を無条件に追加しない。既存回路の advice/fixed/lookup shape、旧 artifact の互換性を変えない。外部 circuit が `RangeLookupChip` を opt-in で configure し、`ApprovedCircuit` と C ABI macro を使って登録する。
+- 既存 `GadgetConfig` の設定へ Lookup 列を無条件に追加しない。既存回路の advice/fixed/lookup shape、既存 artifact の互換性を変えない。外部 circuit が `RangeLookupChip` を opt-in で configure し、`ApprovedCircuit` と C ABI macro を使って登録する。
 - 新たな FFI wire format は不要。外部 circuit の revision、ID、承認済み VK digest、PK/VK/Params の manifest を回路形状ごとに固定する。Lookup variant に旧 bit-decomposition VK/PK を流用しない。同じ hash/statement でも回路形状変更時は keygen し直す。C ABI/Nim へ生の秘密 digit を新規公開する必要はない。
 
 ### 9.5 安全性テスト・制約レビュー

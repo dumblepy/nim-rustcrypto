@@ -11,7 +11,7 @@
 //!
 //! 1. Built-in C ABI: malformed/truncated/oversized envelopes, header field
 //!    corruption, non-canonical field elements, null/zero-length pointers,
-//!    revision confusion, and deterministic payload mutations.
+//!    artifact-kind confusion, and deterministic payload mutations.
 //! 2. Generic registry: profile validation plus `validate_*` / `prepare` /
 //!    `prove` / `verify` against a small in-test `ApprovedCircuit`.
 //!
@@ -21,20 +21,18 @@
 use core::ffi::c_int;
 
 use rust_crypto_ffi::halo2_ipa::{
-    HALO2_IPA_BN254_CIRCUIT_CUBIC_V1, HALO2_IPA_BN254_CIRCUIT_POSEIDON2_HASH_V1_BASE,
-    HALO2_IPA_BN254_CIRCUIT_POSEIDON2_HASH3_V1, HALO2_IPA_BN254_INSTANCES_V1_MAGIC,
-    HALO2_IPA_BN254_MAX_INSTANCE_COLUMNS, HALO2_IPA_BN254_MAX_INSTANCE_VALUES,
-    HALO2_IPA_BN254_MAX_PK_LEN, HALO2_IPA_BN254_MAX_PROOF_LEN, HALO2_IPA_BN254_MAX_VK_LEN,
-    HALO2_IPA_BN254_PROOF_V1_MAGIC, HALO2_IPA_BN254_VK_V1_MAGIC, HALO2_IPA_BN254_VK_V2_MAGIC,
-    encode_instances_v1, rustcrypto_halo2_ipa_bn254_instances_validate,
+    HALO2_IPA_BN254_CIRCUIT_CUBIC, HALO2_IPA_BN254_CIRCUIT_POSEIDON2_HASH_BASE,
+    HALO2_IPA_BN254_INSTANCES_MAGIC, HALO2_IPA_BN254_MAX_INSTANCE_COLUMNS,
+    HALO2_IPA_BN254_MAX_INSTANCE_VALUES, HALO2_IPA_BN254_MAX_PK_LEN,
+    HALO2_IPA_BN254_MAX_PROOF_LEN, HALO2_IPA_BN254_MAX_VK_LEN, HALO2_IPA_BN254_PROOF_MAGIC,
+    HALO2_IPA_BN254_VK_MAGIC, encode_instances, rustcrypto_halo2_ipa_bn254_instances_validate,
     rustcrypto_halo2_ipa_bn254_proof_validate, rustcrypto_halo2_ipa_bn254_verify,
     rustcrypto_halo2_ipa_bn254_vk_validate,
 };
 #[cfg(not(feature = "halo2-ipa-verify-only"))]
 use rust_crypto_ffi::halo2_ipa::{
-    HALO2_IPA_BN254_PK_V1_MAGIC, HALO2_IPA_BN254_PK_V2_MAGIC, encode_fr_be,
-    rustcrypto_halo2_ipa_bn254_pk_validate, rustcrypto_halo2_ipa_bn254_prepare,
-    rustcrypto_halo2_ipa_bn254_prove,
+    HALO2_IPA_BN254_PK_MAGIC, encode_fr_be, rustcrypto_halo2_ipa_bn254_pk_validate,
+    rustcrypto_halo2_ipa_bn254_prepare, rustcrypto_halo2_ipa_bn254_prove,
 };
 use rust_crypto_ffi::halo2_ipa_registry::{
     ApprovedCircuit, CircuitProfile, HALO2_IPA_EXTERNAL_CIRCUIT_ID_BASE,
@@ -64,10 +62,10 @@ use halo2_axiom::plonk::{Advice, Assigned, Circuit, Column, ConstraintSystem, Er
 // Fixtures
 // ---------------------------------------------------------------------------
 
-const CUBIC_FIXTURE: &str = include_str!("../../tests/fixtures/halo2_ipa_bn254_v1.hex");
-const POSEIDON2_FIXTURE: &str = include_str!("../../tests/fixtures/halo2_ipa_poseidon2_v1.hex");
+const CUBIC_FIXTURE: &str = include_str!("../../tests/fixtures/halo2_ipa_bn254.hex");
+const POSEIDON2_FIXTURE: &str = include_str!("../../tests/fixtures/halo2_ipa_poseidon2.hex");
 const POSEIDON2_ARITY12_FIXTURE: &str =
-    include_str!("../../tests/fixtures/halo2_ipa_poseidon2_arity12_v1.hex");
+    include_str!("../../tests/fixtures/halo2_ipa_poseidon2_arity12.hex");
 
 struct Artifacts {
     vk: Vec<u8>,
@@ -330,16 +328,26 @@ fn key_header(magic: &[u8; 8], circuit_id: u32, k: u32, payload_len: u32) -> Vec
     out
 }
 
+/// Returns `magic` with one byte flipped.
+///
+/// Non-canonical magic is produced mechanically from the canonical constant so
+/// the tests never depend on a hard-coded magic literal.
+fn mutated_magic(magic: &[u8; 8]) -> [u8; 8] {
+    let mut mutated = *magic;
+    mutated[0] ^= 0x01;
+    mutated
+}
+
 fn proof_header(payload_len: u32) -> Vec<u8> {
     let mut out = Vec::with_capacity(12);
-    out.extend_from_slice(HALO2_IPA_BN254_PROOF_V1_MAGIC);
+    out.extend_from_slice(HALO2_IPA_BN254_PROOF_MAGIC);
     push_u32_be(&mut out, payload_len);
     out
 }
 
 fn instances_header(column_count: u32, value_counts: &[u32]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(HALO2_IPA_BN254_INSTANCES_V1_MAGIC);
+    out.extend_from_slice(HALO2_IPA_BN254_INSTANCES_MAGIC);
     push_u32_be(&mut out, column_count);
     for &count in value_counts {
         push_u32_be(&mut out, count);
@@ -362,6 +370,8 @@ const FR_MODULUS_BE: [u8; 32] = [
 #[test]
 fn committed_fixtures_are_accepted() {
     let cubic = Artifacts::load(CUBIC_FIXTURE);
+    assert_eq!(&cubic.vk[..8], HALO2_IPA_BN254_VK_MAGIC);
+    assert_eq!(read_u32_be(&cubic.vk, 8), HALO2_IPA_BN254_CIRCUIT_CUBIC);
     assert_eq!(validate_vk(&cubic.vk), RUSTCRYPTO_OK);
     assert_eq!(validate_proof(&cubic.proof), RUSTCRYPTO_OK);
     assert_eq!(validate_instances(&cubic.instances), RUSTCRYPTO_OK);
@@ -376,10 +386,10 @@ fn committed_fixtures_are_accepted() {
     );
 
     let poseidon2 = Artifacts::load(POSEIDON2_FIXTURE);
-    assert_eq!(&poseidon2.vk[..8], HALO2_IPA_BN254_VK_V2_MAGIC);
+    assert_eq!(&poseidon2.vk[..8], HALO2_IPA_BN254_VK_MAGIC);
     assert_eq!(
         read_u32_be(&poseidon2.vk, 8),
-        HALO2_IPA_BN254_CIRCUIT_POSEIDON2_HASH3_V1
+        HALO2_IPA_BN254_CIRCUIT_POSEIDON2_HASH_BASE + 3
     );
     assert_eq!(validate_vk(&poseidon2.vk), RUSTCRYPTO_OK);
     assert_eq!(validate_proof(&poseidon2.proof), RUSTCRYPTO_OK);
@@ -392,7 +402,7 @@ fn committed_fixtures_are_accepted() {
     let arity12 = Artifacts::load(POSEIDON2_ARITY12_FIXTURE);
     assert_eq!(
         read_u32_be(&arity12.vk, 8),
-        HALO2_IPA_BN254_CIRCUIT_POSEIDON2_HASH_V1_BASE + 12
+        HALO2_IPA_BN254_CIRCUIT_POSEIDON2_HASH_BASE + 12
     );
     assert_eq!(validate_vk(&arity12.vk), RUSTCRYPTO_OK);
     assert_eq!(
@@ -428,7 +438,7 @@ fn every_truncation_is_total_and_documented() {
         );
     }
 
-    // Representative field boundaries for the larger Poseidon2 V2 fixtures.
+    // Representative field boundaries for the larger Poseidon2 fixtures.
     let poseidon2 = Artifacts::load(POSEIDON2_FIXTURE);
     let vk_boundaries = [
         0usize,
@@ -527,15 +537,15 @@ fn header_corruption_is_rejected_with_documented_status() {
     trailing.push(0);
     assert_eq!(validate_instances(&trailing), RUSTCRYPTO_ERR_INVALID_LENGTH);
 
-    // Bad magic.
+    // Bad magic: each artifact kind accepts exactly one canonical magic.
     let mut bad = cubic.vk.clone();
-    bad[..8].copy_from_slice(b"RCH2V1\0\0");
+    bad[..8].copy_from_slice(&mutated_magic(HALO2_IPA_BN254_VK_MAGIC));
     assert_eq!(validate_vk(&bad), RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY);
     let mut bad = cubic.proof.clone();
-    bad[..8].copy_from_slice(b"RCH2P1\0\0");
+    bad[..8].copy_from_slice(&mutated_magic(HALO2_IPA_BN254_PROOF_MAGIC));
     assert_eq!(validate_proof(&bad), RUSTCRYPTO_ERR_INVALID_PROOF_FORMAT);
     let mut bad = cubic.instances.clone();
-    bad[0] ^= 0x01;
+    bad[..8].copy_from_slice(&mutated_magic(HALO2_IPA_BN254_INSTANCES_MAGIC));
     assert_eq!(validate_instances(&bad), RUSTCRYPTO_ERR_INVALID_LENGTH);
 
     // Unknown circuit id.
@@ -543,15 +553,23 @@ fn header_corruption_is_rejected_with_documented_status() {
     write_u32_be(&mut unknown, 8, 3);
     assert_eq!(validate_vk(&unknown), RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA);
 
-    // Circuit id whose revision does not match the V1 magic.
-    let mut poseidon_id = cubic.vk.clone();
+    // The removed fixed 3-input circuit id 2 is permanently reserved.
+    let mut removed_id = cubic.vk.clone();
+    write_u32_be(&mut removed_id, 8, 2);
+    assert_eq!(
+        validate_vk(&removed_id),
+        RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA
+    );
+
+    // A Poseidon2 circuit id on a cubic VK payload is rejected by the profile.
+    let mut mismatched_profile = cubic.vk.clone();
     write_u32_be(
-        &mut poseidon_id,
+        &mut mismatched_profile,
         8,
-        HALO2_IPA_BN254_CIRCUIT_POSEIDON2_HASH3_V1,
+        HALO2_IPA_BN254_CIRCUIT_POSEIDON2_HASH_BASE + 3,
     );
     assert_eq!(
-        validate_vk(&poseidon_id),
+        validate_vk(&mismatched_profile),
         RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY
     );
 
@@ -822,8 +840,8 @@ fn declared_bounds_are_enforced() {
 
     // VK > 4 MiB: rejected from the length header alone.
     let oversized_vk = key_header(
-        HALO2_IPA_BN254_VK_V1_MAGIC,
-        HALO2_IPA_BN254_CIRCUIT_CUBIC_V1,
+        HALO2_IPA_BN254_VK_MAGIC,
+        HALO2_IPA_BN254_CIRCUIT_CUBIC,
         8,
         HALO2_IPA_BN254_MAX_VK_LEN as u32 + 1,
     );
@@ -840,8 +858,8 @@ fn declared_bounds_are_enforced() {
     #[cfg(not(feature = "halo2-ipa-verify-only"))]
     {
         let oversized_pk = key_header(
-            HALO2_IPA_BN254_PK_V1_MAGIC,
-            HALO2_IPA_BN254_CIRCUIT_CUBIC_V1,
+            HALO2_IPA_BN254_PK_MAGIC,
+            HALO2_IPA_BN254_CIRCUIT_CUBIC,
             8,
             HALO2_IPA_BN254_MAX_PK_LEN as u32 + 1,
         );
@@ -867,7 +885,7 @@ fn declared_bounds_are_enforced() {
     // length check (MAX_INSTANCES_BLOB_LEN + 1).
     // Additionally claim a huge column count in a tiny buffer.
     let mut huge_count = Vec::new();
-    huge_count.extend_from_slice(HALO2_IPA_BN254_INSTANCES_V1_MAGIC);
+    huge_count.extend_from_slice(HALO2_IPA_BN254_INSTANCES_MAGIC);
     push_u32_be(&mut huge_count, u32::MAX);
     assert_eq!(
         validate_instances(&huge_count),
@@ -876,7 +894,7 @@ fn declared_bounds_are_enforced() {
 
     // A declared value count that claims more values than the buffer holds.
     let mut short_body = Vec::new();
-    short_body.extend_from_slice(HALO2_IPA_BN254_INSTANCES_V1_MAGIC);
+    short_body.extend_from_slice(HALO2_IPA_BN254_INSTANCES_MAGIC);
     push_u32_be(&mut short_body, 1);
     push_u32_be(&mut short_body, 2);
     short_body.extend_from_slice(&[0u8; 32]);
@@ -887,7 +905,7 @@ fn declared_bounds_are_enforced() {
 
     // The value-count total is capped even when the individual counts fit.
     let mut total_over = Vec::new();
-    total_over.extend_from_slice(HALO2_IPA_BN254_INSTANCES_V1_MAGIC);
+    total_over.extend_from_slice(HALO2_IPA_BN254_INSTANCES_MAGIC);
     push_u32_be(&mut total_over, 1);
     push_u32_be(
         &mut total_over,
@@ -903,49 +921,149 @@ fn declared_bounds_are_enforced() {
 }
 
 // ---------------------------------------------------------------------------
-// 6. Cross-revision checks (V1 cubic / V2 Poseidon2)
+// 6. Canonical magic, circuit ids, and artifact kinds
 // ---------------------------------------------------------------------------
 
 #[test]
-fn cross_revision_artifacts_are_separated() {
+fn canonical_magic_circuit_ids_and_artifact_kinds_are_enforced() {
     let cubic = Artifacts::load(CUBIC_FIXTURE);
     let poseidon2 = Artifacts::load(POSEIDON2_FIXTURE);
 
-    // V1 cubic is accepted.
-    assert_eq!(&cubic.vk[..8], HALO2_IPA_BN254_VK_V1_MAGIC);
+    // Every built-in circuit uses the same canonical magic per artifact kind.
+    assert_eq!(&cubic.vk[..8], HALO2_IPA_BN254_VK_MAGIC);
+    assert_eq!(&cubic.proof[..8], HALO2_IPA_BN254_PROOF_MAGIC);
+    assert_eq!(&cubic.instances[..8], HALO2_IPA_BN254_INSTANCES_MAGIC);
+    assert_eq!(read_u32_be(&cubic.vk, 8), HALO2_IPA_BN254_CIRCUIT_CUBIC);
     assert_eq!(validate_vk(&cubic.vk), RUSTCRYPTO_OK);
     assert_eq!(
         verify(&cubic.vk, &cubic.proof, &cubic.instances),
         RUSTCRYPTO_OK
     );
 
-    // V2 Poseidon2 is accepted.
-    assert_eq!(&poseidon2.vk[..8], HALO2_IPA_BN254_VK_V2_MAGIC);
+    // Poseidon2 arity 3 uses `BASE + 3` (0x103) with the canonical magic.
+    assert_eq!(&poseidon2.vk[..8], HALO2_IPA_BN254_VK_MAGIC);
+    assert_eq!(
+        read_u32_be(&poseidon2.vk, 8),
+        HALO2_IPA_BN254_CIRCUIT_POSEIDON2_HASH_BASE + 3
+    );
     assert_eq!(validate_vk(&poseidon2.vk), RUSTCRYPTO_OK);
     assert_eq!(
         verify(&poseidon2.vk, &poseidon2.proof, &poseidon2.instances),
         RUSTCRYPTO_OK
     );
 
-    // V2 magic on the cubic circuit is rejected.
-    let mut cubic_v2 = cubic.vk.clone();
-    cubic_v2[..8].copy_from_slice(HALO2_IPA_BN254_VK_V2_MAGIC);
-    assert_eq!(validate_vk(&cubic_v2), RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY);
+    // A one-byte mutation of any canonical magic is rejected.
+    let mut bad_vk = cubic.vk.clone();
+    bad_vk[..8].copy_from_slice(&mutated_magic(HALO2_IPA_BN254_VK_MAGIC));
     assert_eq!(
-        verify(&cubic_v2, &cubic.proof, &cubic.instances),
+        validate_vk(&bad_vk),
+        RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY
+    );
+    assert_ne!(
+        verify(&bad_vk, &cubic.proof, &cubic.instances),
+        RUSTCRYPTO_OK
+    );
+
+    let mut bad_proof = cubic.proof.clone();
+    bad_proof[..8].copy_from_slice(&mutated_magic(HALO2_IPA_BN254_PROOF_MAGIC));
+    assert_eq!(
+        validate_proof(&bad_proof),
+        RUSTCRYPTO_ERR_INVALID_PROOF_FORMAT
+    );
+    assert_ne!(
+        verify(&cubic.vk, &bad_proof, &cubic.instances),
+        RUSTCRYPTO_OK
+    );
+
+    let mut bad_instances = cubic.instances.clone();
+    bad_instances[..8].copy_from_slice(&mutated_magic(HALO2_IPA_BN254_INSTANCES_MAGIC));
+    assert_eq!(
+        validate_instances(&bad_instances),
+        RUSTCRYPTO_ERR_INVALID_LENGTH
+    );
+    assert_ne!(
+        verify(&cubic.vk, &cubic.proof, &bad_instances),
+        RUSTCRYPTO_OK
+    );
+
+    // The removed fixed 3-input circuit id 2 is rejected everywhere.
+    let mut removed_id_vk = cubic.vk.clone();
+    write_u32_be(&mut removed_id_vk, 8, 2);
+    assert_eq!(
+        validate_vk(&removed_id_vk),
+        RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA
+    );
+    assert_ne!(
+        verify(&removed_id_vk, &cubic.proof, &cubic.instances),
+        RUSTCRYPTO_OK
+    );
+
+    // Unknown and mismatched circuit ids are rejected.
+    let mut unknown_id = cubic.vk.clone();
+    write_u32_be(&mut unknown_id, 8, 3);
+    assert_eq!(
+        validate_vk(&unknown_id),
+        RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA
+    );
+    let mut mismatched_profile = cubic.vk.clone();
+    write_u32_be(
+        &mut mismatched_profile,
+        8,
+        HALO2_IPA_BN254_CIRCUIT_POSEIDON2_HASH_BASE + 3,
+    );
+    assert_eq!(
+        validate_vk(&mismatched_profile),
         RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY
     );
 
-    // V1 magic on the Poseidon2 payload is rejected.
-    let mut poseidon_v1 = poseidon2.vk.clone();
-    poseidon_v1[..8].copy_from_slice(HALO2_IPA_BN254_VK_V1_MAGIC);
+    // Cross-artifact-kind bytes are rejected by every parser.
     assert_eq!(
-        validate_vk(&poseidon_v1),
+        validate_vk(&cubic.proof),
         RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY
     );
+    assert_eq!(
+        validate_vk(&cubic.instances),
+        RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY
+    );
+    assert_eq!(
+        validate_proof(&cubic.vk),
+        RUSTCRYPTO_ERR_INVALID_PROOF_FORMAT
+    );
+    assert_eq!(
+        validate_proof(&cubic.instances),
+        RUSTCRYPTO_ERR_INVALID_PROOF_FORMAT
+    );
+    assert_eq!(validate_instances(&cubic.vk), RUSTCRYPTO_ERR_INVALID_LENGTH);
+    assert_eq!(
+        validate_instances(&cubic.proof),
+        RUSTCRYPTO_ERR_INVALID_LENGTH
+    );
 
-    // Proofs/instances are revision-independent but cannot be moved between
-    // circuits while keeping a valid statement.
+    #[cfg(not(feature = "halo2-ipa-verify-only"))]
+    {
+        let (_vk, pk) = prepare_keys(HALO2_IPA_BN254_CIRCUIT_CUBIC, 8);
+        assert_eq!(&pk[..8], HALO2_IPA_BN254_PK_MAGIC);
+
+        let mut bad_pk = pk.clone();
+        bad_pk[..8].copy_from_slice(&mutated_magic(HALO2_IPA_BN254_PK_MAGIC));
+        assert_eq!(validate_pk(&bad_pk), RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA);
+
+        let mut removed_id_pk = pk.clone();
+        write_u32_be(&mut removed_id_pk, 8, 2);
+        assert_eq!(
+            validate_pk(&removed_id_pk),
+            RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA
+        );
+
+        assert_eq!(validate_pk(&cubic.vk), RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA);
+        assert_eq!(
+            validate_vk(&pk),
+            RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY
+        );
+    }
+
+    // Proofs/instances cannot be moved between circuits while keeping a valid
+    // statement.
     let cross = verify(&cubic.vk, &poseidon2.proof, &poseidon2.instances);
     check_status("cross-circuit proof", cross, VERIFY_STATUSES);
     assert_ne!(cross, RUSTCRYPTO_OK);
@@ -1157,10 +1275,10 @@ fn representative_single_byte_mutations_are_documented() {
 #[cfg(not(feature = "halo2-ipa-verify-only"))]
 #[test]
 fn pk_codec_and_prove_bounds_are_documented() {
-    let (vk, pk) = prepare_keys(HALO2_IPA_BN254_CIRCUIT_CUBIC_V1, 8);
+    let (vk, pk) = prepare_keys(HALO2_IPA_BN254_CIRCUIT_CUBIC, 8);
     assert_eq!(validate_vk(&vk), RUSTCRYPTO_OK);
     assert_eq!(validate_pk(&pk), RUSTCRYPTO_OK);
-    assert_eq!(&pk[..8], HALO2_IPA_BN254_PK_V1_MAGIC);
+    assert_eq!(&pk[..8], HALO2_IPA_BN254_PK_MAGIC);
 
     // Every prefix and representative boundaries of the PK envelope.
     for len in [0usize, 7, 8, 11, 12, 15, 16, 19, 20, 21, pk.len() - 1] {
@@ -1177,7 +1295,7 @@ fn pk_codec_and_prove_bounds_are_documented() {
     assert_eq!(validate_pk(&trailing), RUSTCRYPTO_ERR_INVALID_LENGTH);
 
     let mut bad_magic = pk.clone();
-    bad_magic[..8].copy_from_slice(HALO2_IPA_BN254_PK_V2_MAGIC);
+    bad_magic[..8].copy_from_slice(&mutated_magic(HALO2_IPA_BN254_PK_MAGIC));
     assert_eq!(validate_pk(&bad_magic), RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA);
 
     let mut bad_circuit = pk.clone();
@@ -1221,21 +1339,27 @@ fn pk_codec_and_prove_bounds_are_documented() {
 
     // `prove` rejects malformed PK / witness / instances before proving.
     let witness = encode_fr_be(Fr::from(3u64));
-    let instances = encode_instances_v1(&[vec![cubic_instance(3)]]).expect("instances");
+    let instances = encode_instances(&[vec![cubic_instance(3)]]).expect("instances");
     let mut out = vec![0u8; 4096];
 
     let (status, _) = prove_raw(&pk[..19], &witness, &instances, out.as_mut_ptr(), out.len());
     check_status("prove truncated pk", status, PROVE_STATUSES);
     assert_eq!(status, RUSTCRYPTO_ERR_INVALID_LENGTH);
 
-    let mut v2_pk = pk.clone();
-    v2_pk[..8].copy_from_slice(HALO2_IPA_BN254_PK_V2_MAGIC);
-    let (status, _) = prove_raw(&v2_pk, &witness, &instances, out.as_mut_ptr(), out.len());
-    check_status("prove relabelled pk", status, PROVE_STATUSES);
+    let mut bad_magic_pk = pk.clone();
+    bad_magic_pk[..8].copy_from_slice(&mutated_magic(HALO2_IPA_BN254_PK_MAGIC));
+    let (status, _) = prove_raw(
+        &bad_magic_pk,
+        &witness,
+        &instances,
+        out.as_mut_ptr(),
+        out.len(),
+    );
+    check_status("prove non-canonical magic pk", status, PROVE_STATUSES);
     assert_eq!(status, RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA);
 
     let mut wrong_id = pk.clone();
-    write_u32_be(&mut wrong_id, 8, HALO2_IPA_BN254_CIRCUIT_POSEIDON2_HASH3_V1);
+    write_u32_be(&mut wrong_id, 8, 2);
     let (status, _) = prove_raw(&wrong_id, &witness, &instances, out.as_mut_ptr(), out.len());
     check_status("prove wrong id pk", status, PROVE_STATUSES);
     assert_eq!(status, RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA);
@@ -1255,7 +1379,7 @@ fn pk_codec_and_prove_bounds_are_documented() {
 
     // Instances shape / canonical checks happen before proving.
     let wrong_instance_count =
-        encode_instances_v1(&[vec![cubic_instance(3), cubic_instance(4)]]).expect("instances");
+        encode_instances(&[vec![cubic_instance(3), cubic_instance(4)]]).expect("instances");
     let (status, _) = prove_raw(
         &pk,
         &witness,
@@ -1268,7 +1392,7 @@ fn pk_codec_and_prove_bounds_are_documented() {
 
     // A mismatched statement is rejected with INVALID_PARAMETER and does not
     // write a proof.
-    let mismatched = encode_instances_v1(&[vec![cubic_instance(4)]]).expect("instances");
+    let mismatched = encode_instances(&[vec![cubic_instance(4)]]).expect("instances");
     let mut out_len = 0usize;
     let (status, _) = prove_raw(&pk, &witness, &mismatched, out.as_mut_ptr(), out.len());
     check_status("prove mismatched statement", status, PROVE_STATUSES);
@@ -1363,7 +1487,7 @@ fn pk_codec_and_prove_bounds_are_documented() {
 fn arity12_witness_length_overflow_is_rejected() {
     // k=9 is the minimum for arity 12. This is the only real keygen in the
     // bound-check path; it does not run inside any mutation loop.
-    let (vk, pk) = prepare_keys(HALO2_IPA_BN254_CIRCUIT_POSEIDON2_HASH_V1_BASE + 12, 9);
+    let (vk, pk) = prepare_keys(HALO2_IPA_BN254_CIRCUIT_POSEIDON2_HASH_BASE + 12, 9);
     assert_eq!(validate_vk(&vk), RUSTCRYPTO_OK);
     assert_eq!(validate_pk(&pk), RUSTCRYPTO_OK);
 
@@ -1611,7 +1735,7 @@ fn registry_verify_status(vk: &[u8], proof: &[u8], instances: &[u8]) -> c_int {
 }
 
 fn equality_instances(value: u64) -> Vec<u8> {
-    encode_instances_v1(&[vec![Fr::from(value)]]).expect("instances")
+    encode_instances(&[vec![Fr::from(value)]]).expect("instances")
 }
 
 #[test]
@@ -1631,10 +1755,15 @@ fn registry_validate_rejects_malformed_envelopes() {
         );
     }
 
-    // Wrong magic, including V1 and a built-in circuit's V2 key.
-    let v1_magic = key_header(HALO2_IPA_BN254_VK_V1_MAGIC, equality_id, 4, 10);
+    // Non-canonical magic and built-in circuit keys are rejected.
+    let wrong_magic = key_header(
+        &mutated_magic(HALO2_IPA_BN254_VK_MAGIC),
+        equality_id,
+        4,
+        10,
+    );
     assert_eq!(
-        registry_vk_status(&v1_magic),
+        registry_vk_status(&wrong_magic),
         RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY
     );
     check_status(
@@ -1644,7 +1773,7 @@ fn registry_validate_rejects_malformed_envelopes() {
     );
     assert_eq!(
         registry_vk_status(&cubic.vk),
-        RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY
+        RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA
     );
     check_status(
         "registry built-in poseidon2 vk",
@@ -1657,23 +1786,23 @@ fn registry_validate_rejects_malformed_envelopes() {
     );
 
     // Header length / circuit id / k mismatches.
-    let zero_len = key_header(HALO2_IPA_BN254_VK_V2_MAGIC, equality_id, 4, 0);
+    let zero_len = key_header(HALO2_IPA_BN254_VK_MAGIC, equality_id, 4, 0);
     assert_eq!(registry_vk_status(&zero_len), RUSTCRYPTO_ERR_INVALID_LENGTH);
     let huge_len = key_header(
-        HALO2_IPA_BN254_VK_V2_MAGIC,
+        HALO2_IPA_BN254_VK_MAGIC,
         equality_id,
         4,
         HALO2_IPA_BN254_MAX_VK_LEN as u32 + 1,
     );
     assert_eq!(registry_vk_status(&huge_len), RUSTCRYPTO_ERR_INVALID_LENGTH);
-    let mut wrong_id = key_header(HALO2_IPA_BN254_VK_V2_MAGIC, equality_id + 1, 4, 4);
+    let mut wrong_id = key_header(HALO2_IPA_BN254_VK_MAGIC, equality_id + 1, 4, 4);
     wrong_id.extend_from_slice(&[0u8; 4]);
     assert_eq!(
         registry_vk_status(&wrong_id),
         RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA
     );
     for k in [3u32, 9] {
-        let mut wrong_k = key_header(HALO2_IPA_BN254_VK_V2_MAGIC, equality_id, k, 4);
+        let mut wrong_k = key_header(HALO2_IPA_BN254_VK_MAGIC, equality_id, k, 4);
         wrong_k.extend_from_slice(&[0u8; 4]);
         assert_eq!(
             registry_vk_status(&wrong_k),
@@ -1681,7 +1810,7 @@ fn registry_validate_rejects_malformed_envelopes() {
             "registry vk k={k}"
         );
     }
-    let mut short_payload = key_header(HALO2_IPA_BN254_VK_V2_MAGIC, equality_id, 4, 4);
+    let mut short_payload = key_header(HALO2_IPA_BN254_VK_MAGIC, equality_id, 4, 4);
     short_payload.extend_from_slice(&[0u8; 4]);
     check_status(
         "registry short payload",
@@ -1699,13 +1828,13 @@ fn registry_validate_rejects_malformed_envelopes() {
         RUSTCRYPTO_ERR_INVALID_LENGTH
     );
     let two_columns =
-        encode_instances_v1(&[vec![Fr::from(1u64)], vec![Fr::from(2u64)]]).expect("instances");
+        encode_instances(&[vec![Fr::from(1u64)], vec![Fr::from(2u64)]]).expect("instances");
     assert_eq!(
         registry_validate_instances::<EqualityCircuit>(&two_columns),
         RUSTCRYPTO_ERR_INVALID_PUBLIC_INPUT_COUNT
     );
     let two_values =
-        encode_instances_v1(&[vec![Fr::from(1u64), Fr::from(2u64)]]).expect("instances");
+        encode_instances(&[vec![Fr::from(1u64), Fr::from(2u64)]]).expect("instances");
     assert_eq!(
         registry_validate_instances::<EqualityCircuit>(&two_values),
         RUSTCRYPTO_ERR_INVALID_PUBLIC_INPUT_COUNT
@@ -1723,7 +1852,7 @@ fn registry_validate_rejects_malformed_envelopes() {
         RUSTCRYPTO_ERR_INVALID_LENGTH
     );
 
-    // Proof envelope: revision independent, same limits as the built-in ABI.
+    // Proof envelope: same canonical layout and limits as the built-in ABI.
     assert_eq!(registry_validate_proof(&cubic.proof), RUSTCRYPTO_OK);
     assert_eq!(
         registry_validate_proof(&[]),
@@ -1757,10 +1886,10 @@ fn registry_validate_rejects_malformed_envelopes() {
     );
     assert_eq!(
         registry_verify_status(&cubic.vk, &cubic.proof, &valid_shape_instances),
-        RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY
+        RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA
     );
 
-    // Short payload after a valid V2 header is a decode error, not a panic.
+    // Short payload after a valid canonical header is a decode error, not a panic.
     check_status(
         "registry verify short payload",
         registry_verify_status(&short_payload, &cubic.proof, &valid_shape_instances),
@@ -1778,8 +1907,8 @@ fn registry_roundtrip_and_mutations() {
     let (vk, pk) = registry_prepare::<EqualityCircuit>(8).expect("equality keygen");
     assert_eq!(registry_validate_vk::<EqualityCircuit>(&vk), RUSTCRYPTO_OK);
     assert_eq!(registry_validate_pk::<EqualityCircuit>(&pk), RUSTCRYPTO_OK);
-    assert_eq!(&vk[..8], HALO2_IPA_BN254_VK_V2_MAGIC);
-    assert_eq!(&pk[..8], HALO2_IPA_BN254_PK_V2_MAGIC);
+    assert_eq!(&vk[..8], HALO2_IPA_BN254_VK_MAGIC);
+    assert_eq!(&pk[..8], HALO2_IPA_BN254_PK_MAGIC);
     assert_eq!(read_u32_be(&vk, 8), equality_id());
 
     let witness = encode_fr_be(Fr::from(7u64));
@@ -1791,11 +1920,12 @@ fn registry_roundtrip_and_mutations() {
         RUSTCRYPTO_OK
     );
 
-    // Relabelled / truncated envelopes are rejected before transcript reading.
-    let mut v1_vk = vk.clone();
-    v1_vk[..8].copy_from_slice(HALO2_IPA_BN254_VK_V1_MAGIC);
+    // Envelopes with non-canonical magic are rejected before transcript
+    // reading.
+    let mut wrong_magic_vk = vk.clone();
+    wrong_magic_vk[..8].copy_from_slice(&mutated_magic(HALO2_IPA_BN254_VK_MAGIC));
     assert_eq!(
-        registry_verify_status(&v1_vk, &proof, &instances),
+        registry_verify_status(&wrong_magic_vk, &proof, &instances),
         RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY
     );
 
@@ -1909,10 +2039,10 @@ fn registry_roundtrip_and_mutations() {
         assert_ne!(status, RUSTCRYPTO_OK);
     }
 
-    let mut v1_pk = pk.clone();
-    v1_pk[..8].copy_from_slice(HALO2_IPA_BN254_PK_V1_MAGIC);
+    let mut wrong_magic_pk = pk.clone();
+    wrong_magic_pk[..8].copy_from_slice(&mutated_magic(HALO2_IPA_BN254_PK_MAGIC));
     assert_eq!(
-        registry_prove_status(&v1_pk, &witness, &instances),
+        registry_prove_status(&wrong_magic_pk, &witness, &instances),
         RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA
     );
 
@@ -1945,7 +2075,7 @@ fn registry_roundtrip_and_mutations() {
     }
 
     let two_values =
-        encode_instances_v1(&[vec![Fr::from(7u64), Fr::from(7u64)]]).expect("instances");
+        encode_instances(&[vec![Fr::from(7u64), Fr::from(7u64)]]).expect("instances");
     assert_eq!(
         registry_prove_status(&pk, &witness, &two_values),
         RUSTCRYPTO_ERR_INVALID_PUBLIC_INPUT_COUNT

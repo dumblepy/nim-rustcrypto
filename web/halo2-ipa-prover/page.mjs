@@ -4,16 +4,16 @@
 // and runs two approved circuits sequentially:
 //
 // - circuit 1: cubic `y = x^3 + x + 5`, witness x = 3 => public y = 35.
-// - circuit 2: 3-input Poseidon2 hash (k=8), witness = 3 canonical BE Fr and
-//   public `[digest, input0, input1, input2]`.
+// - circuit 0x103: 3-input Poseidon2 hash (k=8), witness = 3 canonical BE Fr
+//   and public `[digest, input0, input1, input2]`.
 //
 // Both circuits are prepared and proved inside the Worker, then verified there.
 // Wrong public inputs and a tampered proof must be rejected. The final object
 // is published on `window.__halo2IpaResult` for smoke.mjs. The top-level
-// `ok/worker/.../prepare/prove/verify/...` fields keep the circuit-1 shape for
-// compatibility; `circuits` contains both results.
+// `ok/worker/.../prepare/prove/verify/...` fields describe the cubic circuit;
+// `circuits` contains both results.
 const PROVE_TIMEOUT_MS = 600_000;
-const INSTANCES_MAGIC = new TextEncoder().encode("RCH2IPI1");
+const INSTANCES_MAGIC = new TextEncoder().encode("RCH2IPIN");
 const POSEIDON2_INPUTS = [1n, 2n, 3n];
 const POSEIDON2_DIGEST_HEX =
   "23864adb160dddf590f1d3303683ebcb914f828e2635f6e85a32f0a1aecd3dd8";
@@ -30,9 +30,9 @@ function encodeFr(value) {
   return out;
 }
 
-// v1 instances: "RCH2IPI1" | column_count u32 BE | count u32 BE | Fr(32 BE)*.
+// instances: "RCH2IPIN" | column_count u32 BE | count u32 BE | Fr(32 BE)*.
 // Both approved circuits use a single column: cubic has 1 value, Poseidon2
-// hash3 has 4 values `[digest, input0, input1, input2]`.
+// arity 3 has 4 values `[digest, input0, input1, input2]`.
 function encodeInstances(values) {
   const out = new Uint8Array(8 + 4 + 4 + 32 * values.length);
   out.set(INSTANCES_MAGIC, 0);
@@ -51,7 +51,7 @@ function flipLastByte(bytes) {
   return out;
 }
 
-// v1 instances header is 16 bytes; the digest is the first 32-byte value.
+// The instances header is 16 bytes; the digest is the first 32-byte value.
 function flipFirstValue(bytes) {
   const out = bytes.slice();
   out[16 + 31] ^= 1;
@@ -137,8 +137,9 @@ function summarize(
 }
 
 // Runs prepare/prove/verify/negative checks for one circuit inside `worker`.
-// `makeWrongInstances` defaults to flipping the last public byte; circuit 2
-// overrides it to flip the digest (the first of its four public values).
+// `makeWrongInstances` defaults to flipping the last public byte; the
+// Poseidon2 circuit overrides it to flip the digest (the first of its four
+// public values).
 async function runCircuit(
   worker,
   { circuitId, k, witness, instances, makeWrongInstances = flipLastByte },
@@ -220,12 +221,12 @@ async function run() {
       instances: encodeInstances([35n]),
     });
 
-    // Circuit 2: 3-input Poseidon2 hash, k=8. Witness is the concatenation of
-    // three canonical 32-byte BE Fr values; digest is the Noir/Barretenberg
-    // sponge KAT for [1, 2, 3].
+    // Poseidon2 arity 3 (0x103), k=8. Witness is the concatenation of three
+    // canonical 32-byte BE Fr values; digest is the Noir/Barretenberg sponge
+    // KAT for [1, 2, 3].
     const poseidon2Digest = BigInt(`0x${POSEIDON2_DIGEST_HEX}`);
     const poseidon2 = await runCircuit(worker, {
-      circuitId: 2,
+      circuitId: 0x103,
       k: 8,
       witness: concatBytes(POSEIDON2_INPUTS.map((value) => encodeFr(value))),
       instances: encodeInstances([poseidon2Digest, ...POSEIDON2_INPUTS]),
@@ -240,7 +241,7 @@ async function run() {
     };
     const poseidon2Result = {
       ...poseidon2.result,
-      // Circuit 2's negative check flips the digest value (not input2), so
+      // The Poseidon2 negative check flips the digest value (not input2), so
       // expose it under the statement-specific name as well.
       wrongDigest: poseidon2.result.wrongInstance,
       digest: POSEIDON2_DIGEST_HEX,
@@ -251,7 +252,7 @@ async function run() {
     };
 
     return {
-      // Backwards-compatible circuit-1 fields.
+      // Primary cubic-circuit fields.
       ok: cubic.result.verify.ok === true,
       worker: cubic.proved.metrics.inWorker === true,
       crossOriginIsolated,

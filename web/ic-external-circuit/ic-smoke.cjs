@@ -153,12 +153,12 @@ function directGuardCheck(file, exportName, argSize) {
   const witness = read('witness.bin');
 
   assert.equal(vk.length, 158, 'external ChainCircuit VK length');
-  assert.equal(vk.subarray(0, 8).toString('ascii'), 'RCH2IPV2', 'V2 VK magic');
+  assert.equal(vk.subarray(0, 8).toString('ascii'), 'RCH2IPVK', 'canonical VK magic');
   assert.equal(vk.readUInt32BE(8), 0x10001, 'ChainCircuit id');
   assert.equal(vk.readUInt32BE(12), 6, 'fixture k');
-  assert.equal(proof.subarray(0, 8).toString('ascii'), 'RCH2IPF1', 'proof magic');
+  assert.equal(proof.subarray(0, 8).toString('ascii'), 'RCH2IPPF', 'proof magic');
   assert.equal(instances.length, 8 + 4 + 4 + 17 * 32, 'instances length');
-  assert.equal(instances.subarray(0, 8).toString('ascii'), 'RCH2IPI1', 'instances magic');
+  assert.equal(instances.subarray(0, 8).toString('ascii'), 'RCH2IPIN', 'instances magic');
   assert.equal(instances.readUInt32BE(8), 1, 'instance column count');
   assert.equal(instances.readUInt32BE(12), 17, 'instance value count');
   assert.equal(witness.length, 16 * 32, 'witness length');
@@ -222,21 +222,25 @@ function directGuardCheck(file, exportName, argSize) {
     assert.notEqual(wrongInstancesStatus, 0, 'wrong instances must be rejected');
 
     const badEnvelope = Buffer.alloc(1024 * 1024);
-    badEnvelope.write('RCH2IPF1', 0, 'ascii');
+    badEnvelope.write('RCH2IPPF', 0, 'ascii');
     badEnvelope.writeUInt32BE(0xffffffff, 8);
     const badEnvelopeStatus = Buffer.from(
       await pic.updateCall({ canisterId: canister, method: 'verify', arg: badEnvelope }),
     ).readInt32LE(0);
     assert.notEqual(badEnvelopeStatus, 0, 'impossible proof length must be rejected');
 
-    // A V1-magic key artifact passed as the request cannot be mistaken for a
-    // proof: the envelope magic is RCH2IPV1, not RCH2IPF1.
-    const v1MagicArtifact = Buffer.concat([Buffer.alloc(158), instances]);
-    v1MagicArtifact.write('RCH2IPV1', 0, 'ascii');
-    const v1MagicStatus = Buffer.from(
-      await pic.updateCall({ canisterId: canister, method: 'verify', arg: v1MagicArtifact }),
+    // An artifact with a non-canonical magic passed as the request cannot be
+    // mistaken for a proof.
+    const nonCanonicalMagicArtifact = Buffer.concat([Buffer.alloc(158), instances]);
+    nonCanonicalMagicArtifact.write('RCH2IPZZ', 0, 'ascii');
+    const nonCanonicalMagicStatus = Buffer.from(
+      await pic.updateCall({
+        canisterId: canister,
+        method: 'verify',
+        arg: nonCanonicalMagicArtifact,
+      }),
     ).readInt32LE(0);
-    assert.notEqual(v1MagicStatus, 0, 'V1-magic artifact must be rejected');
+    assert.notEqual(nonCanonicalMagicStatus, 0, 'non-canonical magic must be rejected');
 
     // The pinned VK is not an input, but a request that starts with the VK
     // envelope must still fail the proof framing check.
@@ -296,7 +300,7 @@ function directGuardCheck(file, exportName, argSize) {
         wrongInstancesStatus,
         oversizedDirectGuard: oversizedStatus,
         badEnvelopeStatus,
-        v1MagicStatus,
+        nonCanonicalMagicStatus,
         vkArtifactStatus,
         nonCanonicalStatus,
         trailingStatus,

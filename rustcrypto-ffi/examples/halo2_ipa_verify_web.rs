@@ -1,4 +1,4 @@
-//! `wasm32-unknown-unknown` entry point for the Halo2 IPA/BN254 v1 fixture
+//! `wasm32-unknown-unknown` entry point for the Halo2 IPA/BN254 fixture
 //! smoke test.
 //!
 //! Reuses the native example's panic-free check set through a module include so

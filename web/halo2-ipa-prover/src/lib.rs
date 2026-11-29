@@ -8,7 +8,7 @@
 //! `prepare` returns a deliberately simple framing:
 //!
 //! ```text
-//! vk_len u32 BE | vk (v1 blob) | pk (v1 blob)
+//! vk_len u32 BE | vk (VK envelope) | pk (PK envelope)
 //! ```
 //!
 //! `prove` allocates the maximum proof buffer once and calls the C ABI. This
@@ -19,9 +19,9 @@
 mod status;
 pub use status::*;
 
-// `halo2_ipa` now registers a Poseidon2 hash circuit (id 2), so its module
-// graph includes the shared Poseidon2 constants/gate. Keep the same source
-// files as the native crate to avoid a second crypto implementation.
+// `halo2_ipa` registers Poseidon2 hash circuits (`0x100 + arity`), so its
+// module graph includes the shared Poseidon2 constants/gate. Keep the same
+// source files as the native crate to avoid a second crypto implementation.
 #[path = "../../../rustcrypto-ffi/src/aead_common.rs"]
 #[allow(dead_code)]
 mod aead_common;
@@ -49,7 +49,7 @@ pub fn abi_version() -> u32 {
 /// The only approved circuit id (`y = x^3 + x + 5`).
 #[wasm_bindgen]
 pub fn circuit_id() -> u32 {
-    halo2_ipa::HALO2_IPA_BN254_CIRCUIT_CUBIC_V1
+    halo2_ipa::HALO2_IPA_BN254_CIRCUIT_CUBIC
 }
 
 /// Upper bound used by the prover output allocation (4 MiB).
@@ -67,7 +67,7 @@ fn status_error(operation: &str, code: i32) -> JsValue {
 /// randomness.
 #[wasm_bindgen]
 pub fn prepare(circuit: u32, k: u32) -> Result<Vec<u8>, JsValue> {
-    let (vk, pk) = halo2_ipa::generate_key_material_v1(circuit, k)
+    let (vk, pk) = halo2_ipa::generate_key_material(circuit, k)
         .map_err(|code| status_error("prepare", code))?;
     let vk_len = u32::try_from(vk.len())
         .map_err(|_| JsValue::from_str("halo2-ipa prepare failed: vk too large"))?;
@@ -82,7 +82,7 @@ pub fn prepare(circuit: u32, k: u32) -> Result<Vec<u8>, JsValue> {
     Ok(framed)
 }
 
-/// Proves with the v1 PK, a 32-byte canonical BE `Fr` witness, and the v1
+/// Proves with the PK, a 32-byte canonical BE `Fr` witness, and the
 /// instances blob. The caller-owned witness copy is zeroized on return.
 #[wasm_bindgen]
 pub fn prove(pk: &[u8], witness: Vec<u8>, instances: &[u8]) -> Result<Vec<u8>, JsValue> {
@@ -112,7 +112,7 @@ pub fn prove(pk: &[u8], witness: Vec<u8>, instances: &[u8]) -> Result<Vec<u8>, J
     Ok(proof)
 }
 
-/// Verifies a v1 proof. `Ok(true)` on success, `Ok(false)` on a verification
+/// Verifies a proof. `Ok(true)` on success, `Ok(false)` on a verification
 /// failure, `Err` for malformed inputs / other statuses.
 #[wasm_bindgen]
 pub fn verify(vk: &[u8], proof: &[u8], instances: &[u8]) -> Result<bool, JsValue> {

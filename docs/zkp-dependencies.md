@@ -79,9 +79,10 @@ local vendored patch is unchanged; see `rustcrypto-ffi/third_party/PATCH.md`.
 | `bincode` | 1.3.3 | MIT | KZG protocol encoding | Unchanged. The IPA wire format is defined in `rustcrypto-ffi/src/halo2_ipa.rs` and does not use this KZG encoding. |
 | IPA params / VK | — | — | Deterministic `ParamsIPA::new(k)`; approved circuit-id registry | No SRS ceremony and no caller-supplied generators. VK deserialization requires a concrete circuit type, so the crate accepts only built-in approved circuit ids. |
 
-Status: the Rust API contract, v1 wire formats (`RCH2IPV1`, `RCH2IPP1`,
-`RCH2IPF1`, `RCH2IPI1`), Nim type-first wrapper, and a committed fixture are in
-this branch. Verified in the development container (2026-11-27):
+Status: the Rust API contract, the single canonical wire format (VK
+`RCH2IPVK`, PK `RCH2IPPK`, proof `RCH2IPPF`, instances `RCH2IPIN`), Nim
+type-first wrapper, and committed fixtures are in this branch. Verified in the
+development container (2026-11-27):
 
 - `cargo test --lib halo2_ipa`: 25 passed
   (`cargo test --locked --lib halo2_ipa -- --list` reports 25 tests). This
@@ -100,9 +101,9 @@ this branch. Verified in the development container (2026-11-27):
   random scalar during verification.
 - The example circuit is a small built-in cubic demo, not a general R1CS
   frontend. The Poseidon2 custom-gate circuit in `src/poseidon2_halo2.rs` is
-  registered in the C ABI/Nim registry as circuit id `2` (3-input fixed) and as
-  `0x100+n` for arity `n = 0..=12`; arbitrary user circuits and a Noir frontend
-  are still not supported.
+  registered in the C ABI/Nim registry as `0x100+n` for arity `n = 0..=12`
+  (3-input is arity 3, id `0x103`); the fixed 3-input id `2` is reserved and
+  rejected. Arbitrary user circuits and a Noir frontend are still not supported.
 - The verify-only feature `halo2-ipa-verify-only` excludes prover/keygen and the
   `prepare`/`prove` symbols. The ICP verifier canister builds with it and has
   only the five `ic0` imports (no `__wbindgen`/`getrandom`/Web Crypto imports).
@@ -150,13 +151,13 @@ comment and tests are explicit about this distinction.
 | Item | Native | `wasm32-unknown-unknown` | `wasm32-wasip1` | Nim | Status |
 |---|---|---|---|---|---|
 | Poseidon2 / BN254 | Rust KAT + Nim tests pass | Runtime smoke pass (0 imports) | Runtime smoke pass | Yes | Implemented |
-| Poseidon2 Halo2 gate | MockProver KATs + IPA example pass | Not executed | Runtime prove/verify pass (Node WASI) | Yes (circuit id 2 + `0x100+n` 0..=12) | Implemented |
-| Poseidon2 Halo2 browser/ICP | — | Chromium Web Worker prove id 2 | — | No | Implemented (browser prove, ICP verify) |
+| Poseidon2 Halo2 gate | MockProver KATs + IPA example pass | Not executed | Runtime prove/verify pass (Node WASI) | Yes (`0x100+n` 0..=12; 3-input is arity 3) | Implemented |
+| Poseidon2 Halo2 browser/ICP | — | Chromium Web Worker prove (arity 3) | — | No | Implemented (browser prove, ICP verify) |
 | Poseidon1 Halo2 gate | MockProver KAT + IPA comparison pass | Not executed | Not executed | No (comparison demo) | Implemented |
-| Halo2 IPA / BN254 | Rust fixtures + Nim tests pass | Runtime smoke pass (host imports stubbed to throw) | Runtime smoke pass | Yes | Implemented (cubic + Poseidon2 hash3) |
+| Halo2 IPA / BN254 | Rust fixtures + Nim tests pass | Runtime smoke pass (host imports stubbed to throw) | Runtime smoke pass | Yes | Implemented (cubic + Poseidon2 hash) |
 | Halo2 IPA browser prove | — | Chromium Web Worker, `crossOriginIsolated=false` | — | No | Implemented (cubic circuit) |
 | Halo2 IPA ICP verify | PocketIC update call | verify-only canister, `ic0`-only imports, params cache cold/warm | — | No | Implemented (not mainnet) |
-| Poseidon2 IPA ICP verify | PocketIC update call (id 2 VK pinned) | verify-only canister, `ic0`-only imports, cold/warm | — | No | Implemented (not mainnet) |
+| Poseidon2 IPA ICP verify | PocketIC update call (arity 3 VK pinned) | verify-only canister, `ic0`-only imports, cold/warm | — | No | Implemented (not mainnet) |
 | Poseidon2 ICP hash | PocketIC update call | canister, `ic0`-only imports | — | No | Implemented (not mainnet) |
 
 The table is a status record. A successful compile alone is not treated as

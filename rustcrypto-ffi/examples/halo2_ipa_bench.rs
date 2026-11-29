@@ -486,7 +486,9 @@ fn main() {
     println!(
         "    \"Rows/constraints are gate rows; the advice chain has steps + 1 assigned rows.\","
     );
-    println!("    \"Proof bytes are the raw IPA transcript bytes, not the v1 C ABI envelope.\",");
+    println!(
+        "    \"Proof bytes are the raw IPA transcript bytes, not the C ABI proof envelope.\","
+    );
     println!(
         "    \"Peak RSS is measured by ci/benchmarks_branch85.sh with /usr/bin/time, not by this process.\","
     );

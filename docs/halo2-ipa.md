@@ -11,9 +11,9 @@ Rust core:
 
 このドキュメントは、Halo2 のうち **transparent IPA / BN254 プロファイル**だけを扱う。
 KZG / SHPLONK を使う Halo2 プロファイルは [`halo2-kzg.md`](halo2-kzg.md) を参照する。
-Halo2 は単一の証明形式ではない。以下のプロファイルだけを受け付ける。
+Halo2 は単一の証明形式ではない。本モジュールは次の 1 プロファイルだけを実装し、
 Zcash `halo2_proofs` の Pasta/IPA、Poseidon transcript、EVM/Keccak transcript、
-gnark PLONK は異なる形式であり拒否する。
+gnark PLONK は異なる形式として拒否する。
 
 > **未監査・非保証。** `halo2-axiom` / `halo2curves` は本プロジェクトによる監査を
 > 受けていない。本ドキュメントの性能値・テスト結果は資産用途の安全性保証ではない。
@@ -21,14 +21,13 @@ gnark PLONK は異なる形式であり拒否する。
 ## 目次
 
 - [このモジュールでできること](#このモジュールでできること)
-- [プロファイル（v1）](#プロファイルv1)
-- [回路レジストリと VK ピン留め](#回路レジストリと-vk-ピン留め)
-- [回路リビジョンと旧 artifact の移行（V1 → V2）](#回路リビジョンと旧-artifact-の移行v1--v2)
+- [正規プロファイル](#正規プロファイル)
+- [回路レジストリと回路 ID](#回路レジストリと回路-id)
 - [API](#api)
 - [外部回路のコンパイル時登録（generic adapter）](#外部回路のコンパイル時登録generic-adapter)
 - [Poseidon2 Halo2 gate / Chip](#poseidon2-halo2-gate--chip)
 - [IPA params artifact と検証キャッシュ](#ipa-params-artifact-と検証キャッシュ)
-- [Wire format（V1 レイアウト / V1・V2 magic）](#wire-formatv1-レイアウト--v1v2-magic)
+- [Wire format](#wire-format)
 - [外部回路の例（ChainCircuit）と wasm / Browser / ICP](#外部回路の例chaincircuitと-wasm--browser--icp)
 - [Browser Web Worker（Poseidon2 / cubic）](#browser-web-workerposeidon2--cubic)
 - [codec 堅牢性テスト](#codec-堅牢性テスト)
@@ -37,7 +36,7 @@ gnark PLONK は異なる形式であり拒否する。
 - [Fixture とテスト](#fixture-とテスト)
 - [Target support / build notes](#target-support--build-notes)
 - [セキュリティノート](#セキュリティノート)
-- [未対応・明示的なギャップ](#未対応と明示的なギャップ)
+- [未対応と明示的なギャップ](#未対応と明示的なギャップ)
 - [再現コマンド](#再現コマンド)
 
 ## このモジュールでできること
@@ -46,9 +45,8 @@ gnark PLONK は異なる形式であり拒否する。
 |---|---|
 | BN254 / IPA proof の検証（乱数・SRS 不要） | `Halo2IpaBn254.verify` / `verifyPinned`、C ABI `rustcrypto_halo2_ipa_bn254_verify*` |
 | 承認済み回路の keygen / prove | `prepare` / `prove`、C ABI `rustcrypto_halo2_ipa_bn254_prepare` / `prove` |
-| cubic デモ回路（`y = x^3 + x + 5`） | circuit id `1`、V1 artifact |
-| 3 入力固定 Poseidon2 hash 回路 | circuit id `2`、V2 artifact |
-| 任意 arity `0..=12` の Poseidon2 hash 回路 | circuit id `0x100 + n`、V2 artifact |
+| cubic デモ回路（`y = x^3 + x + 5`） | circuit id `1` |
+| 任意 arity `0..=12` の Poseidon2 hash 回路（3 入力は arity 3） | circuit id `0x100 + arity`（3 入力は `0x103`） |
 | Poseidon2 を秘密入力の部品として使う | `Poseidon2Chip`（instance 列は触らない） |
 | アプリ定義回路をコンパイル時に登録 | `halo2_ipa_registry` の `ApprovedCircuit` / `CircuitProfile`、export macro |
 | 公開 params artifact の生成・検証付きロード | `halo2-ipa-params-artifact*` feature、`halo2_ipa_params` |
@@ -62,7 +60,7 @@ gnark PLONK は異なる形式であり拒否する。
 - canister 内での proving / keygen（ICP は verify-only）。
 - 外部監査済みの安全性保証。
 
-## プロファイル（v1）
+## 正規プロファイル
 
 | 項目 | 値 |
 |---|---|
@@ -81,126 +79,56 @@ gnark PLONK は異なる形式であり拒否する。
 パラメータは `k` から再生成できるため、**proof / VK / PK の wire format には
 含めない**。
 
-branch 88 以降は、承認済み `k` の params をオフライン生成した **公開
-artifact** として配布できる。artifact は curve / profile / derivation
-revision / `k` / codec version / length / SHA-256 を固定し、runtime では
-検証してロードする。feature 無効・未対応 `k`・検証失敗時は従来どおり
-`ParamsIPA::new(k)` へフォールバックする（strict mode では fail closed）。
-詳細は [「IPA params artifact と検証キャッシュ」](#ipa-params-artifact-と検証キャッシュ)。
+承認済み `k` の params をオフライン生成した **公開 artifact** として配布できる。
+artifact は curve / profile / derivation revision / `k` / codec version / length /
+SHA-256 を固定し、runtime では検証してロードする。feature 無効・未対応 `k`・
+検証失敗時は `ParamsIPA::new(k)` へフォールバックする（strict mode では
+fail closed）。詳細は
+[「IPA params artifact と検証キャッシュ」](#ipa-params-artifact-と検証キャッシュ)。
 
-検証時は VK ヘッダの `k` から params を得る。乱数・ファイル・時計・
-ネットワークは使わない。`ParamsIPA` は `Rc` 共有の bounded multi-`k`
-キャッシュに保持し、warm path では clone / 再生成しない。
+検証時は VK ヘッダの `k` から params を得る。乱数・ファイル・時計・ネットワークは
+使わない。`ParamsIPA` は `Rc` 共有の bounded multi-`k` キャッシュに保持し、
+warm path では clone / 再生成しない。
 
-## 回路レジストリと VK ピン留め
+## 回路レジストリと回路 ID
 
 `VerifyingKey::read` / `ProvingKey::read` は具体的な `Circuit` 型を要求するため、
-本モジュールは `u32` の **承認済み回路レジストリ** を持つ。実装済みは次の 3 系統。
-Poseidon2 系（id `2` と `0x100 + n`）の鍵 artifact は **V2 revision**
-（`"RCH2IPV2"` / `"RCH2IPP2"`）であり、cubic（id `1`）だけが V1 のままである。
+本モジュールは `u32` の **承認済み回路レジストリ** を持つ。すべての回路が同じ
+VK / PK / proof / instances envelope を使う。回路 ID によって magic や wire
+format を切り替えることはない。
 
-| `circuit_id` | 定数 | 回路 | 鍵 artifact |
+| `circuit_id` | 定数 | 回路 | 形状 |
 |---:|---|---|---|
-| 1 | `HALO2_IPA_BN254_CIRCUIT_CUBIC_V1` | advice 1 列・instance 1 列・selector 1 個。ゲート `x^3 + x + 5 - y == 0`。witness `x`（32 バイト）、公開入力 `y`（1 列 1 値）。`4 <= k <= 16` | V1（`RCH2IPV1` / `RCH2IPP1`） |
-| 2 | `HALO2_IPA_BN254_CIRCUIT_POSEIDON2_HASH3_V1` | `poseidon2_halo2.rs` の固定 3 入力 Poseidon2 hash。witness は 3 個の canonical BE `Fr`（96 バイト）、公開入力は 1 列 `[digest, input0, input1, input2]`（4 値）。`7 <= k <= 16` | V2（`RCH2IPV2` / `RCH2IPP2`） |
-| `0x100 + n`（`n = 0..=12`） | `HALO2_IPA_BN254_CIRCUIT_POSEIDON2_HASH_V1_BASE` | 同じ `Poseidon2HashCircuit` を **固定 `n` 入力** で登録した任意 arity 回路。witness は `n` 個の canonical BE `Fr`（`32 * n` バイト、`n = 0` は 0 バイト）、公開入力は 1 列 `n + 1` 値 `[digest, input0, .., input_{n-1}]` | V2（`RCH2IPV2` / `RCH2IPP2`） |
+| 1 | `HALO2_IPA_BN254_CIRCUIT_CUBIC` | advice 1 列・instance 1 列・selector 1 個。ゲート `x^3 + x + 5 - y == 0`。witness `x`（32 バイト）、公開入力 `y`（1 列 1 値）。`4 <= k <= 16` | 1 列 1 値 |
+| `0x100 + n`（`n = 0..=12`） | `HALO2_IPA_BN254_CIRCUIT_POSEIDON2_HASH_BASE` | 同じ `Poseidon2HashCircuit` を **固定 `n` 入力**で登録した任意 arity 回路。witness は `n` 個の canonical BE `Fr`（`32 * n` バイト、`n = 0` は 0 バイト）、公開入力は 1 列 `n + 1` 値 `[digest, input0, .., input_{n-1}]` | 1 列 `n + 1` 値 |
+| `>= 0x1_0000` | `HALO2_IPA_EXTERNAL_CIRCUIT_ID_BASE` 以上 | `halo2_ipa_registry` にコンパイル時登録された外部回路。形状は `CircuitProfile` が定義する（複数列可） | profile 依存 |
 
-`circuit_id` の符号化:
-
-- `0x100 + 0` 〜 `0x100 + 12`（十進 `256`〜`268`）が任意 arity 回路。
-- 旧来の `2` は **3 入力固定** の別 id として残す。id の意味（3 入力・
-  witness 96 バイト・公開入力 4 値）は維持するが、**鍵 artifact は V2 のみで
-  あり、V1 時代の VK/PK は受理しない**。旧 pin は V2 で再生成が必要である。
-- `poseidon2_arity(circuit_id)` は id `2` を `3`、`BASE + n` を `n`、それ以外を
-  `None` として返す。
-
-最小 `k` の規則（任意 arity）: `hash_circuit_rows(n)` は 1 permutation あたり
-65 行に sponge の長さ IV 行 1 行を加えた `65 * permutations + 1`
-（permutation 数は rate 3 の sponge framing で決まる）。
-Halo2 は blinding 用に `5 + 1 = 6` 行を予約するため、
-`2^k - 6 >= hash_circuit_rows(n)` を満たす最小の `k` を採用する。実際には
-arity `0..=3` は `k = 7`、`4..=9` は `k = 8`、`10..=12` は `k = 9` になる
-（Rust の `poseidon2_arity_min_k` と Nim の `poseidon2HashMinK` が同じ規則を計算する）。
-
-- 回路の追加は **Rust ソース変更 + レビュー** を必須とする。入力バイト列から
+- 3 入力 Poseidon2 hash は arity 3 の `0x103` だけを使う。
+  固定 3 入力専用の別 ID `2` は**廃止済みの予約 ID**であり、`prepare` / `parse` /
+  `prove` は `2` を拒否する。専用定数・専用 helper・専用 fixture は存在しない。
+- `poseidon2_arity(circuit_id)` は `BASE + n` を `n`、それ以外を `None` として返す。
+- 外部回路 ID の下限は `HALO2_IPA_EXTERNAL_CIRCUIT_ID_BASE = 0x1_0000`。
+  組み込み ID（`1`, `0x100 + 0..=12`）より大きいため、外部 adapter が組み込み回路を
+  shadow することはない。外部回路の `CircuitProfile::circuit_version` は
+  アプリ側の回路改訂を表す独立した値として維持する。
+- 最小 `k` の規則（任意 arity）: `hash_circuit_rows(n)` は 1 permutation あたり
+  65 行に sponge の長さ IV 行 1 行を加えた `65 * permutations + 1`
+  （permutation 数は rate 3 の sponge framing で決まる）。Halo2 は blinding 用に
+  `5 + 1 = 6` 行を予約するため、`2^k - 6 >= hash_circuit_rows(n)` を満たす最小の
+  `k` を採用する。実際には arity `0..=3` は `k = 7`、`4..=9` は `k = 8`、
+  `10..=12` は `k = 9` になる（Rust の `poseidon2_arity_min_k` と Nim の
+  `poseidon2HashMinK` が同じ規則を計算する）。
+- 回路の追加は **Rust ソース変更 + レビュー**を必須とする。入力バイト列から
   任意の回路コードをロードすることはない。
-- 本モジュールが行うのは構造検証と証明検証だけである。**解析結果（magic・
-  circuit id・内部 VK）は承認済み artifact の認可境界ではない**。V1
-  Poseidon2 VK の先頭 8 バイトを `RCH2IPV2` に書き換えただけの envelope も
-  自己整合な VK として decode できるため、**承認済み VK の SHA-256 digest を
-  呼び出し側で pin し、`verify_pinned` / Nim `verifyPinned` を使うことを必須**
-  とする。詳細は
-  [「VK pinning は承認済み artifact の必須条件」](#vk-pinning-は承認済み-artifact-の必須条件f-1)。
-- `circuit_id` が未知の場合は `INVALID_CIRCUIT_DATA`（`prepare` では
-  `INVALID_PARAMETER`）を返す。
+- `circuit_id` が未知、または予約 ID `2` の場合は `INVALID_CIRCUIT_DATA`
+  （`prepare` では `INVALID_PARAMETER`）を返す。
 
-## 回路リビジョンと旧 artifact の移行（V1 → V2）
+### VK pinning は承認済み artifact の必須条件
 
-### 変更内容（P0 制約健全性修正）
-
-Poseidon2 sponge の各 block で、実入力が入らない **すべての rate lane** と
-**capacity への加算値**（`absorbed..4`）を field の zero に制約する。capacity
-**state** 自体を zero にするのではない。あわせて長さ IV（`len << 64`）と
-block 間 `prev` のコピーも制約する。
-
-この修正がない場合、悪意ある prover は未使用 absorb lane に非ゼロ値を選び、
-その値に合わせて state / `pow2` / `pow5` / 全 round / digest を再計算した
-witness を作れる。修正後はそのような witness を `MockProver` が拒否する。
-正しい Poseidon2 の出力（native の KAT）は変わらない。
-
-### artifact revision
-
-制約変更により VK/PK が変わるため、Poseidon2 hash 系の鍵 artifact は
-**V2 envelope magic** を使う。
-
-| 回路 | VK magic | PK magic | proof | instances |
-|---|---|---|---|---|
-| cubic（id `1`） | `"RCH2IPV1"` | `"RCH2IPP1"` | `"RCH2IPF1"` | `"RCH2IPI1"` |
-| Poseidon2 hash（id `2`, `0x100 + n`） | `"RCH2IPV2"` | `"RCH2IPP2"` | `"RCH2IPF1"` | `"RCH2IPI1"` |
-| 外部登録回路（`halo2_ipa_registry`） | `"RCH2IPV2"` | `"RCH2IPP2"` | `"RCH2IPF1"` | `"RCH2IPI1"` |
-
-- V1 と V2 は **8 バイトの magic だけ**が異なり、ヘッダ layout（`circuit_id` /
-  `k` / payload 長）と payload の `SerdeFormat::Processed` 形式は共通である。
-- proof transcript 形式と instances 形式は revision に依存しない。V2 でも
-  `"RCH2IPF1"` / `"RCH2IPI1"` のままである。
-- revision は circuit id に束縛される。cubic に V2 magic、Poseidon2 に V1
-  magic を付けた鍵は拒否する（VK は `INVALID_VERIFYING_KEY`、PK は
-  `INVALID_CIRCUIT_DATA`）。
-
-### 旧 V1 Poseidon2 artifact の扱い
-
-**旧 V1-magic の Poseidon2 VK/PK は構造検証で拒否する。** ただし、これは
-「旧 payload を V2 として受理する経路が無い」ことを意味しない。
-
-- `Halo2IpaBn254.validateVerifyingKey` / `rustcrypto_halo2_ipa_bn254_vk_validate`
-  は V1-magic の Poseidon2 VK を `INVALID_VERIFYING_KEY` で拒否する。
-- `verify` も V1-magic の VK を decode 前に同じ理由で拒否する。
-- `validateProvingKey` / `pk_validate` も V1-magic の Poseidon2 PK を拒否する。
-  旧 PK からの prove は失敗する。
-- branch 88 の Poseidon2 列/行変更（advice 17 列、hash に IV 行を追加）により、
-  **旧 V2 / 旧 V1 の Poseidon2 payload は magic を書き換えても現行回路では
-  decode できない**。これは現行形状に依存する偶発的な拒否であり、認可境界
-  として依存してはならない。任意の decodable だが未承認の V2 VK は unpinned
-  `verify` で受理されるため、承認済み VK digest の pin が引き続き必須である
-  （下節 F-1）。
-
-移行時は VK / PK / proof / instances を **すべて再生成**し、アプリケーションが
-pin している VK のハッシュ・fixture・ICP canister の `APPROVED_VK`・browser
-配布物を更新する。旧 artifact を「互換モード」で受け付ける設定は用意しない。
-旧 V1 VK をそのまま pin したまま旧 proof を検証する経路もないが、V2 magic に
-書き換えた旧 payload を拒否するには digest pin が必要である。
-
-### VK pinning は承認済み artifact の必須条件（F-1）
-
-内部レビュー F-1 の指摘: V2 magic は artifact revision のラベルにすぎず、
-payload が健全化後の回路の VK であることを証明しない。旧 V1 Poseidon2 VK の
-8 バイト magic を `RCH2IPV2` に置換すると、`vk_validate` と unpinned `verify`
-は旧 VK / 旧 proof を受理した（`validate=0`, `verify=0`）。**構造解析だけでは
-旧 VK と承認済み V2 VK を区別できない。**
-
-修正として、complete VK envelope の SHA-256 digest を照合する first-class API
-を追加した。digest は magic・`circuit_id`・`k`・payload 長・payload 全体を
-被覆するため、magic の書き換えでも値が変わる。
+本モジュールが行うのは構造検証と証明検証だけである。**解析結果（magic・
+circuit id・内部 VK）は承認済み artifact の認可境界ではない。** 同じ envelope
+形式のまま別の VK を差し替えることはできるため、承認済み VK の SHA-256 digest を
+呼び出し側で pin し、`verify_pinned` / Nim `verifyPinned` を使うことを必須とする。
 
 ```c
 int rustcrypto_halo2_ipa_bn254_verify_pinned(
@@ -217,26 +145,27 @@ int rustcrypto_halo2_ipa_bn254_vk_validate_pinned(
 - 定数: `HALO2_IPA_BN254_VK_DIGEST_LEN = 32`（SHA-256）。Rust helper
   `halo2_ipa::vk_sha256(vk: &[u8]) -> [u8; 32]` は fixture / CI / 配布物の
   pin 生成に使える（`halo2_ipa_registry::key_digest` / `vk_digest` と同じ値）。
-- digest は VK の parse と `ParamsIPA` 生成より **前** に照合する。不一致は
-  `INVALID_VERIFYING_KEY` (23)。したがって未承認 VK で params 生成コストを
-  強制できない。
+- digest は**完全な canonical VK envelope**（magic・`circuit_id`・`k`・payload
+  長・payload 全体）を被覆する。digest の照合は VK parse と `ParamsIPA` 生成より
+  **前**に行う。不一致は `INVALID_VERIFYING_KEY` (23)。したがって未承認 VK で
+  params 生成コストを強制できない。
 - digest 長が 32 以外（0, 31, 33 など）は `INVALID_LENGTH` (9)、32 バイト長で
-  NULL ポインタは `NULL_INPUT_WITH_DATA` (3)。比較は 32 バイトの
-  早期終了なし比較。すべて `catch_unwind` 内で実行する。
-- `verify_pinned` は digest 一致後に既存の `verify` 経路（VK の構造検証、
-  instance 形状、transcript 全消費）を実行する。`vk_validate_pinned` は
-  digest 一致後に構造検証だけを行う。
-- **unpinned `verify` / `vk_validate` は互換 API であり、呼び出し側の VK を
-  信頼する。** 承認済み artifact の検証には使わない。pin する digest は
-  アプリケーションが独立に配布・固定した承認済み V2 VK のものでなければ
-  ならない（relabel された VK 自身の digest を pin すると当然一致する）。
+  NULL ポインタは `NULL_INPUT_WITH_DATA` (3)。比較は 32 バイトの早期終了なし比較。
+  すべて `catch_unwind` 内で実行する。
+- `verify_pinned` は digest 一致後に通常の `verify` 経路（VK の構造検証、
+  instance 形状、transcript 全消費）を実行する。`vk_validate_pinned` は digest
+  一致後に構造検証だけを行う。
+- **unpinned `verify` / `vk_validate` は低レベル関数であり、呼び出し側が渡した
+  VK を信頼する。** 承認済み artifact の検証には使わない。pin する digest は
+  アプリケーションが独立に配布・固定した承認済み VK のものでなければならない。
+- magic や構造検証の成功だけで VK を自動承認してはならない。
 
 Nim の type-first API:
 
 ```nim
 import rustcrypto/algorithm/halo2_ipa
 
-# 承認済み V2 VK envelope の SHA-256 を独立に固定する（32 bytes）。
+# 承認済み VK envelope の SHA-256 を独立に固定する（32 bytes）。
 const ApprovedVkSha256: array[Halo2IpaBn254VkDigestLen, byte] = [ ... ]
 
 # 構造検証 + digest 一致。不一致は RustCryptoErrInvalidVerifyingKey。
@@ -291,19 +220,16 @@ int rustcrypto_halo2_ipa_bn254_instances_validate(const uint8_t *instances, size
 ```
 
 - `prepare`: `k` と `circuit_id` を検証し、決定的に params を導出して VK/PK を
-  keygen し、回路の revision に応じたエンベロープ（cubic は V1、Poseidon2 は
-  V2）で書き出す。乱数は使わない。`circuit_id = 2` と任意 arity
-  (`BASE + n`) は 65 行 + IV 行の permutation レイアウトのため、それぞれ `k >= 7` と
-  `2^k - 6 >= hash_circuit_rows(n)` を要求し、不足する `k` は
-  `INVALID_PARAMETER` で拒否する。keygen は登録済み arity の
-  `Poseidon2HashCircuit::new(&vec![Fr::from(0); arity])` を使う
+  keygen し、canonical envelope で書き出す。乱数は使わない。cubic は
+  `4 <= k <= 16`、任意 arity (`BASE + n`) は `2^k - 6 >= hash_circuit_rows(n)` を
+  要求し、不足する `k` は `INVALID_PARAMETER` で拒否する。keygen は登録済み
+  arity の `Poseidon2HashCircuit::new(&vec![Fr::from(0); arity])` を使う
   （`Default` の 0 入力では fixed 列が変わるため使わない）。`arity = 0` は
-  空 vector で keygen する。
+  空 vector で keygen する。予約 ID `2` は拒否する。
 - `prove`: PK ヘッダの `circuit_id` を先に読み、回路ごとの witness 長
-  （id 1 は 32 バイト、id 2 は 96 バイト、`BASE + n` は `32 * n` バイト）と
-  公開入力を検査する。
+  （id 1 は 32 バイト、`BASE + n` は `32 * n` バイト）と公開入力を検査する。
   - id 1: `y == x^3 + x + 5`。
-  - id 2 と `BASE + n`: witness の入力が公開入力 `input0..` と一致し、
+  - `BASE + n`: witness の入力が公開入力 `input0..` と一致し、
     `digest == poseidon2_halo2::hash_output(&inputs)` であることを検査する。
   - `n = 0` の witness は 0 バイトで、**NULL ポインタと長さ 0 を受け付ける**
     （長さが非 0 なら拒否する）。
@@ -313,21 +239,38 @@ int rustcrypto_halo2_ipa_bn254_instances_validate(const uint8_t *instances, size
   （`rand_core::OsRng`）で生成する。
 - `verify`: VK envelope を毎回構造検証し、complete VK SHA-256 で bounded
   prepared-VK キャッシュを引く（命中時は `VerifyingKey::read` を省略）。
-  `circuit_id` に対応する公開入力形状（1 値、4 値、または `arity + 1` 値）を
-  検査し、`Rc` 共有の multi-`k` params キャッシュから params を得て、proof
-  transcript を **末尾バイトまで消費**したことを確認して `SingleStrategy`
-  （乱数を要求しない単一証明検証）で判定する。VK キャッシュへの挿入は
-  検証成功後だけ行い、失敗 proof では挿入しない。
-  **互換 API であり、呼び出し側が渡した VK を信頼する。**
+  `circuit_id` に対応する公開入力形状（1 値、または `arity + 1` 値）を検査し、
+  `Rc` 共有の multi-`k` params キャッシュから params を得て、proof transcript を
+  **末尾バイトまで消費**したことを確認して `SingleStrategy`
+  （乱数を要求しない単一証明検証）で判定する。VK キャッシュへの挿入は検証成功後
+  だけ行い、失敗 proof では挿入しない。
+  **低レベル関数であり、呼び出し側が渡した VK を信頼する。**
 - `verify_pinned`: `vk_sha256`（32 バイト）と complete VK envelope の SHA-256 を
   params 生成前に比較し、一致した場合だけ上記 `verify` 経路を実行する。
   不一致は `INVALID_VERIFYING_KEY`。**承認済み artifact にはこちらを使う。**
 - `*_validate`: 安価な構造検証。VK/PK はレジストリ回路によるデコードまで行う。
-  VK/PK の magic は circuit id の revision（cubic = V1、Poseidon2 = V2）と
-  一致しなければならない。proof は v1 エンベロープ（magic・長さ・末尾バイト）を、
-  instances は全要素の canonical `Fr` と単一列形状（1..=13 値 = arity
-  `0..=12` の `arity + 1`）を検査する。circuit id を受け取らないため、回路
-  固有の値数一致は `verify` が行う。
+  proof は envelope（magic・長さ・末尾バイト）を、instances は全要素の
+  canonical `Fr` と単一列形状（1..=13 値 = arity `0..=12` の `arity + 1`）を
+  検査する。circuit id を受け取らないため、回路固有の値数一致は `verify` が行う。
+
+### Rust core API
+
+Rust から直接使う場合の正規名:
+
+- `generate_key_material(circuit_id, k)` / `generate_poseidon2_arity_key_material(arity, k)`:
+  決定的な keygen。返る VK/PK は canonical envelope。
+- `prove_with_rng(pk, witness, instance, rng)`（cubic）/
+  `prove_poseidon2_arity_with_rng(pk, inputs, digest, rng)`（Poseidon2）:
+  証明生成。Poseidon2 の arity は PK ヘッダの circuit id から決まる。
+- `encode_proof` / `encode_instances`: proof / instances の canonical envelope。
+- `vk_sha256(vk)` / `params_digest(k)`: pin 用 digest。
+- registry の envelope 処理は、組み込み回路と外部回路で共有する単一 codec
+  （core の `parse_key_envelope` / `encode_vk_envelope` / `encode_pk_envelope` /
+  `decode_vk_payload_with_circuit`）を再利用し、VK/PK envelope の parse / encode
+  を重複実装しない。registry の `parse_vk` / `parse_pk` は profile 検証を加える
+  内部関数である。
+- 型付き registry API は `prepare::<C>` / `prove::<C>` / `verify::<C>` /
+  `validate_vk::<C>` / `validate_pk::<C>` / `validate_instances::<C>`。
 
 ### Nim の type-first API
 
@@ -335,17 +278,14 @@ int rustcrypto_halo2_ipa_bn254_instances_validate(const uint8_t *instances, size
 import rustcrypto/algorithm/halo2_ipa
 
 # circuit 1: y = x^3 + x + 5
-let (vk, pk) = Halo2IpaBn254.prepare(Halo2IpaBn254CircuitCubicV1, 8)
+let (vk, pk) = Halo2IpaBn254.prepare(Halo2IpaBn254CircuitCubic, 8)
 let instances = Halo2IpaBn254.encodePublicInstances([y])
 let proof = Halo2IpaBn254.prove(pk, witnessBytes, instances)
 
-# circuit 2: 3-input Poseidon2 hash (legacy id, V2 keys)
-let (vk2, pk2) = Halo2IpaBn254.prepare(
-  Halo2IpaBn254CircuitPoseidon2Hash3V1, 8
-)
-let instances2 = encodePoseidon2HashInstances([input0, input1, input2], digest)
-let witness3 = input0 & input1 & input2   # 96 bytes
-let proof2 = Halo2IpaBn254.prove(pk2, witness3, instances2)
+# Poseidon2 arity 3 (circuit id 0x103): 3-input hash
+let (vk3, pk3) = Halo2IpaBn254.preparePoseidon2Hash(3, 8)
+let instances3 = encodePoseidon2HashInstances([input0, input1, input2], digest)
+let proof3 = Halo2IpaBn254.provePoseidon2Hash(pk3, [input0, input1, input2], digest)
 
 # arbitrary arity 0..=12: circuit id = BASE + arity
 let (vk4, pk4) = Halo2IpaBn254.preparePoseidon2Hash(4, 8)  # min k = 8
@@ -363,14 +303,14 @@ if Halo2IpaBn254.verifyPinned(vk4, ApprovedVkSha256, proof4, instances4):
 
 `prepare` は `(verifyingKey, provingKey)`、`prove` は `seq[byte]`、
 `verify` / `verifyPinned` は `bool` を返す。`prove` は PK ヘッダの circuit id から
-witness 長を決める（id 1 = 32 バイト、id 2 = 96 バイト、`BASE + n` =
-`32 * n` バイト）。`preparePoseidon2Hash` は `arity` と最小 `k` を検証し、
-`provePoseidon2Hash` は入力の連結を witness、`[digest, inputs...]` を公開入力
-として `prove` に渡す。`poseidon2HashCircuitId` / `poseidon2HashMinK` で
-id と最小 `k` を取得できる。`validateVerifyingKey` / `validateProvingKey` /
-`validateProof` / `validatePublicInstances` も同様に `bool` を返す。
+witness 長を決める（id 1 = 32 バイト、`BASE + n` = `32 * n` バイト）。
+`preparePoseidon2Hash` は `arity` と最小 `k` を検証し、`provePoseidon2Hash` は
+入力の連結を witness、`[digest, inputs...]` を公開入力として `prove` に渡す。
+`poseidon2HashCircuitId` / `poseidon2HashMinK` で id と最小 `k` を取得できる。
+`validateVerifyingKey` / `validateProvingKey` / `validateProof` /
+`validatePublicInstances` も同様に `bool` を返す。
 
-`verify` は互換 API であり caller VK を信頼する。`verifyPinned` /
+`verify` は低レベル関数であり caller VK を信頼する。`verifyPinned` /
 `validateVerifyingKeyPinned` は complete VK envelope の SHA-256
 （`Halo2IpaBn254VkDigestLen = 32` バイト）を照合する secure path である。
 digest 不一致は `verifyPinned` では `RustCryptoErrInvalidVerifyingKey` を
@@ -417,7 +357,7 @@ keygen / 証明生成の結果を 2 回目が再利用する。
 | `RUSTCRYPTO_ERR_INVALID_PROOF_FORMAT` | 22 | proof の magic / 長さ / transcript 構造が不正 |
 | `RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY` | 23 | VK の magic / 内部構造 / 内部 `k` が不正、または pinned digest 不一致 |
 | `RUSTCRYPTO_ERR_INVALID_PUBLIC_INPUT_COUNT` | 24 | 列数・値数が回路と不一致 |
-| `RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA` | 25 | PK または未知の `circuit_id` が不正 |
+| `RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA` | 25 | PK または未知・予約済みの `circuit_id` が不正 |
 | `RUSTCRYPTO_ERR_PANIC` | -1 | `catch_unwind` が panic を捕捉（FFI 外へは出さない） |
 
 ## 外部回路のコンパイル時登録（generic adapter）
@@ -435,9 +375,8 @@ keygen / 証明生成の結果を 2 回目が再利用する。
   `verify::<C>`、`validate_vk::<C>` / `validate_pk::<C>` /
   `validate_instances::<C>`、`validate_proof`。
 - pin 用 digest: `key_digest` / `vk_digest` / `pk_digest` / `params_digest`。
-- 外部回路 id の下限は `HALO2_IPA_EXTERNAL_CIRCUIT_ID_BASE = 0x1_0000`。
-  組み込み id（`1`, `2`, `0x100 + 0..=12`）より大きいため、外部 adapter が
-  組み込み回路を shadow することはない。
+- 外部回路は組み込み回路と同じ envelope codec を共有する。registry は
+  共有 core codec を再利用し、VK/PK envelope の parse / encode を重複実装しない。
 - 回路は **コンパイル時に Rust の型として登録**する。実行時に descriptor や
   コードを読み込む経路、未承認 VK を任意に実行する経路は存在しない。
 
@@ -452,7 +391,7 @@ keygen / 証明生成の結果を 2 回目が再利用する。
 - 行数は profile の `k` に対して `2^k - 6` 以下。
 - 公開すると約束した instance セルを `synthesize` 内の
   `layouter.constrain_instance(...)` で witness に束縛する。registry が検査
-  できるのは instance 列の **形状** だけであり、意味的な関係は回路の責任で
+  できるのは instance 列の **形状**だけであり、意味的な関係は回路の責任で
   ある。
 - `from_witness` は `profile().witness_len` バイトだけを decode し、
   index 前に `RUSTCRYPTO_ERR_INVALID_LENGTH` /
@@ -511,13 +450,13 @@ rustcrypto-ffi = { path = "../../rustcrypto-ffi", features = ["halo2-ipa-verify-
 
 この macro は `verify` / `vk_validate` / `proof_validate` /
 `instances_validate` だけを export し、keygen と prover のシンボルを含めない。
-組み込み C ABI の `verify_pinned` / `vk_validate_pinned` は verify-only
-ビルドでも export される（prover を含まない）。検証経路は RNG・秘密入力・
-prover を必要としない。
+組み込み C ABI の `verify_pinned` / `vk_validate_pinned` は verify-only ビルドでも
+export される（prover を含まない）。検証経路は RNG・秘密入力・prover を必要と
+しない。
 
 ### wasm consumer
 
-外部回路も組み込み回路と同じ V2 envelope と proof/instances 形式を使う。
+外部回路も組み込み回路と同じ VK/PK/proof/instances 形式を使う。
 `wasm32-unknown-unknown` / `wasm32-wasip1` 向けに staticlib / cdylib を
 ビルドする場合も、登録できるのは **その crate のソースに現れる型だけ**である。
 wasm 側で `verify` を呼ぶ consumer は verifier-only macro と
@@ -541,20 +480,19 @@ prove を行う場合は prover 入りのビルドと CSPRNG（`OsRng` 相当）
 | PK digest（任意） | `pk_digest(pk)` | prover 配布物の同一性確認 |
 
 `vk_digest` を固定しない場合、攻撃者が別回路の VK を渡す可能性がある。
-`verify` は VK の構造と `circuit_id` を検査するが、その VK がアプリケーション
-の意図する回路か、V2 magic を付けただけの旧 payload かまでは保証しない。
-承認済み artifact では `verify_pinned`（組み込み C ABI）または同等の
-digest 照合を必ず行う。外部 adapter の `verify` も caller VK を信頼する。
+`verify` は VK の構造と `circuit_id` を検査するが、その VK がアプリケーションの
+意図する回路かまでは保証しない。承認済み artifact では `verify_pinned`
+（組み込み C ABI）または同等の digest 照合を必ず行う。外部 adapter の `verify`
+も caller VK を信頼する。
 
 `CircuitProfile::max_vk_len` / `max_pk_len` は `prepare` が生成した VK/PK
 envelope にも適用する。keygen 結果が上限を超える場合は、後続の `prove` /
 `verify` で拒否される artifact を配布しないよう `prepare` が
 `INVALID_PARAMETER` を返す。
 
-`params_digest(k)` は `"RCH2IP-PARAMS-V2" || k` の SHA-256 であり、
-`ParamsIPA::new(k)` が生成するパラメータ列の内容 digest ではない。generator
-導出を変更しても値は変わらないため、内容の差し替え検出には使わない
-（既存テストとの互換のため出力は変更しない）。
+`params_digest(k)` は domain `b"RCH2IP-PARAMS"` と `k`（u32 BE）の SHA-256 で
+あり、`ParamsIPA::new(k)` が生成するパラメータ列の内容 digest ではない。
+generator 導出を変更しても値は変わらないため、内容の差し替え検出には使わない。
 
 ## Poseidon2 Halo2 gate / Chip
 
@@ -582,7 +520,7 @@ hash:  row base + 0      : 長さ IV [0, 0, 0, len << 64]（state 列に定数�
 perm:  row base + 0      : state = M(absorb)                  （s_init）
 ```
 
-branch 88 で advice 列を **25 本から 17 本**へ削減した。
+現在の回路は advice 列 **17 本**を使う。
 
 | 用途 | 本数 |
 |---|---|
@@ -594,13 +532,11 @@ branch 88 で advice 列を **25 本から 17 本**へ削減した。
 
 fixed 列は 5 本（round 定数 4 + 定数用 1）。selector は 5 個
 （`s_init`, `s_sponge_init`, `s_round`, `s_full`, `s_partial`）。
-`input[4]` と `prev[4]` を削除し、`pow2` / `pow5` は degree cap のため残すが
-copy constraint を持たない（permutation 列 26 → 10）。
+`pow2` / `pow5` は degree cap のため残すが copy constraint を持たない。
 
-`halo2-axiom 0.5.3` は `ConstraintSystem::degree()` を環境変数
-`MAX_DEGREE`（既定 5）で cap する。selector を掛けた `x^5` ゲートは
-degree 6 になり `compress_selectors` が失敗するため、S-box を 2 本の低次ゲート
-に分解する。
+`halo2-axiom 0.5.3` は `ConstraintSystem::degree()` を環境変数 `MAX_DEGREE`
+（既定 5）で cap する。selector を掛けた `x^5` ゲートは degree 6 になり
+`compress_selectors` が失敗するため、S-box を 2 本の低次ゲートに分解する。
 
 ```text
 u_i    = state_i + RC[r][i]
@@ -608,14 +544,14 @@ pow2_i = u_i^2                 （s_round）
 pow5_i = pow2_i^2 * u_i        （s_round）
 ```
 
-### 未使用 lane の zero 制約（P0 修正）
+### 未使用 lane の zero 制約
 
 sponge の各 block で、実入力が入らない **すべての rate lane** と
 **capacity への加算値**（`absorbed..4`）を `constrain_constant(cell, 0)` で
-zero に拘束する。capacity **state** 自体を zero にするのではない。
-block 0 の長さ IV は定数に束縛し、2 block 目以降の吸収前 state は直前
-permutation の最終 state 行を `Rotation::prev()` で直接参照する。
-padding の未使用 rate lane も同じ zero 制約の対象である。
+zero に拘束する。capacity **state** 自体を zero にするのではない。block 0 の
+長さ IV は定数に束縛し、2 block 目以降の吸収前 state は直前の permutation の
+最終 state 行を `Rotation::prev()` で直接参照する。padding の未使用 rate lane も
+同じ zero 制約の対象である。
 
 この制約がない場合、悪意ある prover は未使用 absorb lane に非ゼロ値を選び、
 その値に合わせて state / `pow2` / `pow5` / 全 round / digest を再計算した
@@ -742,8 +678,8 @@ BN254 `Fr`、Noir/Barretenberg sponge framing、定数・行列）は変更し�
 | 項目 | default 17 列 | packed |
 |---|---:|---:|
 | rows / permutation | 65 | 37 |
-| hash3 rows / min k | 66 / 7 | 38 / **6** |
-| hash12 rows / min k | 261 / 9 | 149 / **8** |
+| hash arity 3 rows / min k | 66 / 7 | 38 / **6** |
+| hash arity 12 rows / min k | 261 / 9 | 149 / **8** |
 | 2×depth-32 Merkle rows / k | 4,224 / 13 | 2,432 / **12** |
 | advice columns | 17 | 21（`temp[4]` 追加） |
 | gate degree | 4 | 4 |
@@ -752,20 +688,20 @@ BN254 `Fr`、Noir/Barretenberg sponge framing、定数・行列）は変更し�
 
 - 全 64 round、IV、未使用 absorb lane / capacity addend の zero 制約、
   digest / 秘密入力 binding を維持する。
-- default を置き換えると VK/PK/fixture/artifact/revision の全面更新が必要な
-  ため、**opt-in variant** として採用する。Packed 版の VK/PK/fixture は未採用。
+- default を置き換えると VK/PK/fixture/artifact の全面更新が必要なため、
+  **opt-in variant** として採用する。Packed 版の VK/PK/fixture は未採用。
 - 詳細な再現は `cargo run --locked --release --example poseidon2_packed_ipa`。
 
 ## IPA params artifact と検証キャッシュ
 
 ### なぜ artifact にするか
 
-従来 `params_for(k)` は毎回 `ParamsIPA::new(k)` を実行していた。これは
+`params_for(k)` は既定で `ParamsIPA::new(k)` を実行する。これは
 `hash_to_curve("Halo2-Parameters")` で `2^k` 個の G1 点を生成し、さらに
 Lagrange 基底への変換を行うため、cold path の費用が大きい。params は `k`
 だけから決まる公開値であり、秘密情報ではない。
 
-branch 88 では次の 2 段階で cold / warm 費用を下げる。
+次の 2 段階で cold / warm 費用を下げる。
 
 1. 承認済み `k` の `ParamsIPA` をオフラインで生成し、**curve / profile /
    derivation revision / k / codec version / length / SHA-256** を固定した
@@ -773,9 +709,9 @@ branch 88 では次の 2 段階で cold / warm 費用を下げる。
 2. runtime では artifact を検証してロードし、`Rc` 共有の複数 `k` キャッシュに
    保持する。warm path では params の clone / 再生成 / Lagrange 変換を行わない。
 
-artifact を使用しなくても、従来どおり `ParamsIPA::new(k)` へ安全に
-フォールバックする。artifact の欠落・破損・digest 不一致は「未承認 artifact」
-として扱い、間違った params を受け入れることはない。
+artifact を使用しなくても、`ParamsIPA::new(k)` へ安全にフォールバックする。
+artifact の欠落・破損・digest 不一致は「未承認 artifact」として扱い、間違った
+params を受け入れることはない。
 
 ### artifact wire format
 
@@ -812,7 +748,7 @@ prover-full payload は upstream `ParamsIPA::write` と同一の
 `commit_lagrange` の MSM 長不一致で panic することを native / wasm の両方で
 確認した。したがって kind=1 は「検証ビルド用」の意図と埋め込み artifact の
 選択を表すが、点集合は削減しない。削減できるのは `hash_to_curve` と Lagrange
-変換の **再実行** である。
+変換の **再実行**である。
 
 ### k=8..=15 の manifest / digest / サイズ
 
@@ -860,8 +796,8 @@ generator は `k = 8..=15` それぞれについて `ParamsIPA::new(k)` から�
 
 | feature | 埋め込む k | 用途 |
 |---|---|---|
-| `halo2-ipa-params-cache` | なし | 互換受理のみ（multi-k cache は常に有効） |
-| `halo2-ipa-params-artifact` | 8 のみ | 既存の k=8 専用挙動を維持 |
+| `halo2-ipa-params-cache` | なし | 埋め込みなし（multi-k cache は常に有効） |
+| `halo2-ipa-params-artifact` | 8 のみ | k=8 専用の既定挙動 |
 | `halo2-ipa-params-artifact-multi` | 8..=15 | 複数 k を runtime 生成なしで扱う |
 | `halo2-ipa-params-artifact-required` | 8..=15 | 本番 strict。未承認 k は fail closed |
 | `halo2-ipa-params-artifact-multi-verifier-only` | 8..=15 | verify-only build で verifier 配列だけを埋め込み、wasm を約 4 MiB 削減 |
@@ -892,9 +828,9 @@ miss なら承認済み埋め込み artifact だけを検証・ロードして�
 未承認 `k`、埋め込みなし、長さ/digest/profile 不一致はただちに
 `RUSTCRYPTO_ERR_INVALID_PARAMETER` を返し、`ParamsIPA::new(k)` を起動せず、
 キャッシュにも挿入しない。`keygen_blobs`、prove、`verify_impl` はこの checked
-経路を使う。互換 API `params_for(k) -> Rc` は外部 registry の既存呼び出しの
-ために残しており、strict build で未承認 `k` に到達した場合はその呼び出しだけ
-runtime 生成し、キャッシュには挿入しない。
+経路を使う。`params_for(k) -> Rc` は外部 registry の呼び出しのために残しており、
+strict build で未承認 `k` に到達した場合はその呼び出しだけ runtime 生成し、
+キャッシュには挿入しない。
 
 ### 検証項目
 
@@ -913,8 +849,7 @@ runtime 生成し、キャッシュには挿入しない。
 - 無制限 allocate や panic を起こさない（全長・全切断・先頭破損の負例テスト）
 
 caller が独自に配布する artifact をロードする場合も、承認済み payload
-SHA-256 を必ず渡す。C ABI / Nim API は artifact を caller から受け取らない
-（既存 `verify` API の挙動は維持）。
+SHA-256 を必ず渡す。C ABI / Nim API は artifact を caller から受け取らない。
 
 ### キャッシュ
 
@@ -936,7 +871,7 @@ VK（prepared verifier）:
 - key: complete VK envelope の SHA-256 + circuit scope / `circuit_id` / `k`
 - 最大 4 エントリ / 8 MiB、LRU
 - 完全な envelope 検証（magic / circuit id / k / serialized prefix /
-  trailing bytes）は **毎回** 実行する
+  trailing bytes）は **毎回**実行する
 - cache hit 時だけ VK decode を省略する
 - **検証成功後にだけ挿入**する。不正 proof・decode 失敗・digest pin 不一致では
   挿入しない
@@ -984,17 +919,24 @@ k=8/12/13/14/15 の runtime 生成 vs artifact load（`...-multi`、同一 run�
 安定している。k=15 の runtime 生成は cold verify の上限として現実的では
 ない。
 
-## Wire format（V1 レイアウト / V1・V2 magic）
+## Wire format
 
-すべて整数はビッグエンディアン。末尾の余分なバイトは拒否する。V1 と V2 は
-magic だけが異なり、以下の offset / layout は共通である。
+すべて整数はビッグエンディアン。artifact ごとに magic は **1 つだけ**であり、
+circuit id によって magic を切り替えない。末尾の余分なバイトは拒否する。
+
+| Artifact | magic（8 bytes） | header | 後続 |
+|---|---|---|---|
+| VK | `RCH2IPVK` | 20 bytes | `circuit_id u32 BE` / `k u32 BE` / `vk_len u32 BE` / VK payload |
+| PK | `RCH2IPPK` | 20 bytes | `circuit_id u32 BE` / `k u32 BE` / `pk_len u32 BE` / PK payload |
+| proof | `RCH2IPPF` | 12 bytes | `proof_len u32 BE` / transcript bytes |
+| instances | `RCH2IPIN` | 12 bytes | `column_count u32 BE` / 各列の `value_count u32 BE` と canonical Fr（32-byte BE） |
 
 ### Verifying key
 
 | Offset | Size | Field |
 |---|---:|---|
-| 0 | 8 | magic `"RCH2IPV1"`（cubic id `1`）または `"RCH2IPV2"`（Poseidon2 / 外部回路） |
-| 8 | 4 | `circuit_id`（`1` = cubic v1、`2` = Poseidon2 hash3、`0x100 + n` = 任意 arity Poseidon2 hash、`>= 0x1_0000` = 外部登録回路） |
+| 0 | 8 | magic `"RCH2IPVK"` |
+| 8 | 4 | `circuit_id`（`1` = cubic、`0x100 + n` = Poseidon2 hash、`>= 0x1_0000` = 外部登録回路。`2` は予約済みで拒否） |
 | 12 | 4 | `k`（4..=16） |
 | 16 | 4 | `vk_len`（1..=4 MiB） |
 | 20 | `vk_len` | `halo2_axiom` の `SerdeFormat::Processed` による VK |
@@ -1007,7 +949,7 @@ version byte / `k` / selector フラグ / fixed commitment 数はデコード前
 
 | Offset | Size | Field |
 |---|---:|---|
-| 0 | 8 | magic `"RCH2IPP1"`（cubic id `1`）または `"RCH2IPP2"`（Poseidon2 / 外部回路） |
+| 0 | 8 | magic `"RCH2IPPK"` |
 | 8 | 4 | `circuit_id` |
 | 12 | 4 | `k` |
 | 16 | 4 | `pk_len`（1..=64 MiB） |
@@ -1021,7 +963,7 @@ PK は先頭に VK を含む。デコード前に内部の多項式長・ベク�
 
 | Offset | Size | Field |
 |---|---:|---|
-| 0 | 8 | magic `"RCH2IPF1"` |
+| 0 | 8 | magic `"RCH2IPPF"` |
 | 8 | 4 | `proof_len`（1..=4 MiB） |
 | 12 | `proof_len` | `Blake2bWrite` transcript の生バイト |
 
@@ -1032,7 +974,7 @@ PK は先頭に VK を含む。デコード前に内部の多項式長・ベク�
 
 | Offset | Size | Field |
 |---|---:|---|
-| 0 | 8 | magic `"RCH2IPI1"` |
+| 0 | 8 | magic `"RCH2IPIN"` |
 | 8 | 4 | `column_count`（1..=8） |
 | 12 | — | 各列: `value_count u32 BE` + `value_count * 32` バイトの `Fr` |
 
@@ -1041,9 +983,9 @@ PK は先頭に VK を含む。デコード前に内部の多項式長・ベク�
   非 canonical（例: `0xff` × 32）は `INVALID_FIELD_ELEMENT`。
 - 登録回路の instance 形状のみを受け付ける:
   - id 1（cubic）: 1 列 1 値。
-  - id 2（Poseidon2 hash3）: 1 列 4 値 `[digest, input0, input1, input2]`。
   - `BASE + n`（任意 arity）: 1 列 `n + 1` 値
     `[digest, input0, .., input_{n-1}]`（`n = 0` は digest のみ）。
+  - 外部回路: `CircuitProfile` が宣言した複数列・値数。
   それ以外は `INVALID_PUBLIC_INPUT_COUNT`。ただし circuit id を受け取らない
   `instances_validate` は、単一列で 1..=13 値（arity `0..=12` の `arity + 1`
   を包含）であれば OK を返し、回路固有の一致は `verify` が検査する。
@@ -1053,7 +995,7 @@ PK は先頭に VK を含む。デコード前に内部の多項式長・ベク�
 
 | 項目 | 上限 |
 |---|---|
-| `k` | 4..=16（id 2 は 7..=16、`BASE + n` は `0..=3` で 7、`4..=9` で 8、`10..=12` で 9 以上） |
+| `k` | 4..=16（`BASE + n` は arity `0..=3` で 7、`4..=9` で 8、`10..=12` で 9 以上） |
 | VK ペイロード | 4 MiB |
 | PK ペイロード | 64 MiB |
 | proof transcript | 4 MiB |
@@ -1081,7 +1023,7 @@ cargo run --release --example generate_fixture \
   --manifest-path examples/halo2-ipa-external-circuit/Cargo.toml
 ```
 
-既定の出力は `tests/fixtures/halo2_ipa_external_chain_v1.hex`、既定の `k` は
+既定の出力は `tests/fixtures/halo2_ipa_external_chain.hex`、既定の `k` は
 profile 最小値 `6`。fixture は `VK` / `PK` / `PROOF` / `INSTANCES` /
 `WITNESS` の hex 行を持つ。`VK` / `PK` / `INSTANCES` / `WITNESS` は再現するが、
 vendored `halo2-axiom` が vanishing argument の一部で `thread_rng()` を使うため
@@ -1090,14 +1032,13 @@ vendored `halo2-axiom` が vanishing argument の一部で `thread_rng()` を使
 `k=6` の fixture の固定値:
 
 ```text
-VK SHA-256          = d1d88261a86fa182c8e290a446d6ae6ac0e4f7923f9df6997aee33ef42f73e29
+VK SHA-256          = bdb8b836c0d5ae4b583f04b2a351ca41a8570313ba21a3fd49fea9919c990fee
 params SHA-256(k=6) = dd135f0b6c67256601672862b88216ca00eda22708b82e1be851264824c73326
 ```
 
-旧 VK（`acc_0 = input_0` 制約追加前）の digest は
-`b2638b6e406a221e904223b400067b880a055995a937687eb6e601471d128d3c`。
-旧 fixture / 旧 VK を新しい回路の artifact として受理しないよう、アプリ側の
-pin を更新する。
+`params_digest` は `k` と固定ドメインの識別子であり、fixture の再生成では
+変わらない。VK SHA-256 は canonical envelope の magic・`circuit_id`・payload
+全体を被覆するため、canonical fixture の再生成後に確定する。
 
 ### wasm adapter / Browser Worker
 
@@ -1154,25 +1095,26 @@ PocketIC 実測（k=6、ローカル）:
 | wasm memory | 50 pages / 3,276,800 B | 51 pages / 3,342,336 B |
 | wasm size | 2,818,919 B | 同左 |
 
-負例: 改ざん proof / instances は status 8、`RCH2IPF1` + 不正長は 22、
-V1 magic を proof として送ると 22、非 canonical `Fr` は 20、trailing は 9、
+負例: 改ざん proof / instances は status 8、`RCH2IPPF` + 不正長は 22、
+非正規 magic を proof として送ると 22、非 canonical `Fr` は 20、trailing は 9、
 過大引数は `msg_arg_data_copy` 前に 9。
 
 ### 組み込み回路の ICP canister
 
 `examples/halo2-ipa-ic-verifier`（cubic id 1）と
-`examples/halo2-ipa-poseidon2-ic-verifier`（Poseidon2 hash3 id 2）は、ビルド時に
-VK を pin した raw update verifier である。`halo2-ipa-verify-only` で
+`examples/halo2-ipa-poseidon2-ic-verifier`（Poseidon2 arity 3、id `0x103`）は、
+ビルド時に VK を pin した raw update verifier である。`halo2-ipa-verify-only` で
 prover / keygen を除外し、`halo2-ipa-params-cache` / artifact feature を使う。
 引数は `proof || instances`、リプライは
 `i32 status LE || u64 verifier instructions LE || u32 pages LE`（16 bytes）。
 
-`ci/test_ic_branch85.sh` の PocketIC 実測（k=8、branch 88 artifact）:
+`ci/test_ic_branch85.sh` の PocketIC 実測（canonical fixture で再計測。cubic
+k=8、Poseidon2 arity 3 k=8）:
 
 | canister | cold instructions | warm instructions | memory pages | wasm size |
 |---|---:|---:|---:|---:|
-| cubic（id 1） | 1,304,260,479 | 551,142,842 | 53 | 2,844,699 B |
-| Poseidon2 hash3（id 2, V2） | 1,500,276,675 | 718,145,235 | 54 | 2,845,275 B |
+| cubic（id 1） | 1,304,103,380 | 550,985,776 | 53 | 2,844,748 B |
+| Poseidon2 arity 3（id 0x103） | 1,501,172,523 | 719,197,327 | 54 | 2,845,324 B |
 
 - cold は params artifact のロード + VK decode + IPA verify。旧来の
   `ParamsIPA::new(8)` 支配が消え、cubic は約 14 倍、Poseidon2 は約 12 倍改善。
@@ -1181,9 +1123,10 @@ prover / keygen を除外し、`halo2-ipa-params-cache` / artifact feature を�
   import は無い。`__getrandom_custom` は export されるが外部 import ではない。
 - 改ざん proof / instance は status 8、oversized / bad envelope / bad length は
   9、非 canonical `Fr` は 20。負例は cache へ挿入されない。
-- Poseidon2 V2 VK の SHA-256 は
-  `8f65b031a0c61f1fc5790602e2cd0279a001e89f1c40b9385e5348bbb0b16d82`
-  （この fixture）。proof は fixture 再生成のたびに変わる。
+- Poseidon2 arity 3 の VK SHA-256 は
+  `fa95ba371951e00820a1ea9b6f8b1a940b0c76bab8f4398b55800acf43b449f8`
+  （canonical fixture の VK envelope を被覆する）。proof は fixture 再生成の
+  たびに変わる。
 
 ### 複合回路の ICP verify-only canister
 
@@ -1233,9 +1176,10 @@ ZKP_RUST_WASM_TARGETS_INSTALLED=1 \
   bash ci/test_halo2_ipa_web.sh /tmp/opencode/halo2-ipa-web
 ```
 
-branch 88（17 advice 列 / hash3 66 行）の再計測:
+branch 88（17 advice 列 / arity 3 66 行、cubic k=8 / Poseidon2 arity 3 k=8）
+の再計測。canonical 化後も committed fixture は同じ回路・k を使う。
 
-| 項目 | circuit 1 (cubic) | circuit 2 (Poseidon2 hash3) |
+| 項目 | circuit 1 (cubic) | Poseidon2 arity 3 (id 0x103) |
 |---|---:|---:|
 | `prepare` (keygen) | 3,309.1 ms | 810.0 ms |
 | `prove`（Worker 内） | 1,597.2 ms | 2,386.5 ms |
@@ -1260,10 +1204,10 @@ Firefox / Safari、実機スマートフォン、cross-origin isolation あり�
 
 `rustcrypto-ffi/tests/halo2_ipa_codec_robustness.rs` は、C ABI と汎用レジストリに
 不正・切り詰め・過大な VK / PK / proof / instances、fixture の単バイト改変・
-ランダム改変、V1/V2 revision の取り違え、上限値、NULL / 長さ 0 /
-バッファより大きい長さを主張するヘッダを入力しても、**プロセスが停止せず、
-文書化されたステータスコードだけを返す**ことを確認する。外部 fuzz crate は
-使わず、固定 seed の xorshift64 で再現可能にしている。
+ランダム改変、非正規 magic、上限値、NULL / 長さ 0 / バッファより大きい長さを
+主張するヘッダを入力しても、**プロセスが停止せず、文書化されたステータス
+コードだけを返す**ことを確認する。外部 fuzz crate は使わず、固定 seed の
+xorshift64 で再現可能にしている。
 
 実行:
 
@@ -1277,12 +1221,12 @@ bash ci/test_halo2_ipa_codec_robustness.sh
 
 カバレッジ:
 
-- committed fixture（cubic V1、Poseidon2 V2 id 2、V2 arity12 `0x10c`）の
-  validate / verify。
+- committed fixture（`halo2_ipa_bn254.hex`、`halo2_ipa_poseidon2.hex`
+  arity 3、`halo2_ipa_poseidon2_arity12.hex`）の validate / verify。
 - cubic VK / proof / instances の全 prefix 切り詰め。
-- 末尾 1 byte、magic 破壊、未知 circuit id、V1/V2 と circuit id の不一致、
-  `k=0/3/17/u32::MAX`、長さヘッダ 0 / 実長±1 / `u32::MAX`、列数 0/9 /
-  `u32::MAX`、値数 0/2/14 / `u32::MAX`。
+- 末尾 1 byte、magic 破壊（canonical magic の 1 byte 変異）、未知 circuit id、
+  予約 ID `2`、`k=0/3/17/u32::MAX`、長さヘッダ 0 / 実長±1 / `u32::MAX`、
+  列数 0/9 / `u32::MAX`、値数 0/2/14 / `u32::MAX`。
 - 非 canonical `Fr`（modulus ちょうど、modulus-1、`0xff..ff`）、全ゼロ
   バッファ。
 - NULL + 非ゼロ長、NULL + 長さ 0、有効ポインタ + 長さ 0。
@@ -1293,7 +1237,7 @@ bash ci/test_halo2_ipa_codec_robustness.sh
 - prover 側: `prepare` の VK/PK codec、PK prefix / magic / circuit id / k /
   長さ改変、witness 長・非 canonical・statement 不一致、NULL 出力。
 - registry: `EqualityCircuit` の profile 検証、malformed envelope、roundtrip、
-  VK/proof/instances の改変、V1 relabel、cross-circuit。
+  VK/proof/instances の改変、非正規 magic、cross-circuit。
 
 既知の制限: このテストは wasm / `panic=abort` を実行しない。C ABI の
 `catch_unwind` は native の unwind ビルドでのみ検証される。wasm の trap 耐性は
@@ -1306,19 +1250,19 @@ branch 87 で実装者とは別の内部レビューを実施した。独立し�
 
 | ID | 重大度 | 内容 | 対応 |
 |---|---|---|---|
-| F-1 | High | V2 magic の relabel で旧 V1 脆弱 artifact が受理される | `verify_pinned` / `vk_validate_pinned` / Nim `verifyPinned` を追加。承認済み VK digest の pin を必須運用に。unpinned `verify` は互換 API と明記 |
+| F-1 | High | 構造検証だけでは未承認 VK と承認済み VK を区別できない（historical regression finding: 当時の envelope magic を付け替えた VK が unpinned `verify` を通った） | `verify_pinned` / `vk_validate_pinned` / Nim `verifyPinned` を追加。承認済み VK digest の pin を必須運用に。unpinned `verify` は低レベル関数と明記 |
 | F-2 | High | `ChainCircuit` / `LinearCircuit` の `acc_0` が `input_0` に未拘束 | `acc_0 == input_0` の copy constraint を追加。旧 malicious witness を MockProver で拒否。fixture/VK を再生成 |
 | F-3 | Medium | one-shot prover cache の witness が zeroize されない | `CachedProof` の `Drop` で witness/instances/PK bytes を zeroize |
 | F-4 | Medium | 複数 region が `SimpleFloorPlanner` で暗黙に重なる | 単一 region 内の固定 row offset を使う契約を明記。任意の複数 region は未検証 |
 | F-5 | Medium | equality 無効列の Cell を渡すと panic / wasm trap | `Poseidon2Input` の equality 要件を契約化。型安全化は未対応 |
 | F-6 | Low | registry profile の key サイズ上限が生成 key に未適用 | `prepare` で生成 VK/PK に上限を適用 |
 | F-7 | Low | `params_digest` が params 内容 digest ではない | profile/version tag であることを明記 |
-| F-8 | Low–Medium | docs の V2 状態・複数 region・chain 関係・proof 長の矛盾 | 本ドキュメントに統合して整理 |
+| F-8 | Low–Medium | docs の状態・複数 region・chain 関係・proof 長の矛盾 | 本ドキュメントに統合して整理 |
 | F-9 | Low | 信頼しない VK の `k` で params 生成コストを強制できる | VK pin / `k` 固定 / params cache を推奨。未認証 verify では必須 |
 | F-10 | Info | macro の symbol / prefix 衝突 | prefix を crate 全体で一意にする契約を明記 |
 | F-11 | Info | `Poseidon2Input.value` と cell の不一致、C ABI 出力の重複 | value/cell 一致、出力バッファ非重複を契約化 |
 
-レビューで問題が見つからなかった領域: P0 sponge の未使用 lane / capacity
+レビューで問題が見つからなかった領域: sponge の未使用 lane / capacity
 addend / IV / block 間 prev の拘束、Chip の instance 非公開、boolean / select /
 equality / u128 range gadget、C ABI の decode 前検査、verify の transcript
 全消費、verify-only シンボル除外。
@@ -1347,16 +1291,16 @@ transcript であり、C ABI の envelope ではない。
 | prove | 1,887.3 ms | 2,172.9 ms |
 | verify | 55.7 ms | 41.1 ms |
 
-Poseidon2 の旧 25 列版からの改善（同一 statement `[1,2,3]`、k=10）:
+Poseidon2 の 25 列版からの改善（同一 statement `[1,2,3]`、k=10）:
 
-| 項目 | 旧 25 列 | 17 列 | 差 |
+| 項目 | 25 列 | 17 列 | 差 |
 |---|---:|---:|---:|
 | advice columns | 25 | **17** | -8 |
 | equality / permutation columns | 26 | **10** | -16 |
 | VK payload | 1,194 B | **682 B** | -42.9% |
 | PK | 2,524,654 B | **1,475,438 B** | -41.6% |
 | proof | 5,728 B | **3,840 B** | -33.0% |
-| hash3 rows | 65 | 66 | +1（IV 行） |
+| arity 3 rows | 65 | 66 | +1（IV 行） |
 
 ### 汎用 IPA 形状（synthetic `next = cur^2 + 1`）
 
@@ -1372,14 +1316,14 @@ k=15 は `ParamsIPA::new(15)` が全体の大半を占める。20k 回路はア�
 
 | circuit | k | rows | VK B | PK B | proof B | keygen ms | prove ms | verify ms |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| hash3 | 7 | 66 | 682 | 185,198 | 3,648 | 157.9 | 801.1 | 22.4 |
-| hash3 | 8 | 66 | 682 | 369,518 | 3,712 | 342.1 | 1,549.5 | 28.6 |
-| hash3 | 10 | 66 | 682 | 1,475,438 | 3,840 | 496.0 | 1,842.1 | 49.2 |
-| hash3 | 12 | 66 | 682 | 5,899,118 | 3,968 | 1,629.1 | 5,454.8 | 204.1 |
-| hash3 | 15 | 66 | 682 | 47,186,798 | 4,160 | 2,668.1 | 10,962.2 | 145.2 |
-| hash12 | 9 | 261 | 682 | 738,158 | 3,776 | 276.4 | 711.0 | 31.5 |
-| hash12 | 12 | 261 | 682 | 5,899,118 | 3,968 | 780.3 | 3,080.6 | 115.4 |
-| hash12 | 15 | 261 | 682 | 47,186,798 | 4,160 | 2,291.5 | 15,176.2 | 423.5 |
+| arity 3 | 7 | 66 | 682 | 185,198 | 3,648 | 157.9 | 801.1 | 22.4 |
+| arity 3 | 8 | 66 | 682 | 369,518 | 3,712 | 342.1 | 1,549.5 | 28.6 |
+| arity 3 | 10 | 66 | 682 | 1,475,438 | 3,840 | 496.0 | 1,842.1 | 49.2 |
+| arity 3 | 12 | 66 | 682 | 5,899,118 | 3,968 | 1,629.1 | 5,454.8 | 204.1 |
+| arity 3 | 15 | 66 | 682 | 47,186,798 | 4,160 | 2,668.1 | 10,962.2 | 145.2 |
+| arity 12 | 9 | 261 | 682 | 738,158 | 3,776 | 276.4 | 711.0 | 31.5 |
+| arity 12 | 12 | 261 | 682 | 5,899,118 | 3,968 | 780.3 | 3,080.6 | 115.4 |
+| arity 12 | 15 | 261 | 682 | 47,186,798 | 4,160 | 2,291.5 | 15,176.2 | 423.5 |
 
 VK は 682 B で `k` に依存しない。proof は `k` ごとに 64 B ずつ増え、PK は
 おおよそ `k` が 1 増えるごとに倍になる。k=15 の PK は約 45.0 MiB。
@@ -1423,7 +1367,7 @@ full-width は small の概ね 2〜6 倍（native）/ 2.7〜6.5 倍（wasm）か
 `p-1` / dense full-width / duplicate は worst-case に近く、`zero` はほぼ無料、
 `high-bit-253` / `sparse-single-bit` は dense より 5〜10 倍速い。
 
-full fixture verify（Poseidon2 hash3 k=8、envelope proof 3,724 B）:
+full fixture verify（Poseidon2 arity 3、k=8、envelope proof 3,724 B）:
 
 | 項目 | native | wasm32-wasip1 |
 |---|---:|---:|
@@ -1441,7 +1385,7 @@ isolated MSM は別物である。
 
 `rustcrypto-ffi/examples/halo2_ipa_fixture.rs` が k=8・`circuit_id=1`・
 witness `x=3`（公開入力 `y=35`）の fixture を生成する。出力は
-`tests/fixtures/halo2_ipa_bn254_v1.hex`（`VK=` / `PROOF=` / `INSTANCES=` /
+`tests/fixtures/halo2_ipa_bn254.hex`（`VK=` / `PROOF=` / `INSTANCES=` /
 `WITNESS=` 行）。
 
 ```text
@@ -1457,56 +1401,56 @@ cargo run --example halo2_ipa_fixture [output.hex]
   本番経路では使わない。
 
 `rustcrypto-ffi/examples/halo2_ipa_poseidon2_fixture.rs` が k=8・
-`circuit_id=2`・入力 `[1, 2, 3]` の fixture を生成する。出力は
-`tests/fixtures/halo2_ipa_poseidon2_v1.hex`。digest は
+`circuit_id=0x103`（arity 3）・入力 `[1, 2, 3]` の fixture を生成する。出力は
+`tests/fixtures/halo2_ipa_poseidon2.hex`。digest は
 `23864adb160dddf590f1d3303683ebcb914f828e2635f6e85a32f0a1aecd3dd8`。
 
-> **注意（V2 移行）**: Poseidon2 fixture 2 件は V2 magic である。Poseidon2 は
-> V2 のみをサポートし、V1 fixture/artifact は保持しない。V1-magic の
-> Poseidon2 鍵は `INVALID_VERIFYING_KEY` で拒否する。
-> fixture 名の `_v1` はファイル名であり、artifact revision ではない。
-
 ```text
-cargo run --locked --release --example halo2_ipa_poseidon2_fixture [output.hex] [arity]
+cargo run --locked --release --example halo2_ipa_poseidon2_fixture [output.hex] [arity] [k]
 ```
 
 第 2 引数に arity（`0..=12`）を渡すと任意 arity 回路（`BASE + arity`）を
-最小 `k` で生成する。arity 12 の committed fixture は
-`tests/fixtures/halo2_ipa_poseidon2_arity12_v1.hex`（`circuit_id = 268`、
-`k = 9`、入力 `1..=12`、witness 384 バイト、instance 13 値）。こちらも V2。
+生成する。`k` を省略すると最小 `k`（arity `0..=3` は 7）を使う。committed
+arity 3 fixture は params artifact の範囲（`k = 8..=15`）に合わせて `k = 8`
+を明示する。arity 12 の committed fixture は
+`tests/fixtures/halo2_ipa_poseidon2_arity12.hex`（`circuit_id = 0x10c`、
+`k = 9`、入力 `1..=12`、witness 384 バイト、instance 13 値）。
 
-`cargo test --lib halo2_ipa` は次を確認する（実装担当の報告。再実行時は V2
-fixture が必要）:
+`cargo test --lib halo2_ipa` は次を確認する:
 
-- `prepare` / `prove` / `verify` の k=8 ラウンドトリップ（cubic と Poseidon2）。
+- `prepare` / `prove` / `verify` のラウンドトリップ（cubic k=8、
+  Poseidon2 arity 3 k=8）。
 - cubic の committed fixture を C ABI 経由で検証（正常系・繰り返し呼び出し）。
-- Poseidon2 fixture の revision 検査: V2 magic で検証に成功すること。
-- revision 束縛: cubic は V1 magic を維持して V2 magic を拒否し、Poseidon2 は
-  V2 magic を要求して V1 magic を拒否すること。proof / instances 形式が
-  revision に依存しないこと。
-- 任意 arity `0, 1, 2, 3, 4, 6, 8, 9, 12` の最小 `k` での
-  prepare / prove / verify、誤 digest の拒否、witness と公開入力の不一致の
-  拒否、arity 0 の空 witness（NULL ポインタ）受理。
+- Poseidon2 fixture の validate / verify 成功。
+- すべての artifact が同一 canonical magic を使い、非正規 magic（canonical
+  magic の 1 byte 変異、または revision を符号化しない中立な 8-byte 値）を
+  拒否すること。proof / instances 形式は回路に依存しないこと。
+- 任意 arity `0..=12` の最小 `k` での prepare / prove / verify、誤 digest の拒否、witness と公開入力の不一致の
+  拒否、arity 0 の空 witness（NULL ポインタ）受理、予約 ID `2` の拒否。
 - `poseidon2_arity` / `poseidon2_arity_min_k` の id 符号化と最小 `k` 規則、
   `BASE + 13` の拒否。
 - 公開入力の改ざん → `VERIFICATION_FAILED`、proof バイト改ざん → 非 OK
   （panic しない）。
 - VK/PK/instances の切り詰め・末尾バイト・内部長の巨大化 → 具体的エラー。
-- 非 canonical `Fr`、列数・値数の不一致、circuit 2 の 1 値/2 値/32 バイト
-  witness の拒否。
-- circuit 2 の `k < 7`、任意 arity の最小 `k` 未満 → `INVALID_PARAMETER`。
-- 不正 magic、未知 `circuit_id`、`k<4` / `k>16`、KZG magic の相互拒否。
+- 非 canonical `Fr`、列数・値数の不一致、Poseidon2 arity 3 の 1 値/2 値/32
+  バイト witness の拒否。
+- 任意 arity の最小 `k` 未満 → `INVALID_PARAMETER`。
+- 不正 magic、未知 `circuit_id`、予約 ID `2`、`k<4` / `k>16`、KZG magic の
+  相互拒否。
 - 空入力、NULL 入力、NULL 出力、短い出力バッファ。
 - one-shot キャッシュ: `prepare` のサイズ取得と本体が keygen を共有すること、
   `prove` のサイズ取得と本体が証明生成を共有すること、出力不足の再試行で
   キャッシュを再利用すること、`k` / `circuit_id` が変われば再生成すること、
   異なる statement で古い証明を再利用しないこと。
-- pinned verify: 承認済み V2 Poseidon2 / cubic fixture が自身の digest で
+- pinned verify: 承認済み Poseidon2 / cubic fixture が自身の digest で
   `verify_pinned` を通り、別の承認済み digest は拒否されること。
 - `pinned_verify_rejects_malformed_digest_arguments`: digest 長 0 / 31 / 33 が
   `INVALID_LENGTH`、NULL digest / NULL VK が `NULL_INPUT_WITH_DATA`。
 
-### 観測値（k=8、デバッグビルド）
+### 観測値（cubic k=8 / Poseidon2 arity 3 k=8、デバッグビルド）
+
+canonical fixture を再生成した時点の値。VK/PK/instances/witness のサイズは
+回路形状で決まる。proof のバイト数は fixture の再生成のたびに変わる。
 
 | 項目 | サイズ |
 |---|---:|
@@ -1559,11 +1503,9 @@ fixture が必要）:
   検証のみを行い、回路がアプリケーションの意図する命題を表すことまでは保証
   しない。**構造解析（magic / circuit id / 内部 VK）は認可境界ではない。**
   承認済み VK の SHA-256 digest を pin し、`verify_pinned` / `verifyPinned`
-  （または同等の照合）を必須とする。unpinned `verify` は caller VK を信頼する。
-- V1 magic の Poseidon2 鍵 artifact は拒否する。branch 88 の列/行変更後は旧
-  payload を V2 magic に relabel しても現行回路では decode できないが、これは
-  認可境界ではない。任意の decodable な未承認 V2 VK を拒否するには承認済み
-  V2 digest の pin が必要である（F-1）。
+  （または同等の照合）を必須とする。unpinned `verify` は caller VK を信頼する
+  低レベル関数であり、承認済み artifact の検証に使わない。未承認 VK を自動的に
+  承認してはならない。
 - 外部回路 adapter は VK の構造・circuit id・schema・`k` を検査するが、
   circuit の意味的健全性や VK の信頼性は保証しない。`vk_digest` の pin と
   digest 照合を必須の運用とする。未監査である。
@@ -1597,11 +1539,10 @@ fixture が必要）:
 
 ## 未対応と明示的なギャップ
 
-- **Poseidon2 hash は circuit id 2（3 入力固定）と任意 arity
-  `BASE + 0..=12` の両方が登録済み**。id 2 は witness 96 バイト、公開入力
-  `[digest, input0, input1, input2]`、`k >= 7`。任意 arity は witness
-  `32 * n` バイト、公開入力 `[digest, inputs...]`、最小 `k` は行数規則で
-  7/8/9。いずれも **V2 鍵 artifact**。
+- Poseidon2 hash は任意 arity `BASE + 0..=12` の形でのみ登録済み。3 入力は
+  arity 3（`0x103`）を使う。witness は `32 * n` バイト、公開入力は
+  `[digest, inputs...]`、最小 `k` は行数規則で 7/8/9。固定 3 入力専用の ID `2`
+  は予約済みで、受理しない。
 - 任意の回路記述子 / Noir frontend / 実行時の回路コードロードは未対応
   （意図的に提供しない）。外部 crate も `halo2_ipa_registry` の型・macro を
   使ってコンパイル時に登録する。
@@ -1611,9 +1552,8 @@ fixture が必要）:
   Candid UI も未対応。
 - Poseidon1 Halo2 gate は比較用に実装済みだが、C ABI / Nim / wasm / ICP には
   未登録。width 4・3 入力固定である。
-- `Poseidon2Chip` の複数 region 配置、Packed variant の VK/PK/fixture/revision
-  採用、Range Lookup、PK 圧縮・分割配布、4 分木比較、Nim staticlink ICP は
-  未実施。
+- `Poseidon2Chip` の複数 region 配置、Packed variant の VK/PK/fixture 採用、
+  Range Lookup、PK 圧縮・分割配布、4 分木比較、Nim staticlink ICP は未実施。
 - ブラウザは headless Chromium のみ。Firefox / Safari、実機スマートフォン、
   cross-origin isolation ありの構成は未検証。
 - ICP の数値はローカル PocketIC のもので、mainnet の cycle quote ではない。
