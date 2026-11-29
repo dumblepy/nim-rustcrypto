@@ -53,7 +53,7 @@
 //!
 //! This is a demonstration circuit, not an audited generic frontend. The
 //! Poseidon2 parameters and their provenance are unchanged from
-//! [`crate::poseidon2`]; see `docs/engineering/poseidon2-halo2-gate.md`.
+//! [`crate::poseidon2`]; see `docs/engineering/halo2-ipa-performance.md`.
 
 use crate::poseidon2::{
     POSEIDON2_BN254_MAX_INPUTS, POSEIDON2_BN254_RATE, POSEIDON2_BN254_WIDTH,

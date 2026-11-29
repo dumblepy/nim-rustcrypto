@@ -52,7 +52,7 @@
 //!
 //! The unpinned [`rustcrypto_halo2_ipa_bn254_verify`] is kept for compatibility
 //! and explicitly **trusts its caller-supplied VK**. See
-//! `docs/engineering/halo2-ipa-security-review.md` F-1 for the relabel finding.
+//! `docs/engineering/security-and-regression.md` F-1 for the relabel finding.
 //!
 //! # Wire formats and artifact revisions
 //!

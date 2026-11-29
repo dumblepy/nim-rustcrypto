@@ -14,17 +14,17 @@ alwaysApply: false
 - [x] 複数 k の `Rc` params キャッシュ（最大 4 / 64 MiB、LRU）と、検証成功後だけ挿入する VK キャッシュ（最大 4 / 8 MiB）。
 - [x] Poseidon2 Chip を 25 → 17 advice 列へ削減（`input`/`prev` 廃止、`Rotation::prev()` で前 block state を参照、pow2/pow5 の equality 削除）。hash は 66 行。
 - [x] fixture / Nim VK digest / PocketIC VK 長 / 既存テストを branch 88 artifact に更新。
-- [x] native / PocketIC 実測と docs 更新（`docs/engineering/halo2-ipa-params.md`、`docs/engineering/benchmarks-branch88.md`、`docs/halo2-ipa.md`、`docs/engineering/poseidon2-halo2-gate.md`、`docs/engineering/ic-branch85.md`、`docs/release-artifacts.md`）。
+- [x] native / PocketIC 実測と docs 更新（`docs/engineering/halo2-ipa-performance.md`、`docs/engineering/ic-performance.md`、`docs/halo2-ipa.md`、`docs/release-artifacts.md`）。
 - [x] ブラウザ Worker の branch 88 回路での再計測（Poseidon2: prepare 810 ms / prove 2,386.5 ms / verify 109.8 ms / proof 3,724 B）。
 - [x] 外部 registry 回路にも prepared-VK キャッシュを追加（complete VK SHA-256 + TypeId scope + circuit_id + k、success-only 挿入、4 entries / 8 MiB）。
-- [x] k=8〜15 の scaling、u128 / depth-32 Merkle / two-path Merkle / 秘密 preimage 連鎖 hash の native ベンチマークと CI スクリプトを追加（`docs/engineering/benchmarks-branch88.md` §6–9）。
-- [x] WASM の IPA 最終 MSM / field / point / scalar / clone を native と wasm32-wasip1 でプロファイルし、安全に採用できる追加最適化がないことを確認（`docs/engineering/halo2-ipa-msm-wasm.md`）。
-- [x] Groth16 / KZG / Poseidon1 / verify-only シンボル / wasm import / Nim の非回帰監査（`docs/engineering/regression-branch88.md`）。
-- [x] §9 Range Lookup Chip: vendored Lookup の IPA/wasm probe、opt-in `RangeLookupChip<4/8>`、u64/u128、固定 table、MockProver/IPA 負例を実装（`docs/engineering/halo2-lookup-probe.md`、`docs/engineering/halo2-range-lookup.md`）。
-- [x] Range Lookup の native/wasm benchmark と複合 ICP 統合。4-bit は u128 複合で k=9→8、warm -32.5%、cold -41.3%、proof -14.4%、PK -36.7%。8-bit は k=9 のままで warm 差 -0.6%（改善扱いしない）（`docs/engineering/ic-range-lookup-branch88.md`）。
-- [x] Range Lookup の range-count 1/3/8/16 sweep、8-bit 大規模 composite、および同一回路の ICP k=8/9..13 scaling を実測（`docs/engineering/halo2-range-lookup-sweep.md`、`docs/engineering/ic-range-lookup-kscaling.md`）。
-- [x] 複合回路（u128 / depth-32 Merkle / two-path / chained hash）の PocketIC instructions/cycles を実測（`docs/engineering/ic-composite-branch88.md`）。
-- [x] Poseidon2 packed variant（partial 2 round/row）で hash3 min k 7→6、2-path Merkle k=13→12 を確認（opt-in、`docs/engineering/poseidon2-round-packing.md`）。
+- [x] k=8〜15 の scaling、u128 / depth-32 Merkle / two-path Merkle / 秘密 preimage 連鎖 hash の native ベンチマークと CI スクリプトを追加（`docs/engineering/halo2-ipa-performance.md` §6–9）。
+- [x] WASM の IPA 最終 MSM / field / point / scalar / clone を native と wasm32-wasip1 でプロファイルし、安全に採用できる追加最適化がないことを確認（`docs/engineering/halo2-ipa-performance.md`）。
+- [x] Groth16 / KZG / Poseidon1 / verify-only シンボル / wasm import / Nim の非回帰監査（`docs/engineering/security-and-regression.md`）。
+- [x] §9 Range Lookup Chip: vendored Lookup の IPA/wasm probe、opt-in `RangeLookupChip<4/8>`、u64/u128、固定 table、MockProver/IPA 負例を実装（`docs/engineering/halo2-ipa-performance.md`）。
+- [x] Range Lookup の native/wasm benchmark と複合 ICP 統合。4-bit は u128 複合で k=9→8、warm -32.5%、cold -41.3%、proof -14.4%、PK -36.7%。8-bit は k=9 のままで warm 差 -0.6%（改善扱いしない）（`docs/engineering/ic-performance.md`）。
+- [x] Range Lookup の range-count 1/3/8/16 sweep、8-bit 大規模 composite、および同一回路の ICP k=8/9..13 scaling を実測（`docs/engineering/halo2-ipa-performance.md`、`docs/engineering/ic-performance.md`）。
+- [x] 複合回路（u128 / depth-32 Merkle / two-path / chained hash）の PocketIC instructions/cycles を実測（`docs/engineering/ic-performance.md`）。
+- [x] Poseidon2 packed variant（partial 2 round/row）で hash3 min k 7→6、2-path Merkle k=13→12 を確認（opt-in、`docs/engineering/halo2-ipa-performance.md`）。
 - [x] full-width / boundary / real-proof MSM と k=8..15 の multi-k Params artifact を実測。
 - [ ] ICP cold は依然 #91 暫定目標に未達（u128 warm 約1.07B、2-path warm 約7.3B instructions）。残ボトルネックは IPA 最終 MSM / transcript / wasm arithmetic。
 - [ ] Nim staticlink ICP、Browser複合fixture、同一回路のICP k scaling、PK圧縮、4分木比較は未実施。
@@ -42,7 +42,7 @@ alwaysApply: false
   ないため、VK digest pin は引き続き必須。
 
 ## 1. 現状・基準実測
-[ic-branch85.md](https://github.com/dumblepy/nim-rustcrypto/blob/eee67144c508cc06344770026e5d90a68ede5d9e/docs/engineering/ic-branch85.md)、[benchmarks-branch85.md](https://github.com/dumblepy/nim-rustcrypto/blob/eee67144c508cc06344770026e5d90a68ede5d9e/docs/engineering/benchmarks-branch85.md)、[poseidon2-halo2-browser-icp.md](https://github.com/dumblepy/nim-rustcrypto/blob/eee67144c508cc06344770026e5d90a68ede5d9e/docs/engineering/poseidon2-halo2-browser-icp.md)。
+[`docs/engineering/ic-performance.md`](../../../docs/engineering/ic-performance.md)（ICP）、[`docs/engineering/halo2-ipa-performance.md`](../../../docs/engineering/halo2-ipa-performance.md)（benchmark / Browser）。
 - PocketIC k=8 cubic: cold 18,226,479,635 / warm 568,422,557 instructions。
 - PocketIC k=8 Poseidon2 hash3: cold 18,523,734,643 / warm 865,660,902 instructions、proof 5,612 B、54 pages、cold update cycles 18,542,200,989。
 - Browser Worker k=8 hash3: prepare 3,459.9 ms、prove 5,557.5 ms、verify 2,037.2 ms、PK 632,322 B。
@@ -82,13 +82,13 @@ alwaysApply: false
 - 利用側#91の暫定目標（verify-only update cycles Deposit 250M / Transfer・Withdraw 300M、raw proof理想2/5/5 KiB、暫定8/32/32 KiB、prove 300ms/2s/2s）は参照値に留める。現行実測から達成保証はできない。数値未達時は主要ボトルネックと実用上限を記録し、利用側で採用可否を判断する。securityを下げたりtrusted wrapperを導入して目標を満たさない。
 
 ## 完了条件
-- [x] #87の制約健全性修正済み版をbaselineとした再現可能な計測を用意（`docs/engineering/benchmarks-branch88.md`、`docs/engineering/regression-branch88.md`）。
+- [x] #87の制約健全性修正済み版をbaselineとした再現可能な計測を用意（`docs/engineering/halo2-ipa-performance.md`、`docs/engineering/security-and-regression.md`）。
 - [x] 決定的公開Paramsの事前生成・検証済みロード、複数k/複数VK prepared verifier、clone回避または費用測定によりcold/warm/交互操作の費用を改善。未達項目は原因/制約を記録。
 - [x] 安全なPoseidon2 Chipの列・行・開点の最適化案を比較し、採用理由とproof/PK/verify/proveのtrade-offを数値で示す。効果がない場合は既存安全版を維持し理由を記載。
 - [ ] 複合回路とk scalingの実際のICP命令数/実測cycles/limit超過を計測。Browser/Nim/ICPの正負fixture・WASM import検査・verify-only feature・既存方式の回帰を通す。
   - 進捗: Browser/Nim/既存 hash3/cubic ICP、WASM import、verify-only、既存方式の回帰は完了。k=8〜15 と複合回路の native scaling も完了。**複合回路の ICP 計測のみ未実施**。
 - [x] docs/halo2-ipa.md、Poseidon2 gate/ICP benchmark docs、release/CI、branch ruleを更新。外部crateから利用可能なAPI、配布物のrevision/version/digest、最適化前後のデータ・再現手順を公開。
-  - 追加: `docs/engineering/halo2-ipa-params.md`、`docs/engineering/benchmarks-branch88.md`、`docs/engineering/halo2-ipa-msm-wasm.md`、`docs/engineering/regression-branch88.md`、`ci/benchmarks_branch88.sh`、`ci/test_halo2_ipa_msm_wasm.sh`。
+  - 追加: `docs/engineering/halo2-ipa-performance.md`、`docs/engineering/security-and-regression.md`、`ci/benchmarks_branch88.sh`、`ci/test_halo2_ipa_msm_wasm.sh`。
 - [x] 未監査・性能上限・未達条件を明示し、利用側が安全に採用判断できる状態にする。既存Groth16/KZG/Poseidon1や他プロファイルを変更しない。
 
 関連: #85、#86、#87（機能・制約健全性）、[Synoria Wallet #91](https://github.com/dumblepy/synoria-wallet/issues/91)。
@@ -101,7 +101,7 @@ alwaysApply: false
 
 上記の完了済み項目は取り消さない。§2〜4の「現行」は当初設計時の記述であり、以降の追加作業は branch 88 の17 advice列・複数k Paramsキャッシュ・prepared VK・公開Params artifact実装を出発点とする。追加フェーズでは、単体hashの列削減だけでなく、実用的な複合回路に対する **最小k、ICP warm verify instructions/cycles、Browser Prover時間、PK配布/メモリ** を主指標とする。
 
-参照測定: [benchmarks-branch88.md](https://github.com/dumblepy/nim-rustcrypto/blob/0b730f665774f84907ea77dd4f8219bacd4c49ef/docs/engineering/benchmarks-branch88.md)、[halo2-ipa-msm-wasm.md](https://github.com/dumblepy/nim-rustcrypto/blob/0b730f665774f84907ea77dd4f8219bacd4c49ef/docs/engineering/halo2-ipa-msm-wasm.md)、[regression-branch88.md](https://github.com/dumblepy/nim-rustcrypto/blob/0b730f665774f84907ea77dd4f8219bacd4c49ef/docs/engineering/regression-branch88.md)。着手時に現在のHEAD・#87の残課題・依存バージョンを確認し、固定commitでbaselineを再現する。並行作業中のworking treeの計測値を同一commitの結果として扱わない。
+参照測定: [`docs/engineering/halo2-ipa-performance.md`](../../../docs/engineering/halo2-ipa-performance.md)、[`docs/engineering/ic-performance.md`](../../../docs/engineering/ic-performance.md)、[`docs/engineering/security-and-regression.md`](../../../docs/engineering/security-and-regression.md)。着手時に現在のHEAD・#87の残課題・依存バージョンを確認し、固定commitでbaselineを再現する。並行作業中のworking treeの計測値を同一commitの結果として扱わない。
 
 | 指標 | branch 88 の記録値 | 備考 |
 |---|---:|---|
@@ -225,21 +225,21 @@ alwaysApply: false
 
 ## 8. 追加フェーズの実装順・進捗管理
 
-- [x] A0: baselineを固定し、#87の残課題を確認。上記§6.1の実測値を同一環境で再現する（`docs/engineering/benchmarks-branch88.md`、`docs/engineering/regression-branch88.md`）。
-- [x] A1: k=8..15 の公開Paramsを事前生成し、`halo2-ipa-params-artifact-multi` / `...-required` で認証ロード。未承認kは fail-closed。runtime生成なしのload時間を k=8/12/13/14/15 で実測（`docs/engineering/halo2-ipa-params.md`）。
+- [x] A0: baselineを固定し、#87の残課題を確認。上記§6.1の実測値を同一環境で再現する（`docs/engineering/halo2-ipa-performance.md`、`docs/engineering/security-and-regression.md`）。
+- [x] A1: k=8..15 の公開Paramsを事前生成し、`halo2-ipa-params-artifact-multi` / `...-required` で認証ロード。未承認kは fail-closed。runtime生成なしのload時間を k=8/12/13/14/15 で実測（`docs/engineering/halo2-ipa-performance.md`）。
   - 残: 外部Circuit/Nim staticlink ICP への strict artifact 適用は registry 経路まで実装。Nim staticlink の実測は未実施。
   - 補足: `halo2-ipa-params-artifact-multi-verifier-only` により verify-only wasm は 7,077,476 B。
-- [x] A2: u128 / 連鎖hash / 2-path Merkle（plain/domain付き）の PocketIC を実測し、上限超過も記録。full-width/boundary/real-verify MSM も実測（`docs/engineering/ic-composite-branch88.md`、`docs/engineering/halo2-ipa-msm-wasm.md`）。
+- [x] A2: u128 / 連鎖hash / 2-path Merkle（plain/domain付き）の PocketIC を実測し、上限超過も記録。full-width/boundary/real-verify MSM も実測（`docs/engineering/ic-performance.md`、`docs/engineering/halo2-ipa-performance.md`）。
   - 残: Browser Worker の複合fixture、同一回路のICP k scaling、Nim staticlink canister は未計測。
-- [x] A3: Poseidon2 partial round 2個/row の packed variant を実装・比較。hash3 66→38 rows / min k 7→6、2×depth-32 Merkle k=13→12、PK 約半減。既存17列版を default として維持し opt-in 推奨（`docs/engineering/poseidon2-round-packing.md`）。
+- [x] A3: Poseidon2 partial round 2個/row の packed variant を実装・比較。hash3 66→38 rows / min k 7→6、2×depth-32 Merkle k=13→12、PK 約半減。既存17列版を default として維持し opt-in 推奨（`docs/engineering/halo2-ipa-performance.md`）。
   - 残: Range Lookup は未実装。packed variant の VK/PK/fixture/revision は未採用。
-- [x] A4: full-width / boundary / real-proof full verify を native/wasm で計測。small scalar から実IPAを外挿できないことを確認し、安全な追加MSM最適化は採用せず既存実装を維持（`docs/engineering/halo2-ipa-msm-wasm.md`）。
+- [x] A4: full-width / boundary / real-proof full verify を native/wasm で計測。small scalar から実IPAを外挿できないことを確認し、安全な追加MSM最適化は採用せず既存実装を維持（`docs/engineering/halo2-ipa-performance.md`）。
 - [ ] A5: PK codec/配布サイズ・クライアントメモリ、複数k/VK cacheの交互運用を評価。1-path/2-path・binary/quaternaryの汎用比較を#91へ引き渡す。
   - 進捗: 複数k/VK交互（3 k / 4 VK）、PK 24.38 MB (k=13) の wasm/ICP 利用、verify-only 専用埋込で wasm 11.26→7.08 MB を実測。PK圧縮・分割配布・4分木比較は未実施。
 - [x] A6: 統合・正負テスト・回帰・再現可能な性能測定・release/CI・docs更新。未達項目、採用しなかった候補、残存リスクを明記。
   - 残: 外部監査、#91実回路、Nim staticlink ICP、PK圧縮、4分木。#91固有の変更は別Issue/ADR。
 
-結果は既存 `docs/engineering/benchmarks-branch88.md`、`docs/engineering/halo2-ipa-msm-wasm.md`、`docs/engineering/regression-branch88.md` とbranch ruleに追記し、必要な例・fixture・CIを更新する。実測していない数値を成果として記載しない。#91の実回路・台帳・プロトコル変更は別Issue/ADRに委ねる。
+結果は `docs/engineering/halo2-ipa-performance.md`、`docs/engineering/ic-performance.md`、`docs/engineering/security-and-regression.md` とbranch ruleに追記し、必要な例・fixture・CIを更新する。実測していない数値を成果として記載しない。#91の実回路・台帳・プロトコル変更は別Issue/ADRに委ねる。
 ---
 
 ## 9. 追加実装: Halo2 IPA Range Lookup Chip（2026-11-29 追記）
@@ -260,8 +260,8 @@ alwaysApply: false
 
 - [`poseidon2_chip.rs` L478–544](https://github.com/dumblepy/nim-rustcrypto/blob/666dc100c00a83eb37dd2b4d07d1fb51fded6ccf/rustcrypto-ffi/src/poseidon2_chip.rs#L478-L544): `range_check` は bit を Boolean 拘束し、固定係数 `2^i` の running accumulator を使用。初期 accumulator を 0、最終 accumulator を入力 Cell に equality constraint で結ぶ。
 - [`poseidon2_halo2.rs` L1914–2090](https://github.com/dumblepy/nim-rustcrypto/blob/666dc100c00a83eb37dd2b4d07d1fb51fded6ccf/rustcrypto-ffi/src/poseidon2_halo2.rs#L1914-L2090): Packed Chip は `Region` と絶対 `base` を受け取り、秘密入力 Cell を拘束する。
-- [`halo2-ipa-params.md`](https://github.com/dumblepy/nim-rustcrypto/blob/666dc100c00a83eb37dd2b4d07d1fb51fded6ccf/docs/engineering/halo2-ipa-params.md): multi-k artifact / strict mode は k=8..15。
-- [`poseidon2-round-packing.md`](https://github.com/dumblepy/nim-rustcrypto/blob/666dc100c00a83eb37dd2b4d07d1fb51fded6ccf/docs/engineering/poseidon2-round-packing.md)、[`ic-composite-branch88.md`](https://github.com/dumblepy/nim-rustcrypto/blob/666dc100c00a83eb37dd2b4d07d1fb51fded6ccf/docs/engineering/ic-composite-branch88.md)。
+- [`halo2-ipa-performance.md`](../../../docs/engineering/halo2-ipa-performance.md): multi-k artifact / strict mode は k=8..15。
+- [`halo2-ipa-performance.md`](../../../docs/engineering/halo2-ipa-performance.md)（Poseidon2 packed）、[`ic-performance.md`](../../../docs/engineering/ic-performance.md)（複合 ICP）。
 
 | 既存計測 | k | rows | raw proof | PK（payload） | 備考 |
 |---|---:|---:|---:|---:|---|
@@ -391,11 +391,11 @@ pub struct RangeLookupChip<const W: usize> { /* config */ }
 
 ### 9.8 実装順・成果物・完了条件（新規チェックリスト）
 
-- [x] R0: 固定commitで baseline を再現。vendored Lookup API と IPA 最小回路を検証し、table/selector/usable rows の契約を確認（`docs/engineering/halo2-lookup-probe.md`）。IPA/wasm とも動作。`complex_selector` 必須、table 先頭0必須、`Selector::enable` 使用。
+- [x] R0: 固定commitで baseline を再現。vendored Lookup API と IPA 最小回路を検証し、table/selector/usable rows の契約を確認（`docs/engineering/halo2-ipa-performance.md`）。IPA/wasm とも動作。`complex_selector` 必須、table 先頭0必須、`Selector::enable` 使用。
 - [x] R1: opt-in の8-bit / 4-bit Range Lookup Chip、u64/u128・Cell binding・table 共有を実装。既存 API 不変（`src/halo2_range_lookup.rs`、22 tests）。
 - [x] R2: 境界/悪意 digit/selector/table/再構成/layout/実 proof の正負テストを追加（22 tests、IPA W=4/W=8）。production は LookupFailure、selector無効のテスト専用変種のみ受理。
-- [x] R3: 同一 statement の bit/4-bit/8-bit benchmark と Packed 複合回路を実装（`examples/halo2_range_lookup_bench.rs`、`ci/benchmarks_halo2_range_lookup.sh`、`docs/engineering/halo2-range-lookup.md`）。range-count 1/3/8/16 sweep と 8-bit 大規模 composite も追加（`examples/halo2_range_lookup_sweep.rs`、`ci/benchmarks_halo2_range_lookup_sweep.sh`、`docs/engineering/halo2-range-lookup-sweep.md`）。native/wasm32-wasip1 は計測、Browser/Nim は未計測。
-- [x] R4: 承認済み外部 circuit、VK pin、strict Params artifact、verify-only canister に RangeU128Lookup<8>/<4> を統合し PocketIC 計測（`docs/engineering/ic-range-lookup-branch88.md`）。同一回路の k=8/9..13 scaling も追加（`docs/engineering/ic-range-lookup-kscaling.md`）。Nim staticlink は未計測。
+- [x] R3: 同一 statement の bit/4-bit/8-bit benchmark と Packed 複合回路を実装（`examples/halo2_range_lookup_bench.rs`、`ci/benchmarks_halo2_range_lookup.sh`、`docs/engineering/halo2-ipa-performance.md`）。range-count 1/3/8/16 sweep と 8-bit 大規模 composite も追加（`examples/halo2_range_lookup_sweep.rs`、`ci/benchmarks_halo2_range_lookup_sweep.sh`、`docs/engineering/halo2-ipa-performance.md`）。native/wasm32-wasip1 は計測、Browser/Nim は未計測。
+- [x] R4: 承認済み外部 circuit、VK pin、strict Params artifact、verify-only canister に RangeU128Lookup<8>/<4> を統合し PocketIC 計測（`docs/engineering/ic-performance.md`）。同一回路の k=8/9..13 scaling も追加（`docs/engineering/ic-performance.md`）。Nim staticlink は未計測。
 - [x] R5: 計測・採否・安全性契約・再現手順を docs/CI に追記。4-bit を opt-in 第一候補、8-bit は k>=9 の大規模回路で行余裕が必要な場合に限定、hash 支配の 2-path は既存 bit 維持。
 
 ### 9.9 実測結果と採否（R5、2026-11-29）
@@ -435,7 +435,7 @@ pub struct RangeLookupChip<const W: usize> { /* config */ }
 
 - `rustcrypto-ffi/src/halo2_range_lookup.rs` と unit/integration test（既存の `poseidon2_chip.rs` の range API を置換しない）
 - `rustcrypto-ffi/examples/halo2_range_lookup_bench.rs`、外部 circuit fixture、Browser/ICP/Nim の smoke/benchmark、CI script
-- `docs/engineering/halo2-range-lookup.md`（API、回路式、正負例、計測、制約レビュー）、既存 `benchmarks-branch88.md` / `regression-branch88.md` / `poseidon2-round-packing.md` の関連箇所への追記
+- `docs/engineering/halo2-ipa-performance.md`（API・計測・採否）、`docs/engineering/ic-performance.md`（ICP）、`docs/engineering/security-and-regression.md`（安全性・非回帰）
 - この branch rule の R0〜R5 進捗と §6.6/§8 A3 の参照更新。固定commit・artifact digest・CI 状態を記録する。
 
 本節は実装指示・設計案であり、Lookup の性能改善や安全性を実測・実証済みとするものではない。既存 §8 の残項目（Nim staticlink ICP、Browser 複合回路、PK 圧縮、外部監査等）を完了扱いに変更しない。追加の Packed Round Packing は #91 実回路の k と性能計測後に再判断する。

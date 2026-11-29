@@ -40,7 +40,7 @@
 //! is a test fixture only and is not the production proving RNG. The wasm
 //! build still imports `random_get` because std seeds `HashMap`'s SipHash key
 //! from it; the CI script counts those calls and documents them separately.
-//! See `docs/engineering/halo2-lookup-probe.md`.
+//! See `docs/engineering/halo2-ipa-performance.md`.
 
 use halo2_axiom::circuit::{Layouter, SimpleFloorPlanner, Value};
 use halo2_axiom::dev::MockProver;

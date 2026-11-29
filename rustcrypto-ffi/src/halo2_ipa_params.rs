@@ -202,7 +202,7 @@ pub fn generate(k: u32, kind: ParamsArtifactKind) -> Result<Vec<u8>, c_int> {
     // Both kinds carry `g` and `g_lagrange`. The IPA verifier commits public
     // instances in the Lagrange basis, so omitting `g_lagrange` makes
     // `verify_proof` panic in `commit_lagrange` (length mismatch). See
-    // `docs/engineering/halo2-ipa-params.md`.
+    // `docs/engineering/halo2-ipa-performance.md`.
     encode_artifact(k, kind, &payload)
 }
 

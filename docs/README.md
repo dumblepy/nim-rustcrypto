@@ -73,25 +73,12 @@ trusted setup の有無が異なり、相互互換ではない。
 
 ## 設計記録 / 監査 / ベンチマーク
 
-実装経緯・詳細な実測・監査記録は [`engineering/`](engineering/) に置く。
-これらは特定時点の記録であり、公開 API の正規ドキュメントではない。
+実装時の最終計測・考察・監査記録は [`engineering/`](engineering) に置く。
+公開 API の正規ドキュメントではない。
 
-- [Halo2 IPA params artifact](engineering/halo2-ipa-params.md)
-- [Halo2 IPA external circuit (wasm / Browser)](engineering/halo2-ipa-external-circuit.md)
-- [Halo2 IPA external circuit (ICP)](engineering/halo2-ipa-external-circuit-ic.md)
-- [Halo2 IPA MSM / BN254 WASM profile](engineering/halo2-ipa-msm-wasm.md)
-- [Halo2 IPA codec robustness](engineering/halo2-ipa-codec-robustness.md)
-- [Halo2 IPA / Poseidon2 internal security review](engineering/halo2-ipa-security-review.md)
-- [Poseidon2 Halo2 gate](engineering/poseidon2-halo2-gate.md)
-- [Poseidon2 Halo2 gate on wasm32-wasip1](engineering/poseidon2-halo2-wasm.md)
-- [Poseidon2 Halo2 Browser / ICP](engineering/poseidon2-halo2-browser-icp.md)
-- [Poseidon1 Halo2 gate comparison](engineering/poseidon1-halo2-gate.md)
-- [Poseidon2 partial round packing](engineering/poseidon2-round-packing.md)
-- [Branch 85 benchmarks](engineering/benchmarks-branch85.md)
-- [Branch 88 benchmarks](engineering/benchmarks-branch88.md)
-- [ICP canisters (branch 85)](engineering/ic-branch85.md)
-- [ICP composite circuits (branch 88)](engineering/ic-composite-branch88.md)
-- [Branch 88 regression audit](engineering/regression-branch88.md)
-- [Groth16 prover validation](engineering/groth16-prover-validation.md)
+- [Halo2 IPA / Poseidon2 最終性能結果](engineering/halo2-ipa-performance.md)
+- [ICP 実測結果](engineering/ic-performance.md)
+- [セキュリティレビュー・非回帰監査](engineering/security-and-regression.md)
+- [Groth16 prover 検証記録](engineering/misc/groth16-prover-validation.md)
 
-設計判断は [`adr/`](adr/) を参照する。
+設計判断は [`adr/`](adr) を参照する。

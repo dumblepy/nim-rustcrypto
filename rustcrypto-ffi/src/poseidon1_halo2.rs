@@ -37,7 +37,7 @@
 //!
 //! This is a comparison/demo circuit, not an audited generic Halo2 frontend.
 //! It has no C ABI / Nim registration and no wasm/ICP execution surface. See
-//! `docs/engineering/poseidon1-halo2-gate.md`.
+//! `docs/engineering/halo2-ipa-performance.md`.
 
 use ark_ff::{BigInteger, PrimeField as ArkPrimeField};
 use halo2_axiom::circuit::{Cell, Layouter, Region, SimpleFloorPlanner, Value};

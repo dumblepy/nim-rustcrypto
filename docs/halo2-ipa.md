@@ -1668,4 +1668,4 @@ bash ci/test_halo2_ipa_msm_wasm.sh /tmp/opencode/halo2-ipa-msm-wasm
 - [`bn254.md`](bn254.md) — BN254 field / curve encoding
 - [`release-artifacts.md`](release-artifacts.md) — static archive の配布・pin
 - [`zkp-dependencies.md`](zkp-dependencies.md) — 依存 crate / license / target matrix
-- [`engineering/`](engineering/) — 詳細なベンチマーク・監査・実装記録（正規 API ドキュメントではない）
+- [`engineering/`](engineering) — 詳細なベンチマーク・監査・実装記録（正規 API ドキュメントではない）
