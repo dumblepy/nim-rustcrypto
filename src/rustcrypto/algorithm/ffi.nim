@@ -128,11 +128,11 @@ const
   Poseidon2Bn254Width* = 4
   Poseidon2Bn254Rate* = 3
   Poseidon2Bn254MaxInputs* = 12
-  Halo2IpaBn254CircuitCubicV1* = 1'u32
-  Halo2IpaBn254CircuitPoseidon2Hash3V1* = 2'u32
-  Halo2IpaBn254CircuitPoseidon2HashV1Base* = 0x100'u32
+  Halo2IpaBn254CircuitCubic* = 1'u32
+  ## Poseidon2 hash circuit ids are `Halo2IpaBn254CircuitPoseidon2HashBase +
+  ## arity` for arity 0..=12. Circuit id 2 is reserved and not accepted.
+  Halo2IpaBn254CircuitPoseidon2HashBase* = 0x100'u32
   Halo2IpaBn254MinK* = 4'u32
-  Halo2IpaBn254Poseidon2Hash3MinK* = 7'u32
   Halo2IpaBn254MaxK* = 16'u32
   Halo2IpaBn254MaxVkLen* = 4 * 1024 * 1024
   Halo2IpaBn254MaxPkLen* = 64 * 1024 * 1024

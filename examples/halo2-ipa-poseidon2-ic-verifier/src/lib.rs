@@ -1,16 +1,16 @@
 //! Minimal raw-byte IC update adapter for the Halo2 IPA/BN254 verifier of
-//! the registered 3-input Poseidon2 hash circuit (`circuit_id = 2`).
+//! the registered 3-input Poseidon2 hash circuit (`circuit_id = 0x103`).
 //!
 //! The approving verifying key is pinned **at build time** through
 //! `HALO2_IPA_APPROVED_VK`; the module exposes no arbitrary VK, witness,
-//! params, or prover entry point. The pinned VK is the 現行-magic
-//! (`RCH2IPV2`) key extracted from `tests/fixtures/halo2_ipa_poseidon2_v1.hex`
-//! (k=8; the `_v1` in the filename refers to the proof/instances codec). The
-//! canister decodes the circuit id from the VK header, so it verifies id 2
-//! proofs only, and rejects wrong-magic Poseidon2 keys.
+//! params, or prover entry point. The pinned VK is the canonical-magic
+//! (`RCH2IPVK`) arity-3 Poseidon2 key extracted from
+//! `tests/fixtures/halo2_ipa_poseidon2.hex` (k=8). The canister decodes the
+//! circuit id from the VK header, so it verifies id `0x103` proofs only, and
+//! rejects non-canonical-magic Poseidon2 keys.
 //!
-//! Request: `v1 proof bytes || v1 instances bytes`, where id-2 instances are
-//! `"RCH2IPI1" | 1 column | 4 values` = `[digest, input0, input1, input2]`.
+//! Request: `proof bytes || instances bytes`, where the instances are
+//! `"RCH2IPIN" | 1 column | 4 values` = `[digest, input0, input1, input2]`.
 //! Reply: `i32 status LE || u64 verifier instructions LE || u32 memory pages LE`.
 //!
 //! Lengths are bounded before any allocation: the whole argument is at most
@@ -33,9 +33,10 @@ mod halo2_ipa;
 #[path = "../../../rustcrypto-ffi/src/halo2_ipa_params.rs"]
 #[allow(dead_code)]
 mod halo2_ipa_params;
-// The circuit registry decodes circuit id 2 with `Poseidon2HashCircuit`, so
-// the verifier compiles the Poseidon2 hash module and its constants. No C ABI
-// entry point of those modules is reachable from the canister update.
+// The circuit registry decodes the built-in Poseidon2 hash circuits
+// (`0x100 + arity`) with `Poseidon2HashCircuit`, so the verifier compiles the
+// Poseidon2 hash module and its constants. No C ABI entry point of those
+// modules is reachable from the canister update.
 #[path = "../../../rustcrypto-ffi/src/poseidon2.rs"]
 #[allow(dead_code)]
 mod poseidon2;
@@ -58,11 +59,11 @@ fn no_entropy(_dest: &mut [u8]) -> Result<(), getrandom::Error> {
 #[cfg(target_arch = "wasm32")]
 getrandom::register_custom_getrandom!(no_entropy);
 
-/// Upper bound for the v1 proof transcript (matches `halo2_ipa.rs`).
+/// Upper bound for the proof transcript (matches `halo2_ipa.rs`).
 const MAX_PROOF_BYTES: usize = 4 * 1024 * 1024;
-/// Upper bound for the v1 instances blob (well above the module's 128 KiB).
+/// Upper bound for the instances blob (well above the module's 128 KiB).
 const MAX_INSTANCES_BYTES: usize = 1024 * 1024;
-/// `"RCH2IPF1"` magic + `proof_len u32 BE`.
+/// `"RCH2IPPF"` magic + `proof_len u32 BE`.
 const PROOF_HEADER_LEN: usize = 12;
 
 #[link(wasm_import_module = "ic0")]

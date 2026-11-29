@@ -3,7 +3,7 @@
 //! This crate is deliberately separate from `rustcrypto-ffi`. It registers
 //! concrete circuit types with
 //! [`rust_crypto_ffi::halo2_ipa_registry::ApprovedCircuit`] and builds a
-//! verify-only canister that pins one V2 verifying key per circuit at compile
+//! verify-only canister that pins one verifying key per circuit at compile
 //! time.
 //!
 //! Six synthetic, application-independent circuits are provided:
@@ -61,7 +61,7 @@
 //! circuit id and circuit shape are identical across `k`; only Params/VK/PK
 //! and the proof domain size differ.
 //!
-//! Every method accepts `v1 proof bytes || v1 instances bytes` and replies:
+//! Every method accepts `proof bytes || instances bytes` and replies:
 //!
 //! ```text
 //! i32 status LE | u64 verifier-instruction delta LE | u32 used wasm pages LE
@@ -962,7 +962,7 @@ pub fn decode_witness_fr(bytes: &[u8]) -> Result<Fr, c_int> {
 #[cfg(all(feature = "canister", target_arch = "wasm32"))]
 mod canister {
     use super::*;
-    use rust_crypto_ffi::halo2_ipa::HALO2_IPA_BN254_VK_V2_MAGIC;
+    use rust_crypto_ffi::halo2_ipa::HALO2_IPA_BN254_VK_MAGIC;
     use rust_crypto_ffi::halo2_ipa::{
         HALO2_IPA_BN254_MAX_INSTANCE_COLUMNS, HALO2_IPA_BN254_MAX_INSTANCE_VALUES,
     };
@@ -971,9 +971,9 @@ mod canister {
         RUSTCRYPTO_ERR_INVALID_PROOF_FORMAT, RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY, RUSTCRYPTO_OK,
     };
 
-    /// V2 VK envelope header: magic (8) + circuit id (4) + k (4) + len (4).
+    /// VK envelope header: magic (8) + circuit id (4) + k (4) + len (4).
     const VK_HEADER_LEN: usize = 20;
-    /// `"RCH2IPF1"` magic + `proof_len u32 BE`.
+    /// `"RCH2IPPF"` magic + `proof_len u32 BE`.
     const PROOF_HEADER_LEN: usize = 12;
     /// Same bound as `rustcrypto-ffi`'s private `MAX_INSTANCES_BLOB_LEN`.
     const MAX_INSTANCES_BYTES: usize =
@@ -1032,7 +1032,7 @@ mod canister {
     /// pass `None` and keep their original min/max range check.
     fn pinned_vk_status<C: ApprovedCircuit>(vk: &[u8], expected_k: Option<u32>) -> c_int {
         let profile = C::profile();
-        if vk.len() < VK_HEADER_LEN || &vk[..8] != HALO2_IPA_BN254_VK_V2_MAGIC {
+        if vk.len() < VK_HEADER_LEN || &vk[..8] != HALO2_IPA_BN254_VK_MAGIC {
             return RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY;
         }
         let circuit_id = u32::from_be_bytes([vk[8], vk[9], vk[10], vk[11]]);
@@ -1058,7 +1058,7 @@ mod canister {
         unsafe {
             msg_arg_data_copy(header.as_mut_ptr() as i32, 0, PROOF_HEADER_LEN as i32);
         }
-        if &header[..8] != b"RCH2IPF1" {
+        if &header[..8] != b"RCH2IPPF" {
             return None;
         }
         let proof_len = u32::from_be_bytes([header[8], header[9], header[10], header[11]]) as usize;

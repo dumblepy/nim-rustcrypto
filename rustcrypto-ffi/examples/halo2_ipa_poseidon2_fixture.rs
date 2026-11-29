@@ -1,23 +1,24 @@
-//! Deterministic Halo2 IPA / BN254 v1 fixture for the Poseidon2 hash circuits.
+//! Deterministic Halo2 IPA / BN254 fixture for the Poseidon2 hash circuits.
 //!
 //! Usage:
 //! ```text
-//! cargo run --locked --release --example halo2_ipa_poseidon2_fixture [output.hex] [arity]
+//! cargo run --locked --release --example halo2_ipa_poseidon2_fixture [output.hex] [arity] [k]
 //! ```
 //!
-//! - Without `arity`, the fixed 3-input circuit id `2` is used and the default
-//!   output is `../tests/fixtures/halo2_ipa_poseidon2_v1.hex` relative to this
-//!   crate. Poseidon2 artifacts are V2 (`RCH2IPV2` / `RCH2IPP2`); V1-magic
-//!   Poseidon2 keys are not supported.
-//! - With `arity` in `0..=12`, the arbitrary-arity circuit id
-//!   `0x100 + arity` is used at its minimum `k`. For example:
-//!   `cargo run --locked --release --example halo2_ipa_poseidon2_fixture \
-//!      ../tests/fixtures/halo2_ipa_poseidon2_arity12_v1.hex 12`
+//! - The default arity is 3 and the default output is
+//!   `../tests/fixtures/halo2_ipa_poseidon2.hex` relative to this crate.
+//! - With an explicit `arity` in `0..=12` and no output path, the output is
+//!   `../tests/fixtures/halo2_ipa_poseidon2_arity{arity}.hex`, for example
+//!   `../tests/fixtures/halo2_ipa_poseidon2_arity12.hex` for arity 12.
+//! - The circuit id is always `HALO2_IPA_BN254_CIRCUIT_POSEIDON2_HASH_BASE +
+//!   arity` (`0x100 + arity`), so arity 3 is circuit id `0x103`.
+//! - `k` defaults to the arity's minimum (`7` for arity `0..=3`). An explicit
+//!   `k` must be at least that minimum. The committed arity-3 fixture uses
+//!   `k = 8` so it matches the approved params-artifact range (`k = 8..=15`).
 //!
-//! The default witness is three canonical 32-byte BE `Fr` inputs `1, 2, 3`
-//! (96 bytes) and the public instance column is `[digest, 1, 2, 3]`. The
-//! arbitrary-arity witness is `arity` inputs `1..=arity` (`32 * arity` bytes,
-//! empty for arity 0) and the instance column is `[digest, 1, .., arity]`.
+//! The witness is `arity` canonical 32-byte BE `Fr` inputs `1..=arity`
+//! (`32 * arity` bytes, empty for arity 0) and the public instance column is
+//! `[digest, 1, .., arity]`.
 //!
 //! The RNG seed is fixed for the fixture's test-only blinds. Note that this
 //! vendored `halo2-axiom` fork samples the vanishing argument's random
@@ -29,14 +30,13 @@ use halo2_axiom::halo2curves::bn256::Fr;
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 use rust_crypto_ffi::halo2_ipa::{
-    HALO2_IPA_BN254_CIRCUIT_POSEIDON2_HASH3_V1, encode_fr_be, encode_instances_v1,
-    generate_poseidon2_arity_key_material_v1, generate_poseidon2_key_material_v1,
-    poseidon2_arity_min_k, prove_poseidon2_arity_with_rng_v1, prove_poseidon2_with_rng_v1,
-    rustcrypto_halo2_ipa_bn254_verify,
+    HALO2_IPA_BN254_CIRCUIT_POSEIDON2_HASH_BASE, HALO2_IPA_BN254_MAX_K, encode_fr_be,
+    encode_instances, generate_poseidon2_arity_key_material, poseidon2_arity_min_k,
+    prove_poseidon2_arity_with_rng, rustcrypto_halo2_ipa_bn254_verify,
 };
 use rust_crypto_ffi::poseidon2_halo2::{hash_output, hash_public_inputs};
 
-const LEGACY_K: u32 = 8;
+const DEFAULT_ARITY: usize = 3;
 /// Noir/Barretenberg Poseidon2 sponge digest of `[1, 2, 3]`.
 const EXPECTED_DIGEST_HEX: &str =
     "23864adb160dddf590f1d3303683ebcb914f828e2635f6e85a32f0a1aecd3dd8";
@@ -53,30 +53,30 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let output_arg = args.next();
     let arity_arg = args.next();
+    let k_arg = args.next();
     if args.next().is_some() {
-        eprintln!("usage: halo2_ipa_poseidon2_fixture [output.hex] [arity 0..=12]");
+        eprintln!(
+            "usage: halo2_ipa_poseidon2_fixture [output.hex] [arity 0..=12] [k >= min_k]"
+        );
         std::process::exit(2);
     }
 
-    // Without an explicit arity the fixed 3-input circuit id 2 is used so the
-    // committed `halo2_ipa_poseidon2_v1.hex` fixture stays reproducible.
-    let legacy = arity_arg.is_none();
-    let arity: usize = match arity_arg {
+    let arity: usize = match &arity_arg {
         Some(value) => value.parse().expect("arity must be an integer"),
-        None => 3,
+        None => DEFAULT_ARITY,
     };
     let output_path = output_arg.unwrap_or_else(|| {
-        let name = if legacy {
-            "halo2_ipa_poseidon2_v1.hex"
+        let name = if arity_arg.is_some() {
+            format!("halo2_ipa_poseidon2_arity{arity}.hex")
         } else {
-            "halo2_ipa_poseidon2_arity_v1.hex"
+            "halo2_ipa_poseidon2.hex".to_owned()
         };
         format!("{}/../tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))
     });
 
     let inputs: Vec<Fr> = (1..=arity as u64).map(Fr::from).collect();
     let digest = hash_output(&inputs);
-    if legacy {
+    if arity == DEFAULT_ARITY {
         assert_eq!(
             hex(&encode_fr_be(digest)),
             EXPECTED_DIGEST_HEX,
@@ -84,33 +84,26 @@ fn main() {
         );
     }
 
-    let (circuit_id, k, vk, pk) = if legacy {
-        let (vk, pk) = generate_poseidon2_key_material_v1(LEGACY_K)
-            .expect("deterministic Poseidon2 IPA keygen should succeed");
-        (HALO2_IPA_BN254_CIRCUIT_POSEIDON2_HASH3_V1, LEGACY_K, vk, pk)
-    } else {
-        let k = poseidon2_arity_min_k(arity).expect("arity must be in 0..=12");
-        let (vk, pk) = generate_poseidon2_arity_key_material_v1(arity, k)
-            .expect("deterministic Poseidon2 arity keygen should succeed");
-        (
-            0x100u32 + u32::try_from(arity).expect("arity fits in u32"),
-            k,
-            vk,
-            pk,
-        )
+    let min_k = poseidon2_arity_min_k(arity).expect("arity must be in 0..=12");
+    let k: u32 = match k_arg {
+        Some(value) => value.parse().expect("k must be an integer"),
+        None => min_k,
     };
+    assert!(
+        (min_k..=HALO2_IPA_BN254_MAX_K).contains(&k),
+        "k must be in {min_k}..={HALO2_IPA_BN254_MAX_K} for arity {arity}"
+    );
+    let circuit_id = HALO2_IPA_BN254_CIRCUIT_POSEIDON2_HASH_BASE
+        + u32::try_from(arity).expect("arity fits in u32");
+    let (vk, pk) = generate_poseidon2_arity_key_material(arity, k)
+        .expect("deterministic Poseidon2 arity keygen should succeed");
 
     // Fixed, test-only seed. Never use a fixed seed outside fixtures/tests.
     let mut rng = StdRng::from_seed([0x85u8; 32]);
-    let proof = if legacy {
-        prove_poseidon2_with_rng_v1(&pk, [inputs[0], inputs[1], inputs[2]], digest, &mut rng)
-            .expect("proof generation should succeed")
-    } else {
-        prove_poseidon2_arity_with_rng_v1(&pk, &inputs, digest, &mut rng)
-            .expect("proof generation should succeed")
-    };
+    let proof = prove_poseidon2_arity_with_rng(&pk, &inputs, digest, &mut rng)
+        .expect("proof generation should succeed");
 
-    let instances = encode_instances_v1(&[hash_public_inputs(&inputs)])
+    let instances = encode_instances(&[hash_public_inputs(&inputs)])
         .expect("instances encoding should succeed");
     let mut witness = Vec::with_capacity(arity * 32);
     for input in &inputs {

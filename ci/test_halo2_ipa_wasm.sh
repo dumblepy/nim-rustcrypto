@@ -2,7 +2,7 @@
 # Halo2 IPA/BN254 wasm build, symbol, link, and runtime smoke checks.
 #
 # Builds both wasm static archives, checks all seven Halo2 IPA C ABI symbols
-# with llvm-nm, and executes the committed v1 fixture through the same C ABI in
+# with llvm-nm, and executes the committed fixture through the same C ABI in
 # Node's WASI (wasm32-wasip1) and in a plain WebAssembly instance
 # (wasm32-unknown-unknown). Also runs the native fixture smoke for comparison.
 #

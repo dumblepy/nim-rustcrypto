@@ -1,11 +1,11 @@
-//! Deterministic Halo2 IPA / BN254 v1 fixture generator.
+//! Deterministic Halo2 IPA / BN254 fixture generator.
 //!
 //! Usage:
 //! ```text
 //! `cargo run --example halo2_ipa_fixture [output.hex]`
 //! ```
 //!
-//! The default output is `../tests/fixtures/halo2_ipa_bn254_v1.hex` relative to
+//! The default output is `../tests/fixtures/halo2_ipa_bn254.hex` relative to
 //! this crate.
 //!
 //! The RNG seed is fixed for the fixture's test-only blinds. Note that this
@@ -18,8 +18,8 @@ use halo2_axiom::halo2curves::bn256::Fr;
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 use rust_crypto_ffi::halo2_ipa::{
-    HALO2_IPA_BN254_CIRCUIT_CUBIC_V1, encode_fr_be, encode_instances_v1, generate_key_material_v1,
-    prove_with_rng_v1, rustcrypto_halo2_ipa_bn254_verify,
+    HALO2_IPA_BN254_CIRCUIT_CUBIC, encode_fr_be, encode_instances, generate_key_material,
+    prove_with_rng, rustcrypto_halo2_ipa_bn254_verify,
 };
 
 const K: u32 = 8;
@@ -37,12 +37,12 @@ fn hex(bytes: &[u8]) -> String {
 fn main() {
     let output_path = std::env::args().skip(1).next().unwrap_or_else(|| {
         format!(
-            "{}/../tests/fixtures/halo2_ipa_bn254_v1.hex",
+            "{}/../tests/fixtures/halo2_ipa_bn254.hex",
             env!("CARGO_MANIFEST_DIR")
         )
     });
 
-    let (vk, pk) = generate_key_material_v1(HALO2_IPA_BN254_CIRCUIT_CUBIC_V1, K)
+    let (vk, pk) = generate_key_material(HALO2_IPA_BN254_CIRCUIT_CUBIC, K)
         .expect("deterministic IPA keygen should succeed");
 
     let x = Fr::from(X);
@@ -51,9 +51,9 @@ fn main() {
 
     // Fixed, test-only seed. Never use a fixed seed outside fixtures/tests.
     let mut rng = StdRng::from_seed([7u8; 32]);
-    let proof = prove_with_rng_v1(&pk, x, y, &mut rng).expect("proof generation should succeed");
+    let proof = prove_with_rng(&pk, x, y, &mut rng).expect("proof generation should succeed");
 
-    let instances = encode_instances_v1(&[vec![y]]).expect("instances encoding should succeed");
+    let instances = encode_instances(&[vec![y]]).expect("instances encoding should succeed");
     let witness = encode_fr_be(x);
 
     let status = rustcrypto_halo2_ipa_bn254_verify(

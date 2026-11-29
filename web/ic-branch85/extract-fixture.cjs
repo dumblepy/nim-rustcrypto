@@ -1,4 +1,4 @@
-// Extracts committed Halo2 IPA/BN254 v1 fixture sections into raw files.
+// Extracts committed Halo2 IPA/BN254 fixture sections into raw files.
 //
 // Usage: node extract-fixture.cjs <cubic-fixture.hex> <artifact-dir> [poseidon2-fixture.hex]
 //

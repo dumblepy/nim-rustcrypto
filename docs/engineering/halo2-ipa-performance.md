@@ -30,7 +30,7 @@ WASM 時間、ICP instructions は相互換算できない。ICP の詳細は
 |---|---:|---:|
 | advice columns | 25 | **17** |
 | equality / permutation columns | 26 | **10** |
-| hash3 rows | 65 | 66 |
+| arity 3 rows | 65 | 66 |
 | VK | 1,194 B | **682 B** |
 | PK | 2,524,654 B | **1,475,438 B** |
 | proof | 5,728 B | **3,840 B** |
@@ -45,8 +45,8 @@ partial round を 2個/row に配置。既存 17 列版は default のまま。
 
 | case | rows | min k | PK | proof |
 |---|---:|---:|---:|---:|
-| hash3 default | 66 | 7 | 185,198 | 3,648 |
-| hash3 packed | **38** | **6** | **93,038** | 3,840 |
+| arity 3 default | 66 | 7 | 185,198 | 3,648 |
+| arity 3 packed | **38** | **6** | **93,038** | 3,840 |
 | hash12 default | 261 | 9 | 738,158 | 3,776 |
 | hash12 packed | **149** | **8** | **369,518** | 3,968 |
 | 2×depth-32 default | 4,224 | 13 | 24,381,230 | 6,880 |
@@ -54,7 +54,7 @@ partial round を 2個/row に配置。既存 17 列版は default のまま。
 
 - 2-path Merkle で k=13 → 12、PK 約半減。
 - proof は約 +3〜5%。
-- default 採用には VK/PK/fixture/artifact/revision の全面更新が必要なため、
+- default 採用には VK/PK/fixture/artifact の全面更新が必要なため、
   現状は opt-in。
 
 ## 4. 公開 Params artifact（native、k=8..15）
@@ -127,7 +127,8 @@ hash 2,432 行が支配し全 variant k=12。lookup は PK +15.1% / proof +2.7%�
 
 ## 6. Browser / WASM
 
-Poseidon2 hash3 k=8 Browser Worker:
+Poseidon2 arity 3 k=8 Browser Worker（VK 702 B / PK 369,538 B / proof
+3,724 B。canonical fixture も同じ回路・k）:
 
 | 項目 | 値 |
 |---|---:|
@@ -143,7 +144,7 @@ verify-only canister/wasm サイズ:
 
 | 用途 | wasm |
 |---|---:|
-| hash3 params artifact | 2,845,275 B |
+| arity 3 params artifact | 2,845,275 B |
 | composite 6 回路 | 7,056,640 B |
 | Range Lookup 追加 composite | 7,101,867 B |
 | Range sweep subset | 10,113,411 B |
@@ -168,12 +169,12 @@ warm 94.976 ms。
 
 ## 8. 考察
 
-- **cold の最大改善は params artifact**。hash3 の ICP cold は 18.5B →
+- **cold の最大改善は params artifact**。arity 3 の ICP cold は 18.5B →
   1.5B instructions。一方 warm は 866M → 718M 程度で、MSM/transcript が残る。
-- **17 列化は PK/proof に効く**。VK/PK/proof を大きく削減し、hash3 の
+- **17 列化は PK/proof に効く**。VK/PK/proof を大きく削減し、arity 3 の
   3-input でも Poseidon1 と同程度の PK まで下がった。
 - **packed variant は k と PK に効く**が proof は微増。default 採用は
-  revision/artifact 更新コストとの trade-off。
+  artifact 更新コストとの trade-off。
 - **Range Lookup は 4-bit が有効**。小〜中規模の range 集約では k を下げ、
   PK/proof も削減する。8-bit は table 256 行のため、k を下げる用途では不利。
 - **hash 支配の 2-path Merkle は range 最適化では k が変わらない**。

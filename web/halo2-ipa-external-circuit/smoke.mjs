@@ -8,6 +8,7 @@
 //
 // Usage: node smoke.mjs [artifact-dir]
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
@@ -20,9 +21,7 @@ const artifactDir = process.argv[2];
 const pkgDir = join(webDir, "pkg");
 const jsFile = "halo2_ipa_external_circuit_wasm.js";
 const wasmFile = "halo2_ipa_external_circuit_wasm_bg.wasm";
-const fixtureFile = join(repoRoot, "tests/fixtures/halo2_ipa_external_chain_v1.hex");
-const EXPECTED_VK_DIGEST =
-  "d1d88261a86fa182c8e290a446d6ae6ac0e4f7923f9df6997aee33ef42f73e29";
+const fixtureFile = join(repoRoot, "tests/fixtures/halo2_ipa_external_chain.hex");
 
 const [indexHtml, pageMjs, workerMjs, pkgJs, wasm, fixtureText] = await Promise.all([
   readFile(join(webDir, "index.html")),
@@ -32,6 +31,16 @@ const [indexHtml, pageMjs, workerMjs, pkgJs, wasm, fixtureText] = await Promise.
   readFile(join(pkgDir, wasmFile)),
   readFile(fixtureFile, "utf8"),
 ]);
+
+// Parse the committed fixture first: its VK SHA-256 is the independent pin the
+// page checks against, so the pin cannot drift from the canonical envelope.
+const fixture = new Map();
+for (const line of fixtureText.trim().split("\n")) {
+  const separator = line.indexOf("=");
+  fixture.set(line.slice(0, separator), Buffer.from(line.slice(separator + 1), "hex"));
+}
+const fixtureVk = new Uint8Array(fixture.get("VK"));
+const expectedVkDigest = createHash("sha256").update(fixtureVk).digest("hex");
 
 const routes = new Map([
   ["/", ["text/html; charset=utf-8", indexHtml]],
@@ -70,6 +79,9 @@ let result;
 try {
   browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
   const page = await browser.newPage();
+  await page.addInitScript((digest) => {
+    window.__halo2IpaExpectedVkDigest = digest;
+  }, expectedVkDigest);
   const pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(String(error?.stack ?? error)));
   page.on("console", (message) => {
@@ -103,7 +115,7 @@ assert.equal(result.k, 6);
 assert.equal(result.prepare.inWorker, true);
 assert.equal(result.prove.inWorker, true);
 assert.equal(result.prove.witnessZeroized, true, "worker witness was not zeroized");
-assert.equal(result.prepare.vkDigest, EXPECTED_VK_DIGEST, "VK pin drift");
+assert.equal(result.prepare.vkDigest, expectedVkDigest, "VK pin drift");
 assert.ok(result.prepare.vkBytes > 0);
 assert.ok(result.prepare.pkBytes > 0);
 assert.ok(result.prove.proofBytes > 0);
@@ -113,7 +125,7 @@ assert.equal(result.wrongInstance.ok, false, "wrong instance was accepted");
 assert.equal(result.tamperedProof.ok, false, "tampered proof was accepted");
 assert.equal(result.wrongCircuitId.ok, false, "relabelled circuit id was accepted");
 assert.equal(result.wrongKey.ok, false, "corrupted VK was accepted");
-// "RCH2IPI1" | 1 column | 17 values.
+// "RCH2IPIN" | 1 column | 17 values.
 assert.equal(result.instances.length, 8 + 4 + 4 + 17 * 32);
 
 // --- Node re-verification in its own wasm instance -------------------------
@@ -146,16 +158,10 @@ assert.equal(nodeVerify(relabelledVk, proof, instances), false, "Node accepted a
 
 // The committed native fixture must verify in this wasm instance too, and its
 // deterministic VK must match the worker's freshly prepared VK.
-const fixture = new Map();
-for (const line of fixtureText.trim().split("\n")) {
-  const separator = line.indexOf("=");
-  fixture.set(line.slice(0, separator), Buffer.from(line.slice(separator + 1), "hex"));
-}
-const fixtureVk = new Uint8Array(fixture.get("VK"));
 assert.equal(Buffer.from(vk).equals(Buffer.from(fixtureVk)), true, "worker VK != fixture VK");
 assert.equal(
   Buffer.from(bindings.vk_sha256(fixtureVk)).toString("hex"),
-  EXPECTED_VK_DIGEST,
+  expectedVkDigest,
   "fixture VK pin drift",
 );
 const fixtureProof = new Uint8Array(fixture.get("PROOF"));

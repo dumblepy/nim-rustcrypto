@@ -163,11 +163,32 @@ function directGuardCheck(wasmPath, exportName, argSize) {
   const approvedVk = read('vk.bin');
   assert.equal(approvedVk.length, 126, 'fixture VK length');
 
-  // Circuit id 2 (3-input Poseidon2 hash) fixture.
+  // Poseidon2 arity 3 (circuit id 0x103) fixture.
   const poseidon2Proof = read('poseidon2_proof.bin');
   const poseidon2Instances = read('poseidon2_instances.bin');
   const poseidon2ApprovedVk = read('poseidon2_vk.bin');
-  assert.equal(poseidon2ApprovedVk.length, 702, 'Poseidon2 fixture VK length');
+  assert.equal(
+    poseidon2ApprovedVk.subarray(0, 8).toString('ascii'),
+    'RCH2IPVK',
+    'Poseidon2 canonical VK magic',
+  );
+  assert.equal(poseidon2ApprovedVk.readUInt32BE(8), 0x103, 'Poseidon2 circuit id');
+  assert.equal(poseidon2ApprovedVk.readUInt32BE(12), 8, 'Poseidon2 fixture k');
+  assert.equal(
+    poseidon2ApprovedVk.length,
+    20 + poseidon2ApprovedVk.readUInt32BE(16),
+    'Poseidon2 fixture VK length',
+  );
+  assert.equal(
+    poseidon2Proof.subarray(0, 8).toString('ascii'),
+    'RCH2IPPF',
+    'Poseidon2 proof magic',
+  );
+  assert.equal(
+    poseidon2Instances.subarray(0, 8).toString('ascii'),
+    'RCH2IPIN',
+    'Poseidon2 instances magic',
+  );
   assert.equal(poseidon2Instances.length, 8 + 4 + 4 + 4 * 32, 'Poseidon2 instances length');
   assert.equal(
     poseidon2Instances.subarray(16, 48).toString('hex'),
@@ -289,7 +310,7 @@ function directGuardCheck(wasmPath, exportName, argSize) {
     // so also exercise an in-envelope but impossible proof length through a
     // real update call.
     const badEnvelope = Buffer.alloc(1024 * 1024);
-    badEnvelope.write('RCH2IPF1', 0, 'ascii');
+    badEnvelope.write('RCH2IPPF', 0, 'ascii');
     badEnvelope.writeUInt32BE(0xffffffff, 8);
     const badEnvelopeReply = Buffer.from(
       await pic.updateCall({
@@ -301,7 +322,7 @@ function directGuardCheck(wasmPath, exportName, argSize) {
     const badEnvelopeStatus = badEnvelopeReply.readInt32LE(0);
     assert.notEqual(badEnvelopeStatus, 0, 'impossible proof length must be rejected');
 
-    // --- Halo2 IPA verify (circuit 2: 3-input Poseidon2 hash) ------------
+    // --- Halo2 IPA verify (Poseidon2 arity 3, circuit id 0x103) ----------
     const poseidon2VerifyArg = Buffer.concat([poseidon2Proof, poseidon2Instances]);
     const poseidon2CyclesBefore = await pic.getCyclesBalance(poseidon2IpaCanister);
     const poseidon2ColdReply = Buffer.from(
@@ -489,7 +510,7 @@ function directGuardCheck(wasmPath, exportName, argSize) {
         coldInstructions: coldInstructions.toString(),
         warmInstructions: warmInstructions.toString(),
         warmStatus,
-        // Backwards-compatible alias for the pre-cache report shape.
+        // Alias for the earlier report shape.
         verifierInstructions: coldInstructions.toString(),
         memoryPages: verifierPages,
         memoryBytes: verifierPages * 65536,

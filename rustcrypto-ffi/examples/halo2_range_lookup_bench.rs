@@ -80,10 +80,10 @@ const MERKLE_DEPTH: usize = 32;
 /// Maximum `k` this example will derive or request.
 const MAX_K: u32 = 15;
 
-/// V2 key envelope overhead: magic (8) + circuit id (4) + k (4) + length (4).
+/// Key envelope overhead: magic (8) + circuit id (4) + k (4) + length (4).
 const KEY_ENVELOPE_OVERHEAD: usize = 20;
 
-/// V1 proof envelope overhead: magic (8) + length (4).
+/// Proof envelope overhead: magic (8) + length (4).
 const PROOF_ENVELOPE_OVERHEAD: usize = 12;
 
 const TARGET: &str = if cfg!(target_os = "wasi") {
@@ -1784,7 +1784,7 @@ fn print_json(results: &[Entry], failures: &[String]) {
     println!("    \"key_bytes\": {KEY_ENVELOPE_OVERHEAD},");
     println!("    \"proof_bytes\": {PROOF_ENVELOPE_OVERHEAD},");
     println!(
-        "    \"note\": \"RCH2IPV2/RCH2IPP2 key envelope and RCH2IPF1 proof envelope; these example circuits are not registered circuit ids\""
+        "    \"note\": \"RCH2IPVK/RCH2IPPK key envelope and RCH2IPPF proof envelope; these example circuits are not registered circuit ids\""
     );
     println!("  }},");
     println!("  \"limitations\": [");

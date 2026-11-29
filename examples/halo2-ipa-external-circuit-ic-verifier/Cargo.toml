@@ -15,7 +15,7 @@ name = "halo2_ipa_external_circuit_ic_verifier"
 crate-type = ["staticlib", "rlib"]
 
 [features]
-# Kept for CLI compatibility with the existing build command. The real
+# Kept so the existing build command keeps working. The real
 # effect comes from the dependency features below: the external circuit crate
 # is always linked with `verify-only`, which selects
 # `halo2_ipa_export_circuit_verifier!` and enables

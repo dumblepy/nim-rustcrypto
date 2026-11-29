@@ -11,7 +11,7 @@ use halo2_ipa_external_circuit::{
     WITNESS_VALUES, chain_adapter, chain_public_values, linear_adapter, linear_public_values,
     linear_verifier,
 };
-use rust_crypto_ffi::halo2_ipa::{encode_fr_be, encode_instances_v1};
+use rust_crypto_ffi::halo2_ipa::{encode_fr_be, encode_instances};
 use rust_crypto_ffi::halo2_ipa_registry::{params_digest, vk_digest};
 use rust_crypto_ffi::{
     RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA, RUSTCRYPTO_ERR_INVALID_FIELD_ELEMENT,
@@ -59,7 +59,7 @@ fn witness_bytes(inputs: &[Fr; WITNESS_VALUES]) -> Vec<u8> {
 
 fn instances_bytes(public: &[Fr]) -> Vec<u8> {
     assert_eq!(public.len(), INSTANCE_VALUES);
-    encode_instances_v1(&[public.to_vec()]).expect("instances")
+    encode_instances(&[public.to_vec()]).expect("instances")
 }
 
 fn prepare_with(prepare: PrepareFn) -> (Vec<u8>, Vec<u8>) {
@@ -277,8 +277,8 @@ fn changing_only_the_public_input_zero_is_rejected() {
 #[test]
 fn prepare_prove_verify_roundtrip_with_seventeen_public_values() {
     let (vk, pk) = chain_keys();
-    assert_eq!(&vk[..8], b"RCH2IPV2");
-    assert_eq!(&pk[..8], b"RCH2IPP2");
+    assert_eq!(&vk[..8], b"RCH2IPVK");
+    assert_eq!(&pk[..8], b"RCH2IPPK");
     assert_eq!(chain_adapter::vk_validate(vk.as_ptr(), vk.len()), RUSTCRYPTO_OK);
     assert_eq!(chain_adapter::pk_validate(pk.as_ptr(), pk.len()), RUSTCRYPTO_OK);
 
@@ -327,7 +327,7 @@ fn wrong_expected_public_instances_are_rejected() {
 }
 
 #[test]
-fn tampered_proof_and_v1_relabelled_key_are_rejected() {
+fn tampered_proof_and_non_canonical_magic_are_rejected() {
     let (vk, pk) = chain_keys();
     let (witness, instances) = chain_statement();
     let proof = prove_with(chain_adapter::prove, pk, &witness, &instances);
@@ -339,22 +339,23 @@ fn tampered_proof_and_v1_relabelled_key_are_rejected() {
     assert_ne!(status, RUSTCRYPTO_OK);
     assert_ne!(status, RUSTCRYPTO_ERR_PANIC);
 
-    // Old V1-magic keys are not accepted as the sound V2 circuit.
-    let mut v1_vk = vk.clone();
-    v1_vk[..8].copy_from_slice(b"RCH2IPV1");
+    // Any non-canonical VK magic is rejected. The negative input is derived
+    // mechanically from the canonical magic instead of naming an old revision.
+    let mut bad_magic_vk = vk.clone();
+    bad_magic_vk[0] ^= 1;
     assert_eq!(
-        chain_adapter::vk_validate(v1_vk.as_ptr(), v1_vk.len()),
+        chain_adapter::vk_validate(bad_magic_vk.as_ptr(), bad_magic_vk.len()),
         RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY
     );
     assert_eq!(
-        verify_with(chain_adapter::verify, &v1_vk, &proof, &instances),
+        verify_with(chain_adapter::verify, &bad_magic_vk, &proof, &instances),
         RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY
     );
 
-    let mut v1_pk = pk.clone();
-    v1_pk[..8].copy_from_slice(b"RCH2IPP1");
+    let mut bad_magic_pk = pk.clone();
+    bad_magic_pk[0] ^= 1;
     assert_eq!(
-        chain_adapter::pk_validate(v1_pk.as_ptr(), v1_pk.len()),
+        chain_adapter::pk_validate(bad_magic_pk.as_ptr(), bad_magic_pk.len()),
         RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA
     );
 }
@@ -369,6 +370,19 @@ fn wrong_circuit_id_and_wrong_circuit_key_are_rejected() {
     wrong_id[8..12].copy_from_slice(&(CHAIN_CIRCUIT_ID + 1).to_be_bytes());
     assert_eq!(
         chain_adapter::vk_validate(wrong_id.as_ptr(), wrong_id.len()),
+        RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA
+    );
+
+    // The removed fixed 3-input Poseidon2 id (2) is reserved and rejected even
+    // though the envelope magic and length are canonical.
+    let mut reserved_id = vk.clone();
+    reserved_id[8..12].copy_from_slice(&2u32.to_be_bytes());
+    assert_eq!(
+        chain_adapter::vk_validate(reserved_id.as_ptr(), reserved_id.len()),
+        RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA
+    );
+    assert_eq!(
+        verify_with(chain_adapter::verify, &reserved_id, &proof, &instances),
         RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA
     );
     assert_eq!(
@@ -498,14 +512,14 @@ fn invalid_witness_and_instance_encodings_are_rejected() {
 
     // Wrong value count (16 instead of 17).
     let short_instances =
-        encode_instances_v1(&[vec![Fr::from(1u64); INSTANCE_VALUES - 1]]).expect("instances");
+        encode_instances(&[vec![Fr::from(1u64); INSTANCE_VALUES - 1]]).expect("instances");
     assert_eq!(
         chain_adapter::instances_validate(short_instances.as_ptr(), short_instances.len()),
         RUSTCRYPTO_ERR_INVALID_PUBLIC_INPUT_COUNT
     );
 
     // Wrong column count (two columns instead of one).
-    let extra_column = encode_instances_v1(&[
+    let extra_column = encode_instances(&[
         vec![Fr::from(1u64); INSTANCE_VALUES],
         vec![Fr::from(2u64)],
     ])
@@ -631,13 +645,13 @@ fn prepare_and_prove_reject_bad_load_parameters() {
         rust_crypto_ffi::RUSTCRYPTO_ERR_NULL_INPUT_WITH_DATA
     );
 
-    // Wrong (V1) PK magic is rejected.
-    let mut v1_pk = pk.clone();
-    v1_pk[..8].copy_from_slice(b"RCH2IPP1");
+    // Non-canonical PK magic is rejected.
+    let mut bad_magic_pk = pk.clone();
+    bad_magic_pk[0] ^= 1;
     assert_eq!(
         chain_adapter::prove(
-            v1_pk.as_ptr(),
-            v1_pk.len(),
+            bad_magic_pk.as_ptr(),
+            bad_magic_pk.len(),
             witness.as_ptr(),
             witness.len(),
             instances.as_ptr(),
@@ -683,10 +697,10 @@ fn validate_symbols_reject_truncated_and_trailing_keys() {
     );
 
     // Unknown magic and unknown external circuit id.
-    let mut kzg_vk = vk.clone();
-    kzg_vk[..8].copy_from_slice(b"RCH2V1\0\0");
+    let mut bad_magic_vk = vk.clone();
+    bad_magic_vk[..8].copy_from_slice(b"RCH2IPZZ");
     assert_eq!(
-        vk_validate(kzg_vk.as_ptr(), kzg_vk.len()),
+        vk_validate(bad_magic_vk.as_ptr(), bad_magic_vk.len()),
         RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY
     );
 }

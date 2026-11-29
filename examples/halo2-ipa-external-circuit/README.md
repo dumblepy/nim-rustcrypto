@@ -25,7 +25,7 @@ cargo test --manifest-path examples/halo2-ipa-external-circuit/Cargo.toml
 The tests cover the two-call sizing convention, prepare/prove/verify, independent
 expected public instances, wrong VK/circuit id, a different circuit's key,
 tampered proofs, non-canonical / trailing / oversized encodings, VK digest
-pinning, and V1-magic key rejection.
+pinning, and rejection of non-canonical magic.
 
 ## Adapter requirements
 
@@ -40,5 +40,6 @@ Use `halo2_ipa_export_circuit_verifier!` and enable
 `rustcrypto-ffi/halo2-ipa-verify-only`. The full export macro emits keygen and
 prover code and therefore requires the default prover build.
 
-Keys use the V2 envelopes (`RCH2IPV2` / `RCH2IPP2`); proofs and instances use
-the unchanged `RCH2IPF1` / `RCH2IPI1` formats.
+Keys use the canonical VK `RCH2IPVK` and PK `RCH2IPPK` envelopes; proofs use
+`RCH2IPPF` and public instances use `RCH2IPIN`. The same format is used by the
+built-in cubic and Poseidon2 circuits; see [`docs/halo2-ipa.md`](../../docs/halo2-ipa.md).

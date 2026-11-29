@@ -10,10 +10,10 @@
 //! const APPROVED_VK: &[u8] = include_bytes!(env!("HALO2_IPA_EXTERNAL_APPROVED_VK"));
 //! ```
 //!
-//! It must be the V2-magic (`RCH2IPV2`) VK extracted from
-//! `tests/fixtures/halo2_ipa_external_chain_v1.hex`. The canister checks the
+//! It must be the canonical-magic (`RCH2IPVK`) VK extracted from
+//! `tests/fixtures/halo2_ipa_external_chain.hex`. The canister checks the
 //! pinned header (magic, circuit id `0x10001`, `k` in the profile range) on
-//! every call, so a V1-magic or wrong-circuit key can never be used.
+//! every call, so a non-canonical-magic or wrong-circuit key can never be used.
 //!
 //! There is **no** arbitrary-VK, witness, params, prover, or RNG entry point.
 //! The canister imports only `ic0` functions and does not use threads, the
@@ -51,9 +51,9 @@
 //! # Wire format
 //!
 //! ```text
-//! request:  v1 proof bytes || v1 instances bytes
-//! proof:    "RCH2IPF1" | proof_len u32 BE | transcript
-//! instances:"RCH2IPI1" | 1 column | 17 values of 32-byte canonical BE Fr
+//! request:  proof bytes || instances bytes
+//! proof:    "RCH2IPPF" | proof_len u32 BE | transcript
+//! instances:"RCH2IPIN" | 1 column | 17 values of 32-byte canonical BE Fr
 //! reply:    i32 status LE | u64 verifier instructions LE | u32 pages LE
 //! ```
 //!
@@ -62,8 +62,8 @@
 //! instances + `12` header bytes; larger calls are rejected with
 //! `INVALID_LENGTH` before `msg_arg_data_copy`.
 //!
-//! `status == 0` only on success. Tampered proofs, wrong instances, V1-magic
-//! key/proof encodings, wrong circuit ids, non-canonical field elements,
+//! `status == 0` only on success. Tampered proofs, wrong instances,
+//! non-canonical magic, wrong circuit ids, non-canonical field elements,
 //! trailing bytes, and oversized inputs return the non-zero status constants
 //! from [`rust_crypto_ffi`].
 
@@ -72,7 +72,7 @@ use core::ffi::c_int;
 use halo2_ipa_external_circuit::ChainCircuit;
 use rust_crypto_ffi::halo2_ipa::{
     HALO2_IPA_BN254_MAX_INSTANCE_COLUMNS, HALO2_IPA_BN254_MAX_INSTANCE_VALUES,
-    HALO2_IPA_BN254_VK_V2_MAGIC,
+    HALO2_IPA_BN254_VK_MAGIC,
 };
 use rust_crypto_ffi::halo2_ipa_registry::{verify, ApprovedCircuit};
 use rust_crypto_ffi::{
@@ -80,23 +80,23 @@ use rust_crypto_ffi::{
     RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY, RUSTCRYPTO_OK,
 };
 
-/// Pinned V2 verifying key, provided at build time.
+/// Pinned verifying key, provided at build time.
 const APPROVED_VK: &[u8] = include_bytes!(env!("HALO2_IPA_EXTERNAL_APPROVED_VK"));
 
-/// `"RCH2IPV2"` magic (8) + circuit id (4) + `k` (4) + payload length (4).
+/// `"RCH2IPVK"` magic (8) + circuit id (4) + `k` (4) + payload length (4).
 /// Mirrors `rustcrypto-ffi`'s private `VK_HEADER_LEN`.
 const VK_HEADER_LEN: usize = 20;
 
-/// Upper bound for the v1 proof transcript (matches the `ChainCircuit` profile).
+/// Upper bound for the proof transcript (matches the `ChainCircuit` profile).
 const MAX_PROOF_BYTES: usize = 2 * 1024 * 1024;
-/// Upper bound for the v1 instances blob. Mirrors `rustcrypto-ffi`'s private
+/// Upper bound for the instances blob. Mirrors `rustcrypto-ffi`'s private
 /// `MAX_INSTANCES_BLOB_LEN` so this pre-copy guard accepts exactly what the
 /// registry verifier accepts. The circuit uses 560 bytes.
 const MAX_INSTANCES_BYTES: usize = 8
     + 4
     + HALO2_IPA_BN254_MAX_INSTANCE_COLUMNS * 4
     + HALO2_IPA_BN254_MAX_INSTANCE_VALUES * 32;
-/// `"RCH2IPF1"` magic + `proof_len u32 BE`.
+/// `"RCH2IPPF"` magic + `proof_len u32 BE`.
 const PROOF_HEADER_LEN: usize = 12;
 
 const _: () = assert!(PROOF_HEADER_LEN + 8 <= MAX_PROOF_BYTES);
@@ -124,10 +124,10 @@ unsafe extern "C" {
 
 /// Validates the compile-time pinned VK header before any proof is read.
 ///
-/// This rejects V1-magic keys, a wrong circuit id, a `k` outside the profile
-/// range, and a payload length that does not match the envelope.
+/// This rejects non-canonical magic, a wrong circuit id, a `k` outside the
+/// profile range, and a payload length that does not match the envelope.
 fn pinned_vk_status() -> c_int {
-    if APPROVED_VK.len() < VK_HEADER_LEN || &APPROVED_VK[..8] != HALO2_IPA_BN254_VK_V2_MAGIC {
+    if APPROVED_VK.len() < VK_HEADER_LEN || &APPROVED_VK[..8] != HALO2_IPA_BN254_VK_MAGIC {
         return RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY;
     }
     let profile = ChainCircuit::profile();
@@ -168,7 +168,7 @@ fn split_argument(total: usize) -> Option<(usize, usize)> {
     unsafe {
         msg_arg_data_copy(header.as_mut_ptr() as i32, 0, PROOF_HEADER_LEN as i32);
     }
-    if &header[..8] != b"RCH2IPF1" {
+    if &header[..8] != b"RCH2IPPF" {
         return None;
     }
     let proof_len = u32::from_be_bytes([header[8], header[9], header[10], header[11]]) as usize;
@@ -197,7 +197,7 @@ fn memory_pages() -> u32 {
     }
 }
 
-/// Raw update entry point. Takes `v1 proof bytes || v1 instances bytes`.
+/// Raw update entry point. Takes `proof bytes || instances bytes`.
 #[unsafe(export_name = "canister_update verify")]
 pub extern "C" fn verify_update() {
     let total = unsafe { msg_arg_data_size() };

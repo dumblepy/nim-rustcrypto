@@ -220,10 +220,11 @@ gadget とネイティブの一致を `cargo test --lib poseidon2` で確認す�
   `wasm32-unknown-unknown`（cdylib）の KAT を実行済み。後者は import 0 件で
   実行でき、RNG・ホストサービスを要求しないことを確認している。
 - Poseidon2 の **Halo2 回路** は `wasm32-wasip1` で keygen/prove/verify を
-  実行済みで、browser Worker（circuit id 2）でも prove/verify を実行している。
-  ICP canister は verify のみ（circuit id 2 の VK を pin）で、canister 内
-  proving は未試行。いずれも **V2 artifact**（`RCH2IPV2` / `RCH2IPP2`）で
-  再実行済みである。詳細は [`halo2-ipa.md`](halo2-ipa.md) を参照。
+  実行済みで、browser Worker（arity 3、circuit id `0x103`）でも prove/verify を
+  実行している。ICP canister は verify のみ（arity 3 の VK を pin）で、
+  canister 内 proving は未試行。artifact は cubic と同じ canonical envelope
+  （VK `RCH2IPVK` / PK `RCH2IPPK` / proof `RCH2IPPF` / instances `RCH2IPIN`）を
+  使う。詳細は [`halo2-ipa.md`](halo2-ipa.md) を参照。
 
 ## セキュリティ上の注意
 
@@ -242,12 +243,12 @@ gadget とネイティブの一致を `cargo test --lib poseidon2` で確認す�
 ## 未実装・対象外
 
 - **Poseidon2 の Halo2 custom gate は別モジュールで実装済み**。
-  [`halo2-ipa.md`](halo2-ipa.md) を参照。3 入力固定の
-  `circuit_id=2` と任意 arity `0x100+n`（n=0..=12）が C ABI/Nim に登録済み。
-  未使用 absorb lane / capacity 加算値を zero 制約する P0 修正により VK/PK が
-  変わったため、鍵 artifact は **V2**（`RCH2IPV2` / `RCH2IPP2`）のみを
-  サポートする。旧 V1-magic の Poseidon2 鍵は拒否され、V1 fixture は
-  リポジトリに含めない。秘密入力を扱う `Poseidon2Chip` も同じ gate を共有する。
+  [`halo2-ipa.md`](halo2-ipa.md) を参照。任意 arity `0x100+n`（n=0..=12）が
+  C ABI/Nim に登録済みで、3 入力は arity 3 の `0x103` を使う。固定 3 入力専用の
+  ID `2` は予約済みで拒否する。未使用 absorb lane / capacity 加算値を zero
+  制約する健全性修正は現在の正規回路に含まれ、VK/PK/proof/instances は
+  すべて canonical envelope で生成する。秘密入力を扱う `Poseidon2Chip` も
+  同じ gate を共有する。
 - Poseidon1 と Poseidon2 の Halo2 rows/proof size 比較は
   [`halo2-ipa.md`](halo2-ipa.md) に記録（同一 k=10・同一 IPA）。
   R1CS 制約数・nnz・native 時間・ICP Poseidon2 hash instructions も記録済み。

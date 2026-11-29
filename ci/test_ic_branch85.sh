@@ -4,7 +4,7 @@
 # Usage: ci/test_ic_branch85.sh [artifact-dir]
 #
 # The script fails on any assertion mismatch: fixture IPA proof verification
-# (cubic id 1 and Poseidon2 hash3 id 2), tamper rejection, Poseidon2 KAT,
+# (cubic id 1 and Poseidon2 arity 3 id 0x103), tamper rejection, Poseidon2 KAT,
 # bounded inputs, or WASM imports other than `ic0`.
 set -euo pipefail
 
@@ -30,9 +30,9 @@ if [[ ! -d "$repo_root/web/groth16-prover/node_modules/@dfinity/pic" ]]; then
 fi
 
 node "$repo_root/web/ic-branch85/extract-fixture.cjs" \
-  "$repo_root/tests/fixtures/halo2_ipa_bn254_v1.hex" \
+  "$repo_root/tests/fixtures/halo2_ipa_bn254.hex" \
   "$artifacts" \
-  "$repo_root/tests/fixtures/halo2_ipa_poseidon2_v1.hex"
+  "$repo_root/tests/fixtures/halo2_ipa_poseidon2.hex"
 
 cd "$repo_root"
 HALO2_IPA_APPROVED_VK="$artifacts/vk.bin" \

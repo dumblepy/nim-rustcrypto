@@ -3,16 +3,15 @@ import ./common
 import ./bn254
 
 const
-  ## Key envelopes share the V1 header layout (magic | circuit_id, k, payload_len).
-  ## The magic is V1 (`RCH2IPV1` / `RCH2IPP1`) for cubic id 1 and V2
-  ## (`RCH2IPV2` / `RCH2IPP2`) for the Poseidon2 hash family and external
-  ## circuits. Proof (`RCH2IPF1`) and instances (`RCH2IPI1`) are
-  ## revision-independent.
+  ## Every artifact carries exactly one canonical 8-byte ASCII magic:
+  ## VK `RCH2IPVK`, PK `RCH2IPPK`, proof `RCH2IPPF`, instances `RCH2IPIN`.
+  ## The VK/PK header is 20 bytes (`magic | circuit_id u32 BE | k u32 BE |
+  ## payload_len u32 BE`); the proof and instances headers are 12 bytes.
   Halo2IpaBn254VkHeaderLen = 20
   Halo2IpaBn254PkHeaderLen = 20
   Halo2IpaBn254ProofHeaderLen = 12
   Halo2IpaBn254InstancesHeaderLen = 12
-  Halo2IpaBn254InstancesMagic = "RCH2IPI1"
+  Halo2IpaBn254InstancesMagic = "RCH2IPIN"
   Halo2IpaBn254MaxInstancesBlobLen =
     Halo2IpaBn254InstancesHeaderLen +
     Halo2IpaBn254MaxInstanceColumns * 4 +
@@ -30,18 +29,19 @@ type
 
 proc poseidon2HashCircuitId*(arity: int): uint32 =
   ## Returns the registered circuit id for a fixed `arity`-input Poseidon2 hash:
-  ## `Halo2IpaBn254CircuitPoseidon2HashV1Base + arity`.
+  ## `Halo2IpaBn254CircuitPoseidon2HashBase + arity`.
   ##
-  ## `arity` must be in `0..=12`; anything else
-  ## raises `ValueError`. Circuit id 2 remains the legacy 3-input circuit and is
-  ## not part of this range.
+  ## `arity` must be in `0..=12`; anything else raises `ValueError`. The
+  ## canonical 3-input circuit is arity 3 (`0x103`). Circuit id 2 is reserved,
+  ## is not an arity encoding, and is not accepted by prepare, prove, or
+  ## validation.
   if arity < 0 or arity > Halo2IpaBn254Poseidon2MaxArity:
     raise newException(
       ValueError,
       "Halo2IpaBn254.poseidon2HashCircuitId: arity must be in 0.." &
         $Halo2IpaBn254Poseidon2MaxArity & ", got " & $arity,
     )
-  Halo2IpaBn254CircuitPoseidon2HashV1Base + uint32(arity)
+  Halo2IpaBn254CircuitPoseidon2HashBase + uint32(arity)
 
 proc poseidon2HashMinK*(arity: int): uint32 =
   ## Minimum `k` for the fixed `arity`-input Poseidon2 hash circuit.
@@ -89,25 +89,23 @@ proc prepare*(
   ## first instead of running keygen twice.
   ##
   ## Supported circuits:
-  ## - `Halo2IpaBn254CircuitCubicV1` (id 1): `k` in `Halo2IpaBn254MinK..MaxK`.
-  ##   Keys use V1 magic (`RCH2IPV1` / `RCH2IPP1`).
-  ## - `Halo2IpaBn254CircuitPoseidon2Hash3V1` (id 2): 3-input Poseidon2 hash,
-  ##   `k` in `Halo2IpaBn254Poseidon2Hash3MinK..MaxK`.
-  ## - `Halo2IpaBn254CircuitPoseidon2HashV1Base + arity` (arity 0..=12):
-  ##   fixed `arity`-input Poseidon2 hash, `k` at least `poseidon2HashMinK`.
-  ##   Both Poseidon2 forms use the sound V2 artifact revision
-  ##   (`RCH2IPV2` / `RCH2IPP2`); old V1-magic Poseidon2 keys are rejected.
+  ## - `Halo2IpaBn254CircuitCubic` (id 1): `k` in `Halo2IpaBn254MinK..MaxK`.
+  ## - `Halo2IpaBn254CircuitPoseidon2HashBase + arity` (arity 0..=12): fixed
+  ##   `arity`-input Poseidon2 hash, `k` at least `poseidon2HashMinK(arity)`.
+  ##   Arity 3 (`0x103`) is the canonical 3-input Poseidon2 hash circuit.
+  ##
+  ## Circuit id 2 is reserved and raises `ValueError`; it is not a
+  ## Poseidon2 identity. Every produced artifact uses the single canonical
+  ## magic (`RCH2IPVK` / `RCH2IPPK`).
   let minK =
-    if circuitId == Halo2IpaBn254CircuitCubicV1:
+    if circuitId == Halo2IpaBn254CircuitCubic:
       Halo2IpaBn254MinK
-    elif circuitId == Halo2IpaBn254CircuitPoseidon2Hash3V1:
-      Halo2IpaBn254Poseidon2Hash3MinK
-    elif circuitId >= Halo2IpaBn254CircuitPoseidon2HashV1Base and
+    elif circuitId >= Halo2IpaBn254CircuitPoseidon2HashBase and
         circuitId <=
-          Halo2IpaBn254CircuitPoseidon2HashV1Base +
+          Halo2IpaBn254CircuitPoseidon2HashBase +
             uint32(Halo2IpaBn254Poseidon2MaxArity):
       poseidon2HashMinK(
-        int(circuitId - Halo2IpaBn254CircuitPoseidon2HashV1Base)
+        int(circuitId - Halo2IpaBn254CircuitPoseidon2HashBase)
       )
     else:
       raise newException(
@@ -170,11 +168,9 @@ proc preparePoseidon2Hash*(
 ): tuple[verifyingKey: seq[byte], provingKey: seq[byte]] =
   ## Prepares the VK/PK for the fixed `arity`-input Poseidon2 hash circuit.
   ##
-  ## `arity` must be in `0..=12` (12) and `k` at
-  ## least `poseidon2HashMinK(arity)`. This is the arbitrary-arity API; circuit
-  ## id `2` remains the legacy 3-input circuit available through `prepare`.
-  ## Both use the V2 artifact revision (`RCH2IPV2` / `RCH2IPP2`); V1-magic
-  ## Poseidon2 keys are rejected.
+  ## `arity` must be in `0..=12` and `k` at least `poseidon2HashMinK(arity)`.
+  ## This is the only Poseidon2 arity API; arity 3 (`0x103`) is the canonical
+  ## 3-input hash circuit. Reserved circuit id 2 is never used.
   let circuitId = poseidon2HashCircuitId(arity)
   let minK = poseidon2HashMinK(arity)
   if k < minK or k > Halo2IpaBn254MaxK:
@@ -186,8 +182,8 @@ proc preparePoseidon2Hash*(
   prepare(Halo2IpaBn254, circuitId, k)
 
 proc provingKeyCircuitId(provingKey: openArray[byte]): uint32 =
-  ## Reads the circuit id from the PK header (layout shared by V1 and V2:
-  ## magic | circuit_id u32 BE | ...). The magic itself is revision-specific.
+  ## Reads the circuit id from the canonical PK header
+  ## (`magic | circuit_id u32 BE | k u32 BE | payload_len u32 BE`).
   for index in 8 ..< 12:
     result = (result shl 8) or uint32(provingKey[index])
 
@@ -201,16 +197,18 @@ proc prove*(
   ##
   ## The required witness length and instance shape come from the circuit id in
   ## the proving key header:
-  ## - cubic (id 1): `witness` is exactly 32 canonical big-endian BN254 `Fr`
-  ##   bytes and the instances are one column with one value.
-  ## - Poseidon2 hash3 (id 2): `witness` is exactly 96 bytes (three canonical
-  ##   big-endian `Fr` values) and the instances are one column with four values
-  ##   `[digest, input0, input1, input2]`.
-  ## - Poseidon2 arbitrary arity (`BASE + n`, `n` in `0..=12`): `witness` is
-  ##   exactly `32 * n` bytes (empty for `n = 0`) and the instances are one
-  ##   column with `n + 1` values `[digest, input0, .., input{n-1}]`.
+  ## - cubic (`Halo2IpaBn254CircuitCubic`, id 1): `witness` is exactly 32
+  ##   canonical big-endian BN254 `Fr` bytes and the instances are one column
+  ##   with one value.
+  ## - Poseidon2 (`Halo2IpaBn254CircuitPoseidon2HashBase + n`, `n` in `0..=12`):
+  ##   `witness` is exactly `32 * n` bytes (empty for `n = 0`) and the instances
+  ##   are one column with `n + 1` values `[digest, input0, .., input{n-1}]`.
+  ##   Arity 3 (`0x103`) is the canonical 3-input circuit.
   ##
-  ## `expectedPublicInstances` must be the v1 instances blob produced by
+  ## Reserved circuit id 2 raises `ValueError` and never selects a witness
+  ## length.
+  ##
+  ## `expectedPublicInstances` must be the instances blob produced by
   ## `encodePublicInstances` / `encodePoseidon2HashInstances` for the same
   ## statement.
   ##
@@ -225,15 +223,13 @@ proc prove*(
     raise newException(ValueError, "Halo2IpaBn254.prove: invalid proving key length")
   let circuitId = provingKeyCircuitId(provingKey)
   let witnessLen =
-    if circuitId == Halo2IpaBn254CircuitCubicV1:
+    if circuitId == Halo2IpaBn254CircuitCubic:
       Bn254FrLen
-    elif circuitId == Halo2IpaBn254CircuitPoseidon2Hash3V1:
-      3 * Bn254FrLen
-    elif circuitId >= Halo2IpaBn254CircuitPoseidon2HashV1Base and
+    elif circuitId >= Halo2IpaBn254CircuitPoseidon2HashBase and
         circuitId <=
-          Halo2IpaBn254CircuitPoseidon2HashV1Base +
+          Halo2IpaBn254CircuitPoseidon2HashBase +
             uint32(Halo2IpaBn254Poseidon2MaxArity):
-      int(circuitId - Halo2IpaBn254CircuitPoseidon2HashV1Base) * Bn254FrLen
+      int(circuitId - Halo2IpaBn254CircuitPoseidon2HashBase) * Bn254FrLen
     else:
       raise newException(
         ValueError, "Halo2IpaBn254.prove: unsupported circuit id " & $circuitId
@@ -302,10 +298,11 @@ proc verify*(
   ## instances. Returns `false` only for a structurally valid but invalid proof.
   ##
   ## The circuit id is read from the verifying key header and selects the
-  ## instance shape: cubic (id 1) takes one column with one value; Poseidon2
-  ## hash3 (id 2) takes one column `[digest, input0, input1, input2]`; the
-  ## arbitrary-arity Poseidon2 family (`BASE + n`) takes one column with
-  ## `n + 1` values.
+  ## instance shape: cubic (id 1) takes one column with one value; the
+  ## Poseidon2 family (`Halo2IpaBn254CircuitPoseidon2HashBase + n`) takes one
+  ## column with `n + 1` values `[digest, inputs...]`. Arity 3 (`0x103`) is the
+  ## canonical 3-input circuit. Reserved circuit id 2 is rejected as an
+  ## unsupported circuit id.
   ##
   ## The IPA params are regenerated deterministically from the `k` embedded in
   ## the verifying key header (optionally cached per canister instance in the
@@ -313,13 +310,13 @@ proc verify*(
   ## filesystem, clock, threads, or network; the wasm runtime smoke enforces
   ## that contract by throwing on every host import.
   ##
-  ## **Security**: this compatibility entry point trusts the caller-supplied
-  ## `verifyingKey`. Magic checks are not an authorization boundary: a
-  ## decodable but unapproved V2 VK is still accepted. (The branch-88
-  ## Poseidon2 layout change happens to make the pre-change legacy V1 payload
-  ## fail structural decoding even after relabelling, but that is incidental
-  ## and must not be relied on.) For approved artifacts, pin the SHA-256 of the
-  ## complete VK envelope and use `verifyPinned` instead.
+  ## **Security**: this is a low-level entry point that trusts the
+  ## caller-supplied `verifyingKey`; it is not an authorization boundary.
+  ## Decoding with the canonical magic and passing structural validation does
+  ## not approve a VK: a structurally valid but unapproved VK is still
+  ## accepted here. For approved artifacts, pin the SHA-256 of the complete VK
+  ## envelope and use `verifyPinned` instead. Never treat magic validation as
+  ## evidence that a VK is approved.
   if verifyingKey.len < Halo2IpaBn254VkHeaderLen or
       verifyingKey.len > Halo2IpaBn254MaxVkLen:
     raise newException(ValueError, "Halo2IpaBn254.verify: invalid verifying key length")
@@ -359,10 +356,10 @@ proc verifyPinned*(
   ## `expectedVkSha256` (exactly 32 bytes, SHA-256), then verifies against the
   ## expected public instances.
   ##
-  ## This is the secure path for approved artifacts. The unpinned `verify`
-  ## trusts its caller-supplied VK; any structurally decodable but unapproved
-  ## V2 VK is accepted by it. Pinning the independently distributed digest of
-  ## the approved V2 VK rejects it before params are generated.
+  ## This is the standard trust boundary for approved artifacts. The unpinned
+  ## `verify` trusts its caller-supplied VK; any structurally decodable but
+  ## unapproved VK is accepted by it. Pinning the independently distributed
+  ## digest of the approved VK rejects it before params are generated.
   ##
   ## The digest is checked before the VK is parsed or `ParamsIPA` is derived,
   ## so an unapproved VK cannot force params generation. Returns `false` only
@@ -418,7 +415,7 @@ proc validateVerifyingKeyPinned*(
   ## equals `expectedVkSha256` (exactly 32 bytes).
   ##
   ## The structural validator is not an approval boundary: only the pinned
-  ## digest rejects an unapproved (but decodable) V2 VK. This never generates
+  ## digest rejects an unapproved (but decodable) VK. This never generates
   ## IPA params.
   if verifyingKey.len < Halo2IpaBn254VkHeaderLen or
       verifyingKey.len > Halo2IpaBn254MaxVkLen:
@@ -434,9 +431,10 @@ proc validateVerifyingKeyPinned*(
 
 proc validateVerifyingKey*(T: type Halo2IpaBn254; verifyingKey: openArray[byte]): bool =
   ## Validates the VK envelope, including the embedded `halo2_axiom` key. The
-  ## magic must match the circuit id's revision: cubic id 1 is V1
-  ## (`RCH2IPV1`), Poseidon2 ids 2 / `BASE + n` are V2 (`RCH2IPV2`). Old
-  ## V1-magic Poseidon2 keys are rejected.
+  ## envelope must carry the single canonical VK magic (`RCH2IPVK`) and a
+  ## supported circuit id (cubic 1 or `Halo2IpaBn254CircuitPoseidon2HashBase +
+  ## arity`). Reserved circuit id 2 is rejected. Passing this structural check
+  ## does not approve the VK.
   if verifyingKey.len < Halo2IpaBn254VkHeaderLen or
       verifyingKey.len > Halo2IpaBn254MaxVkLen:
     return false
@@ -446,9 +444,9 @@ proc validateVerifyingKey*(T: type Halo2IpaBn254; verifyingKey: openArray[byte])
 
 proc validateProvingKey*(T: type Halo2IpaBn254; provingKey: openArray[byte]): bool =
   ## Validates the PK envelope, including the embedded `halo2_axiom` key. The
-  ## magic must match the circuit id's revision: cubic id 1 is V1
-  ## (`RCH2IPP1`), Poseidon2 ids 2 / `BASE + n` are V2 (`RCH2IPP2`). Old
-  ## V1-magic Poseidon2 keys are rejected.
+  ## envelope must carry the single canonical PK magic (`RCH2IPPK`) and a
+  ## supported circuit id (cubic 1 or `Halo2IpaBn254CircuitPoseidon2HashBase +
+  ## arity`). Reserved circuit id 2 is rejected.
   if provingKey.len < Halo2IpaBn254PkHeaderLen or
       provingKey.len > Halo2IpaBn254MaxPkLen:
     return false
@@ -457,7 +455,7 @@ proc validateProvingKey*(T: type Halo2IpaBn254; provingKey: openArray[byte]): bo
   ) == RustCryptoOk
 
 proc validateProof*(T: type Halo2IpaBn254; proof: openArray[byte]): bool =
-  ## Validates the v1 proof envelope (magic, length, exact size).
+  ## Validates the canonical proof envelope (`RCH2IPPF`, length, exact size).
   if proof.len < Halo2IpaBn254ProofHeaderLen or
       proof.len > Halo2IpaBn254MaxProofLen:
     return false
@@ -468,8 +466,8 @@ proc validateProof*(T: type Halo2IpaBn254; proof: openArray[byte]): bool =
 proc validatePublicInstances*(
     T: type Halo2IpaBn254; publicInstances: openArray[byte]
 ): bool =
-  ## Validates the v1 instances encoding (magic, counts, canonical `Fr`,
-  ## trailing bytes).
+  ## Validates the canonical instances encoding (`RCH2IPIN`, counts, canonical
+  ## `Fr`, trailing bytes).
   if publicInstances.len < Halo2IpaBn254InstancesHeaderLen or
       publicInstances.len > Halo2IpaBn254MaxInstancesBlobLen:
     return false
@@ -478,8 +476,8 @@ proc validatePublicInstances*(
   ) == RustCryptoOk
 
 proc encodePublicInstances*(values: openArray[Bn254Fr]): seq[byte] =
-  ## Encodes one instance column (`values`) in the v1 instances wire format:
-  ## `"RCH2IPI1" | column_count u32 BE | value_count u32 BE | Fr*32 BE`.
+  ## Encodes one instance column (`values`) in the canonical instances wire
+  ## format: `"RCH2IPIN" | column_count u32 BE | value_count u32 BE | Fr*32 BE`.
   ##
   ## Values must already be canonical big-endian `Fr` encodings; non-canonical
   ## inputs raise `ValueError` instead of being reduced.
@@ -508,12 +506,13 @@ proc encodePoseidon2HashInstances*(
     inputs: openArray[Bn254Fr]; digest: Bn254Fr
 ): seq[byte] =
   ## Encodes the Poseidon2 hash public instance column
-  ## `[digest, inputs[0], .., inputs[n-1]]` in the v1 instances wire format.
+  ## `[digest, inputs[0], .., inputs[n-1]]` in the canonical instances wire
+  ## format.
   ##
-  ## `inputs.len` must be in `0..=12` (12). This
-  ## covers the legacy circuit id 2 (3 inputs) and the arbitrary-arity family
-  ## (`BASE + n`). Values must already be canonical big-endian `Fr` encodings;
-  ## non-canonical inputs raise `ValueError`.
+  ## `inputs.len` must be in `0..=12`; it selects the
+  ## `Halo2IpaBn254CircuitPoseidon2HashBase + n` circuit. Values must already be
+  ## canonical big-endian `Fr` encodings; non-canonical inputs raise
+  ## `ValueError`.
   if inputs.len > Halo2IpaBn254Poseidon2MaxArity:
     raise newException(
       ValueError,

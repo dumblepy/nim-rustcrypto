@@ -9,18 +9,20 @@ native 時間からの換算は行っていない。
 IPA(BGH19) / Blake2b`。Params は承認済み artifact を build-time 埋込し、
 prover/keygen/RNG は canister に含めない。
 
-## 1. 単体 hash3 / cubic
+## 1. 単体 arity 3 / cubic
 
 | 回路 | cold instructions | warm instructions | cold cycles | wasm |
 |---|---:|---:|---:|---:|
 | cubic（旧） | 18,226,479,635 | 568,422,557 | — | — |
 | cubic（branch 88） | **1,304,260,479** | **551,142,842** | 1,313,629,616 | 2,844,699 B |
-| hash3（旧） | 18,523,734,643 | 865,660,902 | 18,542,200,989 | 2,820,730 B |
-| hash3（branch 88） | **1,500,276,675** | **718,145,235** | 1,514,963,177 | 2,845,275 B |
+| cubic（canonical） | 1,304,103,380 | 550,985,776 | — | 2,844,748 B |
+| arity 3（旧） | 18,523,734,643 | 865,660,902 | 18,542,200,989 | 2,820,730 B |
+| arity 3（branch 88） | **1,500,276,675** | **718,145,235** | 1,514,963,177 | 2,845,275 B |
+| arity 3（canonical） | 1,501,172,523 | 719,197,327 | — | 2,845,324 B |
 
 - cold は params artifact により約 12〜14 倍改善。
 - warm は 1.2〜1.4 倍程度。IPA 最終 MSM と transcript が残る。
-- hash3 の proof は 3,724 B、VK 702 B。
+- arity 3 の proof は 3,724 B、VK 702 B（k=8）。
 
 ## 2. 複合回路（branch 88）
 
@@ -92,7 +94,7 @@ prover/keygen/RNG は canister に含めない。
 | 非 canonical Fr | 20 (`INVALID_FIELD_ELEMENT`) |
 | trailing 1 byte | 9 (`INVALID_LENGTH`) |
 | cross-circuit / cross-k / cross-width proof | 8 |
-| bad envelope / V1 magic / VK artifact を proof 送信 | 22 |
+| bad envelope / 非正規 magic / VK artifact を proof 送信 | 22 |
 | oversized 引数 | 9、`msg_arg_data_copy` 前拒否 |
 
 失敗 proof は prepared-VK cache に挿入されない。
@@ -101,7 +103,7 @@ prover/keygen/RNG は canister に含めない。
 
 | 用途 | wasm | imports |
 |---|---:|---|
-| hash3 | 2,845,275 B | `ic0` 5 |
+| arity 3 | 2,845,275 B | `ic0` 5 |
 | composite 6 回路 | 7,056,640 B | `ic0` 5 |
 | composite + Range Lookup 2 回路 | 7,101,867 B | `ic0` 5 |
 | composite + Range Lookup k scaling | 7,056,640 B | `ic0` 5 |
@@ -123,7 +125,7 @@ prover/keygen/RNG は canister に含めない。
 - **2-path Merkle は hash 行が支配**。range/select を最適化しても k=13
   （packed でも k=12）で、warm 7.3B instructions は大きい。
 - **#91 暫定目標には未達**。verify-only 250〜300M cycles に対し、
-  hash3 warm 718M、u128 warm 1.07B、2-path warm 7.3B。
+  arity 3 warm 718M、u128 warm 1.07B、2-path warm 7.3B。
   現実的な改善には packed hash の採用、MSM/transcript の改善、
   回路形状の見直しが必要。
 - cold 31.2B は 40B 上限内だが余裕は小さい。台帳処理を同一 update に

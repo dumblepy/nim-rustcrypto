@@ -3,7 +3,9 @@
 `docs/` は暗号プリミティブ／プロトコルごとに 1 ファイルを基本とする。
 Halo2 は単一の証明形式ではないため、**KZG/SHPLONK プロファイル**と
 **transparent IPA プロファイル**を別ファイルにしている。両者は proof / VK /
-trusted setup の有無が異なり、相互互換ではない。
+trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の正規仕様
+（回路 ID、wire format、鍵生成、証明生成・検証、VK pinning、params）は
+[`halo2-ipa.md`](halo2-ipa.md) を single source of truth とする。
 
 ## ハッシュ / MAC
 
