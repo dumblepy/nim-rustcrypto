@@ -173,6 +173,10 @@ name = "bulletproofs_r1cs_interop"
 required-features = ["bulletproofs-r1cs-poc"]
 
 [[example]]
+name = "bulletproofs_r1cs_sweep"
+required-features = ["bulletproofs-r1cs-poc"]
+
+[[example]]
 name = "plonky3_bench"
 required-features = ["plonky3"]
 

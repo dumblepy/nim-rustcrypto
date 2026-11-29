@@ -199,6 +199,19 @@ in `docs/halo2-ipa.md`; native Poseidon2 API/KAT details are in
 `docs/poseidon2-bn254.md`. Mainnet cycle quotes and a production `dfx`
 deployment are not included.
 
+### Bulletproofs R1CS (single profile)
+
+| Item | Native | `wasm32-unknown-unknown` | `wasm32-wasip1` | Nim | Status |
+|---|---|---|---|---|---|
+| Single Bulletproofs R1CS profile | Rust + Nim tests | Node/Worker smoke | Node WASI verify | Yes | Implemented (experimental) |
+| u128 composite / 4 range + bounded sum + 32-level synthetic path | Rust + Nim tests | Node/Worker smoke | Node WASI verify | Yes | Implemented (experimental) |
+| ICP canister | Not executed | — | — | — | `not_run` (no PocketIC/dfx in environment) |
+
+旧 BPC1 / BPPF v1 は拒否される。固定ハッシュを選定した membership gadget と
+独立監査は未完了であり、production-ready ではない。詳細は
+`docs/bulletproofs-r1cs.md`、`docs/adr/ADR-0095-bulletproofs-r1cs.md`、
+`docs/engineering/benchmarks-bulletproofs-r1cs.md`。
+
 ## Native smoke benchmark (indicative only)
 
 Measured once in the development container (Linux x86_64, release Rust archive,

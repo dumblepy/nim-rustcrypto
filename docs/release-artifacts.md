@@ -26,6 +26,16 @@ version と SHA-256 を別途固定し、`docs/plonky3.md` の制限を明記す
 `rustcrypto/ffi/v<version>/<target>/` へコピーされる。`vendor/` は
 `.gitignore` 対象であり、リポジトリへ commit しない。
 
+### Bulletproofs R1CS optional archive
+
+Bulletproofs R1CS は `bulletproofs-r1cs-poc` feature の experimental archive である。
+既定 archive には含まれず、Nim consumer は
+`-d:rustcryptoBulletproofsR1csPoc` と
+`-d:rustCryptoBulletproofsArchive=<path>` で明示する。Browser は
+`bulletproofs-r1cs-web-poc` で別 wasm を作る。旧 BPC1 / BPPF v1 artifact は
+新 archive では受理されないため、保存済み fixture は再生成する。詳細は
+`docs/bulletproofs-r1cs.md` と `docs/adr/ADR-0095-bulletproofs-r1cs.md`。
+
 ### Plonky3 optional archive（参考値）
 
 `--features plonky3` でビルドした native archive は、既定 archive とは別物である。
