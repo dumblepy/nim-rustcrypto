@@ -7,7 +7,10 @@
 use super::codec;
 use super::config::Val;
 use super::profile::*;
-use super::registry::{AirSpec, COMPOSITE_SPEC, MERKLE2_SPEC, PREIMAGE_SPEC, U128_SPEC};
+use super::registry::{
+    AirSpec, CHAIN_SPEC, COMPOSITE_SPEC, MERKLE1_SPEC, MERKLE2_SPEC, PREIMAGE_SPEC, U64_SPEC,
+    U64_SUB_SPEC, U80_SPEC, U128_SPEC,
+};
 
 pub fn encode_public(spec: AirSpec, values: &[Val]) -> Vec<u8> {
     codec::encode_public(spec, values).expect("public envelope")
@@ -109,10 +112,94 @@ pub fn all_fixtures() -> Vec<(&'static str, u32, Vec<u8>, Vec<u8>)> {
     let (u_w, u_p) = u128_fixture();
     let (m_w, m_p) = merkle2_fixture();
     let (c_w, c_p) = composite_fixture();
+    let (u64_w, u64_p) = u64_fixture();
+    let (u80_w, u80_p) = u80_fixture();
+    let (chain_w, chain_p) = chain_fixture();
+    let (sub_w, sub_p) = u64_sub_fixture();
+    let (m1_w, m1_p) = merkle1_fixture();
     vec![
         ("P0-preimage", AIR_POSEIDON2_PREIMAGE, p_w, p_p),
         ("P1-u128", AIR_U128_GADGET, u_w, u_p),
+        ("P1-u64", AIR_U64_ADD, u64_w, u64_p),
+        ("P1-u80", AIR_U80_ADD, u80_w, u80_p),
+        ("P1-u64-sub", AIR_U64_SUB, sub_w, sub_p),
+        ("P2-chain", AIR_HASH_CHAIN, chain_w, chain_p),
+        ("P3-merkle1", AIR_MERKLE_PATH1, m1_w, m1_p),
         ("P4-merkle2", AIR_MERKLE_PATH2, m_w, m_p),
         ("P5-composite", AIR_COMPOSITE, c_w, c_p),
     ]
+}
+
+pub fn u64_fixture() -> (Vec<u8>, Vec<u8>) {
+    let witness = super::uint::U64Witness {
+        x: 0x0123_4567_89ab_cdef,
+        b: 0x1111_2222_3333_4444,
+    };
+    let public = super::uint::u64_public(&witness).expect("valid public");
+    let mut bytes = Vec::with_capacity(16);
+    bytes.extend_from_slice(&witness.x.to_le_bytes());
+    bytes.extend_from_slice(&witness.b.to_le_bytes());
+    (bytes, encode_public(U64_SPEC, &public))
+}
+
+pub fn u80_fixture() -> (Vec<u8>, Vec<u8>) {
+    let witness = super::uint::U80Witness {
+        x: 0x0123_4567_89ab_cdef_1234,
+        b: 0x0000_0000_0000_0000_5678,
+    };
+    let public = super::uint::u80_public(&witness).expect("valid public");
+    let mut bytes = Vec::with_capacity(20);
+    bytes.extend_from_slice(&witness.x.to_le_bytes()[..10]);
+    bytes.extend_from_slice(&witness.b.to_le_bytes()[..10]);
+    (bytes, encode_public(U80_SPEC, &public))
+}
+
+pub fn chain_fixture() -> (Vec<u8>, Vec<u8>) {
+    let initial: [Val; RATE] = core::array::from_fn(|i| Val::new((i as u64) + 20));
+    let witness = super::chain::ChainWitness { initial };
+    let public = super::chain::chain_public(&witness);
+    (
+        codec::encode_field_bytes(&initial),
+        encode_public(CHAIN_SPEC, &public),
+    )
+}
+
+pub fn u64_sub_fixture() -> (Vec<u8>, Vec<u8>) {
+    let witness = super::uint::U64SubWitness {
+        a: 0xffff_0000_1234_5678,
+        b: 0x0000_0000_0000_0001,
+    };
+    let public = super::uint::u64_sub_public(&witness).expect("valid public");
+    let mut bytes = Vec::with_capacity(16);
+    bytes.extend_from_slice(&witness.a.to_le_bytes());
+    bytes.extend_from_slice(&witness.b.to_le_bytes());
+    (bytes, encode_public(U64_SUB_SPEC, &public))
+}
+
+pub fn merkle1_fixture() -> (Vec<u8>, Vec<u8>) {
+    let leaf = [Val::new(11), Val::new(12), Val::new(13), Val::new(14)];
+    let mut path = [[Val::new(0); DIGEST_ELEMS]; MERKLE_DEPTH];
+    let mut direction = [false; MERKLE_DEPTH];
+    for level in 0..MERKLE_DEPTH {
+        path[level] = [
+            Val::new(level as u64 + 1),
+            Val::new(level as u64 + 101),
+            Val::new(level as u64 + 201),
+            Val::new(level as u64 + 301),
+        ];
+        direction[level] = level % 2 == 1;
+    }
+    let witness = super::merkle1::Merkle1Witness {
+        leaf,
+        path,
+        direction,
+    };
+    let root = super::merkle1::merkle1_root(&witness);
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(&codec::encode_field_bytes(&leaf));
+    for sibling in path.iter() {
+        bytes.extend_from_slice(&codec::encode_field_bytes(sibling));
+    }
+    bytes.extend_from_slice(&pack_directions(&direction));
+    (bytes, encode_public(MERKLE1_SPEC, &root))
 }

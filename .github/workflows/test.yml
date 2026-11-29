@@ -86,9 +86,13 @@ jobs:
           path: |
             ${{ runner.temp }}/plonky3/environment.txt
             ${{ runner.temp }}/plonky3/native-bench.csv
+            ${{ runner.temp }}/plonky3/param-sweep.csv
+            ${{ runner.temp }}/plonky3/archive-sha256.txt
             ${{ runner.temp }}/plonky3/nim-test.txt
             ${{ runner.temp }}/plonky3/wasi-smoke.txt
             ${{ runner.temp }}/plonky3/web-smoke.txt
+            ${{ runner.temp }}/plonky3/symbols-wasm-prover.txt
+            ${{ runner.temp }}/plonky3/symbols-wasm-verify-only.txt
             ${{ runner.temp }}/plonky3/symbols-prover.txt
             ${{ runner.temp }}/plonky3/symbols-verify-only.txt
 

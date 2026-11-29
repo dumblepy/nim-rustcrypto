@@ -18,6 +18,10 @@ pub const AIR_MERKLE_PATH1: u32 = 2;
 pub const AIR_MERKLE_PATH2: u32 = 3;
 pub const AIR_COMPOSITE: u32 = 4;
 pub const AIR_U128_GADGET: u32 = 5;
+pub const AIR_U64_ADD: u32 = 6;
+pub const AIR_U80_ADD: u32 = 7;
+pub const AIR_HASH_CHAIN: u32 = 8;
+pub const AIR_U64_SUB: u32 = 9;
 
 /// Goldilocks modulus is `2^64 - 2^32 + 1`.
 pub const FIELD_BITS: usize = 64;

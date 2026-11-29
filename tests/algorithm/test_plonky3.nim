@@ -26,6 +26,18 @@ let
   P0Proof = bytesFromHex(fixtureValue("P0_PROOF"))
   P1Witness = bytesFromHex(fixtureValue("P1_WITNESS"))
   P1Public = bytesFromHex(fixtureValue("P1_PUBLIC"))
+  U64Witness = bytesFromHex(fixtureValue("P1_U64_WITNESS"))
+  U64Public = bytesFromHex(fixtureValue("P1_U64_PUBLIC"))
+  U80Witness = bytesFromHex(fixtureValue("P1_U80_WITNESS"))
+  U80Public = bytesFromHex(fixtureValue("P1_U80_PUBLIC"))
+  SubWitness = bytesFromHex(fixtureValue("P1_U64_SUB_WITNESS"))
+  SubPublic = bytesFromHex(fixtureValue("P1_U64_SUB_PUBLIC"))
+  ChainWitness = bytesFromHex(fixtureValue("P2_CHAIN_WITNESS"))
+  ChainPublic = bytesFromHex(fixtureValue("P2_CHAIN_PUBLIC"))
+  Merkle1Witness = bytesFromHex(fixtureValue("P3_MERKLE1_WITNESS"))
+  Merkle1Public = bytesFromHex(fixtureValue("P3_MERKLE1_PUBLIC"))
+  CompositeWitness = bytesFromHex(fixtureValue("P5_COMPOSITE_WITNESS"))
+  CompositePublic = bytesFromHex(fixtureValue("P5_COMPOSITE_PUBLIC"))
 
 suite "plonky3 transparent stark":
   test "profile constants are pinned":
@@ -36,6 +48,8 @@ suite "plonky3 transparent stark":
     check Plonky3Stark.maxProofLen() == Plonky3MaxProofLen
     check publicValueCount(Plonky3AirPoseidon2Preimage) == 4
     check publicValueCount(Plonky3AirComposite) == 8
+    check publicValueCount(Plonky3AirU64Add) == 4
+    check publicValueCount(Plonky3AirHashChain) == 4
 
   test "fixture encodings validate structurally":
     check Plonky3Stark.validatePublicValues(
@@ -78,6 +92,21 @@ suite "plonky3 transparent stark":
     wrong[26] = wrong[26] xor 1
     check rejected(Plonky3AirU128Gadget, proof, wrong)
 
+  test "proves all remaining registered AIRs through the C ABI":
+    for (airId, witness, public) in [
+      (Plonky3AirU64Add, U64Witness, U64Public),
+      (Plonky3AirU80Add, U80Witness, U80Public),
+      (Plonky3AirU64Sub, SubWitness, SubPublic),
+      (Plonky3AirHashChain, ChainWitness, ChainPublic),
+      (Plonky3AirMerklePath1, Merkle1Witness, Merkle1Public),
+      (Plonky3AirComposite, CompositeWitness, CompositePublic),
+    ]:
+      let proof = Plonky3Stark.prove(airId, witness, public)
+      check Plonky3Stark.verify(airId, proof, public)
+      var wrong = public
+      wrong[26] = wrong[26] xor 1
+      check rejected(airId, proof, wrong)
+
   test "fresh entropy produces a different but valid proof":
     let a = Plonky3Stark.prove(
       Plonky3AirPoseidon2Preimage, P0Witness, P0Public
@@ -88,13 +117,6 @@ suite "plonky3 transparent stark":
     check a != b
     check Plonky3Stark.verify(Plonky3AirPoseidon2Preimage, a, P0Public)
     check Plonky3Stark.verify(Plonky3AirPoseidon2Preimage, b, P0Public)
-
-  test "AIR 2 is canonicalized to the AIR 3 envelope id":
-    let envelope = Plonky3Stark.encodePublicValues(
-      Plonky3AirMerklePath1, [1'u64, 2'u64, 3'u64, 4'u64]
-    )
-    check envelope[14] == byte(Plonky3AirMerklePath2 and 0xFF'u32)
-    check envelope[15] == byte((Plonky3AirMerklePath2 shr 8) and 0xFF'u32)
 
   test "public envelope builder rejects non-canonical values":
     let values = [

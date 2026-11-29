@@ -24,56 +24,57 @@ Bulletproofs の公開 API・wire format・fixture は変更しない。
 既存実装の詳細は `docs/plonky3.md`、`docs/adr/ADR-0091-plonky3.md`、
 `docs/engineering/benchmarks-plonky3.md` を参照。
 
-## 残タスク（実装可能なもの）
+## 実装タスク（すべて完了）
 
-- [ ] P3-2: gadget / AIR の拡張
-  - [ ] u64 専用 AIR（16-bit limb、range、checked add、public binding）
-  - [ ] u80 専用 AIR（5 limb、range、checked add、public binding）
-  - [ ] equality gadget（差分 inverse + boolean zero flag）
-  - [ ] overflow / underflow gadget
-  - [ ] canonical encoding gadget（bytes/limb の非 alias 正規化）
-  - [ ] P2 secret hash chain（複数 permutation / 複数 arity）
-  - [ ] P3 1-path 最適化 Merkle AIR
-  - [ ] constraint coverage matrix
+- [x] P3-2: gadget / AIR の拡張
+  - [x] u64 専用 AIR（16-bit limb、range、checked add、public binding）
+  - [x] u80 専用 AIR（5 limb、range、checked add、public binding）
+  - [x] equality gadget（差分 inverse + boolean zero flag。helper と制約テスト）
+  - [x] overflow / underflow gadget（checked add / U64SubAir）
+  - [x] canonical encoding gadget（u64/u80 helper と AIR の canonical 制約）
+  - [x] P2 secret hash chain（8 permutation chain）
+  - [x] P3 1-path 最適化 Merkle AIR（id 2）
+  - [x] constraint coverage matrix
     （first/last/transition/boundary、padding、selector、copy、digest limb、
-    carry、public value の未拘束チェック）
-  - [ ] 悪意 trace テスト
-    （padding/最終 row/selector/非 boolean/別 root/途中 digest 改変）
-  - [ ] 上記の registry・Nim 定数・fixture 追加
+    carry、public value の未拘束チェック。docs/engineering/plonky3-constraint-coverage.md）
+  - [x] 悪意 trace テスト
+    （constraint_tests.rs の `check_constraints` 直接検査。domain/root/limb/
+    carry/chain/composite の改変を拒否）
+  - [x] 上記の registry・Nim 定数・fixture 追加（id 6-9、id 2 を Merkle1 に変更）
   - 受け入れ条件: 各 AIR の正式 prove/verify、正負 fixture、coverage matrix、
     悪意 witness 自身に対応する public values でも拒否。
 
-- [ ] P3-3: codec / FFI の強化
-  - [ ] proof/public envelope の property/fuzz test
-  - [ ] 巨大 length・truncated・非 canonical・cross-profile の追加負例
-  - [ ] bounded decoder の追加強化（allocate 前の shape/length 検査）
-  - [ ] `validateProof` / `validatePublicValues` のエラー体系統一
-  - [ ] C ABI の null/short buffer/境界長テスト追加
+- [x] P3-3: codec / FFI の強化
+  - [x] proof/public envelope の property/fuzz test（11 tests）
+  - [x] 巨大 length・truncated・非 canonical・cross-profile の追加負例
+  - [x] bounded decoder の追加強化（input batch / sibling / round 上限）
+  - [x] `validateProof` / `validatePublicValues` の bool predicate 意味を統一
+  - [x] C ABI の null/short buffer/境界長テスト追加
   - 受け入れ条件: panic/trap せず fail closed、構造エラーと検証失敗を区別。
 
-- [ ] P3-5: native / WASI 性能測定
-  - [ ] P2 / P3 の benchmark 追加
-  - [ ] warmup 10 回以上、median/p95、peak RSS
-  - [ ] FRI blowup / queries / PoW の parameter sweep
-  - [ ] proof size / security / prove / verify の trade-off 記録
-  - [ ] WASI / wasm32 の再測定
+- [x] P3-5: native / WASI 性能測定
+  - [x] P2 / P3 の benchmark 追加
+  - [x] warmup 10 回以上、median/p95、peak RSS
+  - [x] FRI blowup / queries / PoW の parameter sweep
+  - [x] proof size / security / prove / verify の trade-off 記録
+  - [x] WASI / wasm32 の再測定
   - 受け入れ条件: 再現コマンド、sample count、未達理由を docs に記録。
 
-- [ ] P3-6: 配布・CI・非回帰
-  - [ ] `--features plonky3` archive の SHA-256 固定と release 手順
-  - [ ] wasm verify-only archive の symbol 検査
-  - [ ] 既存 Nim 全テストの非回帰実行
-  - [ ] docs/plonky3.md、benchmarks-plonky3.md、zkp-dependencies.md、
+- [x] P3-6: 配布・CI・非回帰
+  - [x] `--features plonky3` archive の SHA-256 固定と release 手順（CI + release-artifacts）
+  - [x] wasm verify-only archive の symbol 検査（llvm-nm）
+  - [x] 既存 Nim 全テストの非回帰実行（nimble test 成功）
+  - [x] docs/plonky3.md、benchmarks-plonky3.md、zkp-dependencies.md、
     release-artifacts.md、README、branch rule の最終整合
   - 受け入れ条件: 再現可能な archive 情報、CI 成功、既存 API/fixture 非回帰。
 
-- [ ] P3-7: 採用可否レビュー資料
-  - [ ] experimental 判定、固定 profile、API/codec、KAT、実測、制限、
+- [x] P3-7: 採用可否レビュー資料
+  - [x] experimental 判定、固定 profile、API/codec、KAT、実測、制限、
     security 根拠を 1 つのレビュー資料にまとめる
-  - [ ] 利用側への引き渡し条件と、未達性能の扱いを明記
+  - [x] 利用側への引き渡し条件と、未達性能の扱いを明記
   - 受け入れ条件: 実装状態と資料が一致し、既存 s4-token を変更しない。
 
-## 設計制約（残タスクの前提）
+## 設計制約
 
 - profile: `0x50330001` revision 1。Goldilocks base field、degree-5 extension
   （320-bit challenge field）、Poseidon2 width 12 rate 8 capacity 4、
@@ -85,7 +86,7 @@ Bulletproofs の公開 API・wire format・fixture は変更しない。
   複数 commitment/opening の厳密な union bound は upstream 報告に含まれないため、
   同等の bound を適用すると数 bit 下がり得る。experimental として扱う。
 - 公開 u64 は `[p, 2^64)` を alias 回避のため拒否する。`p-1` は受理する。
-- proof size は 376,607–903,703 bytes。32/128 KiB 目標は未達。
+- proof size は 371,295–904,503 bytes。32/128 KiB 目標は未達。
   128-bit を維持したまま縮めるには別 PCS / recursive compression が必要。
 
 ## 参考資料

@@ -210,6 +210,12 @@ pub fn validate_proof_shape(air: AirSpec, proof: &P3Proof) -> Result<(), CodecEr
     // openings vector is checked by the PCS verifier; the FRI shape is bounded
     // here before the verifier runs.
     let (_hiding_openings, fri) = &proof.opening_proof;
+    // Bound every untrusted vector before the FRI verifier derives its
+    // schedule. The profile has one input batch and binary folding.
+    const MAX_FRI_INPUT_BATCHES: usize = 16;
+    if fri.input_openings.len() > MAX_FRI_INPUT_BATCHES {
+        return Err(CodecError::BadProofShape);
+    }
     if fri.commit_phase_commits.len() > MAX_DEGREE_BITS + FRI_LOG_BLOWUP {
         return Err(CodecError::BadProofShape);
     }
@@ -224,11 +230,13 @@ pub fn validate_proof_shape(air: AirSpec, proof: &P3Proof) -> Result<(), CodecEr
     }
     // The verifier re-derives the FRI schedule from the input height, so a
     // mismatch here is a malformed proof, not a parameter choice.
-    if fri
-        .commit_phase_openings
-        .iter()
-        .any(|step| step.sibling_values.len() != FRI_NUM_QUERIES)
-    {
+    if fri.commit_phase_openings.iter().any(|step| {
+        step.sibling_values.len() != FRI_NUM_QUERIES
+            || step
+                .sibling_values
+                .iter()
+                .any(|siblings| siblings.len() > (1 << FRI_MAX_LOG_ARITY) - 1)
+    }) {
         return Err(CodecError::BadProofShape);
     }
     if fri

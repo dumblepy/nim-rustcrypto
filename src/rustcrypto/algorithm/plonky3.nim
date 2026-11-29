@@ -27,6 +27,10 @@ const
   Plonky3AirMerklePath2* = 3'u32
   Plonky3AirComposite* = 4'u32
   Plonky3AirU128Gadget* = 5'u32
+  Plonky3AirU64Add* = 6'u32
+  Plonky3AirU80Add* = 7'u32
+  Plonky3AirHashChain* = 8'u32
+  Plonky3AirU64Sub* = 9'u32
 
 type
   Plonky3Stark* = object
@@ -36,16 +40,13 @@ proc publicValueCount*(airId: uint32): int =
   ## `airId`. Unknown ids raise `ValueError`.
   case airId
   of Plonky3AirPoseidon2Preimage, Plonky3AirMerklePath1, Plonky3AirMerklePath2,
-      Plonky3AirU128Gadget:
+      Plonky3AirU128Gadget, Plonky3AirU64Add, Plonky3AirU80Add,
+      Plonky3AirHashChain, Plonky3AirU64Sub:
     4
   of Plonky3AirComposite:
     8
   else:
     raise newException(ValueError, "Plonky3Stark: unknown AIR id " & $airId)
-
-proc canonicalAirId(airId: uint32): uint32 =
-  ## AIR 2 is a 1-path alias of the canonical 2-lane Merkle AIR 3.
-  if airId == Plonky3AirMerklePath1: Plonky3AirMerklePath2 else: airId
 
 proc appendU32Le(output: var seq[byte]; value: uint32) =
   output.add byte(value and 0xFF'u32)
@@ -76,7 +77,7 @@ proc encodePublicValues*(
   result.add "RCP3PUB1".toOpenArrayByte(0, 7)
   result.appendU16Le(1'u16)
   result.appendU32Le(Plonky3ProfileId)
-  result.appendU32Le(canonicalAirId(airId))
+  result.appendU32Le(airId)
   result.appendU32Le(Plonky3ProfileRevision)
   result.appendU32Le(uint32(values.len * 8))
   for value in values:

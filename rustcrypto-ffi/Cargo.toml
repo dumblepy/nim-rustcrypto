@@ -181,6 +181,10 @@ name = "plonky3_fixture"
 required-features = ["plonky3"]
 
 [[example]]
+name = "plonky3_param_sweep"
+required-features = ["plonky3"]
+
+[[example]]
 name = "plonky3_wasi"
 required-features = ["plonky3"]
 

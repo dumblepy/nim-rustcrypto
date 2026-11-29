@@ -9,6 +9,9 @@
 use p3_uni_stark::prove;
 use p3_uni_stark::verify;
 
+use super::chain::{CHAIN_WIDTH, ChainAir};
+#[cfg(not(feature = "plonky3-verify-only"))]
+use super::chain::{ChainWitness, chain_public, chain_trace};
 use super::codec::{self, CodecError, P3Proof};
 #[cfg(not(feature = "plonky3-verify-only"))]
 use super::composite::composite_public_values;
@@ -28,7 +31,16 @@ use super::merkle::Merkle2Witness;
 use super::merkle::{MERKLE2_WIDTH, Merkle2Air};
 #[cfg(not(feature = "plonky3-verify-only"))]
 use super::merkle::{merkle2_trace, try_merkle2_root};
+use super::merkle1::{MERKLE1_WIDTH, Merkle1Air};
+#[cfg(not(feature = "plonky3-verify-only"))]
+use super::merkle1::{Merkle1Witness, merkle1_root, merkle1_trace};
 use super::profile::*;
+use super::uint::{U64_SUB_WIDTH, U64_WIDTH, U64Air, U64SubAir, U80_WIDTH, U80Air};
+#[cfg(not(feature = "plonky3-verify-only"))]
+use super::uint::{
+    U64SubWitness, U64Witness, U80Witness, u64_public, u64_sub_public, u64_sub_trace, u64_trace,
+    u80_public, u80_trace,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum P3Error {
@@ -82,9 +94,14 @@ impl From<CodecError> for P3Error {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AirKind {
     Poseidon2Preimage,
+    Merkle1,
     Merkle2,
     U128Gadget,
     Composite,
+    U64Add,
+    U80Add,
+    HashChain,
+    U64Sub,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -106,6 +123,15 @@ pub const PREIMAGE_SPEC: AirSpec = AirSpec {
     max_witness_bytes: RATE * 8,
 };
 
+pub const MERKLE1_SPEC: AirSpec = AirSpec {
+    id: AIR_MERKLE_PATH1,
+    revision: PROFILE_REVISION,
+    kind: AirKind::Merkle1,
+    width: MERKLE1_WIDTH,
+    public_values: DIGEST_ELEMS,
+    max_witness_bytes: DIGEST_ELEMS * 8 + MERKLE_DEPTH * DIGEST_ELEMS * 8 + MERKLE_DEPTH / 8,
+};
+
 pub const MERKLE2_SPEC: AirSpec = AirSpec {
     id: AIR_MERKLE_PATH2,
     revision: PROFILE_REVISION,
@@ -122,6 +148,42 @@ pub const U128_SPEC: AirSpec = AirSpec {
     width: GADGET_WIDTH,
     public_values: 4,
     max_witness_bytes: 16 + 16 + 16 + 1,
+};
+
+pub const U64_SPEC: AirSpec = AirSpec {
+    id: AIR_U64_ADD,
+    revision: PROFILE_REVISION,
+    kind: AirKind::U64Add,
+    width: U64_WIDTH,
+    public_values: 4,
+    max_witness_bytes: 16,
+};
+
+pub const U80_SPEC: AirSpec = AirSpec {
+    id: AIR_U80_ADD,
+    revision: PROFILE_REVISION,
+    kind: AirKind::U80Add,
+    width: U80_WIDTH,
+    public_values: 4,
+    max_witness_bytes: 20,
+};
+
+pub const CHAIN_SPEC: AirSpec = AirSpec {
+    id: AIR_HASH_CHAIN,
+    revision: PROFILE_REVISION,
+    kind: AirKind::HashChain,
+    width: CHAIN_WIDTH,
+    public_values: DIGEST_ELEMS,
+    max_witness_bytes: RATE * 8,
+};
+
+pub const U64_SUB_SPEC: AirSpec = AirSpec {
+    id: AIR_U64_SUB,
+    revision: PROFILE_REVISION,
+    kind: AirKind::U64Sub,
+    width: U64_SUB_WIDTH,
+    public_values: 4,
+    max_witness_bytes: 16,
 };
 
 pub const COMPOSITE_SPEC: AirSpec = AirSpec {
@@ -142,11 +204,14 @@ pub const COMPOSITE_SPEC: AirSpec = AirSpec {
 pub fn lookup(air_id: u32, revision: u32) -> Option<AirSpec> {
     let spec = match air_id {
         AIR_POSEIDON2_PREIMAGE => PREIMAGE_SPEC,
-        // AIR 2 is a 1-path alias of the same 2-lane Merkle AIR. The envelope
-        // carries the canonical AIR id 3; both ids are accepted by lookup.
-        AIR_MERKLE_PATH1 | AIR_MERKLE_PATH2 => MERKLE2_SPEC,
+        AIR_MERKLE_PATH1 => MERKLE1_SPEC,
+        AIR_MERKLE_PATH2 => MERKLE2_SPEC,
         AIR_U128_GADGET => U128_SPEC,
         AIR_COMPOSITE => COMPOSITE_SPEC,
+        AIR_U64_ADD => U64_SPEC,
+        AIR_U80_ADD => U80_SPEC,
+        AIR_HASH_CHAIN => CHAIN_SPEC,
+        AIR_U64_SUB => U64_SUB_SPEC,
         _ => return None,
     };
     if spec.revision == revision {
@@ -154,6 +219,22 @@ pub fn lookup(air_id: u32, revision: u32) -> Option<AirSpec> {
     } else {
         None
     }
+}
+
+#[cfg(not(feature = "plonky3-verify-only"))]
+fn decode_u64_le(bytes: &[u8]) -> Result<u64, P3Error> {
+    bytes
+        .try_into()
+        .map(u64::from_le_bytes)
+        .map_err(|_| P3Error::InvalidLength)
+}
+
+#[cfg(not(feature = "plonky3-verify-only"))]
+fn decode_u80_le(bytes: &[u8]) -> Result<u128, P3Error> {
+    let arr: [u8; 10] = bytes.try_into().map_err(|_| P3Error::InvalidLength)?;
+    let mut wide = [0u8; 16];
+    wide[..10].copy_from_slice(&arr);
+    Ok(u128::from_le_bytes(wide))
 }
 
 #[cfg(not(feature = "plonky3-verify-only"))]
@@ -286,6 +367,74 @@ fn decode_composite_witness(bytes: &[u8]) -> Result<CompositeWitness, P3Error> {
     })
 }
 
+#[cfg(not(feature = "plonky3-verify-only"))]
+fn decode_merkle1_witness(bytes: &[u8]) -> Result<Merkle1Witness, P3Error> {
+    let elem = 8;
+    let leaf_len = DIGEST_ELEMS * elem;
+    let path_len = MERKLE_DEPTH * DIGEST_ELEMS * elem;
+    let expected = leaf_len + path_len + MERKLE_DEPTH / 8;
+    if bytes.len() != expected {
+        return Err(P3Error::InvalidLength);
+    }
+    let mut offset = 0;
+    let leaf = digest(&bytes[offset..offset + leaf_len])?;
+    offset += leaf_len;
+    let mut path = [[Val::new(0); DIGEST_ELEMS]; MERKLE_DEPTH];
+    for level in 0..MERKLE_DEPTH {
+        path[level] = digest(&bytes[offset..offset + leaf_len])?;
+        offset += leaf_len;
+    }
+    let dirs = direction_bits(&bytes[offset..offset + MERKLE_DEPTH / 8], MERKLE_DEPTH)?;
+    let mut direction = [false; MERKLE_DEPTH];
+    direction.copy_from_slice(&dirs);
+    Ok(Merkle1Witness {
+        leaf,
+        path,
+        direction,
+    })
+}
+
+#[cfg(not(feature = "plonky3-verify-only"))]
+fn decode_u64_witness(bytes: &[u8]) -> Result<U64Witness, P3Error> {
+    if bytes.len() != 16 {
+        return Err(P3Error::InvalidLength);
+    }
+    Ok(U64Witness {
+        x: decode_u64_le(&bytes[..8])?,
+        b: decode_u64_le(&bytes[8..])?,
+    })
+}
+
+#[cfg(not(feature = "plonky3-verify-only"))]
+fn decode_u80_witness(bytes: &[u8]) -> Result<U80Witness, P3Error> {
+    if bytes.len() != 20 {
+        return Err(P3Error::InvalidLength);
+    }
+    Ok(U80Witness {
+        x: decode_u80_le(&bytes[..10])?,
+        b: decode_u80_le(&bytes[10..])?,
+    })
+}
+
+#[cfg(not(feature = "plonky3-verify-only"))]
+fn decode_chain_witness(bytes: &[u8]) -> Result<ChainWitness, P3Error> {
+    let values = fields(bytes, RATE)?;
+    let mut initial = [Val::new(0); RATE];
+    initial.copy_from_slice(&values);
+    Ok(ChainWitness { initial })
+}
+
+#[cfg(not(feature = "plonky3-verify-only"))]
+fn decode_u64_sub_witness(bytes: &[u8]) -> Result<U64SubWitness, P3Error> {
+    if bytes.len() != 16 {
+        return Err(P3Error::InvalidLength);
+    }
+    Ok(U64SubWitness {
+        a: decode_u64_le(&bytes[..8])?,
+        b: decode_u64_le(&bytes[8..])?,
+    })
+}
+
 fn decode_public_values(spec: AirSpec, bytes: &[u8]) -> Result<Vec<Val>, P3Error> {
     let values = codec::decode_public(spec, bytes).map_err(P3Error::from)?;
     if values.len() != spec.public_values {
@@ -297,9 +446,14 @@ fn decode_public_values(spec: AirSpec, bytes: &[u8]) -> Result<Vec<Val>, P3Error
 #[cfg(not(feature = "plonky3-verify-only"))]
 enum Prepared {
     Preimage([Val; RATE], Vec<Val>),
+    Merkle1(Merkle1Witness, Vec<Val>),
     Merkle2(Merkle2Witness, Vec<Val>),
     U128(U128Witness, Vec<Val>),
     Composite(CompositeWitness, Vec<Val>),
+    U64(U64Witness, Vec<Val>),
+    U80(U80Witness, Vec<Val>),
+    Chain(ChainWitness, Vec<Val>),
+    U64Sub(U64SubWitness, Vec<Val>),
 }
 
 #[cfg(not(feature = "plonky3-verify-only"))]
@@ -316,6 +470,15 @@ fn prepare(spec: AirSpec, witness: &[u8], public: &[u8]) -> Result<Prepared, P3E
                 return Err(P3Error::InvalidPublicValues);
             }
             Ok(Prepared::Preimage(w, p))
+        }
+        AirKind::Merkle1 => {
+            let w = decode_merkle1_witness(witness)?;
+            let p = decode_public_values(spec, public)?;
+            let root = merkle1_root(&w);
+            if !root.iter().zip(p.iter()).all(|(a, b)| a == b) {
+                return Err(P3Error::InvalidPublicValues);
+            }
+            Ok(Prepared::Merkle1(w, p))
         }
         AirKind::Merkle2 => {
             let w = decode_merkle2_witness(witness)?;
@@ -350,6 +513,51 @@ fn prepare(spec: AirSpec, witness: &[u8], public: &[u8]) -> Result<Prepared, P3E
             }
             Ok(Prepared::Composite(w, p))
         }
+        AirKind::U64Add => {
+            let w = decode_u64_witness(witness)?;
+            let p = decode_public_values(spec, public)?;
+            let expected = u64_public(&w).ok_or(P3Error::InvalidWitness)?;
+            if u64_trace(&w).is_none() {
+                return Err(P3Error::InvalidWitness);
+            }
+            if !expected.iter().zip(p.iter()).all(|(a, b)| a == b) {
+                return Err(P3Error::InvalidPublicValues);
+            }
+            Ok(Prepared::U64(w, p))
+        }
+        AirKind::U80Add => {
+            let w = decode_u80_witness(witness)?;
+            let p = decode_public_values(spec, public)?;
+            let expected = u80_public(&w).ok_or(P3Error::InvalidWitness)?;
+            if u80_trace(&w).is_none() {
+                return Err(P3Error::InvalidWitness);
+            }
+            if !expected.iter().zip(p.iter()).all(|(a, b)| a == b) {
+                return Err(P3Error::InvalidPublicValues);
+            }
+            Ok(Prepared::U80(w, p))
+        }
+        AirKind::HashChain => {
+            let w = decode_chain_witness(witness)?;
+            let p = decode_public_values(spec, public)?;
+            let expected = chain_public(&w);
+            if !expected.iter().zip(p.iter()).all(|(a, b)| a == b) {
+                return Err(P3Error::InvalidPublicValues);
+            }
+            Ok(Prepared::Chain(w, p))
+        }
+        AirKind::U64Sub => {
+            let w = decode_u64_sub_witness(witness)?;
+            let p = decode_public_values(spec, public)?;
+            let expected = u64_sub_public(&w).ok_or(P3Error::InvalidWitness)?;
+            if u64_sub_trace(&w).is_none() {
+                return Err(P3Error::InvalidWitness);
+            }
+            if !expected.iter().zip(p.iter()).all(|(a, b)| a == b) {
+                return Err(P3Error::InvalidPublicValues);
+            }
+            Ok(Prepared::U64Sub(w, p))
+        }
     }
 }
 
@@ -364,6 +572,10 @@ fn prove_prepared(
             let trace = super::air::preimage_trace(&w, PADDED_TRACE_ROWS);
             prove(cfg, &super::air::Poseidon2PreimageAir, trace, &p)
         }
+        (AirKind::Merkle1, Prepared::Merkle1(w, p)) => {
+            let trace = merkle1_trace(&w);
+            prove(cfg, &Merkle1Air, trace, &p)
+        }
         (AirKind::Merkle2, Prepared::Merkle2(w, p)) => {
             let trace = merkle2_trace(&w);
             prove(cfg, &Merkle2Air, trace, &p)
@@ -375,6 +587,22 @@ fn prove_prepared(
         (AirKind::Composite, Prepared::Composite(w, p)) => {
             let trace = composite_trace(&w).ok_or(P3Error::InvalidWitness)?;
             prove(cfg, &CompositeAir, trace, &p)
+        }
+        (AirKind::U64Add, Prepared::U64(w, p)) => {
+            let trace = u64_trace(&w).ok_or(P3Error::InvalidWitness)?;
+            prove(cfg, &U64Air, trace, &p)
+        }
+        (AirKind::U80Add, Prepared::U80(w, p)) => {
+            let trace = u80_trace(&w).ok_or(P3Error::InvalidWitness)?;
+            prove(cfg, &U80Air, trace, &p)
+        }
+        (AirKind::HashChain, Prepared::Chain(w, p)) => {
+            let trace = chain_trace(&w);
+            prove(cfg, &ChainAir, trace, &p)
+        }
+        (AirKind::U64Sub, Prepared::U64Sub(w, p)) => {
+            let trace = u64_sub_trace(&w).ok_or(P3Error::InvalidWitness)?;
+            prove(cfg, &U64SubAir, trace, &p)
         }
         _ => return Err(P3Error::InvalidParameter),
     }
@@ -426,9 +654,14 @@ fn decode_and_verify(
         AirKind::Poseidon2Preimage => {
             verify(cfg, &super::air::Poseidon2PreimageAir, &proof, &public)
         }
+        AirKind::Merkle1 => verify(cfg, &Merkle1Air, &proof, &public),
         AirKind::Merkle2 => verify(cfg, &Merkle2Air, &proof, &public),
         AirKind::U128Gadget => verify(cfg, &U128GadgetAir, &proof, &public),
         AirKind::Composite => verify(cfg, &CompositeAir, &proof, &public),
+        AirKind::U64Add => verify(cfg, &U64Air, &proof, &public),
+        AirKind::U80Add => verify(cfg, &U80Air, &proof, &public),
+        AirKind::HashChain => verify(cfg, &ChainAir, &proof, &public),
+        AirKind::U64Sub => verify(cfg, &U64SubAir, &proof, &public),
     };
     result.map_err(|_| P3Error::VerificationFailed)
 }

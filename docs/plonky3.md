@@ -38,15 +38,17 @@ parameter を下げる caller 指定は存在しない。
 | id | 名称 | public values | witness bytes |
 |---|---:|---:|---:|
 | 1 | Poseidon2 preimage | 4 | 64 |
-| 2 | Merkle path（1 path、実装は 2 lane AIR） | 4 | 2120 |
-| 3 | Merkle path 2 | 4 | 2120 |
+| 2 | Merkle path 1（1 lane 最適化 AIR） | 4 | 1060 |
+| 3 | Merkle path 2（2 lane AIR） | 4 | 2120 |
 | 4 | composite（Merkle2 + u128 gadget） | 8 | 1077 |
 | 5 | u128 gadget | 4 | 49 |
+| 6 | u64 checked add | 4 | 16 |
+| 7 | u80 checked add | 4 | 20 |
+| 8 | Poseidon2 secret hash chain（8 permutations） | 4 | 64 |
+| 9 | u64 checked sub（underflow gadget） | 4 | 16 |
 
-未知の id / revision は decode 前に拒否する。AIR id 2 は id 3 と同じ
-2-lane Merkle AIR の 1-path alias であり、envelope は canonical な id 3 を運ぶ。
-両方の id を lookup で受け付ける。新しい AIR を追加するときは、同じ width/public
-数でも statement が混同しないよう、AIR 固有の constraint tag を追加する。
+未知の id / revision は decode 前に拒否する。id 2 と id 3 は別 AIR で、
+envelope の AIR id も別。相互に relabel できない。
 
 ### 2.1 Poseidon2 preimage（id 1）
 
@@ -59,7 +61,16 @@ parameter を下げる caller 指定は存在しない。
   `state = [input[0..8] || domain || 0 || 0 || 0]`、`digest = permute(state)[0..4]`。
   BN254 Poseidon2 の出力とは互換でない。
 
-### 2.2 Merkle path 2（id 3）
+### 2.2 Merkle path 1（id 2）
+
+- witness layout（little endian、計 1060 bytes）:
+  - leaf: 4 elements = 32 bytes
+  - path: 32 levels × 4 elements = 1024 bytes
+  - direction: 32 bits = 4 bytes
+- public: 4 elements（root）
+- 1 lane の最適化 AIR。depth は periodic column で固定。
+
+### 2.3 Merkle path 2（id 3）
 
 - witness layout（little endian、計 2120 bytes）:
   - leaf0: 4 elements = 32 bytes
@@ -74,7 +85,7 @@ parameter を下げる caller 指定は存在しない。
 - depth は AIR の periodic column で固定され、witness で短縮できない。
 - padding bits は 0 でなければならない。
 
-### 2.3 u128 gadget（id 5）
+### 2.4 u128 gadget（id 5）
 
 - witness layout（49 bytes）:
   - `u`: u128 LE 16 bytes
@@ -91,7 +102,33 @@ parameter を下げる caller 指定は存在しない。
   `[p, 2^64)` の値は field 上で alias するため受理しない。`p-1` は受理する。
 - `out` が overflow する witness、`b=0`、非 canonical な公開 u64 は prover が拒否する。
 
-### 2.4 composite（id 4）
+### 2.5 u64 checked add（id 6）
+
+- witness: `x` u64 LE 8 bytes、`b` u64 LE 8 bytes（計 16）
+- public: `[x_lo, 0, out_lo, 0]`
+- `out = x + b`（u64 checked、overflow 拒否）、`b != 0`、
+  `x/out < p` の canonical binding。
+
+### 2.6 u80 checked add（id 7）
+
+- witness: `x` u80 LE 10 bytes、`b` u80 LE 10 bytes（計 20）
+- public: `[x_lo, x_hi, out_lo, out_hi]`（low64 と top16）
+- 5 limb、80-bit checked add、`b != 0`、low64 は canonical u64。
+
+### 2.7 Poseidon2 secret hash chain（id 8）
+
+- witness: 8 canonical field elements（64 bytes）の初期 rate
+- public: 4 elements（最終 digest）
+- `CHAIN_LEN=8` の固定長。`CHAIN_DOMAIN=6` で各 permutation を連結し、
+  最終 digest を public に束縛。
+
+### 2.8 u64 checked sub（id 9）
+
+- witness: `a` u64 LE 8 bytes、`b` u64 LE 8 bytes（計 16）
+- public: `[a_lo, 0, out_lo, 0]`
+- `out = a - b`（u64 checked、underflow 拒否）。borrow chain の最終 borrow=0。
+
+### 2.9 composite（id 4）
 
 - witness layout（1077 bytes）:
   - gadget witness 49 bytes（u128 gadget と同じ）
@@ -227,16 +264,17 @@ nim c -r --path:src \
 
 - 独立監査なし。full-ZK を主張しない。
 - WASI と wasm32-unknown-unknown の実行は Node ホストで確認済み
-  （直近の CI で WASI verify 約102 ms、wasm verify 約53 ms、wasm prove 約4.1 s）。
+  （実行回により WASI verify 約64–192 ms、wasm verify 約62–143 ms、
+  wasm prove 約4.1–4.2 s。Node/ホスト差を含む）。
   実ブラウザ Worker と PocketIC verify-only canister は本 branch のスコープ外。
-- proof が大きい（native 実測で 376,607–903,703 bytes）。1 MiB cap には収まるが、
-  32/128 KiB の raw proof 目標は未達。ICP ingress 料金を含む total cycles は
-  未計測。
+- proof が大きい（native 実測で 371,295–904,503 bytes）。1 MiB cap には収まるが、
+  32/128 KiB の raw proof 目標は未達。
 - 128-bit は collision cap ちょうど。upstream の proven report は複数
   commitment/opening の厳密な union bound を含まないため、同等の bound を
   適用すると数 bit 下がり得る。digest を増やす場合は新 profile revision。
-- u64/u80/equality gadget の独立 AIR は未提供。u128/select/checked add/
-  nonzero と Merkle2 の合成までは実装済み。
+- u64/u80 の checked add、u64 checked sub、8-permutation hash chain、
+  1-path Merkle は実装済み。equality/canonical encoding は helper と
+  制約テストを提供するが、単独の equality AIR は未提供。
 - bincode body は完全な独自 bounded visitor ではない。proof 最大長と
   decode 後 shape 検査で bound する。fuzz は今後の課題。
 - zeroize は Rust の全コピーを保証しない。witness/proof を永続化しないこと。

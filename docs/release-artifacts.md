@@ -34,8 +34,11 @@ version と SHA-256 を別途固定し、`docs/plonky3.md` の制限を明記す
 
 | kind | size (bytes) | SHA-256 |
 |---|---:|---|
-| prover | 64,859,238 | `caa23b5d94b09fd6551ec7be1977d5ddd4519f7efc09bc05b51dceaf8b168d9e` |
-| verify-only | 62,635,364 | `0f432bdc9ed53a43718d7759884da4a5a33663512e3aa0ecefcc8b5035144362` |
+| native prover | 65,284,920 | `5dbf7d800920585d999c705a28623d9cac8fb37de685fa52fb44be3e5793806f` |
+| native verify-only | 63,077,848 | `35bf5cb8e0848b71e0546dce5114cc7ab95e7c05897e9843f4dafd7a22f65ade` |
+| wasm32-unknown-unknown prover | 40,583,806 | `d13200671d54cbb53d51ff0bf262fd6c585c3eb831c2c33d2bf43289146ddd7c` |
+| wasm32-unknown-unknown verify-only | 38,641,406 | `e98f876a21880f174c2091e52de31dfa95c4f033948edf32e2e9653a4f82fe3c` |
+| wasm32-wasip1 prover | 39,684,886 | `f309fbd8112da58c9f73aa78b8618725c928b5c9ca81c0eabc2ba27478ace2d2` |
 
 
 ## 2. 検証コマンド

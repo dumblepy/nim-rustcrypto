@@ -24,7 +24,12 @@
 
 4. **Plonky3 native/WASI**
    [`benchmarks-plonky3.md`](benchmarks-plonky3.md)
-   hiding FRI の P0/P1/P4/P5 native 測定、WASI/Node wasm smoke、目標未達の分析。
+   hiding FRI の全 AIR native 測定、WASI/Node wasm smoke、parameter sweep、
+   目標未達の分析。
+   [`plonky3-constraint-coverage.md`](plonky3-constraint-coverage.md)
+   9 AIR の制約カバレッジと直接 `check_constraints` テスト。
+   [`plonky3-adoption-review.md`](plonky3-adoption-review.md)
+   experimental 判定、実測、制限、引き渡し条件。
 
 5. **その他**
    [`misc/groth16-prover-validation.md`](misc/groth16-prover-validation.md)

@@ -12,6 +12,7 @@ use p3_uni_stark::{
     ConjecturedSecurity, OpeningShape, ProvenSecurity, StarkSecurityParams, num_batched_openings,
 };
 
+use super::config::FriSettings;
 use super::profile::*;
 
 /// Conservative constraint count used for the security report. The actual
@@ -20,24 +21,21 @@ const CONSERVATIVE_CONSTRAINTS: usize = 1024;
 /// Maximum constraint degree in the registered AIRs (the x^7 S-box).
 const MAX_CONSTRAINT_DEGREE: usize = 7;
 
-fn fri_regime() -> FriRegime {
-    FriRegime {
-        log_blowup: FRI_LOG_BLOWUP,
-        num_queries: FRI_NUM_QUERIES,
-        log_final_poly_len: FRI_LOG_FINAL_POLY_LEN,
-        max_log_arity: FRI_MAX_LOG_ARITY,
-        commit_pow_bits: FRI_COMMIT_PROOF_OF_WORK_BITS,
-        query_pow_bits: FRI_QUERY_PROOF_OF_WORK_BITS,
-    }
-}
-
 /// Number of quotient chunks committed by the prover for a degree-7 AIR under
 /// hiding FRI: `(degree - 1).next_power_of_two()` then one more zk doubling.
 fn quotient_chunks() -> usize {
     (MAX_CONSTRAINT_DEGREE - 1).next_power_of_two() * 2
 }
 
-fn params(width: usize) -> StarkSecurityParams {
+fn params_with(width: usize, settings: FriSettings) -> StarkSecurityParams {
+    let regime = FriRegime {
+        log_blowup: settings.log_blowup,
+        num_queries: settings.num_queries,
+        log_final_poly_len: FRI_LOG_FINAL_POLY_LEN,
+        max_log_arity: FRI_MAX_LOG_ARITY,
+        commit_pow_bits: FRI_COMMIT_PROOF_OF_WORK_BITS,
+        query_pow_bits: settings.query_pow_bits,
+    };
     let chunks = quotient_chunks();
     let batched = num_batched_openings(
         width,
@@ -49,7 +47,7 @@ fn params(width: usize) -> StarkSecurityParams {
         OpeningShape::hiding(HIDING_RANDOM_CODEWORDS),
     );
     StarkSecurityParams::new(
-        fri_regime(),
+        regime,
         CHALLENGE_FIELD_BITS,
         128,
         CONSERVATIVE_CONSTRAINTS,
@@ -59,10 +57,22 @@ fn params(width: usize) -> StarkSecurityParams {
         chunks,
     )
     .with_grinding(GrindingSites {
-        out_of_domain: OOD_PROOF_OF_WORK_BITS,
-        batch_combination: FRI_BATCH_PROOF_OF_WORK_BITS,
+        out_of_domain: settings.ood_pow_bits,
+        batch_combination: settings.batch_pow_bits,
         lookup_challenge: 0,
     })
+}
+
+fn params(width: usize) -> StarkSecurityParams {
+    params_with(width, FriSettings::profile())
+}
+
+/// Proven security bits for non-default FRI parameters. Used by the
+/// parameter-sweep example; the registered profile does not accept these
+/// settings.
+pub fn proven_security_bits_with(width: usize, settings: FriSettings) -> usize {
+    let degree_bits = (PADDED_TRACE_ROWS.trailing_zeros() as usize) + 1;
+    ProvenSecurity::compute_from_proof(degree_bits, &params_with(width, settings)).security_bits()
 }
 
 /// Proven security bits for a main-trace width at the profile's committed
@@ -81,12 +91,25 @@ pub fn conjectured_security_bits(width: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::super::registry::{COMPOSITE_SPEC, MERKLE2_SPEC, PREIMAGE_SPEC, U128_SPEC};
+    use super::super::registry::{
+        CHAIN_SPEC, COMPOSITE_SPEC, MERKLE1_SPEC, MERKLE2_SPEC, PREIMAGE_SPEC, U64_SPEC,
+        U64_SUB_SPEC, U80_SPEC, U128_SPEC,
+    };
     use super::*;
 
     #[test]
     fn every_registered_air_reaches_128_bits() {
-        for spec in [PREIMAGE_SPEC, MERKLE2_SPEC, U128_SPEC, COMPOSITE_SPEC] {
+        for spec in [
+            PREIMAGE_SPEC,
+            MERKLE1_SPEC,
+            MERKLE2_SPEC,
+            U128_SPEC,
+            COMPOSITE_SPEC,
+            U64_SPEC,
+            U80_SPEC,
+            CHAIN_SPEC,
+            U64_SUB_SPEC,
+        ] {
             let proven = proven_security_bits(spec.width);
             let conjectured = conjectured_security_bits(spec.width);
             println!(

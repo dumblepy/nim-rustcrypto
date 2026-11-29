@@ -203,17 +203,6 @@ fn merkle2_proof_roundtrip() {
 }
 
 #[test]
-fn merkle_path1_is_an_alias_of_path2() {
-    // AIR 2 and AIR 3 use the same 2-lane Merkle AIR. The canonical envelope
-    // carries id 3; id 2 is an accepted alias for the 1-path use case.
-    let (witness, public) = merkle2_fixture();
-    let proof =
-        prove_with_seed(AIR_MERKLE_PATH1, PROFILE_REVISION, &witness, &public, 32).expect("prove");
-    verify_proof(AIR_MERKLE_PATH1, PROFILE_REVISION, &proof, &public).expect("verify alias");
-    verify_proof(AIR_MERKLE_PATH2, PROFILE_REVISION, &proof, &public).expect("verify canonical");
-}
-
-#[test]
 fn composite_proof_roundtrip() {
     let (witness, public) = composite_fixture();
     let proof =
@@ -409,4 +398,48 @@ fn domain_and_statement_mismatches_are_rejected_before_proving() {
     let proof = prove_with_seed(AIR_U128_GADGET, PROFILE_REVISION, &witness, &public, 94)
         .expect("high-limb b");
     verify_proof(AIR_U128_GADGET, PROFILE_REVISION, &proof, &public).expect("verify");
+}
+
+#[test]
+fn additional_registered_airs_roundtrip() {
+    use super::fixtures::{
+        chain_fixture, merkle1_fixture, u64_fixture, u64_sub_fixture, u80_fixture,
+    };
+    let cases = [
+        (AIR_U64_ADD, u64_fixture()),
+        (AIR_U80_ADD, u80_fixture()),
+        (AIR_U64_SUB, u64_sub_fixture()),
+        (AIR_HASH_CHAIN, chain_fixture()),
+        (AIR_MERKLE_PATH1, merkle1_fixture()),
+    ];
+    for (air_id, (witness, public)) in cases {
+        let proof = prove_with_seed(
+            air_id,
+            PROFILE_REVISION,
+            &witness,
+            &public,
+            200 + air_id as u64,
+        )
+        .expect("prove");
+        verify_proof(air_id, PROFILE_REVISION, &proof, &public).expect("verify");
+        let mut wrong = public.clone();
+        wrong[26] ^= 1;
+        assert!(
+            verify_proof(air_id, PROFILE_REVISION, &proof, &wrong).is_err(),
+            "AIR {air_id} accepted a wrong public value"
+        );
+    }
+}
+
+#[test]
+fn merkle1_and_merkle2_are_distinct_registered_airs() {
+    use super::fixtures::{merkle1_fixture, merkle2_fixture};
+    let (w1, p1) = merkle1_fixture();
+    let (w2, p2) = merkle2_fixture();
+    let proof1 = prove_with_seed(AIR_MERKLE_PATH1, PROFILE_REVISION, &w1, &p1, 301).expect("p1");
+    let proof2 = prove_with_seed(AIR_MERKLE_PATH2, PROFILE_REVISION, &w2, &p2, 302).expect("p2");
+    verify_proof(AIR_MERKLE_PATH1, PROFILE_REVISION, &proof1, &p1).expect("v1");
+    verify_proof(AIR_MERKLE_PATH2, PROFILE_REVISION, &proof2, &p2).expect("v2");
+    assert!(verify_proof(AIR_MERKLE_PATH2, PROFILE_REVISION, &proof1, &p1).is_err());
+    assert!(verify_proof(AIR_MERKLE_PATH1, PROFILE_REVISION, &proof2, &p2).is_err());
 }

@@ -2,7 +2,10 @@
 //!
 //! `cargo run --release --features plonky3 --example plonky3_fixture`
 
-use rust_crypto_ffi::plonky3::fixtures::{preimage_fixture, u128_fixture};
+use rust_crypto_ffi::plonky3::fixtures::{
+    chain_fixture, composite_fixture, merkle1_fixture, preimage_fixture, u64_fixture,
+    u64_sub_fixture, u80_fixture, u128_fixture,
+};
 use rust_crypto_ffi::plonky3::profile::{
     AIR_POSEIDON2_PREIMAGE, AIR_U128_GADGET, PROFILE_REVISION,
 };
@@ -36,4 +39,16 @@ fn main() {
     println!("P1_WITNESS={}", hex(&witness));
     println!("P1_PUBLIC={}", hex(&public));
     println!("P1_PROOF={}", hex(&proof));
+
+    for (name, (witness, public)) in [
+        ("P1_U64", u64_fixture()),
+        ("P1_U80", u80_fixture()),
+        ("P1_U64_SUB", u64_sub_fixture()),
+        ("P2_CHAIN", chain_fixture()),
+        ("P3_MERKLE1", merkle1_fixture()),
+        ("P5_COMPOSITE", composite_fixture()),
+    ] {
+        println!("{name}_WITNESS={}", hex(&witness));
+        println!("{name}_PUBLIC={}", hex(&public));
+    }
 }

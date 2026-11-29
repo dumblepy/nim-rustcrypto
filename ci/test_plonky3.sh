@@ -61,11 +61,45 @@ cargo build --locked --release --features plonky3 --lib --target wasm32-unknown-
 cargo build --locked --release --features plonky3 --lib --target wasm32-wasip1
 test -s "$cargo_target/wasm32-unknown-unknown/release/librust_crypto_ffi.a"
 test -s "$cargo_target/wasm32-wasip1/release/librust_crypto_ffi.a"
+cp "$cargo_target/wasm32-unknown-unknown/release/librust_crypto_ffi.a" \
+  "$out_dir/librust_crypto_ffi-plonky3-wasm32-unknown-unknown.a"
+cp "$cargo_target/wasm32-wasip1/release/librust_crypto_ffi.a" \
+  "$out_dir/librust_crypto_ffi-plonky3-wasm32-wasip1.a"
+
+echo "==> wasm symbol audit"
+llvm_nm="$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin/llvm-nm"
+if [[ ! -x "$llvm_nm" ]]; then
+  echo "llvm-nm not found at $llvm_nm; skipping wasm symbol audit" >&2
+else
+  "$llvm_nm" -g --defined-only "$out_dir/librust_crypto_ffi-plonky3-wasm32-unknown-unknown.a" \
+    | grep -E 'rustcrypto_plonky3' | sort -u > "$out_dir/symbols-wasm-prover.txt"
+  grep -q ' T rustcrypto_plonky3_prove$' "$out_dir/symbols-wasm-prover.txt"
+fi
+
 cargo build --locked --release --features plonky3-verify-only --lib --target wasm32-unknown-unknown
+cp "$cargo_target/wasm32-unknown-unknown/release/librust_crypto_ffi.a" \
+  "$out_dir/librust_crypto_ffi-plonky3-verify-only-wasm32-unknown-unknown.a"
+if [[ -x "$llvm_nm" ]]; then
+  "$llvm_nm" -g --defined-only \
+    "$out_dir/librust_crypto_ffi-plonky3-verify-only-wasm32-unknown-unknown.a" \
+    | grep -E 'rustcrypto_plonky3' | sort -u > "$out_dir/symbols-wasm-verify-only.txt"
+  if grep -q ' T rustcrypto_plonky3_prove$' "$out_dir/symbols-wasm-verify-only.txt"; then
+    echo "verify-only wasm archive unexpectedly exports rustcrypto_plonky3_prove" >&2
+    exit 1
+  fi
+  grep -q ' T rustcrypto_plonky3_verify$' "$out_dir/symbols-wasm-verify-only.txt"
+fi
+
+echo "==> archive SHA-256"
+sha256sum "$out_dir"/librust_crypto_ffi-plonky3*.a > "$out_dir/archive-sha256.txt"
 
 echo "==> Native benchmark"
 cargo run --locked --release --features plonky3 --example plonky3_bench \
   | tee "$out_dir/native-bench.csv"
+
+echo "==> FRI parameter sweep"
+cargo run --locked --release --features plonky3 --example plonky3_param_sweep \
+  | tee "$out_dir/param-sweep.csv"
 
 echo "==> WASI verifier smoke"
 cargo build --locked --release --features plonky3 --target wasm32-wasip1 --example plonky3_wasi

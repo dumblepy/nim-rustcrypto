@@ -42,12 +42,35 @@ pub type Dft = Radix2Dit<Val>;
 pub type Pcs = HidingFriPcs<Val, Dft, HidingValMmcs, HidingChallengeMmcs, StdRng>;
 pub type Plonky3Config = StarkConfig<Pcs, Challenge, Challenger>;
 
-/// Build the profile configuration with caller-supplied RNG seeds.
+/// FRI parameters that are safe to vary for benchmarks. The wire profile uses
+/// [`FriSettings::profile`]; other values are for parameter sweeps only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FriSettings {
+    pub log_blowup: usize,
+    pub num_queries: usize,
+    pub batch_pow_bits: usize,
+    pub query_pow_bits: usize,
+    pub ood_pow_bits: usize,
+}
+
+impl FriSettings {
+    pub const fn profile() -> Self {
+        Self {
+            log_blowup: FRI_LOG_BLOWUP,
+            num_queries: FRI_NUM_QUERIES,
+            batch_pow_bits: FRI_BATCH_PROOF_OF_WORK_BITS,
+            query_pow_bits: FRI_QUERY_PROOF_OF_WORK_BITS,
+            ood_pow_bits: OOD_PROOF_OF_WORK_BITS,
+        }
+    }
+}
+
+/// Build a configuration with caller-supplied FRI settings and RNG seed.
 ///
-/// `seed` is only for reproducible fixtures and tests. Production proving
-/// uses [`config_with_os_entropy`], which fails closed when OS entropy is
-/// unavailable.
-pub fn config_with_seed(seed: u64) -> Plonky3Config {
+/// This is intended for the parameter sweep example. The registered profile
+/// always uses [`FriSettings::profile`]; a proof made with other settings is
+/// not accepted by the fixed verifier.
+pub fn config_with_seed_and_fri(seed: u64, settings: FriSettings) -> Plonky3Config {
     let perm = super::hash::permutation();
     let hash = ValMmcsHash::new(perm.clone());
     let compress = ValMmcsCompress::new(perm.clone());
@@ -59,13 +82,13 @@ pub fn config_with_seed(seed: u64) -> Plonky3Config {
     );
     let challenge_mmcs = HidingChallengeMmcs::new(val_mmcs.clone());
     let fri_params = FriParameters {
-        log_blowup: FRI_LOG_BLOWUP,
+        log_blowup: settings.log_blowup,
         log_final_poly_len: FRI_LOG_FINAL_POLY_LEN,
         max_log_arity: FRI_MAX_LOG_ARITY,
-        num_queries: FRI_NUM_QUERIES,
-        batch_proof_of_work_bits: FRI_BATCH_PROOF_OF_WORK_BITS,
+        num_queries: settings.num_queries,
+        batch_proof_of_work_bits: settings.batch_pow_bits,
         commit_proof_of_work_bits: FRI_COMMIT_PROOF_OF_WORK_BITS,
-        query_proof_of_work_bits: FRI_QUERY_PROOF_OF_WORK_BITS,
+        query_proof_of_work_bits: settings.query_pow_bits,
         mmcs: challenge_mmcs,
     };
     let pcs = Pcs::new(
@@ -76,7 +99,16 @@ pub fn config_with_seed(seed: u64) -> Plonky3Config {
         StdRng::seed_from_u64(seed.wrapping_add(2)),
     );
     let challenger = Challenger::new(perm);
-    Plonky3Config::new(pcs, challenger).with_ood_proof_of_work_bits(OOD_PROOF_OF_WORK_BITS)
+    Plonky3Config::new(pcs, challenger).with_ood_proof_of_work_bits(settings.ood_pow_bits)
+}
+
+/// Build the profile configuration with caller-supplied RNG seeds.
+///
+/// `seed` is only for reproducible fixtures and tests. Production proving
+/// uses [`config_with_os_entropy`], which fails closed when OS entropy is
+/// unavailable.
+pub fn config_with_seed(seed: u64) -> Plonky3Config {
+    config_with_seed_and_fri(seed, FriSettings::profile())
 }
 
 /// Build the profile configuration seeded from OS entropy.

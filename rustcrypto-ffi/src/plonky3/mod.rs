@@ -9,9 +9,14 @@
 //! must not be enabled for mainnet asset custody.
 
 pub mod air;
+pub mod chain;
 pub mod codec;
 pub mod composite;
 pub mod config;
+#[cfg(test)]
+mod codec_fuzz_tests;
+#[cfg(test)]
+mod constraint_tests;
 #[cfg(test)]
 mod e2e_tests;
 pub mod ffi;
@@ -20,8 +25,10 @@ pub mod fixtures;
 pub mod gadget;
 pub mod hash;
 pub mod merkle;
+pub mod merkle1;
 pub mod profile;
 pub mod registry;
 pub mod security;
+pub mod uint;
 
 pub use profile::*;

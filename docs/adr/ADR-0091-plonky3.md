@@ -124,7 +124,7 @@ mask が効いていることの確認であり、独立した full-ZK 証明で
 
 - 透明 setup、証明者/検証者の分離、WASM/Nim 統合、hiding proof の正負テストが
   得られた。
-- proof が大きく（P0 376,607 bytes、P5 903,703 bytes）、Halo2 IPA の proof 4,364 bytes と
+- proof が大きく（P0 371,295 bytes、P5 904,503 bytes）、Halo2 IPA の proof 4,364 bytes と
   比較して ingress コストが大きい。raw proof 目標は未達。
 - 128-bit は collision cap ちょうどで、余裕がない。
 - 実ブラウザ測定と PocketIC/ICP 環境固有計測は本 branch のスコープ外。
