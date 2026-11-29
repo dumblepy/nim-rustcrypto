@@ -7,12 +7,20 @@
 //!   examples/halo2-ipa-composite-ic-verifier/Cargo.toml -- \
 //!   --out-dir /tmp/opencode/ic-branch88-composite \
 //!   [--u128-k 9] [--merkle2-k 13] [--merkle2-domain-k 13] [--chained-k 8] \
-//!   [--range-lookup-k 9] [--range-lookup4-k 8]
+//!   [--range-lookup-k 9] [--range-lookup4-k 8] \
+//!   [--range-lookup-ks 9,10,11,12,13] [--range-lookup4-ks 8,10,11,12,13]
 //! ```
 //!
 //! For each circuit it writes `<name>.vk`, `.pk`, `.proof`, `.instances`, and
 //! `.witness`. The canister build consumes the `.vk` files through the
 //! `HALO2_IPA_COMPOSITE_*_VK` environment variables.
+//!
+//! The two `--range-lookup*-ks` lists additionally emit
+//! `range_lookup8_k<K>` / `range_lookup4_k<K>` fixture sets for the same
+//! circuit shape at each listed `k`. When a listed `k` equals the base
+//! `--range-lookup*-k`, the base fixture is reused byte-for-byte instead of
+//! re-keygenning, so `range_lookup4_k8` is the same VK/PK/instances as
+//! `range_lookup4` (the proof bytes are copied from the same proving run).
 //!
 //! The RNG seed is fixed for fixtures only (never use a fixed seed in a
 //! production prover). Every fixture is verified through the same registry
@@ -26,9 +34,10 @@
 use halo2_axiom::halo2curves::bn256::Fr;
 use halo2_ipa_composite_ic_verifier::{
     CHAINED_WITNESS_VALUES, MERKLE_DEPTH, MERKLE_DOMAIN_TAG, MERKLE2_WITNESS_VALUES,
-    RANGE_LOOKUP_WITNESS_VALUES, RANGE_LOOKUP4_ROWS, RANGE_LOOKUP8_ROWS, RangeU128LookupCircuit,
-    SecretChainedHashCircuit, TWO_PATH_MERKLE_ROWS, TwoPathMerkleCircuit, U128_WITNESS_VALUES,
-    U128Circuit, chained_instance, two_path_merkle_roots, two_path_merkle_rows, u128_instance,
+    RANGE_LOOKUP_WITNESS_VALUES, RANGE_LOOKUP4_K_SWEEP, RANGE_LOOKUP4_ROWS, RANGE_LOOKUP8_K_SWEEP,
+    RANGE_LOOKUP8_ROWS, RangeU128LookupCircuit, SecretChainedHashCircuit, TWO_PATH_MERKLE_ROWS,
+    TwoPathMerkleCircuit, U128_WITNESS_VALUES, U128Circuit, chained_instance,
+    two_path_merkle_roots, two_path_merkle_rows, u128_instance,
 };
 use rand::SeedableRng;
 use rand::rngs::StdRng;
@@ -39,7 +48,7 @@ use rust_crypto_ffi::halo2_ipa_registry::{
 
 const FIXTURE_SEED: [u8; 32] = [0x88u8; 32];
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct Plan {
     u128_k: u32,
     merkle2_k: u32,
@@ -47,6 +56,8 @@ struct Plan {
     chained_k: u32,
     range_lookup_k: u32,
     range_lookup4_k: u32,
+    range_lookup_ks: Vec<u32>,
+    range_lookup4_ks: Vec<u32>,
 }
 
 impl Default for Plan {
@@ -58,6 +69,8 @@ impl Default for Plan {
             chained_k: 8,
             range_lookup_k: 9,
             range_lookup4_k: 8,
+            range_lookup_ks: RANGE_LOOKUP8_K_SWEEP.to_vec(),
+            range_lookup4_ks: RANGE_LOOKUP4_K_SWEEP.to_vec(),
         }
     }
 }
@@ -101,6 +114,8 @@ fn parse_args() -> Result<(std::path::PathBuf, Plan), String> {
             "--chained-k" => plan.chained_k = parse_k(args.next())?,
             "--range-lookup-k" => plan.range_lookup_k = parse_k(args.next())?,
             "--range-lookup4-k" => plan.range_lookup4_k = parse_k(args.next())?,
+            "--range-lookup-ks" => plan.range_lookup_ks = parse_k_list(args.next())?,
+            "--range-lookup4-ks" => plan.range_lookup4_ks = parse_k_list(args.next())?,
             other => return Err(format!("unknown argument: {other}")),
         }
     }
@@ -116,8 +131,31 @@ fn parse_k(value: Option<String>) -> Result<u32, String> {
         .map_err(|_| "k must be an integer".to_string())
 }
 
+fn parse_k_list(value: Option<String>) -> Result<Vec<u32>, String> {
+    let raw = value.ok_or_else(|| "missing k list".to_string())?;
+    let mut values = Vec::new();
+    for part in raw.split(',') {
+        let part = part.trim();
+        if part.is_empty() {
+            return Err(format!("empty k in list: {raw}"));
+        }
+        let k: u32 = part
+            .parse()
+            .map_err(|_| format!("k must be an integer: {part}"))?;
+        if values.contains(&k) {
+            return Err(format!("duplicate k in list: {k}"));
+        }
+        values.push(k);
+    }
+    if values.is_empty() {
+        return Err("k list must not be empty".to_string());
+    }
+    Ok(values)
+}
+
+#[derive(Clone)]
 struct Fixture {
-    name: &'static str,
+    name: String,
     circuit_id: u32,
     k: u32,
     rows: usize,
@@ -132,7 +170,7 @@ struct Fixture {
 }
 
 fn make_fixture<C: ApprovedCircuit>(
-    name: &'static str,
+    name: &str,
     k: u32,
     rows: usize,
     witness_values: usize,
@@ -153,7 +191,7 @@ fn make_fixture<C: ApprovedCircuit>(
         "{name} instance length"
     );
     Fixture {
-        name,
+        name: name.to_string(),
         circuit_id: profile.circuit_id,
         k,
         rows,
@@ -184,7 +222,7 @@ fn build_u128(k: u32) -> Fixture {
     )
 }
 
-fn build_range_lookup<C: ApprovedCircuit>(name: &'static str, k: u32, rows: usize) -> Fixture {
+fn build_range_lookup<C: ApprovedCircuit>(name: &str, k: u32, rows: usize) -> Fixture {
     // Same logical statement and witness as `build_u128`; only the range
     // primitive changes (lookup table instead of bit decomposition).
     let a = Fr::from(1u64 << 50) * Fr::from(1u64 << 50) + Fr::from(12_345u64);
@@ -321,32 +359,79 @@ fn write_fixture(dir: &std::path::Path, fixture: &Fixture) {
     );
 }
 
-fn main() {
-    let (out_dir, plan) = match parse_args() {
-        Ok(parsed) => parsed,
-        Err(error) => {
-            eprintln!("{error}");
-            std::process::exit(2);
+fn with_name(fixture: &Fixture, name: &str) -> Fixture {
+    let mut renamed = fixture.clone();
+    renamed.name = name.to_string();
+    renamed
+}
+
+fn validate_sweep<C: ApprovedCircuit>(label: &str, ks: &[u32]) -> Result<(), String> {
+    let profile = C::profile();
+    for &k in ks {
+        if !(profile.min_k..=profile.max_k).contains(&k) {
+            return Err(format!(
+                "{label} k={k} is outside the circuit's approved k range {}..={}",
+                profile.min_k, profile.max_k
+            ));
         }
-    };
+    }
+    Ok(())
+}
+
+fn build_range_lookup_sweep<const W: usize>(ks: &[u32], base: &Fixture, rows: usize) -> Vec<Fixture>
+where
+    RangeU128LookupCircuit<W>: ApprovedCircuit,
+{
+    ks.iter()
+        .map(|&k| {
+            let name = format!("range_lookup{W}_k{k}");
+            if k == base.k {
+                // Reuse the base run instead of keygenning/proving the same
+                // (circuit, k) twice. The VK/PK/instances are identical.
+                with_name(base, &name)
+            } else {
+                build_range_lookup::<RangeU128LookupCircuit<W>>(&name, k, rows)
+            }
+        })
+        .collect()
+}
+
+fn run() -> Result<(), String> {
+    let (out_dir, plan) = parse_args()?;
+    validate_sweep::<RangeU128LookupCircuit<8>>("range_lookup8", &plan.range_lookup_ks)?;
+    validate_sweep::<RangeU128LookupCircuit<4>>("range_lookup4", &plan.range_lookup4_ks)?;
     std::fs::create_dir_all(&out_dir).expect("create output directory");
 
-    let fixtures = [
+    let base_range_lookup8 = build_range_lookup::<RangeU128LookupCircuit<8>>(
+        "range_lookup8",
+        plan.range_lookup_k,
+        RANGE_LOOKUP8_ROWS,
+    );
+    let base_range_lookup4 = build_range_lookup::<RangeU128LookupCircuit<4>>(
+        "range_lookup4",
+        plan.range_lookup4_k,
+        RANGE_LOOKUP4_ROWS,
+    );
+
+    let mut fixtures = vec![
         build_u128(plan.u128_k),
         build_merkle(plan.merkle2_k, false),
         build_merkle(plan.merkle2_domain_k, true),
         build_chained(plan.chained_k),
-        build_range_lookup::<RangeU128LookupCircuit<8>>(
-            "range_lookup8",
-            plan.range_lookup_k,
-            RANGE_LOOKUP8_ROWS,
-        ),
-        build_range_lookup::<RangeU128LookupCircuit<4>>(
-            "range_lookup4",
-            plan.range_lookup4_k,
-            RANGE_LOOKUP4_ROWS,
-        ),
+        base_range_lookup8.clone(),
+        base_range_lookup4.clone(),
     ];
+    fixtures.extend(build_range_lookup_sweep::<8>(
+        &plan.range_lookup_ks,
+        &base_range_lookup8,
+        RANGE_LOOKUP8_ROWS,
+    ));
+    fixtures.extend(build_range_lookup_sweep::<4>(
+        &plan.range_lookup4_ks,
+        &base_range_lookup4,
+        RANGE_LOOKUP4_ROWS,
+    ));
+
     for fixture in &fixtures {
         write_fixture(&out_dir, fixture);
     }
@@ -355,4 +440,12 @@ fn main() {
         fixtures.len(),
         out_dir.display()
     );
+    Ok(())
+}
+
+fn main() {
+    if let Err(error) = run() {
+        eprintln!("{error}");
+        std::process::exit(2);
+    }
 }

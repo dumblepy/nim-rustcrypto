@@ -45,6 +45,22 @@
 //! verify_range_lookup4
 //! ```
 //!
+//! plus eight k-scaling methods for the same two range-lookup circuit shapes:
+//!
+//! ```text
+//! verify_range_lookup4_k10 / _k11 / _k12 / _k13
+//! verify_range_lookup8_k10 / _k11 / _k12 / _k13
+//! ```
+//!
+//! `verify_range_lookup4` pins `k = 8` (the circuit minimum) and
+//! `verify_range_lookup8` pins `k = 9` (the circuit minimum); see
+//! [`RANGE_LOOKUP4_K_SWEEP`] and [`RANGE_LOOKUP8_K_SWEEP`]. A k-scaling method
+//! pins *both* the VK bytes and the `k` read from that VK's header: the caller
+//! cannot request a different `k`, and a mis-built artifact whose header `k`
+//! differs from the method name is rejected before the proof is copied. The
+//! circuit id and circuit shape are identical across `k`; only Params/VK/PK
+//! and the proof domain size differ.
+//!
 //! Every method accepts `v1 proof bytes || v1 instances bytes` and replies:
 //!
 //! ```text
@@ -68,6 +84,14 @@
 //! HALO2_IPA_COMPOSITE_CHAINED_VK
 //! HALO2_IPA_COMPOSITE_RANGE_LOOKUP_VK
 //! HALO2_IPA_COMPOSITE_RANGE_LOOKUP4_VK
+//! HALO2_IPA_COMPOSITE_RANGE_LOOKUP4_K10_VK
+//! HALO2_IPA_COMPOSITE_RANGE_LOOKUP4_K11_VK
+//! HALO2_IPA_COMPOSITE_RANGE_LOOKUP4_K12_VK
+//! HALO2_IPA_COMPOSITE_RANGE_LOOKUP4_K13_VK
+//! HALO2_IPA_COMPOSITE_RANGE_LOOKUP8_K10_VK
+//! HALO2_IPA_COMPOSITE_RANGE_LOOKUP8_K11_VK
+//! HALO2_IPA_COMPOSITE_RANGE_LOOKUP8_K12_VK
+//! HALO2_IPA_COMPOSITE_RANGE_LOOKUP8_K13_VK
 //! ```
 
 use core::ffi::c_int;
@@ -129,6 +153,17 @@ pub const MERKLE2_WITNESS_VALUES: usize = 2 + 2 * MERKLE_DEPTH + 2 * MERKLE_DEPT
 pub const CHAINED_WITNESS_VALUES: usize = 5;
 /// Witness values for a [`RangeU128LookupCircuit`] (`a`, `b`, `cond`).
 pub const RANGE_LOOKUP_WITNESS_VALUES: usize = 3;
+
+/// `k` values measured for the `RangeU128LookupCircuit<4>` k-scaling sweep.
+///
+/// `8` is the circuit minimum and is pinned by `verify_range_lookup4`;
+/// the other values have their own `verify_range_lookup4_k{10,11,12,13}`
+/// methods. The circuit shape is identical at every `k`.
+pub const RANGE_LOOKUP4_K_SWEEP: &[u32] = &[8, 10, 11, 12, 13];
+/// `k` values measured for the `RangeU128LookupCircuit<8>` k-scaling sweep.
+///
+/// `9` is the circuit minimum and is pinned by `verify_range_lookup8`.
+pub const RANGE_LOOKUP8_K_SWEEP: &[u32] = &[9, 10, 11, 12, 13];
 
 const U128_INSTANCE_COLUMNS: &[usize] = &[2];
 const MERKLE2_INSTANCE_COLUMNS: &[usize] = &[2];
@@ -953,6 +988,22 @@ mod canister {
         include_bytes!(env!("HALO2_IPA_COMPOSITE_RANGE_LOOKUP_VK"));
     const APPROVED_RANGE_LOOKUP4_VK: &[u8] =
         include_bytes!(env!("HALO2_IPA_COMPOSITE_RANGE_LOOKUP4_VK"));
+    const APPROVED_RANGE_LOOKUP4_K10_VK: &[u8] =
+        include_bytes!(env!("HALO2_IPA_COMPOSITE_RANGE_LOOKUP4_K10_VK"));
+    const APPROVED_RANGE_LOOKUP4_K11_VK: &[u8] =
+        include_bytes!(env!("HALO2_IPA_COMPOSITE_RANGE_LOOKUP4_K11_VK"));
+    const APPROVED_RANGE_LOOKUP4_K12_VK: &[u8] =
+        include_bytes!(env!("HALO2_IPA_COMPOSITE_RANGE_LOOKUP4_K12_VK"));
+    const APPROVED_RANGE_LOOKUP4_K13_VK: &[u8] =
+        include_bytes!(env!("HALO2_IPA_COMPOSITE_RANGE_LOOKUP4_K13_VK"));
+    const APPROVED_RANGE_LOOKUP8_K10_VK: &[u8] =
+        include_bytes!(env!("HALO2_IPA_COMPOSITE_RANGE_LOOKUP8_K10_VK"));
+    const APPROVED_RANGE_LOOKUP8_K11_VK: &[u8] =
+        include_bytes!(env!("HALO2_IPA_COMPOSITE_RANGE_LOOKUP8_K11_VK"));
+    const APPROVED_RANGE_LOOKUP8_K12_VK: &[u8] =
+        include_bytes!(env!("HALO2_IPA_COMPOSITE_RANGE_LOOKUP8_K12_VK"));
+    const APPROVED_RANGE_LOOKUP8_K13_VK: &[u8] =
+        include_bytes!(env!("HALO2_IPA_COMPOSITE_RANGE_LOOKUP8_K13_VK"));
 
     /// Fail-closed entropy stub: the verifier never consumes randomness.
     fn no_entropy(_dest: &mut [u8]) -> Result<(), getrandom::Error> {
@@ -975,7 +1026,11 @@ mod canister {
     }
 
     /// Checks the compile-time pinned VK header before any proof is read.
-    fn pinned_vk_status<C: ApprovedCircuit>(vk: &[u8]) -> c_int {
+    ///
+    /// `expected_k` is `Some(k)` for the k-scaled methods, which pins the
+    /// header `k` exactly in addition to the VK bytes. The historical methods
+    /// pass `None` and keep their original min/max range check.
+    fn pinned_vk_status<C: ApprovedCircuit>(vk: &[u8], expected_k: Option<u32>) -> c_int {
         let profile = C::profile();
         if vk.len() < VK_HEADER_LEN || &vk[..8] != HALO2_IPA_BN254_VK_V2_MAGIC {
             return RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY;
@@ -985,6 +1040,7 @@ mod canister {
         let vk_len = u32::from_be_bytes([vk[16], vk[17], vk[18], vk[19]]) as usize;
         if circuit_id != profile.circuit_id
             || !(profile.min_k..=profile.max_k).contains(&k)
+            || expected_k.is_some_and(|expected| expected != k)
             || vk_len != vk.len() - VK_HEADER_LEN
         {
             return RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY;
@@ -1020,7 +1076,7 @@ mod canister {
         Some((proof_total, instances_len))
     }
 
-    fn run_update<C: ApprovedCircuit>(approved_vk: &[u8]) {
+    fn run_update_with_k<C: ApprovedCircuit>(approved_vk: &[u8], expected_k: Option<u32>) {
         let total = unsafe { msg_arg_data_size() };
         let profile = C::profile();
         let max_argument = profile.max_proof_len + MAX_INSTANCES_BYTES + PROOF_HEADER_LEN;
@@ -1032,7 +1088,7 @@ mod canister {
             if let Some((proof_total, instances_len)) = split_argument::<C>(total) {
                 // The pinned key is validated before the proof is copied or
                 // decoded, even though it is a compile-time constant.
-                status = pinned_vk_status::<C>(approved_vk);
+                status = pinned_vk_status::<C>(approved_vk, expected_k);
                 if status == RUSTCRYPTO_OK {
                     let mut input = vec![0u8; total];
                     unsafe {
@@ -1062,6 +1118,15 @@ mod canister {
             msg_reply_data_append(reply.as_ptr() as i32, reply.len() as i32);
             msg_reply();
         }
+    }
+
+    fn run_update<C: ApprovedCircuit>(approved_vk: &[u8]) {
+        run_update_with_k::<C>(approved_vk, None);
+    }
+
+    /// Like [`run_update`], but also pins the VK header `k` to `expected_k`.
+    fn run_update_at_k<C: ApprovedCircuit>(approved_vk: &[u8], expected_k: u32) {
+        run_update_with_k::<C>(approved_vk, Some(expected_k));
     }
 
     /// `proof || instances` for [`U128Circuit`].
@@ -1098,5 +1163,53 @@ mod canister {
     #[unsafe(export_name = "canister_update verify_range_lookup4")]
     pub extern "C" fn verify_range_lookup4() {
         run_update::<RangeU128LookupCircuit<4>>(APPROVED_RANGE_LOOKUP4_VK);
+    }
+
+    /// `proof || instances` for `RangeU128LookupCircuit<4>` pinned at `k = 10`.
+    #[unsafe(export_name = "canister_update verify_range_lookup4_k10")]
+    pub extern "C" fn verify_range_lookup4_k10() {
+        run_update_at_k::<RangeU128LookupCircuit<4>>(APPROVED_RANGE_LOOKUP4_K10_VK, 10);
+    }
+
+    /// `proof || instances` for `RangeU128LookupCircuit<4>` pinned at `k = 11`.
+    #[unsafe(export_name = "canister_update verify_range_lookup4_k11")]
+    pub extern "C" fn verify_range_lookup4_k11() {
+        run_update_at_k::<RangeU128LookupCircuit<4>>(APPROVED_RANGE_LOOKUP4_K11_VK, 11);
+    }
+
+    /// `proof || instances` for `RangeU128LookupCircuit<4>` pinned at `k = 12`.
+    #[unsafe(export_name = "canister_update verify_range_lookup4_k12")]
+    pub extern "C" fn verify_range_lookup4_k12() {
+        run_update_at_k::<RangeU128LookupCircuit<4>>(APPROVED_RANGE_LOOKUP4_K12_VK, 12);
+    }
+
+    /// `proof || instances` for `RangeU128LookupCircuit<4>` pinned at `k = 13`.
+    #[unsafe(export_name = "canister_update verify_range_lookup4_k13")]
+    pub extern "C" fn verify_range_lookup4_k13() {
+        run_update_at_k::<RangeU128LookupCircuit<4>>(APPROVED_RANGE_LOOKUP4_K13_VK, 13);
+    }
+
+    /// `proof || instances` for `RangeU128LookupCircuit<8>` pinned at `k = 10`.
+    #[unsafe(export_name = "canister_update verify_range_lookup8_k10")]
+    pub extern "C" fn verify_range_lookup8_k10() {
+        run_update_at_k::<RangeU128LookupCircuit<8>>(APPROVED_RANGE_LOOKUP8_K10_VK, 10);
+    }
+
+    /// `proof || instances` for `RangeU128LookupCircuit<8>` pinned at `k = 11`.
+    #[unsafe(export_name = "canister_update verify_range_lookup8_k11")]
+    pub extern "C" fn verify_range_lookup8_k11() {
+        run_update_at_k::<RangeU128LookupCircuit<8>>(APPROVED_RANGE_LOOKUP8_K11_VK, 11);
+    }
+
+    /// `proof || instances` for `RangeU128LookupCircuit<8>` pinned at `k = 12`.
+    #[unsafe(export_name = "canister_update verify_range_lookup8_k12")]
+    pub extern "C" fn verify_range_lookup8_k12() {
+        run_update_at_k::<RangeU128LookupCircuit<8>>(APPROVED_RANGE_LOOKUP8_K12_VK, 12);
+    }
+
+    /// `proof || instances` for `RangeU128LookupCircuit<8>` pinned at `k = 13`.
+    #[unsafe(export_name = "canister_update verify_range_lookup8_k13")]
+    pub extern "C" fn verify_range_lookup8_k13() {
+        run_update_at_k::<RangeU128LookupCircuit<8>>(APPROVED_RANGE_LOOKUP8_K13_VK, 13);
     }
 }

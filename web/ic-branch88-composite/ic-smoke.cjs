@@ -86,6 +86,26 @@ const CIRCUITS = [
   },
 ];
 
+// Same logical circuits as `range_lookup4` / `range_lookup8`, pinned at
+// increasing `k`. The circuit id and circuit shape are identical across a
+// width; only Params/VK/PK and the proof domain size differ. The min-k points
+// reuse the historical methods (`verify_range_lookup4` = k8,
+// `verify_range_lookup8` = k9); larger k have their own pinned-VK methods.
+// Each entry's VK header `k` is asserted to equal `k` exactly.
+const KSCALING = [
+  { name: 'range_lookup4_k8', fixture: 'range_lookup4', method: 'verify_range_lookup4', circuitId: 0x10015, width: 4, k: 8 },
+  { name: 'range_lookup4_k10', fixture: 'range_lookup4_k10', method: 'verify_range_lookup4_k10', circuitId: 0x10015, width: 4, k: 10 },
+  { name: 'range_lookup4_k11', fixture: 'range_lookup4_k11', method: 'verify_range_lookup4_k11', circuitId: 0x10015, width: 4, k: 11 },
+  { name: 'range_lookup4_k12', fixture: 'range_lookup4_k12', method: 'verify_range_lookup4_k12', circuitId: 0x10015, width: 4, k: 12 },
+  { name: 'range_lookup4_k13', fixture: 'range_lookup4_k13', method: 'verify_range_lookup4_k13', circuitId: 0x10015, width: 4, k: 13 },
+  { name: 'range_lookup8_k9', fixture: 'range_lookup8', method: 'verify_range_lookup8', circuitId: 0x10014, width: 8, k: 9 },
+  { name: 'range_lookup8_k10', fixture: 'range_lookup8_k10', method: 'verify_range_lookup8_k10', circuitId: 0x10014, width: 8, k: 10 },
+  { name: 'range_lookup8_k11', fixture: 'range_lookup8_k11', method: 'verify_range_lookup8_k11', circuitId: 0x10014, width: 8, k: 11 },
+  { name: 'range_lookup8_k12', fixture: 'range_lookup8_k12', method: 'verify_range_lookup8_k12', circuitId: 0x10014, width: 8, k: 12 },
+  { name: 'range_lookup8_k13', fixture: 'range_lookup8_k13', method: 'verify_range_lookup8_k13', circuitId: 0x10014, width: 8, k: 13 },
+];
+const KSCALING_BY_NAME = Object.fromEntries(KSCALING.map((entry) => [entry.name, entry]));
+
 function readVarUint(bytes, offset) {
   let result = 0;
   let shift = 0;
@@ -248,6 +268,50 @@ function splitReply(reply) {
       instances,
       witness,
       k,
+      arg: Buffer.concat([proof, instances]),
+    };
+  }
+
+  // k-scaling fixtures. The VK header `k` must match the scaling point
+  // exactly; the method pins that same k at build time.
+  const scalingFixtures = {};
+  for (const entry of KSCALING) {
+    const vk = read(`${entry.fixture}.vk`);
+    const pk = read(`${entry.fixture}.pk`);
+    const proof = read(`${entry.fixture}.proof`);
+    const instances = read(`${entry.fixture}.instances`);
+    const witness = read(`${entry.fixture}.witness`);
+    assert.equal(vk.subarray(0, 8).toString('ascii'), 'RCH2IPV2', 'V2 VK magic');
+    assert.equal(
+      vk.readUInt32BE(8),
+      entry.circuitId,
+      `${entry.name} circuit id`,
+    );
+    assert.equal(
+      vk.readUInt32BE(12),
+      entry.k,
+      `${entry.name} VK header k must equal the pinned k`,
+    );
+    assert.equal(proof.subarray(0, 8).toString('ascii'), 'RCH2IPF1', 'proof magic');
+    assert.equal(
+      instances.subarray(0, 8).toString('ascii'),
+      'RCH2IPI1',
+      'instances magic',
+    );
+    assert.equal(instances.readUInt32BE(8), 1, 'one instance column');
+    assert.equal(instances.readUInt32BE(12), 2, `${entry.name} instance value count`);
+    assert.equal(
+      instances.length,
+      8 + 4 + 4 + 2 * 32,
+      `${entry.name} instances length`,
+    );
+    scalingFixtures[entry.name] = {
+      vk,
+      pk,
+      proof,
+      instances,
+      witness,
+      k: entry.k,
       arg: Buffer.concat([proof, instances]),
     };
   }
@@ -509,11 +573,185 @@ function splitReply(reply) {
       };
     }
 
+    // Same circuit shape at increasing k. Each point gets its own fresh
+    // canister so the cold call includes that k's Params artifact load and
+    // VK decode, and memory pages are not inherited from a larger circuit's
+    // heap high-water mark.
+    const kscaling = {};
+    for (const entry of KSCALING) {
+      const fixture = scalingFixtures[entry.name];
+      const fresh = await pic.createCanister();
+      await pic.addCycles(fresh, 5_000_000_000_000n);
+      await pic.installCode({
+        canisterId: fresh,
+        wasm: fs.readFileSync(wasmPath),
+      });
+      const freshCall = async (method, arg) =>
+        splitReply(
+          Buffer.from(
+            await pic.updateCall({ canisterId: fresh, method, arg }),
+          ),
+        );
+
+      const cyclesBeforeCold = await pic.getCyclesBalance(fresh);
+      const cold = await freshCall(entry.method, fixture.arg);
+      const cyclesAfterCold = await pic.getCyclesBalance(fresh);
+      assert.equal(cold.status, 0, `${entry.name} fresh cold verify`);
+      assert(
+        cold.pages * 65536 < MAX_IPA_MEMORY_BYTES,
+        `${entry.name} memory budget (${cold.pages} pages)`,
+      );
+
+      const warm = await freshCall(entry.method, fixture.arg);
+      const cyclesAfterWarm = await pic.getCyclesBalance(fresh);
+      assert.equal(warm.status, 0, `${entry.name} fresh warm verify`);
+      assert(
+        warm.instructions <= cold.instructions,
+        `${entry.name} warm <= cold`,
+      );
+
+      // Failed proofs must not be accepted and must not poison the caches.
+      const tampered = Buffer.from(fixture.arg);
+      tampered[fixture.proof.length - 1] ^= 1;
+      const tamperedStatus = (await freshCall(entry.method, tampered)).status;
+      assert.notEqual(tamperedStatus, 0, `${entry.name} tampered proof must fail`);
+
+      const wrongInstances = Buffer.from(fixture.arg);
+      wrongInstances[wrongInstances.length - 1] ^= 1;
+      const wrongInstancesStatus = (await freshCall(entry.method, wrongInstances))
+        .status;
+      assert.notEqual(
+        wrongInstancesStatus,
+        0,
+        `${entry.name} wrong instance must fail`,
+      );
+
+      const recovery = await freshCall(entry.method, fixture.arg);
+      assert.equal(recovery.status, 0, `${entry.name} valid call after failures`);
+
+      kscaling[entry.name] = {
+        method: entry.method,
+        circuitId: entry.circuitId,
+        width: entry.width,
+        k: entry.k,
+        vkBytes: fixture.vk.length,
+        pkBytes: fixture.pk.length,
+        proofBytes: fixture.proof.length,
+        instancesBytes: fixture.instances.length,
+        witnessBytes: fixture.witness.length,
+        vkSha256: sha256(fixture.vk),
+        pkSha256: sha256(fixture.pk),
+        status: cold.status,
+        coldInstructions: cold.instructions.toString(),
+        warmStatus: warm.status,
+        warmInstructions: warm.instructions.toString(),
+        coldMemoryPages: cold.pages,
+        coldMemoryBytes: cold.pages * 65536,
+        warmMemoryPages: warm.pages,
+        warmMemoryBytes: warm.pages * 65536,
+        coldUpdateCycles: (cyclesBeforeCold - cyclesAfterCold).toString(),
+        warmUpdateCycles: (cyclesAfterCold - cyclesAfterWarm).toString(),
+        instructionBudgetExceeded:
+          cold.instructions >= MAX_IPA_INSTRUCTIONS ||
+          warm.instructions >= MAX_IPA_INSTRUCTIONS,
+        tamperedProofStatus: tamperedStatus,
+        wrongInstancesStatus,
+        recoveryStatus: recovery.status,
+        recoveryInstructions: recovery.instructions.toString(),
+      };
+    }
+
+    // A proof is bound to the Params/VK domain of its own k. Replaying it on
+    // a method pinned at a different k (same circuit id and shape) must fail,
+    // as must a cross-width replay at the same k.
+    const crossK = {};
+    const crossKSpecs = [
+      ['lookup4_k8_proof_on_k10', 'verify_range_lookup4_k10', 'range_lookup4_k8'],
+      ['lookup4_k13_proof_on_k10', 'verify_range_lookup4_k10', 'range_lookup4_k13'],
+      ['lookup4_k10_proof_on_k13', 'verify_range_lookup4_k13', 'range_lookup4_k10'],
+      ['lookup4_k13_proof_on_k8', 'verify_range_lookup4', 'range_lookup4_k13'],
+      ['lookup8_k9_proof_on_k12', 'verify_range_lookup8_k12', 'range_lookup8_k9'],
+      ['lookup8_k13_proof_on_k9', 'verify_range_lookup8', 'range_lookup8_k13'],
+      ['lookup4_k10_proof_on_lookup8_k10', 'verify_range_lookup8_k10', 'range_lookup4_k10'],
+      ['lookup8_k12_proof_on_lookup4_k12', 'verify_range_lookup4_k12', 'range_lookup8_k12'],
+    ];
+    for (const [label, method, proofName] of crossKSpecs) {
+      const result = await call(method, scalingFixtures[proofName].arg);
+      assert.notEqual(result.status, 0, `${label} must fail`);
+      crossK[label] = { method, proof: proofName, status: result.status };
+    }
+
+    const badEnvelopeScalingStatus = (
+      await call('verify_range_lookup4_k13', badEnvelope)
+    ).status;
+    assert.notEqual(
+      badEnvelopeScalingStatus,
+      0,
+      'impossible proof length must fail on a k-scaled method',
+    );
+
+    const oversizedKscalingGuard = directGuardCheck(
+      wasmPath,
+      'canister_update verify_range_lookup8_k13',
+      oversized.length,
+    );
+    assert.notEqual(
+      oversizedKscalingGuard.status,
+      0,
+      'oversized k-scaled argument must fail',
+    );
+    assert.equal(
+      oversizedKscalingGuard.copied,
+      false,
+      'oversized k-scaled argument rejected before copy',
+    );
+
+    // Alternating calls across k values and widths on one canister. The
+    // params cache holds only 4 k entries, so this intentionally exercises
+    // eviction and re-load rather than assuming every k stays resident.
+    const alternatingK = [];
+    const sequenceK = [
+      'range_lookup4_k8',
+      'range_lookup4_k10',
+      'range_lookup8_k9',
+      'range_lookup8_k10',
+      'range_lookup4_k11',
+      'range_lookup8_k11',
+      'range_lookup4_k12',
+      'range_lookup8_k12',
+      'range_lookup4_k13',
+      'range_lookup8_k13',
+      'range_lookup4_k8',
+      'range_lookup8_k9',
+      'range_lookup4_k13',
+      'range_lookup8_k13',
+    ];
+    for (const name of sequenceK) {
+      const entry = KSCALING_BY_NAME[name];
+      const result = await call(entry.method, scalingFixtures[name].arg);
+      assert.equal(result.status, 0, `alternating-k ${name} verify`);
+      alternatingK.push({
+        circuit: name,
+        method: entry.method,
+        width: entry.width,
+        k: entry.k,
+        status: result.status,
+        instructions: result.instructions.toString(),
+        memoryPages: result.pages,
+      });
+    }
+
     const report = {
       runtime: { pocketIc: picVersion, node: process.version },
       wasm,
       circuits: measured,
       freshComparison,
+      kscaling,
+      kscalingNegatives: {
+        crossK,
+        badEnvelopeStatus: badEnvelopeScalingStatus,
+        oversizedDirectGuard: oversizedKscalingGuard,
+      },
       negatives: {
         crossCircuitStatus,
         crossCircuitLookupStatus,
@@ -526,6 +764,7 @@ function splitReply(reply) {
         oversizedLookupGuard,
       },
       alternating,
+      alternatingK,
       budgets: {
         maxInstructions: MAX_IPA_INSTRUCTIONS.toString(),
         maxMemoryBytes: MAX_IPA_MEMORY_BYTES,

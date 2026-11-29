@@ -9,8 +9,9 @@
 # every one of them, which keeps unrelated crypto (and, without the verify-only
 # feature, prover) objects alive. The canister therefore builds as a
 # `staticlib` and this script links the archive with `wasm-ld`, exporting only
-# the six circuit update methods. `--gc-sections` drops everything else, and
-# the final module imports only `ic0`.
+# the six circuit update methods and the eight `k`-scaling range-lookup
+# methods. `--gc-sections` drops everything else, and the final module imports
+# only `ic0`.
 #
 # Usage:
 #   link-canister.sh <output.wasm>
@@ -32,7 +33,7 @@ archive="${CANISTER_ARCHIVE:-$target_dir/wasm32-unknown-unknown/release/libhalo2
 
 if [[ ! -f "$archive" ]]; then
   echo "missing staticlib: $archive" >&2
-  echo "build it with: cargo build --release --features canister,halo2-ipa-verify-only,halo2-ipa-params-cache,halo2-ipa-params-artifact-multi --manifest-path examples/halo2-ipa-composite-ic-verifier/Cargo.toml --target wasm32-unknown-unknown" >&2
+  echo "build it with: cargo build --release --features canister,halo2-ipa-verify-only,halo2-ipa-params-cache,halo2-ipa-params-artifact-multi-verifier-only,rustcrypto-ffi/halo2-ipa-params-artifact-required --manifest-path examples/halo2-ipa-composite-ic-verifier/Cargo.toml --target wasm32-unknown-unknown" >&2
   exit 1
 fi
 
@@ -65,6 +66,14 @@ trap 'rm -f "$tmp"' EXIT
   --export="canister_update verify_chained" \
   --export="canister_update verify_range_lookup8" \
   --export="canister_update verify_range_lookup4" \
+  --export="canister_update verify_range_lookup4_k10" \
+  --export="canister_update verify_range_lookup4_k11" \
+  --export="canister_update verify_range_lookup4_k12" \
+  --export="canister_update verify_range_lookup4_k13" \
+  --export="canister_update verify_range_lookup8_k10" \
+  --export="canister_update verify_range_lookup8_k11" \
+  --export="canister_update verify_range_lookup8_k12" \
+  --export="canister_update verify_range_lookup8_k13" \
   --export-memory \
   --no-demangle \
   -O3 \

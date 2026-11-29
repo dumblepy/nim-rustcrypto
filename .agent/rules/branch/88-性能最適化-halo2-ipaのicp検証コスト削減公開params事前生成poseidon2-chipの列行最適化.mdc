@@ -22,6 +22,7 @@ alwaysApply: false
 - [x] Groth16 / KZG / Poseidon1 / verify-only シンボル / wasm import / Nim の非回帰監査（`docs/engineering/regression-branch88.md`）。
 - [x] §9 Range Lookup Chip: vendored Lookup の IPA/wasm probe、opt-in `RangeLookupChip<4/8>`、u64/u128、固定 table、MockProver/IPA 負例を実装（`docs/engineering/halo2-lookup-probe.md`、`docs/engineering/halo2-range-lookup.md`）。
 - [x] Range Lookup の native/wasm benchmark と複合 ICP 統合。4-bit は u128 複合で k=9→8、warm -32.5%、cold -41.3%、proof -14.4%、PK -36.7%。8-bit は k=9 のままで warm 差 -0.6%（改善扱いしない）（`docs/engineering/ic-range-lookup-branch88.md`）。
+- [x] Range Lookup の range-count 1/3/8/16 sweep、8-bit 大規模 composite、および同一回路の ICP k=8/9..13 scaling を実測（`docs/engineering/halo2-range-lookup-sweep.md`、`docs/engineering/ic-range-lookup-kscaling.md`）。
 - [x] 複合回路（u128 / depth-32 Merkle / two-path / chained hash）の PocketIC instructions/cycles を実測（`docs/engineering/ic-composite-branch88.md`）。
 - [x] Poseidon2 packed variant（partial 2 round/row）で hash3 min k 7→6、2-path Merkle k=13→12 を確認（opt-in、`docs/engineering/poseidon2-round-packing.md`）。
 - [x] full-width / boundary / real-proof MSM と k=8..15 の multi-k Params artifact を実測。
@@ -393,8 +394,8 @@ pub struct RangeLookupChip<const W: usize> { /* config */ }
 - [x] R0: 固定commitで baseline を再現。vendored Lookup API と IPA 最小回路を検証し、table/selector/usable rows の契約を確認（`docs/engineering/halo2-lookup-probe.md`）。IPA/wasm とも動作。`complex_selector` 必須、table 先頭0必須、`Selector::enable` 使用。
 - [x] R1: opt-in の8-bit / 4-bit Range Lookup Chip、u64/u128・Cell binding・table 共有を実装。既存 API 不変（`src/halo2_range_lookup.rs`、22 tests）。
 - [x] R2: 境界/悪意 digit/selector/table/再構成/layout/実 proof の正負テストを追加（22 tests、IPA W=4/W=8）。production は LookupFailure、selector無効のテスト専用変種のみ受理。
-- [x] R3: 同一 statement の bit/4-bit/8-bit benchmark と Packed 複合回路を実装（`examples/halo2_range_lookup_bench.rs`、`ci/benchmarks_halo2_range_lookup.sh`、`docs/engineering/halo2-range-lookup.md`）。native/wasm32-wasip1 は計測、Browser/Nim は未計測。
-- [x] R4: 承認済み外部 circuit、VK pin、strict Params artifact、verify-only canister に RangeU128Lookup<8>/<4> を統合し PocketIC 計測（`docs/engineering/ic-range-lookup-branch88.md`）。Nim staticlink は未計測。
+- [x] R3: 同一 statement の bit/4-bit/8-bit benchmark と Packed 複合回路を実装（`examples/halo2_range_lookup_bench.rs`、`ci/benchmarks_halo2_range_lookup.sh`、`docs/engineering/halo2-range-lookup.md`）。range-count 1/3/8/16 sweep と 8-bit 大規模 composite も追加（`examples/halo2_range_lookup_sweep.rs`、`ci/benchmarks_halo2_range_lookup_sweep.sh`、`docs/engineering/halo2-range-lookup-sweep.md`）。native/wasm32-wasip1 は計測、Browser/Nim は未計測。
+- [x] R4: 承認済み外部 circuit、VK pin、strict Params artifact、verify-only canister に RangeU128Lookup<8>/<4> を統合し PocketIC 計測（`docs/engineering/ic-range-lookup-branch88.md`）。同一回路の k=8/9..13 scaling も追加（`docs/engineering/ic-range-lookup-kscaling.md`）。Nim staticlink は未計測。
 - [x] R5: 計測・採否・安全性契約・再現手順を docs/CI に追記。4-bit を opt-in 第一候補、8-bit は k>=9 の大規模回路で行余裕が必要な場合に限定、hash 支配の 2-path は既存 bit 維持。
 
 ### 9.9 実測結果と採否（R5、2026-11-29）
@@ -413,9 +414,22 @@ pub struct RangeLookupChip<const W: usize> { /* config */ }
   実 IPA で拒否。cross-circuit / cross-width / bad envelope / oversized も拒否。
 - 採否: **4-bit Lookup を opt-in 第一候補**。8-bit は k>=9 の大規模回路で
   行余裕が必要な場合に限定。hash 支配の 2-path は既存 bit を維持。
-- 未達/未計測: Browser Worker、Nim staticlink ICP、同一回路の ICP k scaling、
-  8-bit の大規模 composite、cold 内訳、外部監査。strict artifact は k=8..15
-  のため、benchmark の k=5/6/7 は配布用 strict 構成へそのまま使わない。
+- range-count sweep（native/wasm）: u64/u128 の count 1/3/8/16 で 4-bit は
+  bit より k を 1〜2 下げ、8-bit は k=9 下限。u128 count16 では 4-bit k=10、
+  8-bit k=9 と table 下限が逆転。同一 k=12 では lookup が PK −61.8% /
+  proof −59.2%。
+- 8-bit 大規模 composite（2-path packed Merkle + 7 ranges）: hash 2,432 行が
+  支配し全 variant k=12。lookup は PK +15.1% / proof +2.7% で、2-path は
+  既存 bit 維持が妥当。
+- ICP k scaling（同一 RangeU128Lookup 形状）: 4-bit k=8 cold 1.517B /
+  warm 720.8M、k=10 4.676B / 1.647B、k=11 8.890B / 2.883B、k=12 16.968B /
+  5.007B、k=13 31.119B / 7.247B。8-bit k=9 2.601B / 1.060B、k=10 4.677B /
+  1.648B、k=11 8.889B / 2.882B、k=12 16.968B / 5.007B、k=13 31.118B / 7.247B。
+  cold/warm とも k 増加で約 2 倍/段。k=13 は 31.12B で 40B 上限の 78%。
+  k=14/15、Browser、Nim staticlink は未計測。
+- 未達/未計測: Browser Worker、Nim staticlink ICP、k=14/15 ICP、
+  8-bit の大規模 composite の ICP、cold 内訳、外部監査。strict artifact は
+  k=8..15 のため、benchmark の k=5/6/7 は配布用 strict 構成へそのまま使わない。
 
 成果物の候補:
 

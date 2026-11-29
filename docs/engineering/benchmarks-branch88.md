@@ -422,3 +422,55 @@ IPA/wasm probe は [`halo2-lookup-probe.md`](halo2-lookup-probe.md)、ICP 統合
 必要な場合」に限定。2-path のような hash 支配回路は既存 bit を維持する。
 Browser Worker、Nim staticlink ICP、同一回路の ICP k scaling、8-bit 大規模
 composite、外部監査は未実施。
+
+## 12. Range Lookup: count sweep / 8-bit composite / ICP k scaling
+
+### 12.1 range-count sweep（native、最小 k）
+
+| width | variant | count1 | count3 | count8 | count16 |
+|---|---|---:|---:|---:|---:|
+| u64 | bit | 7 | 8 | 10 | 11 |
+| u64 | lookup4 | 5 | 6 | 8 | 9 |
+| u64 | lookup8 | 9 | 9 | 9 | 9 |
+| u128 | bit | 8 | 9 | 11 | 12 |
+| u128 | lookup4 | 6 | 7 | 9 | 10 |
+| u128 | lookup8 | 9 | 9 | 9 | 9 |
+
+- 4-bit は count 1〜16 で bit より k を 1〜2 下げる。
+- 8-bit は 256 行 table のため k=9 下限。u128 count16 では 4-bit k=10
+  に対して 8-bit k=9 となり、table 下限が逆転する。
+- u128 count16 同一 k=12: bit PK 7,210,058 / proof 5,516、
+  lookup4/8 PK 2,752,930 / proof 2,252（PK −61.8% / proof −59.2%）。
+- 詳細: [`halo2-range-lookup-sweep.md`](halo2-range-lookup-sweep.md)。
+
+### 12.2 8-bit 大規模 composite（2-path packed Merkle + 7 ranges）
+
+| variant | k | rows | table | PK B | proof B | prove ms | verify ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| bit | 12 | 3,082 | 0 | 12,191,554 | 7,084 | 4,961.7 | 121.6 |
+| lookup4 | 12 | 2,602 | 16 | 14,026,842 | 7,276 | 5,054.7 | 102.2 |
+| lookup8 | 12 | 2,522 | 256 | 14,026,842 | 7,276 | 4,700.6 | 87.0 |
+
+hash 2,432 行が支配し全 variant k=12。lookup は PK +15.1% / proof +2.7% で、
+2-path は既存 bit 維持が妥当。範囲外 witness 15 proof はすべて拒否。
+
+### 12.3 ICP k scaling（同一 RangeU128Lookup 形状）
+
+| k | lookup4 cold / warm | lookup8 cold / warm |
+|---:|---:|---:|
+| 8/9 | 1,517,070,934 / 720,785,143 | 2,600,881,855 / 1,060,272,790 |
+| 10 | 4,675,889,342 / 1,646,581,409 | 4,677,121,256 / 1,647,810,075 |
+| 11 | 8,889,890,226 / 2,883,331,862 | 8,888,631,933 / 2,882,072,588 |
+| 12 | 16,968,083,356 / 5,006,542,729 | 16,968,303,972 / 5,006,762,009 |
+| 13 | 31,118,561,393 / 7,247,362,446 | 31,118,267,703 / 7,247,074,496 |
+
+- cold/warm とも k が 1 増えるごとにおよそ 2 倍/段。
+- k=13 cold 31.12B は 40B instructions 上限の 78%。
+- 同一 k=10〜13 では 4-bit/8-bit の verify はほぼ同じ。min k の差が支配的。
+- PK: 4-bit k=8 550,202 B、k=13 17,564,986 B。proof は k あたり +64 B。
+- 詳細: [`ic-range-lookup-kscaling.md`](ic-range-lookup-kscaling.md)。
+
+### 12.4 未計測
+
+Browser Worker、Nim staticlink ICP、k=14/15 ICP、8-bit 大規模 composite の
+ICP、cold 内訳、12/16-bit table、外部監査。
