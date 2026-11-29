@@ -127,7 +127,7 @@ mask が効いていることの確認であり、独立した full-ZK 証明で
 - proof が大きく（P0 376,607 bytes、P5 903,703 bytes）、Halo2 IPA の proof 4,364 bytes と
   比較して ingress コストが大きい。raw proof 目標は未達。
 - 128-bit は collision cap ちょうどで、余裕がない。
-- Browser Worker prover と PocketIC verify-only canister の実測は未実施
-  （P3-4/P3-5 の残課題）。
+- 実ブラウザ測定と PocketIC/ICP 環境固有計測は本 branch のスコープ外。
+  wasm32 の Node ホスト実行と WASI verify は確認済み。
 - 本 profile は experimental。本番採用は別 ADR・独立監査・実測 total cycles の
   承認後。

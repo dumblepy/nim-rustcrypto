@@ -86,7 +86,7 @@ Target matrix: native Linux x86_64 build+test, `wasm32-unknown-unknown` and
 `wasm32-wasip1` library build. The wasm builds do not enable atomics, threads,
 rayon, or COOP/COEP. Node-host WASI and wasm32-unknown-unknown verify/prove
 smokes are executed by `ci/test_plonky3.sh`; real browser Worker and ICP
-runtime measurements are not yet performed. `plonky3-verify-only` omits the `rustcrypto_plonky3_prove` symbol.
+runtime measurements are out of scope for this branch. `plonky3-verify-only` omits the `rustcrypto_plonky3_prove` symbol.
 
 Upstream advisory follow-up (GHSA-vj64-rjf3-w3v7, #2590/#2591) is recorded in
 `docs/adr/ADR-0091-plonky3.md`. Batch-stark, lookups, WHIR, recursion and

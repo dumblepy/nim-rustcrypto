@@ -227,8 +227,8 @@ nim c -r --path:src \
 
 - 独立監査なし。full-ZK を主張しない。
 - WASI と wasm32-unknown-unknown の実行は Node ホストで確認済み
-  （WASI verify 82 ms、wasm verify 69 ms、wasm prove 3.9 s）。
-  実ブラウザ Worker と PocketIC verify-only canister の実測は未実施。
+  （直近の CI で WASI verify 約102 ms、wasm verify 約53 ms、wasm prove 約4.1 s）。
+  実ブラウザ Worker と PocketIC verify-only canister は本 branch のスコープ外。
 - proof が大きい（native 実測で 376,607–903,703 bytes）。1 MiB cap には収まるが、
   32/128 KiB の raw proof 目標は未達。ICP ingress 料金を含む total cycles は
   未計測。

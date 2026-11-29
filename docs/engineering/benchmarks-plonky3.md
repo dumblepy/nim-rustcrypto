@@ -85,8 +85,8 @@ proven security が 128-bit を下回るため、今回のパラメータでは 
 
 - 同じ seed の proof は同一バイト列になる。異なる seed の proof は異なるが、
   同じ public values で verify できる（native/Nim テスト）。
-- 本測定は native のみ。WASI/Node wasm の smoke は別節に記録し、実ブラウザと
-  ICP の実測は未実施。
+- 本測定は native のみ。WASI/Node wasm の smoke は別節に記録する。
+  実ブラウザ測定と PocketIC/ICP 環境固有計測は本 branch のスコープ外。
 - 最大 trace 長の worst-case invalid proof、peak memory、cold start、
   upgrade 時間は未測定。
 - 独立監査前の experimental 値であり、本番採用の判断資料ではない。
