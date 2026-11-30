@@ -50,6 +50,9 @@ task buildRustFfiArchives, "Split the built Rust FFI staticlib into per-algorith
 task buildRustFfiLocal, "Build per-algorithm Rust FFI archives locally and sync them":
   exec "rustup target add wasm32-unknown-unknown wasm32-wasip1"
   when defined(macosx) and defined(arm64):
+    # Xcode's nm/ar may be older than rustc's LLVM and cannot read the staging
+    # Mach-O objects; install the matching LLVM tools used by build_archives.py.
+    exec "rustup component add llvm-tools-preview"
     # build_archives.py looks for target/aarch64-apple-darwin/release. Build
     # the host target explicitly so the staticlib lands in that directory.
     exec "cd rustcrypto-ffi && cargo build --locked --release --lib --target aarch64-apple-darwin"

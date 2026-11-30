@@ -55,6 +55,17 @@ find_llvm_tool() {
   find /usr/lib/llvm-*/bin -type f -name "$base" 2>/dev/null | sort -V | tail -n 1
 }
 
+if [[ "$(uname -s)" == "Darwin" ]]; then
+  # Xcode's nm/ar (LLVM 17) cannot read Mach-O objects emitted by newer rustc.
+  # Install the matching LLVM tools from the active rustup toolchain so
+  # build_archives.py can inspect symbols and create deterministic archives.
+  echo "==> Installing rustup llvm-tools-preview (macOS)"
+  rustup component add llvm-tools-preview
+  export NM="$(find_llvm_tool llvm-nm)"
+  export AR="$(find_llvm_tool llvm-ar)"
+  test -n "$NM" -a -n "$AR"
+fi
+
 echo "==> Rust tests"
 cd "$crate_dir"
 cargo test --locked
@@ -67,6 +78,7 @@ python3 tools/build_archives.py \
   --target "$native_target" \
   --profile release \
   --staging "$cargo_target_dir/release/librust_crypto_ffi.a"
+python3 tools/build_archives.py --target "$native_target" --verify
 
 if [[ "$(uname -s)" == "Darwin" ]]; then
   echo "==> Skip wasm/wasi cross-build on macOS (use Linux CI for wasm targets; blst needs clang with wasm32 support)"

@@ -241,5 +241,5 @@ archive サイズだけではなく **同一 toolchain、同一 release optimiza
 - [x] `grep` 監査: 旧集約 archive 参照は staging 入力・負例検査・移行エラー文言のみ。配布・本番 link fallback なし。
 - [x] 最終状態で `target/release/librust_crypto_ffi.a` は標準 feature の staging、vendor/dist は標準 bundle に復元済み。
 - [ ] wasm32 Nim 実行バイナリの実リンク・実行は未実施（archive は llvm-nm で 154 root / 所有権 / checksum を検証済み）。Nim wasm toolchain を持つ CI で追加確認する。
-- [ ] macOS arm64 は本ホストでビルド不可のため未実行。GitHub Actions の macos job で同一手順を実行する。
+- [ ] macOS arm64 は本ホストでビルド不可のため未実行。GitHub Actions の macos job で同一手順を実行する。Xcode の nm/ar は rustc の LLVM より古く Mach-O object を読めないため、workflow / test.sh で `rustup component add llvm-tools-preview` を実行し、`build_archives.py` は rustup sysroot の llvm-nm/llvm-ar を優先し、Mach-O の `_` 接頭辞を正規化する。
 - [ ] 物理的な Cargo workspace（方式別 crate）分割は未実施。ADR-0097 の object provenance 方式で境界保証を達成（3.2 の採用案・第一候補）。

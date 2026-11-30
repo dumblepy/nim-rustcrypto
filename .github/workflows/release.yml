@@ -300,6 +300,18 @@ jobs:
           cd rustcrypto-ffi
           cargo test --locked
 
+      # Xcode 同梱の nm/ar は rustc が出力する新しい Mach-O object を読めない
+      # ことがあるため、rustup の llvm-tools-preview（同一 LLVM 版）を入れる。
+      - name: Install LLVM tools matching rustc
+        run: |
+          rustup component add llvm-tools-preview
+          host="$(rustc -vV | sed -n 's/^host: //p')"
+          bindir="$(rustc --print sysroot)/lib/rustlib/$host/bin"
+          test -x "$bindir/llvm-nm"
+          test -x "$bindir/llvm-ar"
+          echo "NM=$bindir/llvm-nm" >> "$GITHUB_ENV"
+          echo "AR=$bindir/llvm-ar" >> "$GITHUB_ENV"
+
       # wasm/wasi（blst の C ビルド）は Linux ジョブで生成する。macOS の clang は wasm32-unknown-unknown 非対応。
       - name: Build Rust static library (Apple Silicon, staging)
         run: |
@@ -323,6 +335,11 @@ jobs:
         run: |
           bash ci/validate_rustcrypto_ffi_bundle.sh \
             rustcrypto-ffi/dist/macos-arm64/release macos-arm64 "$VERSION" release
+
+      - name: Verify per-algorithm archives (macos-arm64)
+        run: |
+          cd rustcrypto-ffi
+          python3 tools/build_archives.py --target macos-arm64 --verify
 
       - name: Sync Rust archive bundle to Nim vendor tree
         shell: bash

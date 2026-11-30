@@ -85,27 +85,92 @@ def rust_toolchain() -> str:
         return "unknown"
 
 
-def find_nm(target: str) -> str:
-    override = os.environ.get("NM")
+def rust_host_triple() -> str:
+    try:
+        output = subprocess.run(
+            ["rustc", "-vV"], check=True, text=True, capture_output=True
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return ""
+    for line in output.splitlines():
+        if line.startswith("host: "):
+            return line.split(": ", 1)[1].strip()
+    return ""
+
+
+def rustup_llvm_tool(name: str) -> str | None:
+    """Return the LLVM tool shipped by the active rustup toolchain.
+
+    Xcode's nm/ar (LLVM 17) cannot read objects produced by a newer rustc
+    (for example LLVM 23 on macOS).  `rustup component add llvm-tools-preview`
+    installs a matching llvm-nm/llvm-ar under the toolchain sysroot.
+    """
+    try:
+        sysroot = subprocess.run(
+            ["rustc", "--print", "sysroot"], check=True, text=True, capture_output=True
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    host = rust_host_triple()
+    if not sysroot or not host:
+        return None
+    candidate = Path(sysroot) / "lib" / "rustlib" / host / "bin" / name
+    if candidate.is_file():
+        return str(candidate)
+    return None
+
+
+def find_llvm_tool(name: str) -> str | None:
+    override = os.environ.get(
+        "NM" if name.endswith("nm") else "AR"
+    )
     if override:
         return override
+    for finder in (
+        lambda: rustup_llvm_tool(name),
+        lambda: shutil.which(name),
+    ):
+        try:
+            found = finder()
+        except OSError:
+            found = None
+        if found:
+            return found
+    # Versioned distro packages (llvm-nm-21, ...).
+    for pattern in sorted(
+        Path("/usr/lib").glob(f"llvm-*/bin/{name}"), key=lambda path: str(path)
+    ):
+        if pattern.is_file():
+            return str(pattern)
+    try:
+        result = subprocess.run(
+            ["xcrun", "-f", name], text=True, capture_output=True
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            return result.stdout.strip()
+    except OSError:
+        pass
+    return None
+
+
+def find_nm(target: str) -> str:
+    path = find_llvm_tool("llvm-nm")
+    if path:
+        return path
     if "wasm32" in target:
-        for candidate in ("llvm-nm", "llvm-nm-19", "llvm-nm-18", "llvm-nm-17"):
-            path = shutil.which(candidate)
-            if path:
-                return path
         raise SystemExit(
-            "llvm-nm is required to inspect wasm32 archives; install the LLVM tools "
+            "llvm-nm is required to inspect wasm32 archives and Mach-O objects "
+            "produced by newer rustc; run `rustup component add llvm-tools-preview` "
             "or set NM=/path/to/llvm-nm"
         )
     return shutil.which("nm") or "nm"
 
 
 def find_ar() -> str:
-    override = os.environ.get("AR")
-    if override:
-        return override
-    path = shutil.which("llvm-ar") or shutil.which("ar")
+    path = find_llvm_tool("llvm-ar")
+    if path:
+        return path
+    path = shutil.which("ar")
     if not path:
         raise SystemExit("ar/llvm-ar is required")
     return path
@@ -120,7 +185,32 @@ def target_staticlib(target: str, profile: str) -> Path:
     return base / "librust_crypto_ffi.a"
 
 
-def parse_nm(output: str) -> tuple[dict[str, str], set[str]]:
+def nm_output(nm: str, path: Path) -> str:
+    try:
+        return run([nm, "-g", str(path)]).stdout
+    except subprocess.CalledProcessError as error:
+        detail = (error.stderr or "") + (error.stdout or "")
+        if "Unknown attribute kind" in detail or "Unknown file format" in detail:
+            raise SystemExit(
+                f"{nm} cannot read objects produced by this rustc (LLVM version "
+                "mismatch). Run `rustup component add llvm-tools-preview` so the "
+                "matching llvm-nm is used, or set NM=/path/to/matching/llvm-nm."
+            ) from error
+        raise
+
+
+def normalize_macho_symbol(symbol: str, strip_underscore: bool) -> str:
+    # Mach-O prefixes C symbols with `_` (`_rustcrypto_sha256`); Itanium
+    # mangled Rust symbols get one more `_` (`__ZN...`).  Strip exactly one so
+    # symbol ownership matches the same names used on ELF/wasm.
+    if strip_underscore and symbol.startswith("_"):
+        return symbol[1:]
+    return symbol
+
+
+def parse_nm(
+    output: str, strip_underscore: bool = False
+) -> tuple[dict[str, str], set[str]]:
     """Return (defined symbol -> type, undefined symbols)."""
     defined: dict[str, str] = {}
     undefined: set[str] = set()
@@ -132,12 +222,14 @@ def parse_nm(output: str) -> tuple[dict[str, str], set[str]]:
         if len(parts) == 2:
             # undefined: "                 U symbol"
             kind, symbol = parts
+            symbol = normalize_macho_symbol(symbol, strip_underscore)
             if kind in UNDEFINED_TYPES:
                 undefined.add(symbol)
             continue
         if len(parts) != 3:
             continue
         _address, kind, symbol = parts
+        symbol = normalize_macho_symbol(symbol, strip_underscore)
         if kind in UNDEFINED_TYPES:
             undefined.add(symbol)
         else:
@@ -157,15 +249,25 @@ class ObjectInfo:
         self.weak = {s for s, t in defined.items() if t in WEAK_TYPES or t in COMMON_TYPES}
 
 
-def extract_objects(archive: Path, work: Path, nm: str) -> list[ObjectInfo]:
+def extract_objects(
+    archive: Path,
+    work: Path,
+    nm: str,
+    strip_underscore: bool = False,
+    ar_tool: str = "ar",
+) -> list[ObjectInfo]:
     archive = archive.resolve()
-    members = [line for line in run(["ar", "t", str(archive)]).stdout.splitlines() if line]
+    members = [
+        line
+        for line in run([ar_tool, "t", str(archive)]).stdout.splitlines()
+        if line
+    ]
     duplicates = {m for m in members if members.count(m) > 1}
     if duplicates:
         raise SystemExit(f"staging archive has duplicate member names: {sorted(duplicates)[:5]}")
     object_dir = work / "objects"
     object_dir.mkdir(parents=True)
-    run(["ar", "x", str(archive)], cwd=object_dir)
+    run([ar_tool, "x", str(archive)], cwd=object_dir)
     objects: list[ObjectInfo] = []
     for index, member in enumerate(members):
         path = object_dir / member
@@ -173,8 +275,8 @@ def extract_objects(archive: Path, work: Path, nm: str) -> list[ObjectInfo]:
             raise SystemExit(f"archive member was not extracted: {member}")
         if not member.endswith(".o"):
             continue
-        output = run([nm, "-g", str(path)]).stdout
-        defined, undefined = parse_nm(output)
+        output = nm_output(nm, path)
+        defined, undefined = parse_nm(output, strip_underscore)
         objects.append(ObjectInfo(member, path, defined, undefined))
     if not objects:
         raise SystemExit("staging archive contained no object members")
@@ -324,14 +426,30 @@ def scc_link_order(algorithm: str, dependencies: dict[str, set[str]]) -> list[st
 def ar_create(ar: str, destination: Path, object_paths: list[Path], work: Path) -> None:
     if destination.exists():
         destination.unlink()
+    def create(flags: str) -> None:
+        if destination.exists():
+            destination.unlink()
+        run([ar, flags, str(destination)] + [str(path) for path in object_paths], cwd=work)
+
     if not object_paths:
-        # A valid, empty deterministic archive (used only for optional ids that
-        # ended up with no reachable objects; normally omitted instead).
-        run([ar, "rcsD", str(destination)], cwd=work)
+        try:
+            create("rcsD")
+        except subprocess.CalledProcessError:
+            create("rcs")
         return
-    run([ar, "rcsD", str(destination)] + [str(path) for path in object_paths], cwd=work)
-    # GNU ar uses basenames; verify the member list matches the input.
-    members = [line for line in run(["ar", "t", str(destination)]).stdout.splitlines() if line]
+    try:
+        create("rcsD")
+    except subprocess.CalledProcessError:
+        # cctools ar (older Xcode) has no deterministic `D` modifier.  The
+        # bundle validator still checks checksums, and rustup llvm-ar is
+        # preferred above whenever it is available.
+        create("rcs")
+    # ar uses basenames; verify the member list matches the input.
+    members = [
+        line
+        for line in run([ar, "t", str(destination)]).stdout.splitlines()
+        if line
+    ]
     if len(members) != len(object_paths):
         raise SystemExit(
             f"archive member count mismatch for {destination.name}: "
@@ -339,7 +457,13 @@ def ar_create(ar: str, destination: Path, object_paths: list[Path], work: Path) 
         )
 
 
-def verify_output(output: Path, config: dict, nm: str) -> int:
+def verify_output(
+    output: Path,
+    config: dict,
+    nm: str,
+    strip_underscore: bool = False,
+    ar_tool: str = "ar",
+) -> int:
     manifest_path = output / "manifest.json"
     if not manifest_path.is_file():
         raise SystemExit(f"manifest not found: {manifest_path}")
@@ -369,7 +493,11 @@ def verify_output(output: Path, config: dict, nm: str) -> int:
         if entry["size"] <= 0:
             raise SystemExit(f"empty archive: {path.name}")
         total_size += entry["size"]
-        member_list = [line for line in run(["ar", "t", str(path)]).stdout.splitlines() if line]
+        member_list = [
+            line
+            for line in run([ar_tool, "t", str(path)]).stdout.splitlines()
+            if line
+        ]
         if len(member_list) != entry.get("objectCount", len(member_list)):
             raise SystemExit(f"objectCount mismatch for {path.name}")
         if len(set(member_list)) != len(member_list):
@@ -384,11 +512,12 @@ def verify_output(output: Path, config: dict, nm: str) -> int:
     # Root ownership must match the physical archives exactly.
     for archive_id, entry in files_manifest_archives(archives).items():
         path = output / entry["file"]
-        for line in run([nm, "-g", str(path)]).stdout.splitlines():
+        for line in nm_output(nm, path).splitlines():
             parts = line.split(None, 2)
             if len(parts) != 3:
                 continue
             _, kind, symbol = parts
+            symbol = normalize_macho_symbol(symbol, strip_underscore)
             if not symbol.startswith("rustcrypto_") or kind in UNDEFINED_TYPES | WEAK_TYPES:
                 continue
             if symbol in owned_roots:
@@ -436,8 +565,9 @@ def main() -> int:
     ar = find_ar()
 
     output = (args.output or (CRATE_DIR / "dist" / args.target / args.profile)).resolve()
+    strip_underscore = args.target.startswith("macos")
     if args.verify:
-        return verify_output(output, config, nm)
+        return verify_output(output, config, nm, strip_underscore, ar)
 
     staging = args.staging or target_staticlib(args.target, args.profile)
     if not staging.is_file():
@@ -447,7 +577,7 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="rustcrypto-ffi-archives-") as temp:
         work = Path(temp)
-        objects = extract_objects(staging, work, nm)
+        objects = extract_objects(staging, work, nm, strip_underscore, ar)
         log(f"objects: {len(objects)}")
         strong, weak, undefined = build_provider_maps(objects)
 

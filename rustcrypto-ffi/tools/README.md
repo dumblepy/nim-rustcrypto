@@ -40,6 +40,12 @@ python3 tools/build_archives.py --target linux-x86_64 --check-only
 NM=$(command -v llvm-nm) AR=$(command -v llvm-ar) \
   python3 tools/build_archives.py --target wasm32-wasip1
 
+# macOS: Xcode's nm/ar may be older than rustc's LLVM and cannot read the
+# staging objects.  Install the matching tools once; the script discovers them
+# under the active rustup sysroot automatically.
+rustup component add llvm-tools-preview
+python3 tools/build_archives.py --target macos-arm64
+
 # Feature/profile bundle (for example verify-only Halo2 IPA)
 python3 tools/build_archives.py --target linux-x86_64 --allow-missing-roots \
   --staging target/release/librust_crypto_ffi.a --output dist/linux-x86_64/halo2-ipa-verify-only
