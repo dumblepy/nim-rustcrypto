@@ -8,7 +8,9 @@
 ## The profile is experimental and has not been independently audited. Do not
 ## use it for production asset custody.
 
-import ./[common, ffi]
+import ./common
+import ./ffi/types
+import ./ffi/bulletproofs_r1cs
 
 const
   BulletproofsR1csProfile* = "bulletproofs-r1cs-ristretto255"

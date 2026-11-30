@@ -1,4 +1,5 @@
-import ./ffi
+import ./ffi/types
+import ./ffi/argon2
 import ./common
 
 type

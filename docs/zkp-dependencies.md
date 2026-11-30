@@ -60,6 +60,47 @@ verified through the C ABI on both wasm targets (`ci/test_halo2_wasm.sh`). Other
 runtimes and wasm performance were not measured; do not extend the claim beyond the
 executed hosts listed in `docs/halo2-kzg.md`.
 
+## Per-algorithm archive ownership (Branch 97)
+
+Branch 97 replaces the aggregate `librust_crypto_ffi.a` with per-algorithm
+archives plus `librust_crypto_ffi_common.a`. Ownership is defined by the C ABI
+roots in `rustcrypto-ffi/tools/archives.json` and validated by
+`rustcrypto-ffi/tools/build_archives.py`; see
+[ADR 0097](adr/ADR-0097-per-algorithm-ffi-archives.md).
+
+| archive ID | ZKP / curve role | Ownership notes |
+|---|---|---|
+| `bn254` | BN254 `Fr` / `Fq` / `G1` / `G2` validation roots | Shared curve dependency of Poseidon, Poseidon2, Groth16, PLONK, and Halo2. It is not a proof verifier. |
+| `poseidon` | Poseidon1/BN254 hash root | Depends on `bn254`; no proof-system roots. |
+| `poseidon2` | Poseidon2/BN254 permute and hash roots | Depends on `bn254` and `common`. It does **not** depend on `halo2_ipa` or `halo2_kzg` and defines no Halo2 root. |
+| `groth16` | Groth16/BN254 verifier (`verify`, `vk_validate`, `proof_validate`) | Owns **only** verifier-side symbols. `rustcrypto_groth16_bn254_prove` and `_setup` are forbidden in this archive. |
+| `groth16_prover` | Groth16/BN254 setup and prover | Separate archive for `rustcrypto_groth16_bn254_setup` / `_prove`. The verifier archive does not own these symbols. |
+| `plonk_bn254` | Fixed PLONK/BN254 verifier | Depends on `bn254`; no prover roots. |
+| `plonky2` | Plonky2/Goldilocks verifier | Depends on `common`; the verifier is the public profile. |
+| `halo2_kzg` | Halo2 KZG/BN254 verifier | Depends on `bn254`; KZG-specific verify/validate roots. |
+| `halo2_ipa` | Halo2 IPA/BN254 prepare/prove/verify and validate roots | Also owns the Poseidon2 Halo2 circuit entry points registered under the `halo2_ipa` roots. The `halo2-ipa-verify-only` feature produces a **separate bundle/profile** of this same archive ID without `prepare` / `prove`; it is not a separate archive ID. |
+| `common` | Shared Rust runtime and dependency objects | Defines no public C ABI root, including no ZKP root. It is not a backend and must not be used as a fallback for an omitted ZKP archive. |
+| `plonky3` (optional) | Plonky3 transparent STARK (prove/verify) | Separate optional bundle/profile. `plonky3-verify-only` omits the prove root. Not part of the standard bundle. |
+| `bulletproofs_r1cs` (optional) | Bulletproofs R1CS/Ristretto255 | Separate optional bundle/profile. Not part of the standard bundle. |
+
+The `poseidon2` and `groth16` boundaries are enforced physically, not only by
+documentation:
+
+- A Poseidon2-only consumer's own archive closure is
+  `librust_crypto_ffi_poseidon2.a`, `librust_crypto_ffi_bn254.a`, and
+  `common`; the final binary contains no `rustcrypto_halo2_*` root. A manifest
+  `linkOrder` may still list Halo2 or Groth16 archives because shared objects in
+  `common` reference them; those are conservative link inputs, not Poseidon2
+  dependencies.
+- The `groth16` archive has `forbiddenSymbolPrefixes` for
+  `rustcrypto_groth16_bn254_prove` and `_setup`. The prover lives only in
+  `groth16_prover`. A Groth16 verifier consumer therefore does not acquire the
+  prover or its RNG/key-generation code.
+- Halo2 IPA verify-only is selected by the Cargo feature
+  `halo2-ipa-verify-only` and shipped as its own bundle/profile. Full and
+  verify-only IPA archives must not be linked into the same program; the
+  verify-only variant intentionally lacks `prepare` and `prove`.
+
 `halo2-axiom` 0.5.3 is vendored with a default-feature change (remove `multicore`)
 so wasm can build without atomics, plus warning-only cleanups. See
 `rustcrypto-ffi/third_party/PATCH.md` for provenance, the exact change list, and
@@ -226,9 +267,13 @@ Nim `-d:release`), verifying the committed fixtures with a warm process. These a
 | Halo2 KZG/BN254 | ~10.0 ms |
 
 Static archive sizes in this build after enabling Halo2 on wasm and protocol-shape
-validation: Linux x86_64 49,496,168 bytes (~47.2 MiB), `wasm32-unknown-unknown`
-33,142,524 bytes (~31.6 MiB), `wasm32-wasip1` 32,237,204 bytes (~30.7 MiB). These
-are raw `.a` sizes, not compressed release assets. Memory usage, instruction
-counts, and wasm runtime timings are outside this native smoke benchmark; the
-branch-85 wasm/ICP measurements are in `docs/halo2-ipa.md` and the historical
-records under `docs/engineering/`.
+validation were previously recorded as Linux x86_64 49,496,168 bytes (~47.2 MiB),
+`wasm32-unknown-unknown` 33,142,524 bytes (~31.6 MiB), `wasm32-wasip1`
+32,237,204 bytes (~30.7 MiB). Those are historical aggregate `.a` sizes, not the
+current distribution. The per-algorithm bundle sizes (common, each ZKP archive,
+and every other algorithm) are recorded in
+[`release-artifacts.md`](release-artifacts.md). The aggregate
+`librust_crypto_ffi.a` is no longer distributed or linked. Memory usage,
+instruction counts, and wasm runtime timings are outside this native smoke
+benchmark; the branch-85 wasm/ICP measurements are in `docs/halo2-ipa.md` and the
+historical records under `docs/engineering/`.

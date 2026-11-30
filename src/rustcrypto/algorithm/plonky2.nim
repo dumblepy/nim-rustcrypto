@@ -1,4 +1,5 @@
-import ./ffi
+import ./ffi/types
+import ./ffi/plonky2
 import ./common
 
 type

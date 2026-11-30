@@ -21,17 +21,19 @@ Or in your `.nimble` file:
 requires "https://github.com/itsumura-h/nim-rustcrypto"
 ```
 
-On Linux x86_64, `nimble add` / `nimble install` automatically downloads and unpacks the Rust FFI static archive from GitHub Release, so normal consumers do not need Rust installed. Use `nimble fetchRustFfi` or `nimble buildRustFfiLocal` only when you need to refresh the archive during development.
+On Linux x86_64, `nimble add` / `nimble install` automatically downloads and unpacks the per-algorithm Rust FFI archive bundle from GitHub Release, so normal consumers do not need Rust installed. The bundle contains `librust_crypto_ffi_<id>.a` for each algorithm, `librust_crypto_ffi_common.a`, and `manifest.json`; importing a Nim algorithm module registers only its manifest closure, and no manual `--passL` is needed. Use `nimble fetchRustFfi` to refresh the bundle, or `nimble buildRustFfiLocal` to build and sync it locally during development. The old aggregate `librust_crypto_ffi.a` is not distributed.
 
 ### Release consumer install check
 
-`bash ci/test_release_consumer.sh` builds the native, `wasm32-unknown-unknown`, and
-`wasm32-wasip1` static archives, syncs them into the package vendor tree, installs
-the package into an isolated temporary `NIMBLE_DIR`, and builds/runs `example/`
-against that installation. It prints the SHA-256 and size of all three archives.
-The release assets themselves are not published or committed by this check; see
-[release artifacts](docs/release-artifacts.md) for the exact commands, the current
-measured hashes, and how to pin a future release by version + SHA-256.
+`bash ci/test_release_consumer.sh` builds the per-algorithm bundles for the native,
+`wasm32-unknown-unknown`, and `wasm32-wasip1` targets, syncs them into the package
+vendor tree, installs the package into an isolated temporary `NIMBLE_DIR`, and
+builds/runs `example/` against that installation. It prints the manifest and archive
+checksums and sizes. The release assets themselves are not published or committed by
+this check; see [release artifacts](docs/release-artifacts.md) for the exact commands,
+the current measured sizes, the manifest schema, and how to pin a future release by
+version + SHA-256. The archive layout and ownership model are documented in
+[ADR 0097](docs/adr/ADR-0097-per-algorithm-ffi-archives.md).
 
 Halo2 IPA artifacts use one canonical envelope per kind: VK `RCH2IPVK`, PK
 `RCH2IPPK`, proof `RCH2IPPF`, instances `RCH2IPIN`. The installed archives must
@@ -154,7 +156,7 @@ per-protocol guides. Per-primitive and per-protocol guides (English):
 
 ## Development
 
-Build and test Rust from `rustcrypto-ffi`, Nim from the repository root (see project rules for exact commands). On GitHub, CI exercises the Nim test suite with the prebuilt static archive workflow.
+Build and test Rust from `rustcrypto-ffi`, Nim from the repository root (see project rules for exact commands). On GitHub, CI exercises the Nim test suite with the prebuilt per-algorithm archive bundle workflow.
 
 ## License
 

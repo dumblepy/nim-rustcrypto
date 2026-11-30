@@ -2,53 +2,252 @@
 
 Module: `rustcrypto/algorithm/ffi`
 
-This module binds the static Rust archive and exposes `importc` C ABI functions (`*Raw` suffix in many call sites inside the library). High-level Nim wrappers in `rustcrypto/algorithm/*` are preferred: they pack buffers, translate status codes into `ValueError`, and use fixed-size types.
+This module binds the Rust FFI static archives and exposes `importc` C ABI
+functions (`*Raw` suffix in many call sites inside the library). High-level Nim
+wrappers in `rustcrypto/algorithm/*` are preferred: they pack buffers, translate
+status codes into `ValueError`, and use fixed-size types.
+
+The distribution is split per algorithm. The Rust facade is built once, and
+`rustcrypto-ffi/tools/build_archives.py` assigns each Rust object to exactly one
+of `librust_crypto_ffi_<id>.a` or `librust_crypto_ffi_common.a`. Nim links only
+the manifest closure of the raw modules it imports. See
+[ADR 0097](adr/ADR-0097-per-algorithm-ffi-archives.md) and
+[release artifacts](release-artifacts.md).
+
+## Module layout
+
+```text
+src/rustcrypto/algorithm/
+  ffi.nim                 # compatibility umbrella: re-exports raw declarations
+  ffi/
+    types.nim             # constants, status codes, ABI types; no link
+    link.nim              # manifest resolver and link registration
+    sha256.nim            # sha256Raw + linkRustCryptoArchive("sha256")
+    sha3.nim
+    secp256k1.nim
+    ...
+```
+
+- `ffi/types.nim` never registers an archive. It is safe to import for constants
+  and status codes without pulling Rust code into the link.
+- `ffi/<id>.nim` declares the raw procs for one algorithm and calls
+  `linkRustCryptoArchive("<id>")`.
+- `ffi.nim` imports and re-exports every raw module, so importing it registers
+  every standard archive. It is kept for source compatibility. New code should
+  import `ffi/types` plus only the raw modules it calls, so the link closure and
+  the resulting symbol set stay explicit.
+- Optional algorithms (`plonky3`, `bulletproofs_r1cs`) are separate bundles; see
+  [Optional profiles](#optional-profiles).
+
+`ffi.nim` and the high-level wrappers do not expose Rust ownership, Rust types,
+or exceptions. The C ABI names, argument order, return codes, and buffer
+ownership are unchanged from the aggregate-archive era.
 
 ## Platform
 
-Supported targets are defined in `ffi.nim` (for example Linux x86_64, `wasm32-unknown-unknown`, and `wasm32-wasip1`); other combinations fail at compile time with an error from that module.
+Supported target IDs are defined by the resolver and by the archive build:
+
+| Nim definition | target ID |
+|---|---|
+| Linux x86_64 | `linux-x86_64` |
+| macOS arm64 | `macos-arm64` |
+| `wasm32-unknown-unknown` | `wasm32-unknown-unknown` |
+| `wasm32-wasip1` (or `-d:rustcryptoWasi`) | `wasm32-wasip1` |
+
+Other combinations fail at compile time. macOS x86_64 is not supported.
+`rustCryptoProfile` is a `strdefine` and defaults to `"release"`; use
+`-d:rustCryptoProfile=debug` only when a matching debug bundle exists.
+
+## Link registration and the manifest resolver
+
+A raw module contains only declarations plus one registration call:
+
+```nim
+import ./types
+import ./link
+
+linkRustCryptoArchive("sha256")
+
+proc sha256Raw*(
+    input: ptr uint8,
+    inputLen: csize_t,
+    output: ptr uint8,
+    outputLen: csize_t,
+  ): cint {.cdecl, importc: "rustcrypto_sha256".}
+```
+
+`linkRustCryptoArchive` is a template in `ffi/link.nim`. At compile time,
+`link.nim` runs `src/rustcrypto/tools/resolve_rustcrypto_ffi.nim` with
+`staticExec` and receives a link table keyed by algorithm ID. The resolver:
+
+1. selects the target from the Nim defines and the profile from
+   `rustCryptoProfile`;
+2. finds `manifest.json` in the package vendor tree, then the versioned cache,
+   then the repository `rustcrypto-ffi/dist` tree;
+3. validates `schemaVersion` and the manifest `target`;
+4. emits the dependency closure and `linkOrder` of the requested ID, with
+   `common` last;
+5. emits the manifest `systemLinkFlags` and the required section-GC flags.
+
+Only imported raw modules register archives. Duplicate registration of the same
+ID is harmless: the linker extracts an archive member at most once. The
+umbrella `ffi.nim` registers every standard archive, but ordinary archive
+extraction plus section GC means unused algorithm roots do not reach the final
+binary. Direct imports are still preferred because they make the intended
+closure visible and avoid relying on GC for unrelated algorithms.
+
+A missing manifest, a missing archive file, an empty archive, a schema
+mismatch, or a target mismatch is a compile-time error. The legacy aggregate
+`librust_crypto_ffi.a` / `librust_crypto_ffi-<target>.a` is rejected with a
+migration error; it is not a fallback.
+
+The resolver can be inspected directly:
+
+```sh
+nim r src/rustcrypto/tools/resolve_rustcrypto_ffi.nim \
+  --link-table linux-x86_64
+nim r src/rustcrypto/tools/resolve_rustcrypto_ffi.nim \
+  --algorithm=sha256 linux-x86_64
+nim r src/rustcrypto/tools/resolve_rustcrypto_ffi.nim \
+  --manifest-path linux-x86_64
+```
+
+`--archive-path` / `--all-link-args` print the full link argument string rather
+than a single archive path. Diagnostics go to stderr.
+
+## Link order and section GC
+
+`manifest.json` records `linkOrder` for each algorithm: dependency archives
+first, `common` last. Archive-level dependencies can be cyclic because shared
+generic objects in `common` reference several algorithm archives. The resolver
+therefore handles strongly connected components rather than assuming a DAG.
+
+- ELF and wasm: `-Wl,--gc-sections` plus
+  `-Wl,--start-group ... -Wl,--end-group` around the archive list.
+- macOS (ld64): `-Wl,-dead_strip` plus a dependency-first list followed by the
+  reverse list, because ld64 has no archive groups.
+- Nim-generated C: `-ffunction-sections -fdata-sections` on non-wasm targets.
+- System libraries: `systemLinkFlags` from the manifest, followed by `-lm`
+  where needed. Put them after the archives.
+
+Section GC is part of the distribution contract, not an optional optimization.
+Objects shared by several algorithms live in `common`; without GC, the sections
+those objects reference can keep unused code in the final executable. Do not
+use `-Wl,--whole-archive`, `-force_load`, or linker flags that permit duplicate
+definitions. `linkOrder` may mention archives that the imported API does not
+call directly, because it is a conservative closure over `common`. That is safe
+for ordinary archives: only referenced members are extracted, and unreferenced
+sections are dropped. Verify the result with `nm` on the final binary, not by
+counting the archive paths on the link line.
+
+## Adding a new algorithm
+
+1. Add the Rust C ABI implementation under `rustcrypto-ffi/src/` with
+   `#[no_mangle] pub extern "C" fn rustcrypto_<name>...`. Keep the function in
+   one module whose public roots belong to one algorithm only. If two
+   algorithms would share an object, split the module physically.
+2. Add an entry to `rustcrypto-ffi/tools/archives.json`:
+   `id`, `title`, `files`, `optional`, `forbiddenSymbolPrefixes`, and
+   `systemLinkFlags`.
+3. Add `src/rustcrypto/algorithm/ffi/<id>.nim`, import `types` and `link`,
+   call `linkRustCryptoArchive("<id>")`, and declare the raw `cdecl,
+   importc` procs with the same names as the Rust exports.
+4. Add the high-level Nim wrapper if this is a public algorithm, and export it
+   from the umbrella only for standard algorithms.
+5. Build the staging staticlib and run `build_archives.py`. Inspect
+   `symbolOwners`, `archives.<id>.symbols`, `dependencies`, and `linkOrder` in
+   the generated manifest. Confirm that the new archive owns every new root and
+   that `common` did not silently absorb algorithm-specific objects.
+6. Test a known vector and a failure path through the C ABI, then verify with
+   `nm` that a consumer of another algorithm does not acquire the new root.
+7. For an optional algorithm, set `optional: true`, guard the registration with
+   a `when defined(...)` switch, build it as a separate bundle/profile, and do
+   not add it to the standard bundle.
+
+A `root` is a `#[no_mangle] pub extern "C" fn rustcrypto_*` found in the files
+listed for the ID. The build fails if a root is missing from a required staging
+build, if two IDs declare the same root, if an object defines roots from two
+IDs, if an archive has an unresolved `rustcrypto_*` symbol, or if a forbidden
+symbol prefix appears in the physical archive.
+
+## Optional profiles
+
+Optional algorithms are not part of the default 31-archive bundle.
+
+- **Plonky3:** build with the `plonky3` Cargo feature (or
+  `plonky3-verify-only`) as a separate bundle. The raw module registers its
+  archive only under `-d:rustcryptoPlonky3`. The old
+  `-d:rustCryptoPlonky3Archive=<path>` flag is a compile-time error in
+  `ffi/link.nim`.
+- **Bulletproofs R1CS:** build the experimental feature as a separate bundle.
+  The umbrella imports `ffi/bulletproofs_r1cs` only under
+  `-d:rustcryptoBulletproofsR1csPoc`. The old
+  `-d:rustCryptoBulletproofsArchive=<path>` flag is a compile-time error.
+- **Halo2 IPA verify-only:** the archive ID remains `halo2_ipa`; the
+  `halo2-ipa-verify-only` Cargo feature produces a separate bundle/profile
+  without `prepare` / `prove`. Do not link a full IPA archive and a verify-only
+  archive in the same program.
+
+For all optional cases, the missing optional bundle does not prevent importing
+the module; the error is raised only when that algorithm is registered or
+called. Feature-set and verify-only mismatches are build/profile selection
+errors, not an ABI fallback.
 
 ## BLS12-381 (`rustcrypto_bls12_381_*`)
 
-Length constants are exported from `ffi.nim` as `Bls12381ScalarLen` (32), `Bls12381G1CompressedLen` (48), `Bls12381G2CompressedLen` (96), and the corresponding uncompressed sizes. Curve points use `BlsPointFormatCompressed` / `BlsPointFormatUncompressed` with the `*_g1_*` / `*_g2_*` functions. Signature helpers use the `rustcrypto_bls12_381_signature_*` prefix.
+Length constants are exported from `ffi/types.nim` as `Bls12381ScalarLen` (32),
+`Bls12381G1CompressedLen` (48), `Bls12381G2CompressedLen` (96), and the
+corresponding uncompressed sizes. Curve points use `BlsPointFormatCompressed` /
+`BlsPointFormatUncompressed` with the `*_g1_*` / `*_g2_*` functions. Signature
+helpers use the `rustcrypto_bls12_381_signature_*` prefix.
 
-Minimal-pk-size (G1 public key, G2 signature/hash, NUL DST): `signature_hash`, `signature_sign`, `signature_verify`, `signature_verify_messages`, and related key helpers.
+Minimal-pk-size (G1 public key, G2 signature/hash, NUL DST):
+`signature_hash`, `signature_sign`, `signature_verify`,
+`signature_verify_messages`, and related key helpers.
 
-Minimal-signature-size + message augmentation (G2 public key, G1 signature/hash, AUG DST over `publicKey || message`):
+Minimal-signature-size + message augmentation (G2 public key, G1
+signature/hash, AUG DST over `publicKey || message`):
 
 - `rustcrypto_bls12_381_signature_hash_g1_aug`
 - `rustcrypto_bls12_381_signature_verify_g1_aug_hash`
 - `rustcrypto_bls12_381_signature_verify_g1_aug_message`
 
-Prefer the high-level `rustcrypto/algorithm/bls` module when possible.
+These symbols are owned by `librust_crypto_ffi_bls.a`. Prefer the high-level
+`rustcrypto/algorithm/bls` module when possible.
 
 ## Zero-knowledge proof verifier families
 
-- **BN254 / Poseidon / Groth16:** `rustcrypto_bn254_*`, `rustcrypto_poseidon_bn254_*`,
-  and `rustcrypto_groth16_bn254_*`. Verification helpers include
-  `rustcrypto_groth16_bn254_verify`, `_vk_validate`, and `_proof_validate`.
-- **PLONK (genshi-core profile):** `rustcrypto_plonk_bn254_verify`, `_vk_validate`,
-  `_proof_validate`.
-- **Plonky2:** `rustcrypto_plonky2_verify`, `rustcrypto_plonky2_verifier_validate`,
-  `rustcrypto_plonky2_common_validate`.
+- **BN254 / Poseidon / Groth16:** `rustcrypto_bn254_*`,
+  `rustcrypto_poseidon_bn254_*`, and `rustcrypto_groth16_bn254_*`.
+  Verification helpers include `rustcrypto_groth16_bn254_verify`,
+  `_vk_validate`, and `_proof_validate`.
+- **PLONK (genshi-core profile):** `rustcrypto_plonk_bn254_verify`,
+  `_vk_validate`, `_proof_validate`.
+- **Plonky2:** `rustcrypto_plonky2_verify`,
+  `rustcrypto_plonky2_verifier_validate`, `rustcrypto_plonky2_common_validate`.
 - **Halo2 (PSE/Axiom KZG/BN254, SHPLONK, Blake2b):**
   `rustcrypto_halo2_kzg_bn254_verify`, `_params_validate`, `_vk_validate`, and
-  `_instances_validate`. Present in the native and both wasm archives; the wasm
-  verifier runs sequentially. See [halo2-kzg.md](halo2-kzg.md) for the executed wasm hosts.
+  `_instances_validate`. Present in the native and both wasm bundles; the wasm
+  verifier runs sequentially. See [halo2-kzg.md](halo2-kzg.md) for the executed
+  wasm hosts.
 
 All verifier entry points return `RustCryptoOk` on success,
-`RustCryptoErrVerificationFailed` for a well-formed but invalid proof, and a distinct
-error code for malformed inputs. See the per-algorithm documents for wire formats and
-compatibility profiles.
+`RustCryptoErrVerificationFailed` for a well-formed but invalid proof, and a
+distinct error code for malformed inputs. See the per-algorithm documents for
+wire formats and compatibility profiles. Archive ownership is summarized in
+[zkp-dependencies.md](zkp-dependencies.md).
 
 ## Typical pattern
 
-1. Allocate output buffers with correct lengths (see `*Len` constants in the same module).
-2. Pass pointers via `bytesPtr` from `rustcrypto/algorithm/common` for `string` and `openArray[byte]`.
+1. Allocate output buffers with correct lengths (see `*Len` constants in
+   `ffi/types.nim`).
+2. Pass pointers via `bytesPtr` from `rustcrypto/algorithm/common` for `string`
+   and `openArray[byte]`.
 3. Check the returned `cint` status against `RustCryptoOk`.
 
 ```nim
-import rustcrypto/algorithm/ffi
+import rustcrypto/algorithm/ffi/types
+import rustcrypto/algorithm/ffi/sha256
 import rustcrypto/algorithm/common
 
 var outDigest: array[SHA256DigestLen, byte]
@@ -63,10 +262,13 @@ if st != RustCryptoOk:
 ```
 
 `common.raiseRustCryptoStatus` is a small helper that throws on non-zero status.
+Importing only `ffi/sha256` is enough to register `librust_crypto_ffi_sha256.a`
+and its manifest closure; no application-level `--passL` is required.
 
 ## Status codes (subset)
 
-The following are used across primitives (see `ffi.nim` for the full list):
+The following are used across primitives (see `ffi/types.nim` for the full
+list):
 
 | Constant | Meaning |
 |----------|---------|
@@ -84,4 +286,5 @@ The following are used across primitives (see `ffi.nim` for the full list):
 | `RustCryptoErrInvalidCircuitData` (25) | Malformed Plonky2 common circuit data |
 | `RustCryptoErrPanic` | Rust side caught a panic at the FFI boundary |
 
-Prefer the typed wrappers (`sha256`, `aes256gcmEncrypt`, …) unless you are extending the library.
+Prefer the typed wrappers (`sha256`, `aes256gcmEncrypt`, ...) unless you are
+extending the library.

@@ -1,4 +1,5 @@
-import ./ffi
+import ./ffi/types
+import ./ffi/ed25519
 import ./common
 
 type

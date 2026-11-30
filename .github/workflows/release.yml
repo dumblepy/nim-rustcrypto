@@ -63,75 +63,82 @@ jobs:
       - name: Run Rust tests
         run: |
           cd rustcrypto-ffi
-          cargo test
+          cargo test --locked
 
-      # release 用の静的ライブラリを生成する。
-      - name: Build Rust static library
-        run: |
-          cd rustcrypto-ffi
-          cargo build --release --lib
-          test -s target/release/librust_crypto_ffi.a
-          cargo build --release --lib --target wasm32-unknown-unknown
-          test -s target/wasm32-unknown-unknown/release/librust_crypto_ffi.a
-          cargo build --release --lib --target wasm32-wasip1
-          test -s target/wasm32-wasip1/release/librust_crypto_ffi.a
-
-      # Halo2 verifier の C ABI symbol が配布 archive に含まれることを確認する。
-      - name: Install LLVM tools for symbol inspection
-        run: sudo apt-get update && sudo apt-get install -y llvm
-
-      - name: Verify ZKP FFI symbols in release archives
+      # wasm の object 分割には llvm-nm / llvm-ar が必要。NM / AR を後続 step へ渡す。
+      - name: Install LLVM tools for per-algorithm archive splitting
         shell: bash
         run: |
           set -euo pipefail
-          llvm_nm="$(command -v llvm-nm || true)"
-          if [ -z "$llvm_nm" ]; then
-            llvm_nm="$(find /usr/lib/llvm-*/bin -type f -name llvm-nm | head -n 1)"
+          sudo apt-get update
+          sudo apt-get install -y llvm
+          llvm_bindir="$(llvm-config --bindir 2>/dev/null || true)"
+          if [ -z "$llvm_bindir" ]; then
+            llvm_nm="$(command -v llvm-nm || find /usr/lib/llvm-*/bin -type f -name llvm-nm | sort -V | tail -n 1)"
+            llvm_bindir="$(dirname "$llvm_nm")"
           fi
-          test -n "$llvm_nm"
-          symbols=(
-            rustcrypto_halo2_kzg_bn254_verify
-            rustcrypto_halo2_kzg_bn254_params_validate
-            rustcrypto_halo2_kzg_bn254_vk_validate
-            rustcrypto_halo2_kzg_bn254_instances_validate
-            rustcrypto_halo2_ipa_bn254_prepare
-            rustcrypto_halo2_ipa_bn254_prove
-            rustcrypto_halo2_ipa_bn254_verify
-            rustcrypto_halo2_ipa_bn254_vk_validate
-            rustcrypto_halo2_ipa_bn254_pk_validate
-            rustcrypto_halo2_ipa_bn254_proof_validate
-            rustcrypto_halo2_ipa_bn254_instances_validate
-            rustcrypto_poseidon2_bn254_permute
-            rustcrypto_poseidon2_bn254_hash
-          )
-          archives=(
-            rustcrypto-ffi/target/release/librust_crypto_ffi.a
-            rustcrypto-ffi/target/wasm32-unknown-unknown/release/librust_crypto_ffi.a
-            rustcrypto-ffi/target/wasm32-wasip1/release/librust_crypto_ffi.a
-          )
-          for archive in "${archives[@]}"; do
-            defined="$("$llvm_nm" --defined-only -g "$archive" | awk '{print $NF}')"
-            for symbol in "${symbols[@]}"; do
-              if ! grep -qx "$symbol" <<<"$defined"; then
-                echo "missing $symbol in $archive" >&2
-                exit 1
-              fi
-            done
-            echo "$(basename "$archive"): all ZKP symbols present"
+          test -x "$llvm_bindir/llvm-nm"
+          test -x "$llvm_bindir/llvm-ar"
+          echo "LLVM_BINDIR=$llvm_bindir" >> "$GITHUB_ENV"
+          echo "$llvm_bindir" >> "$GITHUB_PATH"
+
+      # cargo の staging staticlib を target ごとに生成する。この集約 .a は
+      # 配布物には含めず、方式別 archive を切り出す入力としてのみ使う。
+      - name: Build Rust static libraries (staging)
+        run: |
+          set -euo pipefail
+          cd rustcrypto-ffi
+          cargo build --locked --release --lib
+          test -s target/release/librust_crypto_ffi.a
+          cargo build --locked --release --lib --target wasm32-unknown-unknown
+          test -s target/wasm32-unknown-unknown/release/librust_crypto_ffi.a
+          cargo build --locked --release --lib --target wasm32-wasip1
+          test -s target/wasm32-wasip1/release/librust_crypto_ffi.a
+
+      # target ごとに方式別 .a + manifest.json を dist/<target>/release へ生成する。
+      - name: Build per-algorithm archives
+        run: |
+          set -euo pipefail
+          cd rustcrypto-ffi
+          export NM="$LLVM_BINDIR/llvm-nm"
+          export AR="$LLVM_BINDIR/llvm-ar"
+          for target in linux-x86_64 wasm32-unknown-unknown wasm32-wasip1; do
+            rm -rf "dist/$target/release"
+            python3 tools/build_archives.py --target "$target" --profile release
           done
 
-      # 生成物を Nim パッケージの vendor 配置へ同期し、同封物としても利用できることを確認する。
-      - name: Sync Rust static library to Nim vendor tree
+      # manifest の schema / version / checksum / symbol ownership / 旧集約 .a の不在を検証する。
+      - name: Validate per-algorithm manifests
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          mkdir -p src/rustcrypto/vendor/rustcrypto-ffi/linux-x86_64
-          mkdir -p src/rustcrypto/vendor/rustcrypto-ffi/wasm32-unknown-unknown
-          mkdir -p src/rustcrypto/vendor/rustcrypto-ffi/wasm32-wasip1
-          cp rustcrypto-ffi/target/release/librust_crypto_ffi.a \
-            src/rustcrypto/vendor/rustcrypto-ffi/linux-x86_64/librust_crypto_ffi-linux-x86_64.a
-          cp rustcrypto-ffi/target/wasm32-unknown-unknown/release/librust_crypto_ffi.a \
-            src/rustcrypto/vendor/rustcrypto-ffi/wasm32-unknown-unknown/librust_crypto_ffi-wasm32-unknown-unknown.a
-          cp rustcrypto-ffi/target/wasm32-wasip1/release/librust_crypto_ffi.a \
-            src/rustcrypto/vendor/rustcrypto-ffi/wasm32-wasip1/librust_crypto_ffi-wasm32-wasip1.a
+          set -euo pipefail
+          for target in linux-x86_64 wasm32-unknown-unknown wasm32-wasip1; do
+            bash ci/validate_rustcrypto_ffi_bundle.sh \
+              "rustcrypto-ffi/dist/$target/release" "$target" "$VERSION" release
+          done
+
+      # native executable に未使用方式の C ABI が残らないことを nm で検査する。
+      - name: Run native unused-code archive split gate
+        run: bash ci/test_archive_split.sh
+
+      # 生成物を Nim パッケージの vendor 配置へ同期し、同封物としても利用できることを確認する。
+      - name: Sync Rust archive bundles to Nim vendor tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          for target in linux-x86_64 wasm32-unknown-unknown wasm32-wasip1; do
+            src="rustcrypto-ffi/dist/$target/release"
+            dst="src/rustcrypto/vendor/rustcrypto-ffi/$target/release"
+            rm -rf "$dst"
+            mkdir -p "$(dirname "$dst")"
+            cp -a "$src" "$dst"
+            # 旧集約 archive が vendor tree に残っていると resolver が移行エラーにする。
+            rm -f "src/rustcrypto/vendor/rustcrypto-ffi/$target/librust_crypto_ffi.a"
+            find "src/rustcrypto/vendor/rustcrypto-ffi/$target" -maxdepth 1 -type f \
+              -name 'librust_crypto_ffi-*.a' -delete
+          done
 
       # 同封済みの静的アーカイブで Nim テストを回し、Rust 側の生成物とパッケージ配布形態を両方確認する。
       - name: Run Nim tests
@@ -172,14 +179,37 @@ jobs:
 
           doAssert Poseidon2Bn254.hash([]).len == Bn254FrLen
           doAssert not Halo2IpaBn254.validateVerifyingKey(newSeq[byte](20))
+
+          echo "verification: true"
           EOF
+
+          # consumer 側が手動 passL / 旧 archive 名を持たないことを明示的に検査する。
+          if grep -Eq -- '(--passL|passL|rustCrypto[A-Za-z]*Archive|librust_crypto_ffi)' main.nim; then
+            echo "consumer must not use manual passL or a raw archive name" >&2
+            exit 1
+          fi
+
           (cd "$package_dir" && nimble install -y)
           printf '%s\n' 'requires "rustcrypto >= 0.1.0"' >> consumer.nimble
-          nimble c -r -y main.nim
+          nimble c -y --hints:off --warnings:off -o:consumer main.nim
+          ./consumer | tee "$consumer_dir/consumer.out"
+          grep -qx 'verification: true' "$consumer_dir/consumer.out"
+
           installed_dir="$(nimble path rustcrypto | tail -n 1)"
-          test -s "$installed_dir/rustcrypto/vendor/rustcrypto-ffi/linux-x86_64/librust_crypto_ffi-linux-x86_64.a"
-          test -s "$installed_dir/rustcrypto/vendor/rustcrypto-ffi/wasm32-unknown-unknown/librust_crypto_ffi-wasm32-unknown-unknown.a"
-          test -s "$installed_dir/rustcrypto/vendor/rustcrypto-ffi/wasm32-wasip1/librust_crypto_ffi-wasm32-wasip1.a"
+          for target in linux-x86_64 wasm32-unknown-unknown wasm32-wasip1; do
+            installed_bundle="$installed_dir/rustcrypto/vendor/rustcrypto-ffi/$target/release"
+            test -s "$installed_bundle/manifest.json"
+            for archive in \
+              librust_crypto_ffi_sha256.a \
+              librust_crypto_ffi_halo2_kzg.a \
+              librust_crypto_ffi_halo2_ipa.a \
+              librust_crypto_ffi_poseidon2.a \
+              librust_crypto_ffi_common.a; do
+              test -s "$installed_bundle/$archive"
+            done
+            test ! -e "$installed_dir/rustcrypto/vendor/rustcrypto-ffi/$target/librust_crypto_ffi.a"
+            test ! -e "$installed_dir/rustcrypto/vendor/rustcrypto-ffi/$target/librust_crypto_ffi-$target.a"
+          done
 
       # 追加で必要になるネイティブ静的ライブラリをログに残す。
       - name: Print native static libs
@@ -187,28 +217,31 @@ jobs:
           cd rustcrypto-ffi
           cargo rustc --release --lib -- --print native-static-libs | tee native-static-libs.txt
 
-      # 配布用の tar.gz に入れるディレクトリ構造を作り、checksum も生成する。
-      - name: Stage release archive
+      # 配布用 tar.gz は <target>/release/{manifest.json,*.a} だけを含める。
+      - name: Stage release archives
         shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          version="${{ steps.version.outputs.version }}"
+          set -euo pipefail
           archive_dir="rustcrypto-ffi/dist"
-          mkdir -p \
-            "$archive_dir/rustcrypto-ffi/linux-x86_64" \
-            "$archive_dir/rustcrypto-ffi/wasm32-unknown-unknown" \
-            "$archive_dir/rustcrypto-ffi/wasm32-wasip1"
-          cp rustcrypto-ffi/target/release/librust_crypto_ffi.a \
-            "$archive_dir/rustcrypto-ffi/linux-x86_64/librust_crypto_ffi-linux-x86_64.a"
-          cp rustcrypto-ffi/target/wasm32-unknown-unknown/release/librust_crypto_ffi.a \
-            "$archive_dir/rustcrypto-ffi/wasm32-unknown-unknown/librust_crypto_ffi-wasm32-unknown-unknown.a"
-          cp rustcrypto-ffi/target/wasm32-wasip1/release/librust_crypto_ffi.a \
-            "$archive_dir/rustcrypto-ffi/wasm32-wasip1/librust_crypto_ffi-wasm32-wasip1.a"
-          tar -C "$archive_dir" -czf "$archive_dir/rustcrypto-ffi-v${version}-linux-x86_64.tar.gz" rustcrypto-ffi/linux-x86_64
-          (cd "$archive_dir" && sha256sum "rustcrypto-ffi-v${version}-linux-x86_64.tar.gz" > "rustcrypto-ffi-v${version}-linux-x86_64.tar.gz.sha256")
-          tar -C "$archive_dir" -czf "$archive_dir/rustcrypto-ffi-v${version}-wasm32-unknown-unknown.tar.gz" rustcrypto-ffi/wasm32-unknown-unknown
-          (cd "$archive_dir" && sha256sum "rustcrypto-ffi-v${version}-wasm32-unknown-unknown.tar.gz" > "rustcrypto-ffi-v${version}-wasm32-unknown-unknown.tar.gz.sha256")
-          tar -C "$archive_dir" -czf "$archive_dir/rustcrypto-ffi-v${version}-wasm32-wasip1.tar.gz" rustcrypto-ffi/wasm32-wasip1
-          (cd "$archive_dir" && sha256sum "rustcrypto-ffi-v${version}-wasm32-wasip1.tar.gz" > "rustcrypto-ffi-v${version}-wasm32-wasip1.tar.gz.sha256")
+          for target in linux-x86_64 wasm32-unknown-unknown wasm32-wasip1; do
+            bundle="$archive_dir/$target/release"
+            test -s "$bundle/manifest.json"
+            tarball="$archive_dir/rustcrypto-ffi-v${VERSION}-${target}.tar.gz"
+            rm -f "$tarball" "$tarball.sha256"
+            tar -C "$archive_dir" -czf "$tarball" "$target/release"
+            if tar -tzf "$tarball" | grep -qx "$target/release/librust_crypto_ffi.a"; then
+              echo "staged tarball contains the old aggregate archive" >&2
+              exit 1
+            fi
+            if ! tar -tzf "$tarball" | grep -qx "$target/release/manifest.json"; then
+              echo "staged tarball is missing $target/release/manifest.json" >&2
+              exit 1
+            fi
+            (cd "$archive_dir" && sha256sum "rustcrypto-ffi-v${VERSION}-${target}.tar.gz" \
+              > "rustcrypto-ffi-v${VERSION}-${target}.tar.gz.sha256")
+          done
 
       # 生成した tar.gz と sha256 を GitHub Release asset として公開する。
       - name: Upload GitHub Release asset
@@ -265,19 +298,44 @@ jobs:
       - name: Run Rust tests
         run: |
           cd rustcrypto-ffi
-          cargo test
+          cargo test --locked
 
       # wasm/wasi（blst の C ビルド）は Linux ジョブで生成する。macOS の clang は wasm32-unknown-unknown 非対応。
-      - name: Build Rust static library (Apple Silicon)
+      - name: Build Rust static library (Apple Silicon, staging)
         run: |
           cd rustcrypto-ffi
-          cargo build --release --lib
+          cargo build --locked --release --lib
           test -s target/release/librust_crypto_ffi.a
 
-      - name: Sync Rust static library to Nim vendor tree
+      - name: Build per-algorithm archives (macos-arm64)
         run: |
-          cd "$GITHUB_WORKSPACE"
-          nim r --hints:off --warnings:off src/rustcrypto/tools/sync_local_rustcrypto_ffi.nim
+          cd rustcrypto-ffi
+          rm -rf dist/macos-arm64/release
+          python3 tools/build_archives.py \
+            --target macos-arm64 \
+            --profile release \
+            --staging target/release/librust_crypto_ffi.a
+
+      - name: Validate per-algorithm manifest (macos-arm64)
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          bash ci/validate_rustcrypto_ffi_bundle.sh \
+            rustcrypto-ffi/dist/macos-arm64/release macos-arm64 "$VERSION" release
+
+      - name: Sync Rust archive bundle to Nim vendor tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          src="rustcrypto-ffi/dist/macos-arm64/release"
+          dst="src/rustcrypto/vendor/rustcrypto-ffi/macos-arm64/release"
+          rm -rf "$dst"
+          mkdir -p "$(dirname "$dst")"
+          cp -a "$src" "$dst"
+          rm -f "src/rustcrypto/vendor/rustcrypto-ffi/macos-arm64/librust_crypto_ffi.a"
+          find "src/rustcrypto/vendor/rustcrypto-ffi/macos-arm64" -maxdepth 1 -type f \
+            -name 'librust_crypto_ffi-*.a' -delete
 
       - name: Run Nim tests
         run: |
@@ -316,23 +374,62 @@ jobs:
 
           doAssert Poseidon2Bn254.hash([]).len == Bn254FrLen
           doAssert not Halo2IpaBn254.validateVerifyingKey(newSeq[byte](20))
+
+          echo "verification: true"
           EOF
+
+          if grep -Eq -- '(--passL|passL|rustCrypto[A-Za-z]*Archive|librust_crypto_ffi)' main.nim; then
+            echo "consumer must not use manual passL or a raw archive name" >&2
+            exit 1
+          fi
+
           (cd "$package_dir" && nimble install -y)
           printf '%s\n' 'requires "rustcrypto >= 0.1.0"' >> consumer.nimble
-          nimble c -r -y main.nim
+          nimble c -y --hints:off --warnings:off -o:consumer main.nim
+          ./consumer | tee "$consumer_dir/consumer.out"
+          grep -qx 'verification: true' "$consumer_dir/consumer.out"
+
           installed_dir="$(nimble path rustcrypto | tail -n 1)"
-          test -s "$installed_dir/rustcrypto/vendor/rustcrypto-ffi/macos-arm64/librust_crypto_ffi-macos-arm64.a"
+          installed_bundle="$installed_dir/rustcrypto/vendor/rustcrypto-ffi/macos-arm64/release"
+          test -s "$installed_bundle/manifest.json"
+          for archive in \
+            librust_crypto_ffi_sha256.a \
+            librust_crypto_ffi_halo2_kzg.a \
+            librust_crypto_ffi_halo2_ipa.a \
+            librust_crypto_ffi_poseidon2.a \
+            librust_crypto_ffi_common.a; do
+            test -s "$installed_bundle/$archive"
+          done
+          test ! -e "$installed_dir/rustcrypto/vendor/rustcrypto-ffi/macos-arm64/librust_crypto_ffi.a"
+          test ! -e "$installed_dir/rustcrypto/vendor/rustcrypto-ffi/macos-arm64/librust_crypto_ffi-macos-arm64.a"
+
+      - name: Print native static libs (macOS arm64)
+        run: |
+          cd rustcrypto-ffi
+          cargo rustc --release --lib -- --print native-static-libs | tee native-static-libs.txt
 
       - name: Stage macOS arm64 release archive
         shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          version="${{ steps.version.outputs.version }}"
+          set -euo pipefail
           archive_dir="rustcrypto-ffi/dist"
-          mkdir -p "$archive_dir/rustcrypto-ffi/macos-arm64"
-          cp rustcrypto-ffi/target/release/librust_crypto_ffi.a \
-            "$archive_dir/rustcrypto-ffi/macos-arm64/librust_crypto_ffi-macos-arm64.a"
-          tar -C "$archive_dir" -czf "$archive_dir/rustcrypto-ffi-v${version}-macos-arm64.tar.gz" rustcrypto-ffi/macos-arm64
-          (cd "$archive_dir" && shasum -a 256 "rustcrypto-ffi-v${version}-macos-arm64.tar.gz" > "rustcrypto-ffi-v${version}-macos-arm64.tar.gz.sha256")
+          bundle="$archive_dir/macos-arm64/release"
+          test -s "$bundle/manifest.json"
+          tarball="$archive_dir/rustcrypto-ffi-v${VERSION}-macos-arm64.tar.gz"
+          rm -f "$tarball" "$tarball.sha256"
+          tar -C "$archive_dir" -czf "$tarball" macos-arm64/release
+          if tar -tzf "$tarball" | grep -qx "macos-arm64/release/librust_crypto_ffi.a"; then
+            echo "staged tarball contains the old aggregate archive" >&2
+            exit 1
+          fi
+          if ! tar -tzf "$tarball" | grep -qx "macos-arm64/release/manifest.json"; then
+            echo "staged tarball is missing macos-arm64/release/manifest.json" >&2
+            exit 1
+          fi
+          (cd "$archive_dir" && shasum -a 256 "rustcrypto-ffi-v${VERSION}-macos-arm64.tar.gz" \
+            > "rustcrypto-ffi-v${VERSION}-macos-arm64.tar.gz.sha256")
 
       - name: Upload GitHub Release asset (macOS arm64)
         uses: softprops/action-gh-release@v2

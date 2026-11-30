@@ -1,4 +1,6 @@
-import ./ffi
+import ./ffi/types
+import ./ffi/secp256k1 as ffiSecp256k1
+import ./ffi/sha256 as ffiSha256
 import ./ecdsa_common
 import ./secp256k1
 import ./common
@@ -38,7 +40,7 @@ proc secp256k1EcdsaVerifySha256*(
     message,
     publicKey,
     signature,
-    ffi.Secp256k1PublicKeyFormatCompressed,
+    types.Secp256k1PublicKeyFormatCompressed,
     "rustcrypto_secp256k1_ecdsa_verify_sha256",
   )
 
@@ -52,6 +54,6 @@ proc secp256k1EcdsaVerifySha256*(
     message,
     publicKey,
     signature,
-    ffi.Secp256k1PublicKeyFormatUncompressed,
+    types.Secp256k1PublicKeyFormatUncompressed,
     "rustcrypto_secp256k1_ecdsa_verify_sha256",
   )

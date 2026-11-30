@@ -249,16 +249,24 @@ doAssert Plonky3Stark.verify(
 返す。malformed envelope、未知 AIR、非 canonical field、長さ超過は
 `ValueError`。`validateProof` は構造検査であり検証成功ではない。
 
-Nim から plonky3 を含む archive を使う場合は、`--features plonky3` で
-build した static archive を指定する:
+Nim から plonky3 を含む bundle を使う場合は、`--features plonky3` で
+build した staging staticlib を方式別 bundle に分割し、profile で選ぶ:
 
 ```sh
-cargo build --release --features plonky3 --manifest-path rustcrypto-ffi/Cargo.toml --lib
+cd /application/rustcrypto-ffi
+cargo build --locked --release --lib --features plonky3
+python3 tools/build_archives.py --target linux-x86_64 --output dist/linux-x86_64/plonky3
+cd /application
+nimble buildRustFfiLocal   # 標準 bundle を復元・同期（plonky3 bundle は別 profile）
 nim c -r --path:src \
   -d:rustcryptoPlonky3 \
-  -d:rustCryptoPlonky3Archive=/absolute/path/to/librust_crypto_ffi.a \
+  -d:rustCryptoProfile=plonky3 \
   tests/algorithm/test_plonky3.nim
 ```
+
+`-d:rustCryptoProfile=plonky3` は `dist/linux-x86_64/plonky3/`（または
+vendor/cache の同名 profile）を解決する。旧 `-d:rustCryptoPlonky3Archive` は
+移行エラーになる。
 
 ## 7. 制限・既知の残課題
 

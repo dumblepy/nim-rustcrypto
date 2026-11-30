@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Release-consumer install check.
 #
-# Builds the three Rust FFI static archives (native Linux x86_64,
-# wasm32-unknown-unknown, wasm32-wasip1), syncs them into the package vendor
-# tree, installs rustcrypto into an ISOLATED Nimble directory, and builds/runs
-# example/src/main.nim against that installation.
+# Builds the per-algorithm Rust FFI bundles for native Linux x86_64,
+# wasm32-unknown-unknown, and wasm32-wasip1, syncs them into the package vendor
+# tree under <target>/release, installs rustcrypto into an ISOLATED Nimble
+# directory, and builds/runs a sha256 + halo2 consumer against that
+# installation without any manual passL flags.
 #
 # The global Nimble directory is never used for the install. NIMBLE_DIR and
 # XDG_CACHE_HOME point at temporary directories and are removed on exit.
@@ -14,15 +15,18 @@
 #
 # Optional:
 #   RUSTCRYPTO_RELEASE_CONSUMER_KEEP=1  keep the temporary work directory
-#   CARGO_TARGET_DIR                    ignored: the sync tool requires
-#                                       rustcrypto-ffi/target
+#   CARGO_TARGET_DIR                    Cargo target directory to reuse
 #
 # This performs no release publication and no independent audit.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 rustcrypto_ffi_dir="$repo_root/rustcrypto-ffi"
-target_root="$rustcrypto_ffi_dir/target"
+cargo_target_dir="${CARGO_TARGET_DIR:-$rustcrypto_ffi_dir/target}"
+mkdir -p "$cargo_target_dir"
+cargo_target_dir="$(cd "$cargo_target_dir" && pwd)"
+export CARGO_TARGET_DIR="$cargo_target_dir"
+
 version="$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$repo_root/rustcrypto.nimble" | head -n 1)"
 if [[ -z "$version" ]]; then
   echo "failed to read rustcrypto version from rustcrypto.nimble" >&2
@@ -30,12 +34,6 @@ if [[ -z "$version" ]]; then
 fi
 
 target_ids=(linux-x86_64 wasm32-unknown-unknown wasm32-wasip1)
-archive_names=(
-  librust_crypto_ffi-linux-x86_64.a
-  librust_crypto_ffi-wasm32-unknown-unknown.a
-  librust_crypto_ffi-wasm32-wasip1.a
-)
-cargo_archive_name="librust_crypto_ffi.a"
 
 temp_base="${TMPDIR:-/tmp/opencode}"
 mkdir -p "$temp_base"
@@ -74,18 +72,40 @@ print_artifact() {
   local sha size
   sha="$(sha256_file "$path")"
   size="$(file_size "$path")"
-  printf '%-28s %12s bytes  %s  %s\n' "$label" "$size" "$sha" "$path"
+  printf '%-34s %12s bytes  %s  %s\n' "$label" "$size" "$sha" "$path"
+}
+
+find_llvm_tool() {
+  local base="$1"
+  for candidate in "$base" "$base"-21 "$base"-20 "$base"-19 "$base"-18 "$base"-17; do
+    if command -v "$candidate" >/dev/null 2>&1; then
+      command -v "$candidate"
+      return
+    fi
+  done
+  local sysroot
+  sysroot="$(rustc --print sysroot 2>/dev/null || true)"
+  if [[ -n "$sysroot" ]]; then
+    local found
+    found="$(find "$sysroot" -type f -name "$base" 2>/dev/null | head -n 1 || true)"
+    if [[ -n "$found" ]]; then
+      printf '%s\n' "$found"
+      return
+    fi
+  fi
+  local distro
+  distro="$(find /usr/lib/llvm-*/bin -type f -name "$base" 2>/dev/null | sort -V | tail -n 1 || true)"
+  if [[ -n "$distro" ]]; then
+    printf '%s\n' "$distro"
+    return
+  fi
+  return 1
 }
 
 echo "==> Release consumer check (rustcrypto $version)"
 echo "==> Work directory: $work_root"
 echo "==> Isolated NIMBLE_DIR: $isolated_nimble"
 echo "==> Isolated XDG_CACHE_HOME: $isolated_cache"
-
-# The local sync tool only looks at rustcrypto-ffi/target. Force the default
-# target directory so a caller-provided CARGO_TARGET_DIR cannot desynchronise
-# the build from the archive that is copied into the package.
-export CARGO_TARGET_DIR="$target_root"
 
 if command -v rustup >/dev/null 2>&1; then
   installed_targets="$(rustup target list --installed)"
@@ -97,61 +117,87 @@ if command -v rustup >/dev/null 2>&1; then
   done
 fi
 
-echo "==> Build release static archives (native)"
+llvm_nm="$(find_llvm_tool llvm-nm || true)"
+llvm_ar="$(find_llvm_tool llvm-ar || true)"
+if [[ -z "$llvm_nm" || -z "$llvm_ar" ]] && command -v rustup >/dev/null 2>&1; then
+  echo "==> Installing rustup llvm-tools-preview for wasm archive splitting"
+  rustup component add llvm-tools-preview
+  llvm_nm="$(find_llvm_tool llvm-nm || true)"
+  llvm_ar="$(find_llvm_tool llvm-ar || true)"
+fi
+if [[ -z "$llvm_nm" || -z "$llvm_ar" ]]; then
+  echo "llvm-nm and llvm-ar are required to split wasm archives;" >&2
+  echo "install LLVM tools or set NM/AR to compatible binaries." >&2
+  exit 1
+fi
+export NM="$llvm_nm"
+export AR="$llvm_ar"
+
+echo "==> Build release staging static libraries"
 (
   cd "$rustcrypto_ffi_dir"
   cargo build --locked --release --lib
-)
-
-echo "==> Build release static archives (wasm32-unknown-unknown)"
-(
-  cd "$rustcrypto_ffi_dir"
   cargo build --locked --release --lib --target wasm32-unknown-unknown
-)
-
-echo "==> Build release static archives (wasm32-wasip1)"
-(
-  cd "$rustcrypto_ffi_dir"
   cargo build --locked --release --lib --target wasm32-wasip1
 )
 
-source_archives=(
-  "$target_root/release/$cargo_archive_name"
-  "$target_root/wasm32-unknown-unknown/release/$cargo_archive_name"
-  "$target_root/wasm32-wasip1/release/$cargo_archive_name"
-)
-for archive in "${source_archives[@]}"; do
-  if [[ ! -s "$archive" ]]; then
-    echo "missing or empty release archive: $archive" >&2
+staging_for() {
+  case "$1" in
+    linux-x86_64) printf '%s\n' "$cargo_target_dir/release/librust_crypto_ffi.a" ;;
+    wasm32-unknown-unknown) printf '%s\n' "$cargo_target_dir/wasm32-unknown-unknown/release/librust_crypto_ffi.a" ;;
+    wasm32-wasip1) printf '%s\n' "$cargo_target_dir/wasm32-wasip1/release/librust_crypto_ffi.a" ;;
+    *) return 1 ;;
+  esac
+}
+
+for target in "${target_ids[@]}"; do
+  staging="$(staging_for "$target")"
+  if [[ ! -s "$staging" ]]; then
+    echo "missing or empty staging staticlib: $staging" >&2
     exit 1
   fi
+  echo "==> Split $target"
+  rm -rf "$rustcrypto_ffi_dir/dist/$target/release"
+  python3 "$rustcrypto_ffi_dir/tools/build_archives.py" \
+    --target "$target" \
+    --profile release \
+    --staging "$staging"
+  bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
+    "$rustcrypto_ffi_dir/dist/$target/release" "$target" "" release
 done
 
-echo "==> Sync archives into package vendor path"
-(
-  cd "$repo_root"
-  XDG_CACHE_HOME="$isolated_cache" \
-    nim r --hints:off --warnings:off src/rustcrypto/tools/sync_local_rustcrypto_ffi.nim
-)
-
+echo "==> Sync archive bundles into package vendor path"
 module_vendor="$repo_root/src/rustcrypto/vendor/rustcrypto-ffi"
-module_archives=()
-for index in "${!target_ids[@]}"; do
-  module_archive="$module_vendor/${target_ids[$index]}/${archive_names[$index]}"
-  if [[ ! -s "$module_archive" ]]; then
-    echo "missing synced package archive: $module_archive" >&2
-    exit 1
-  fi
-  if [[ "$(sha256_file "$module_archive")" != "$(sha256_file "${source_archives[$index]}")" ]]; then
-    echo "synced archive does not match the built archive: $module_archive" >&2
-    exit 1
-  fi
-  module_archives+=("$module_archive")
+for target in "${target_ids[@]}"; do
+  src="$rustcrypto_ffi_dir/dist/$target/release"
+  dst="$module_vendor/$target/release"
+  rm -rf "$dst"
+  mkdir -p "$(dirname "$dst")"
+  cp -a "$src" "$dst"
+  rm -f "$module_vendor/$target/librust_crypto_ffi.a"
+  find "$module_vendor/$target" -maxdepth 1 -type f \
+    -name 'librust_crypto_ffi-*.a' -delete
 done
+
+bundle_archive_files() {
+  python3 - "$1" <<'PY'
+import json
+import pathlib
+import sys
+
+manifest = json.loads((pathlib.Path(sys.argv[1]) / "manifest.json").read_text())
+for entry in sorted(manifest["archives"].values(), key=lambda item: item["file"]):
+    print(entry["file"])
+PY
+}
 
 echo "==> Build artifacts"
-for index in "${!target_ids[@]}"; do
-  print_artifact "${target_ids[$index]}" "${module_archives[$index]}"
+for target in "${target_ids[@]}"; do
+  bundle="$module_vendor/$target/release"
+  test -s "$bundle/manifest.json"
+  while IFS= read -r archive; do
+    print_artifact "$target/$archive" "$bundle/$archive"
+  done < <(bundle_archive_files "$bundle")
 done
 
 # Seed the package list from the existing Nimble directory when available.
@@ -192,43 +238,88 @@ fi
 installed_pkg="${installed_packages[0]}"
 echo "==> Installed package: $installed_pkg"
 
-echo "==> Verify installed package archives"
+echo "==> Verify installed package bundles"
 installed_vendor="$installed_pkg/rustcrypto/vendor/rustcrypto-ffi"
-for index in "${!target_ids[@]}"; do
-  installed_archive="$installed_vendor/${target_ids[$index]}/${archive_names[$index]}"
-  if [[ ! -s "$installed_archive" ]]; then
-    echo "installed package is missing archive: $installed_archive" >&2
+for target in "${target_ids[@]}"; do
+  module_bundle="$module_vendor/$target/release"
+  installed_bundle="$installed_vendor/$target/release"
+  if [[ ! -s "$installed_bundle/manifest.json" ]]; then
+    echo "installed package is missing manifest: $installed_bundle/manifest.json" >&2
     exit 1
   fi
-  if [[ "$(sha256_file "$installed_archive")" != "$(sha256_file "${module_archives[$index]}")" ]]; then
-    echo "installed archive does not match the synced archive: $installed_archive" >&2
+  while IFS= read -r archive; do
+    installed_archive="$installed_bundle/$archive"
+    if [[ ! -s "$installed_archive" ]]; then
+      echo "installed package is missing archive: $installed_archive" >&2
+      exit 1
+    fi
+    if [[ "$(sha256_file "$installed_archive")" != "$(sha256_file "$module_bundle/$archive")" ]]; then
+      echo "installed archive does not match the synced archive: $installed_archive" >&2
+      exit 1
+    fi
+    print_artifact "installed $target/$archive" "$installed_archive"
+  done < <(bundle_archive_files "$installed_bundle")
+  if [[ -e "$installed_vendor/$target/librust_crypto_ffi.a" || -e "$installed_vendor/$target/librust_crypto_ffi-$target.a" ]]; then
+    echo "installed package still contains an old aggregate archive for $target" >&2
     exit 1
   fi
-  print_artifact "installed ${target_ids[$index]}" "$installed_archive"
 done
 
-echo "==> Verify rustcrypto_ffi_paths resolves every installed target"
-for index in "${!target_ids[@]}"; do
-  expected_archive="$installed_vendor/${target_ids[$index]}/${archive_names[$index]}"
-  resolved_archive="$(
+echo "==> Verify rustcrypto_ffi_paths resolves every installed target manifest"
+for target in "${target_ids[@]}"; do
+  expected_manifest="$installed_vendor/$target/release/manifest.json"
+  resolved_manifest="$(
     XDG_CACHE_HOME="$isolated_cache" \
       nim r --hints:off --warnings:off \
-      "$installed_pkg/rustcrypto/tools/resolve_rustcrypto_ffi.nim" -- "${target_ids[$index]}"
+      "$installed_pkg/rustcrypto/tools/resolve_rustcrypto_ffi.nim" \
+      --manifest-path --profile=release -- "$target"
   )"
-  resolved_archive="$(printf '%s' "$resolved_archive" | tail -n 1 | tr -d '\r')"
-  if [[ "$resolved_archive" != "$expected_archive" ]]; then
-    echo "rustcrypto_ffi_paths resolved unexpected archive for ${target_ids[$index]}" >&2
-    echo "  expected: $expected_archive" >&2
-    echo "  actual:   $resolved_archive" >&2
+  resolved_manifest="$(printf '%s' "$resolved_manifest" | tail -n 1 | tr -d '\r' | sed "s/^'//; s/'$//")"
+  if [[ "$resolved_manifest" != "$expected_manifest" ]]; then
+    echo "resolver returned unexpected manifest for $target" >&2
+    echo "  expected: $expected_manifest" >&2
+    echo "  actual:   $resolved_manifest" >&2
     exit 1
   fi
-  echo "  ${target_ids[$index]} -> $resolved_archive"
+  echo "  $target -> $resolved_manifest"
 done
 
-echo "==> Copy consumer example into isolated work directory"
-cp -a "$repo_root/example/." "$consumer_dir/"
-rm -f "$consumer_dir/src/main"
-rm -f "$consumer_dir/example" "$consumer_dir/nimble.paths" "$consumer_dir/config.nims"
+echo "==> Create consumer (sha256 + halo2, no manual passL)"
+cat > "$consumer_dir/consumer.nimble" <<'EOF'
+version = "0.1.0"
+author = "CI"
+description = "rustcrypto release consumer smoke test"
+license = "MIT"
+srcDir = "."
+bin = @["consumer"]
+requires "nim >= 2.0.0"
+requires "rustcrypto >= 0.1.0"
+EOF
+
+cat > "$consumer_dir/main.nim" <<'EOF'
+import rustcrypto/algorithm/sha256
+import rustcrypto/algorithm/halo2
+import rustcrypto/algorithm/halo2_ipa
+import rustcrypto/algorithm/poseidon2
+import rustcrypto/algorithm/ffi
+
+doAssert sha256Hex("abc") ==
+  "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
+var emptyHalo2Params: array[Halo2KzgBn254ParamsV1Len, byte]
+doAssert not Halo2KzgBn254.validateParams(emptyHalo2Params)
+
+doAssert Poseidon2Bn254.hash([]).len == Bn254FrLen
+doAssert not Halo2IpaBn254.validateVerifyingKey(newSeq[byte](20))
+
+echo "verification: true"
+EOF
+
+if grep -Eq -- '(--passL|passL|rustCrypto[A-Za-z]*Archive|librust_crypto_ffi)' \
+  "$consumer_dir/main.nim" "$consumer_dir/consumer.nimble"; then
+  echo "consumer must not use manual passL or a raw archive name" >&2
+  exit 1
+fi
 
 consumer_built=0
 echo "==> Build consumer with isolated Nimble dependency resolution"
@@ -236,7 +327,7 @@ if (
   cd "$consumer_dir"
   NIMBLE_DIR="$isolated_nimble" \
     XDG_CACHE_HOME="$isolated_cache" \
-    nimble c -y --offline --hints:off --warnings:off -o:example src/main.nim
+    nimble c -y --offline --hints:off --warnings:off -o:consumer main.nim
 ); then
   consumer_built=1
 else
@@ -247,12 +338,12 @@ if [[ "$consumer_built" != "1" ]]; then
   (
     cd "$consumer_dir"
     XDG_CACHE_HOME="$isolated_cache" \
-      nim c --hints:off --warnings:off --path:"$installed_pkg" -o:example src/main.nim
+      nim c --hints:off --warnings:off --path:"$installed_pkg" -o:consumer main.nim
   )
 fi
 
-if [[ ! -x "$consumer_dir/example" ]]; then
-  echo "consumer example was not built: $consumer_dir/example" >&2
+if [[ ! -x "$consumer_dir/consumer" ]]; then
+  echo "consumer was not built: $consumer_dir/consumer" >&2
   exit 1
 fi
 
@@ -260,11 +351,11 @@ echo "==> Run consumer"
 consumer_output="$work_root/consumer.out"
 (
   cd "$consumer_dir"
-  ./example
+  ./consumer
 ) | tee "$consumer_output"
 
 if ! grep -qx 'verification: true' "$consumer_output"; then
-  echo "consumer did not report a successful signature verification" >&2
+  echo "consumer did not report a successful sha256 + halo2 smoke" >&2
   exit 1
 fi
 

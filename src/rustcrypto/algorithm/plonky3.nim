@@ -12,7 +12,8 @@
 ## This profile has not been independently audited. Do not enable it for
 ## mainnet asset custody.
 
-import ./ffi
+import ./ffi/types
+import ./ffi/plonky3
 import ./common
 
 const

@@ -41,6 +41,27 @@ if [[ -z "$llvm_nm" ]]; then
   echo "llvm-nm was not found; install LLVM tools to verify archive symbols" >&2
   exit 1
 fi
+llvm_ar=""
+for candidate in llvm-ar llvm-ar-21 llvm-ar-20 llvm-ar-19 llvm-ar-18; do
+  if command -v "$candidate" >/dev/null 2>&1; then
+    llvm_ar="$(command -v "$candidate")"
+    break
+  fi
+done
+if [[ -z "$llvm_ar" ]]; then
+  llvm_ar="$(find "$(rustc --print sysroot)" -type f -name llvm-ar 2>/dev/null | head -n 1 || true)"
+fi
+if [[ -z "$llvm_ar" ]]; then
+  echo "llvm-ar was not found; install LLVM tools to split wasm archives" >&2
+  exit 1
+fi
+
+echo "==> Split wasm archives into per-algorithm bundles"
+for target in wasm32-unknown-unknown wasm32-wasip1; do
+  rm -rf "$repo_root/rustcrypto-ffi/dist/$target/release"
+  NM="$llvm_nm" AR="$llvm_ar" python3 tools/build_archives.py \
+    --target "$target" --profile release
+done
 
 symbols=(
   rustcrypto_halo2_kzg_bn254_verify
@@ -49,8 +70,8 @@ symbols=(
   rustcrypto_halo2_kzg_bn254_instances_validate
 )
 archives=(
-  "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/librust_crypto_ffi.a"
-  "$CARGO_TARGET_DIR/wasm32-wasip1/release/librust_crypto_ffi.a"
+  "$repo_root/rustcrypto-ffi/dist/wasm32-unknown-unknown/release/librust_crypto_ffi_halo2_kzg.a"
+  "$repo_root/rustcrypto-ffi/dist/wasm32-wasip1/release/librust_crypto_ffi_halo2_kzg.a"
 )
 
 echo "==> Check Halo2 C ABI symbols"

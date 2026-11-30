@@ -1,4 +1,5 @@
-import ./ffi
+import ./ffi/types
+import ./ffi/password_hash
 import ./common
 
 type

@@ -1,4 +1,5 @@
-import ./ffi
+import ./ffi/types
+import ./ffi/plonk_bn254
 import ./common
 import ./bn254
 

@@ -99,9 +99,8 @@ seal/open/publicKey の入力と出力の重なりは許す。すべての非空
 ```sh
 cd /application/rustcrypto-ffi
 cargo test --locked hpke --lib
-cargo build --locked --release --lib
 cd /application
-cp rustcrypto-ffi/target/release/librust_crypto_ffi.a src/rustcrypto/vendor/rustcrypto-ffi/linux-x86_64/librust_crypto_ffi-linux-x86_64.a
+nimble buildRustFfiLocal   # cargo build -> per-algorithm split -> vendor sync
 nim c -r tests/algorithm/test_hpke.nim
 bash ci/test_hpke_web.sh
 ```

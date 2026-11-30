@@ -1,6 +1,6 @@
 import std/posix
 
-import ./ffi
+import ./ffi/types
 
 proc bytesPtr*(data: string): ptr uint8 =
   ## Convert a string to a byte pointer. Returns `nil` for an empty string.

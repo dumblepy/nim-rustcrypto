@@ -1,5 +1,6 @@
 import ./ecdsa_common
-import ./ffi
+import ./ffi/types
+import ./ffi/secp256k1
 import ./common
 
 type

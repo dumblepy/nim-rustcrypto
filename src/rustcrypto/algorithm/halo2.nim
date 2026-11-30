@@ -1,4 +1,5 @@
-import ./ffi
+import ./ffi/types
+import ./ffi/halo2_kzg
 import ./common
 
 type
