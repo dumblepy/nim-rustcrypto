@@ -139,7 +139,7 @@ per-protocol guides. Per-primitive and per-protocol guides (English):
 - [Halo2 IPA / BN254 (transparent, no trusted setup; circuits, Poseidon gates, wasm/Browser/ICP, params, benchmarks)](docs/halo2-ipa.md)
 - [Plonky3 transparent STARK / hiding FRI (experimental; Goldilocks, Poseidon2, Merkle/u128 AIRs, native benchmarks)](docs/plonky3.md)
 - [ZKP verifier dependencies, licenses, and target matrix](docs/zkp-dependencies.md)
-- [Bulletproofs R1CS / Ristretto255 prover and verifier (opt-in PoC)](docs/bulletproofs-r1cs.md)
+- [Bulletproofs R1CS / Ristretto255 single experimental profile (u128 composite circuits)](docs/bulletproofs-r1cs.md) — [ADR](docs/adr/ADR-0095-bulletproofs-r1cs.md), [benchmarks](docs/engineering/benchmarks-bulletproofs-r1cs.md)
 
 ### High-level protocol helpers
 

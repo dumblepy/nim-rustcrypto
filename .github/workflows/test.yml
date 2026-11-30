@@ -319,6 +319,9 @@ jobs:
             ${{ runner.temp }}/bulletproofs-r1cs/native-measurements.csv
             ${{ runner.temp }}/bulletproofs-r1cs/native-rss.txt
             ${{ runner.temp }}/bulletproofs-r1cs/wasm-measurements.json
+            ${{ runner.temp }}/bulletproofs-r1cs/wasm-measurements.csv
+            ${{ runner.temp }}/bulletproofs-r1cs/sweep-capacity-11.csv
+            ${{ runner.temp }}/bulletproofs-r1cs/sweep-capacity-16.csv
 
   # Groth16 は Chromium / Node / WASI / PocketIC を 1 スクリプトで通す。
   zkp-groth16:

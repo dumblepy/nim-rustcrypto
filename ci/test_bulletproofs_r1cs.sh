@@ -21,21 +21,56 @@ feature=bulletproofs-r1cs-poc
   nim --version
   node --version
   wasm-bindgen --version
-  echo 'native_warmup=1 native_iterations=10 wasm_warmup=0 wasm_iterations=1'
+  echo "native_warmup=1 native_iterations=10 wasm_warmup=0 wasm_iterations=1"
+  echo "bp_r1cs_full_sweep=${BP_R1CS_FULL_SWEEP:-0}"
+  echo "cargo_target_dir=$CARGO_TARGET_DIR"
 } > "$artifacts/environment.txt"
+
+# The default (non-experimental) build must stay free of the Bulletproofs
+# dependency; the PoC is opt-in through the feature flag below.
 cargo tree --locked --edges normal --prefix none > "$artifacts/default-dependencies.txt"
 if grep -q '^bulletproofs v' "$artifacts/default-dependencies.txt"; then
   echo "Experimental dependency found in the default build" >&2
   exit 1
 fi
+
 if [[ "${ZKP_RUST_WASM_TARGETS_INSTALLED:-0}" != "1" ]]; then
   rustup target add wasm32-unknown-unknown wasm32-wasip1
 fi
+
+# Rust unit + integration tests. Malformed/property coverage lives in the Rust
+# integration test (`byte_mutations_never_panic`, `proof_envelope_is_strict`,
+# ...); the WASM smoke adds only a small, targeted malformed-input matrix
+# instead of duplicating a fuzz loop in shell.
 cargo test --locked --release --features "$feature" --lib bulletproofs_r1cs
 cargo test --locked --release --features "$feature" --test bulletproofs_r1cs
+
 cargo build --locked --release --features "$feature" --lib --example bulletproofs_r1cs_interop
 native="$CARGO_TARGET_DIR/release/examples/bulletproofs_r1cs_interop"
 "$native" fixture "$artifacts"
+
+# Capacity sweep. The fast run is bounded to 2^11 by default; the larger
+# 2^13..2^16 measurements are opt-in because they dominate CI wall time. The
+# sweep example writes 2^11..=max_log2 rows to one stable CSV.
+sweep_source="$repo_root/rustcrypto-ffi/examples/bulletproofs_r1cs_sweep.rs"
+if [[ -f "$sweep_source" ]]; then
+  cargo build --locked --release --features "$feature" --example bulletproofs_r1cs_sweep
+  sweep="$CARGO_TARGET_DIR/release/examples/bulletproofs_r1cs_sweep"
+  run_sweep() {
+    local label="$1"
+    local max_log2="$2"
+    local output="$artifacts/sweep-$label.csv"
+    echo "Sweep 2^11..2^$max_log2 -> $output"
+    "$sweep" "$max_log2" > "$output"
+  }
+  run_sweep capacity-11 11
+  if [[ "${BP_R1CS_FULL_SWEEP:-0}" == "1" ]]; then
+    run_sweep capacity-16 16
+  fi
+else
+  echo "Skipping capacity sweep: $sweep_source is not present yet" >&2
+fi
+
 cargo build --locked --release --features "$feature" --target wasm32-wasip1 --example bulletproofs_r1cs_interop
 cargo build --locked --release --features bulletproofs-r1cs-web-poc --target wasm32-unknown-unknown --example bulletproofs_r1cs_web
 wasm-bindgen "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/examples/bulletproofs_r1cs_web.wasm" \

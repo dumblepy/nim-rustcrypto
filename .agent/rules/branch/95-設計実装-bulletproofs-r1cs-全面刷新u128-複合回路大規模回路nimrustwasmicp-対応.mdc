@@ -1,0 +1,257 @@
+---
+description: 95-設計実装-bulletproofs-r1cs-全面刷新u128-複合回路大規模回路nimrustwasmicp-対応 ブランチでの開発時に読み込む
+alwaysApply: false
+---
+## 背景・目的
+
+#79 で追加した汎用 Bulletproofs R1CS / Ristretto255 の PoC を全面刷新し、18 decimals の資産を base units の u128 で扱うような、複数の範囲証明・金額保存・所有権・Merkle membership を組み合わせた大規模な算術回路に対応する。
+
+**単体 u128 range proof は既に実装済み。** 本 Issue の目的は整数型を拡張することではなく、複合 R1CS の capacity・artifact encoding・constraint compiler・FFI・resource policy を再設計すること。一般的な RangeProof API の u64 制限と、汎用 R1CS のスカラー体上の制約を混同しない。
+
+ライブラリはアプリケーション非依存とし、特定の token、ledger、deposit/transfer/withdraw、チェーンの custody・settlement・DB・UI は実装しない。アプリケーションは承認済み回路と公開 statement を構成する。既存 Groth16 / Halo2 等の別方式は維持する。Bulletproofs R1CS については本番稼働中の consumer がないという開発方針に従い、旧 BPC1 / BPPF v1 / v1 profile を廃止して単一の新実装に置換する。旧成果物は Git 履歴・既存タグで参照する。後方互換性は不要であり、旧実装・旧 API・旧形式を併存させない。新方式に固有の世代名を付けて製品や API を分岐させず、単一の Bulletproofs R1CS 実装として更新する。
+
+## 1. 現状調査（main）
+
+参照した実装:
+- [rustcrypto-ffi/src/bulletproofs_r1cs.rs](../blob/main/rustcrypto-ffi/src/bulletproofs_r1cs.rs): blob SHA f8cbc8cb4ac43727d3aefa5d1ae7ecae1dc7d1e9
+- [rustcrypto-ffi/src/bulletproofs_r1cs_ffi.rs](../blob/main/rustcrypto-ffi/src/bulletproofs_r1cs_ffi.rs)
+- [src/rustcrypto/algorithm/bulletproofs_r1cs.nim](../blob/main/src/rustcrypto/algorithm/bulletproofs_r1cs.nim)
+- [docs/bulletproofs-r1cs.md](../blob/main/docs/bulletproofs-r1cs.md)
+- [Cargo.toml](../blob/main/rustcrypto-ffi/Cargo.toml): zkcrypto/bulletproofs 5.0.1, rev 04bce4e66013ff857ed462fd4206210544101461, yoloproofs。
+
+| 項目 | v1 |
+|---|---:|
+| MAX_ROWS | 512 |
+| MAX_WITNESS | 1024 |
+| CAPACITY | 1024 |
+| MAX_PUBLIC_INPUTS | 128 |
+| MAX_COMMITMENTS | 64 |
+| MAX_CIRCUIT_BYTES | 262144 |
+| MAX_CONTEXT_BYTES | 1024 |
+| MAX_PROOF_BYTES | 3147 |
+| BPC1 count/index | u16 LE |
+
+この表は着手時点の main（旧 v1）の記録である。実装後の単一 profile は
+`BPR1C`/`BPR1P` revision 2、u32 index、MAX_WITNESS 65,536、MAX_CONSTRAINTS
+65,536、MAX_GATES 65,536 であり、詳細は §12 と docs を参照する。
+
+実際のゲート数は rows + ceil((witness - committed)/2)、生成器容量は次の 2 冪。1 row が1乗算ゲートに変換されるため witness allocation の追加コストも含む。4個の独立した128-bit範囲チェックは boolean 制約だけで512 rows、再構成等式や合計・hashを追加できない。既存 docs の range128 は129 rows / 193 gates / proof body 929 bytes / native prover 66.938 ms / verifier 14.060 ms（既存環境の実測、ICP の数値ではない）。
+
+## 2. ADR / 採用方針
+
+- 第一候補: 既存 upstream の R1CS protocol / Ristretto255 / Pedersen / Merlin を維持し、本 repository の汎用 circuit parser、constraint compiler、生成器 profile、FFI と bindings を拡張する。上流暗号プロトコルの fork は必須ではない。上流の実際の最大容量・parser・MSM・RNG・メモリ制約を先に計測し、変更が不可避な場合のみ別 ADR。
+- 単一の Bulletproofs R1CS / Ristretto255 実装に全面置換する。旧 BPC1 / BPPF v1 / 旧 transcript / 旧 parser / 旧 compiler / 旧 FFI 経路を削除する。旧形式の変換・読取・fallback・互換 wrapper・世代別 feature flag は提供しない。実験機能の opt-in と本番安全性ゲートは維持する。wire の識別子・仕様 revision・transcript domain は安全な識別のために定義するが、世代別の実装を作らない。
+- 回路フォーマットは白紙から設計し、旧形式の命名・ヘッダ・整数幅・制約表現に縛られない。u32 固定幅とコンパクトな canonical encoding、線形等式と乗算制約の区別、直接的な multiplication wire / witness allocation 等を比較し、単一の最適な encoding と compiler を ADR で確定する。新方式に世代名を付けず、複数形式の併存はしない。
+- RangeProof 専用 API への置換、u128 を u64 に切り詰める処理、独立した範囲証明を共有 witness の拘束なしに連結する方式は禁止。
+- #79 のセキュリティゲートは維持する。yoloproofs は実験段階。大規模回路が動作しても本番利用可能とはしない。
+
+### 2.1 単一実装への移行と最適化の評価基準
+
+旧版を稼働させ続けることは非目標。旧テストの意図と比較ベンチのみ継承し、開発用データ・fixture・proof・artifact は再生成可能とする。破壊的変更は Bulletproofs R1CS に限定する。旧 release tag は削除しない。
+
+性能上の主要課題は単なる count 幅ではなく、従来 compiler が線形等式も乗算ゲートに変換し、未コミット witness を別途 allocate する点。直接的な R1CS compilation、線形制約の無乗算化、不要な中間変数の排除、sparse LC の正規化を比較し、実ゲート数・padded gate 数・検証時間・メモリ・artifact bytes を改善する。最適化は制約の削除を意味しない。独立した参照 evaluator と negative vectors による意味論一致、決定的な compiler 出力、transcript / circuit ID の拘束を検証する。実際の gate count が変わる場合は proof 長・生成器容量の計算も更新する。
+
+## 3. 金額 / スカラー / 汎用 gadget
+
+スカラー体 ℓ = 2^252 + 27742317777372353535851937790883648493。従来どおり scalar は canonical 32-byte LE、point は canonical compressed Ristretto 32-byte。u128 の全域は ℓ 未満。u128 は wire の新しい整数型ではなく、整数として解釈する scalar の部分集合である。
+
+```text
+0 <= hi, lo < 2^64
+v = hi * 2^64 + lo
+0 <= v < 2^128
+b_i * (b_i - 1) = 0
+v = sum(2^i * b_i), i=0..127
+```
+
+- Range(n) は 32/64/128 を対象に bit decomposition の witness と拘束を生成する。limb 方式では hi/lo 各64-bit、両者から同じ v を復元。余分な重複 range は不要。
+- BoundedSum128 は入力の個別範囲、合計の128-bit範囲、保存等式を拘束する。2項和は 2^129 未満で ℓ より小さい。4項和も 2^130 未満。整数の乗算について同様の推論を無条件に適用しない。必要なら carry/limb 制約を使用する。
+- 2 inputs / 2 outputs の保存例では4金額を range 拘束し、totalIn=totalOut かつ totalIn を u128 range にする。両和の上限は等式と個別範囲から従う（明示拘束を採用してもよい）。公開 amount の hi/lo、秘密 witness、commitment に同じ値を使用する。
+- Rust/Nim/JS の変換例（Rust u128 LE16 を32-byteへ zero extend、Nim は hi/lo uint64 または bytes、JS は bigint）を提供。入力の負値、2^128以上、非正準 scalar、JS Number の精度損失、mod ℓ による不正金額の正規化は拒否する。
+- 32/64/128-bit range、bounded sum、nonzero、boolean/select、ordered Merkle path の汎用 circuit fixture / builder を提供する。hash の採用は別 ADR: Ristretto scalar 用の安全性評価済み Poseidon 等を候補に、定数生成元・domain・arity・test vectors を固定。BN254 定数流用、単一ラウンドの加算 hash を実用例とすることは禁止。hash を選定できない間は実測用 synthetic circuit と区別する。
+
+## 4. 回路フォーマットと constraint compiler（設計案）
+
+以下は線形制約と乗算制約を区別する論理構造の候補であり、確定した wire format ではない。magic、仕様 revision、整数幅、tag 値、canonical encoding は P0 で確定する。
+
+```text
+header = format identifier | specification revision |
+         publicCount | witnessCount | committedCount | constraintCount
+constraint = Linear(LC) | Multiply(LC(A), LC(B), LC(C))
+Linear(LC): LC = 0
+Multiply(A,B,C): A * B = C
+LC = ordered list of (variable index, canonical scalar coefficient)
+```
+
+変数0は定数1、続いて public、witness。先頭 committedCount 個を Pedersen commitment に結合。昇順・重複なし・係数非ゼロ・canonical scalar・末尾なし。SHA-256(完全な canonical artifact bytes) を circuit ID とする。この表現は初期候補であり旧形式との互換性は不要。純粋な線形等式を専用 constraint として扱い不要な multiplication gate を削減する方法、ビット制約や積の wire allocation を直接再利用して余分な witness allocation を削減する方法を評価する。canonical encoding、決定的 compiler、制約同値性、実測性能を優先し最終形式を一つに固定する。同じ profile に異なる gate layout を混在させない。
+
+### 4.1 Resource policy（以下は計測用の暫定上限であり、対応保証ではない）
+
+| 項目 | 実験候補 |
+|---|---:|
+| public inputs | 128 |
+| witness | 65536 |
+| rows | 65536 |
+| committed witness | 64 |
+| padded generator capacity | 65536 |
+| circuit bytes | 32 MiB |
+| total LC terms | 800000 |
+| per LC terms | min(1 + public + witness, 65536) |
+| context | 1024 bytes |
+
+cap=2^11, 2^12, 2^13, 2^14, 2^15, 2^16 の段階を実測。rows と witness の単独上限だけでなく、compiler が算出する actual multiplication gates <= cap を同時に満たすこと。旧 compiler の rows + ceil((witness-committed)/2) は比較用 baseline とし、最適化後は実際の allocation と一致する gate count を preflight で計算すること。実用環境の policy はより小さく設定できるが、証明入力から capacity を任意に増やせない。profile 内の protocol 上限と deployment の運用上限を分離する。ICP の artifact 配布や message サイズは別制約であり32 MiB を1メッセージで受理する意味ではない。
+
+parser は allocation 前に header・checked arithmetic・残り bytes・累積 terms・ゲート数・padded capacity・推定メモリを検査。malformed/truncated/oversized/duplicate/unsorted/noncanonical/unknown version/trailing bytes を fail closed。巨大 count による allocation、usize overflow、OOM/trap/DoS を防ぐ。必要なら二段階 preflight と fallible reserve、コンパクト sparse representation を採用。trusted circuit のロード時に検査し、非信頼 proof に circuit を選ばせない。
+
+## 5. Proof profile / transcript / generator
+
+Proof envelope も単一の新形式として設計する。旧 header の再利用は必須としない。論理構造の候補:
+```text
+format identifier | specification revision | circuit-id:[32] |
+commitment-count | proof-length | proof-body | commitments
+```
+識別子・仕様 revision・各フィールド幅は P0 で確定し、旧形式や未知形式を受理しない。proof body は上流の一相 R1CS encoding を維持、先頭 byte 0、期待長を approved circuit から算出し厳密に照合する。
+
+g = actual multiplication gates (確定した compiler による), n = next_power_of_two(g)
+bodyBytes = 1 + 32*(13 + 2*log2(n))
+envelopeBytes = headerBytes + bodyBytes + 32*committedCount
+例: n=65536 の場合 body=1441 bytes、commitment 64 の場合は header を除いて3489 bytes（現行一相 proof body を維持する仮定での計算値、性能保証ではない）。
+
+- 新実装では Merlin の初期 label / proof-system-version / generator-profile-hash を新規固定し、circuit-id、ordered public inputs、application context、commitment count、ordered V を結合する。generators は従来の公開決定的導出を維持し、固定 profile の最大容量・party数・upstream revision を manifest に明記。実際に必要な n の prefix のみ生成。旧 v1 の proof/artifact は unsupported format として拒否し、旧 transcript の検証経路は実装しない。
+- expected commitments が必要な場合は独立に得た順序付きリストを照合する。proof 内の commitment の自己申告を既存 note 等との一致証明にしない。リプレイ防止の状態管理は caller の責務。
+- canonical proof scalar/point、identity 拒否等の既存規則を維持し、expected body length、count、circuit ID を重い MSM より前に検査する。verify が false/controlled error を返し、異なる profile への fallback はしない。
+
+## 6. Rust / C ABI / Nim / Browser WASM 設計
+
+Rust の CircuitDefinition に明示 profile・limits・metadata を持たせる。単一の load/inspect/prove/verify/verify_with_commitments API に置換する。既存名称は適切なら再利用し、旧 wire に対応する互換 API は残さない。汎用 inspect は circuit ID, version/profile, counts, total terms, actual/padded gates, proof length, encoded generator bytes を返す。parse 済み回路・generator cache は信頼済み artifact digest と profile でキー化、容量・寿命・同時実行を制限し、秘密 witness は保持しない。
+
+C ABI は単一の inspect/required_proof_len/prove/verify/validate/verify_with_commitments を提供する。旧 symbol と新 symbol の二重提供は不要。ABI 変更は明示的な破壊的変更として release notes に記録し、必要なら ABI version を公開する。出力は caller-owned buffer、length は size_t、status は int32_t。NULL/len/address arithmetic/aliasing/capacity を検査し、失敗時に出力を部分書込しない。エラーコード体系は再設計可能とし、形式・上限・個数・不正証明・乱数・内部・バッファ等の失敗を区別して文書化する。出力容量を固定値ではなく承認済み回路の inspect 結果から確保する。unwind を越境させない。WASM trap や panic=abort は catch_unwind だけでは防げないため preflight を必須とする。
+
+Nim: src/rustcrypto/algorithm/bulletproofs_r1cs.nim と FFI declaration/export を更新。既存 distinct array[32,byte] は再利用可能。単一の現行 profile 型/constructor と inspect API に更新。maxWitness=1024 等の旧固定値を削除し、Rust/Nim/WASM で同一の resource policy を適用する。checked length arithmetic、native/WASI の archive feature 選択を揃える。
+
+Browser: wasm-bindgen exports、worker、TypeScript/JS example を更新。同一 artifact/metadata/proof wire を共有し Uint8Array を用いる。witness は bigint から正準 bytes に変換、CSPRNG を使用し Worker で処理、終了/例外時の best-effort zeroization とキャンセルを既存契約に沿って維持。WASM memory ceiling と artifact/worker transfer の制限を測る。秘密をログや fixture に混入させない。
+
+## 7. ICP / WASI feasibility gate
+
+現行 upstream Verifier は内部検証式の randomization に thread_rng を用いる（既存 docs 記載）。Node WASI 成功は ICP での安全な RNG を保証しない。実際の canister の entropy provider、初期化、同期検証、upgrade 後の挙動、失敗時の扱いを調査・記録する。固定 seed、予測可能な乱数、独自の安易な transcript randomization への置換は禁止。上流変更が必要なら soundness の分析・レビューを別 ADR とする。環境が安全に成立しなければ ICP 対応は未達として公開する。
+
+- native, Nim native, wasm32-unknown-unknown (Chromium Worker/Node), wasm32-wasip1, 実 local ICP canister の smoke / cross-verification を実施。ICP は利用可能な実環境で ic0_performance_counter、total update instructions、cycles、linear memory、artifact 配布/ロードを測る。実測不能は not_run と理由を記録。
+- capacity 別に parse/compiler/generator/prove/verify を分離し、cold/warm cache、median/p95、peak RSS/WASM memory、artifact bytes、proof body/envelope/public bytes を記録。大規模 R1CS の verifier cost が回路規模に対し概ね線形に増える点を考慮し、proof bytes の小ささのみで採用判断しない。
+- ICP の現行ネットワーク・実行命令制限を確認して、アプリの追加処理分の余裕を取った上限を決定。1 update で安全に検証できない場合、制約の削除や部分検証成功による受理をしない。最適化又は別方式を検討する。
+
+## 8. 試験仕様
+
+- 既存 fixture の statement とテスト意図を新形式で再生成する。旧 BPC1 golden vectors の受理を維持しない。旧 artifact/proof の拒否 fixture は最小限残す。native/Nim/JS/WASI CI と他方式の全回帰を維持。
+- u128 vectors: 0, 1, 2^32-1, 2^32, 2^64-1, 2^64, 10^18, 100*10^18, 2^127, 2^128-1 を受理（nonzero gadget の0は拒否）。-1, 2^128, ℓ-1 の amount、ℓ の非正準 scalar、limb=2^64、bit=2、hi/lo 交換、公開値改変を拒否。
+- 2入力2出力の保存: u64 超の金額で正常、1 base unit の不一致、個別 range overflow、合計=2^128 を拒否。公開 amount と秘密 witness、expected commitment の不一致を拒否。
+- 旧 cap を超える複合回路（4個の u128 range + bounded sum + membership / ownership 相当）、32 level 任意方向 path の fixture、最大受理 capacity と1超過、padded capacity 境界を検証。hash 未確定の場合は synthetic fixture と明示。
+- 旧 BPC1 / BPPF v1 / 未知 profile/version の拒否、wrong context/ordered inputs/circuit ID/commitment、tamper、非正準 point/scalar、identity、trailing、truncated、巨大 count / term / index、FFI buffer 不足 / NULL / alias を試験。parser fuzz / property test と WASM malformed input smoke を追加。
+- cross-language: Rust prover → Nim/WASI/JS verifier、Nim/Browser prover → Rust/他 verifier、同一 artifact digest/metadata。proof は乱数により毎回異なるため byte equality ではなく相互検証を要求。固定 test RNG は test-only。
+- RNG failure、concurrent calls、cache cap、malformed flood、worker cancel、繰返し実行のメモリ増加を検証。
+
+## 9. 実装順序 / 成果物
+
+- [x] P0: #79 の現行実装、upstream 容量、RNG/監査/依存状況、実用回路の必要規模を調査し ADR を作成。単一新形式の encoding・compiler 最適化・容量設計を比較し確定。旧実装はベンチ比較のみ。
+  - `docs/adr/ADR-0095-bulletproofs-r1cs.md`。新形式は `BPR1C`/`BPR1P` revision 2、u32 index、Linear/Multiply 分離。上流 fork なし。
+- [x] P1: 既存 u128 fixture を境界テストへ拡張し、複合 range/sum の circuit builder と必要ゲート数を算出。
+  - `examples/support/bulletproofs_fixture.rs`。composite は 649 constraints / 577 multiply / 899 actual gates / padded 1024。
+- [x] P2: 単一の暗号 profile / artifact parser / inspect / resource policy / transcript / proof envelope を実装。
+  - `rustcrypto-ffi/src/bulletproofs_r1cs.rs`。inspect 91-byte blob、u32 counts、preflight、transcript domain v2。
+- [x] P3: Rust proof / verify、C ABI、Nim API / archive feature、Browser WASM / worker を実装。
+  - C ABI は inspect / required_proof_len / prove / verify / verify_with_commitments / validate。Nim `inspect` / `requiredProofLen`、Worker `inspect` / `requiredProofLen` を追加。
+- [x] P4: 共通 gadget / golden vectors / malformed/fuzz / interop / CI を追加。
+  - range32/64/128、bounded sum、nonzero、select、composite、synthetic capacity。Rust 17 integration tests + 1 ignored capture helper、byte mutation、旧形式拒否、cross-language。
+- [x] P5: capacity sweep、実 ICP 検証、RNG と運用上限、browser/mobile performance を計測し feasibility report を作成。
+  - capacity 2^11..2^16、Node/Worker/WASI、native peak RSS を測定。**ICP は PocketIC / 実 canister 不在のため `not_run` と明記し、ICP 対応を完了扱いにしない。** mobile は未測定。RNG は上流 `thread_rng` 依存と CSPRNG 要件を記録。
+- [x] P6: docs/bulletproofs-r1cs.md を唯一の現行仕様へ置換し、ADR・ベンチを追記。README、release consumer test、build/feature flags、changelog、Nim package / WASM artifact 配布を更新。旧 parser、wrapper、fixture generator、feature、旧 artifact 配布経路を削除し、consumer の再ビルド・旧開発用 state の reset / artifact 再生成手順を明記。
+  - docs / ADR / benchmarks / README / release-artifacts / zkp-dependencies を更新。旧 BPC1/BPPF/旧 parser/旧 fixture は削除し、拒否 fixture のみ残した。feature 名は実験ゲートとして既存の `bulletproofs-r1cs-poc` / `bulletproofs-r1cs-web-poc` を維持。
+- [x] P7: 単一実装への移行確認・セキュリティレビュー。experimental release と production-ready の条件を分離する。
+  - 旧形式の残存コードなし。内部レビューとして format/parser/transcript/commitment/RNG/zeroize/negative vector を確認。**第三者 independent security review は未実施であり、production-ready とはしない。**
+
+
+## 10. Acceptance criteria
+
+- [x] 世代別の製品名・API・feature flag・artifact 配布経路を設けず、単一の Bulletproofs R1CS として更新済み。旧実装との互換性維持を目的とするコードは存在しない。
+- [x] u64 を超える複数の u128 金額を含み、旧実装の容量では扱えなかった単一 R1CS を生成し、全対応環境で同じ statement を検証できる。
+- [x] 現行 Bulletproofs R1CS の artifact parser / compiler / prover / verifier / FFI / Nim / WASM がそれぞれ単一実装。旧 BPC1 / BPPF v1 は拒否され、互換経路・fallback が存在しない。既存 test statement は新形式で再検証済み。
+- [x] 制約・公開値・commitment の変更、overflow、malformed/oversized は controlled error または false で拒否される。
+- [x] 現行実装の limits、actual/padded gate count、artifact/proof サイズが inspect API と docs で確認可能。
+- [x] 実測に基づく capacity と環境別対応可否が記録される。**ICP は未達と明記し、ICP 対応を完了扱いにしない。**
+- [x] アプリ固有の asset protocol をライブラリに混入させず、他の proof scheme に破壊的変更を加えない。Bulletproofs R1CS に限り非互換更新を許容し、release notes と consumer 移行手順に明記する。
+- [x] independent security review と保守・RNG 条件が成立するまで production-ready としない。現在も experimental であり、独立監査は未実施。
+
+## 11. 進捗
+
+P0-P7 の実装対象タスクは完了。未完了・保留・部分完了の実装タスクは 0。
+ただし ICP canister は環境制約により `not_run` であり、ICP 対応は未達として扱う。
+独立セキュリティレビューは未実施であり、production-ready ではない。残る
+未測定・対象外の項目は「制約・未検証」に列挙する。
+
+## 12. 実装結果（2026-11-29）
+
+### 変更
+
+- Rust core: `rustcrypto-ffi/src/bulletproofs_r1cs.rs`
+  - `BPR1C` revision 2 circuit、`BPR1P` revision 2 proof envelope。
+  - u32 index、Linear / Multiply constraint、sparse LC normalization。
+  - `actualGates = multiply + ceil((witness-committed)/2)`、zero-gate padding。
+  - 32 MiB circuit / 65,536 witness / 65,536 constraints / 65,536 gates /
+    800,000 total terms / 64 committed / 1,024 context。
+  - inspect 91-byte blob、transcript v2、generator manifest hash。
+- C ABI: `rustcrypto_bulletproofs_r1cs_{inspect,required_proof_len,prove,verify,verify_with_commitments,validate}`。
+  NULL / length / address overflow / output aliasing / capacity を検査し、失敗時に部分書込しない。
+- Nim: `src/rustcrypto/algorithm/bulletproofs_r1cs.nim` と `ffi.nim`。
+  `BulletproofsR1csInspect`、`inspect`、`requiredProofLen`、新 verifyWithCommitments。
+  旧 `maxWitness = 1024` 等を削除。
+- Web: `examples/bulletproofs_r1cs_web.rs`、`web/bulletproofs-r1cs/{worker,smoke}.mjs`。
+  `inspect` / `requiredProofLen`、Wipe guard、malformed smoke、WASI cross-verification。
+- Fixtures/tests: `examples/support/bulletproofs_fixture.rs`、
+  `tests/bulletproofs_r1cs.rs`、`examples/bulletproofs_r1cs_interop.rs`、
+  `examples/bulletproofs_r1cs_sweep.rs`。
+- CI: `ci/test_bulletproofs_r1cs.sh`、`.github/workflows/test.yml` の artifact upload。
+- Docs: `docs/bulletproofs-r1cs.md`、`docs/adr/ADR-0095-bulletproofs-r1cs.md`、
+  `docs/engineering/benchmarks-bulletproofs-r1cs.md`、README、release-artifacts、
+  zkp-dependencies。
+
+### 検証
+
+- `cargo test --locked --release --features bulletproofs-r1cs-poc --lib --test bulletproofs_r1cs`
+  - lib: 323 passed / 0 failed
+  - integration: 17 passed / 0 failed / 1 ignored（golden 再取得 helper）
+- `cargo test --locked`（default feature、既存回帰）: pass。
+- `nimble test -y`: 全 suite pass（既存回帰。bulletproofs test は feature off で skip）。
+- `bash ci/test_release_consumer.sh`: 3 target archive の隔離 Nimble install と
+  consumer build/run が pass。既定 archive に bulletproofs 依存は入らない。
+- `./ci/test_bulletproofs_r1cs.sh /tmp/opencode/bp-ci-final`: pass。
+  - Rust lib + integration、interop fixture、sweep 2^11、WASI/Web wasm build、
+    wasm-bindgen、Node / Chromium Worker / WASI smoke、Nim interop、
+    `node.bin` / `web.bin` / `nim.bin` の native verify、bench/RSS 出力。
+- Nim interop: 12 tests pass。
+- capacity sweep 2^11..2^16: 2^16 で prove 19,651 ms、verify 3,391 ms、
+  generator 1,938 ms、peak RSS 297,452 KiB、proof envelope 1,520 bytes。
+- composite: 649 constraints / 577 multiply / 899 actual gates / padded 1024 /
+  proof body 1,057 / envelope 1,264 / payload 1,360 bytes。u64 超の金額 2 個を含む。
+- ICP: `not_run`（PocketIC / dfx / 実 canister 不在）。Node WASI 成功を ICP の
+  RNG・命令数保証に使わない。
+- 独立セキュリティレビュー: 未実施。experimental のまま。
+
+### 制約・未検証
+
+- RNG failure の実 OS 故障は注入していない。`Error::Randomness` (-5) の戻り経路は
+  実装済みだが、OS CSPRNG を意図的に失敗させる test hook は production API に
+  設けていない。
+- generator cache は実装していないため cache cap の試験対象はない。
+  呼び出しごとに決定的に導出する。
+- worker cancel は smoke の timeout と `worker.terminate()` で確認する。
+  prove 実行途中の強制中断・再開は未検証。
+- mobile / macOS arm64 / ICP canister は未測定。ICP は `not_run` と明記する。
+- 外部監査・第三者レビューは未実施。
+
+
+## 参考
+
+- #79
+- [Bulletproofs 原論文](https://eprint.iacr.org/2017/1066)
+- [zkcrypto/bulletproofs 固定 revision](https://github.com/zkcrypto/bulletproofs/tree/04bce4e66013ff857ed462fd4206210544101461)
+- [既存 R1CS 仕様](../blob/main/docs/bulletproofs-r1cs.md)
+
+本設計は提案であり、新回路フォーマット・proof envelope・具体的な上限・API・transcript domain・hash 選定・ICP 性能は P0/P5 の実測・レビューで確定する。後方互換性を維持するための制約は設けず、現行実装を一つに統一する。実装済みまたは監査済みという意味ではない。
