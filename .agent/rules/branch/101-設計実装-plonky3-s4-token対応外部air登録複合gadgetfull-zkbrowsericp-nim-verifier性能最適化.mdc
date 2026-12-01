@@ -1,0 +1,594 @@
+---
+description: 101-設計実装-plonky3-s4-token対応外部air登録複合gadgetfull-zkbrowsericp-nim-verifier性能最適化 ブランチでの開発時に読み込む
+alwaysApply: false
+---
+## 目的・範囲
+
+Synoria Wallet の独立した **s4-token（Plonky3 / transparent ZK-STARK）** を実装可能にするため、#91 / PR #94 の実験実装をアプリケーションから安全に組み合わせられる暗号ライブラリへ拡張する。Wallet の [#89](https://github.com/dumblepy/synoria-wallet/issues/89)（s2-token / Bulletproofs）と [#91](https://github.com/dumblepy/synoria-wallet/issues/91)（s3-token / Halo2 IPA）に準じ、ERC20/BTC の Deposit/Transfer/Withdraw 計6 AIR を外部 Rust crate で構築し、秘密 witness を browser で prove、ICP backend の Nim/Rust static FFI で独立 expected public values に対して完全 verify することを目標とする。
+
+名称は Wallet 最新 #91 に従う（上流旧資料の「Halo2 IPA s4-token」は旧命名）。本 Issue は汎用暗号 API・gadgets・外部 AIR adapter・配布・実測・安全性 gate のみ。Wallet 固有の Note/Nullifier、台帳・資産・settlement・UI・6 AIR 本体は Wallet 側の別 Issue/ADR。既存 9 AIR、他証明方式、既存 public API/wire format の意味を壊さない。非互換な profile/layout/codec は新 ID/revision で区別。非hiding / Groth16 / IPA 等への自動 fallback は禁止。独立監査前の実資産利用は禁止。
+
+## 1. 調査根拠（2026-12-01）
+
+main commit [5ab6a50f](https://github.com/dumblepy/nim-rustcrypto/commit/5ab6a50fa8b6e92a5f00b82a87d1981aa00658d5)、最新公開 release [v0.2.0](https://github.com/dumblepy/nim-rustcrypto/releases/tag/v0.2.0)。静的コード・既存実測記録の確認であり今回 build/test を再実行したものではない。#91 は Closed、#94 は取り込み済み。#97/#98 の方式別 archive と #99/#100 の release staging 修正を尊重する。
+
+| 項目 | 現状・不足 |
+|---|---|
+| profile | Goldilocks / degree-5 extension / Poseidon2 width12 rate8 capacity4 / HidingFriPcs / 48 queries / blowup 2^5、experimental。 |
+| 外部 AIR | [registry.rs L95–115](https://github.com/dumblepy/nim-rustcrypto/blob/5ab6a50fa8b6e92a5f00b82a87d1981aa00658d5/rustcrypto-ffi/src/plonky3/registry.rs#L95-L115)、[L204–222](https://github.com/dumblepy/nim-rustcrypto/blob/5ab6a50fa8b6e92a5f00b82a87d1981aa00658d5/rustcrypto-ffi/src/plonky3/registry.rs#L204-L222)、[L642–679](https://github.com/dumblepy/nim-rustcrypto/blob/5ab6a50fa8b6e92a5f00b82a87d1981aa00658d5/rustcrypto-ffi/src/plonky3/registry.rs#L642-L679) の enum/match は9種固定。公開 prove/verify から app AIR を登録できない。 |
+| shape / public | [profile.rs L75–90](https://github.com/dumblepy/nim-rustcrypto/blob/5ab6a50fa8b6e92a5f00b82a87d1981aa00658d5/rustcrypto-ffi/src/plonky3/profile.rs#L75-L90) は128 trace rows / degree_bits=8 / witness 64 KiB / proof 1 MiB / public envelope 最大90 B（8 field）。[codec.rs L169–242](https://github.com/dumblepy/nim-rustcrypto/blob/5ab6a50fa8b6e92a5f00b82a87d1981aa00658d5/rustcrypto-ffi/src/plonky3/codec.rs#L169-L242) は固定degreeを検査。[Nim publicValueCount](https://github.com/dumblepy/nim-rustcrypto/blob/5ab6a50fa8b6e92a5f00b82a87d1981aa00658d5/src/rustcrypto/algorithm/plonky3.nim#L39-L50) は4/8個固定。Merkle root、nf×2、cm×2だけでも各4 fieldで20 fieldとなり Transfer に不足。 |
+| hash | [hash.rs L34–44](https://github.com/dumblepy/nim-rustcrypto/blob/5ab6a50fa8b6e92a5f00b82a87d1981aa00658d5/rustcrypto-ffi/src/plonky3/hash.rs#L34-L44) は8要素固定の1 permutation compress。任意の Note preimage を扱う length/domain-bound multi-block sponge と Rust/Nim/Browser 共通 native API、private input/output を他 gadget に結ぶ AIR が不足。 |
+| composite | [composite.rs L30–69](https://github.com/dumblepy/nim-rustcrypto/blob/5ab6a50fa8b6e92a5f00b82a87d1981aa00658d5/rustcrypto-ffi/src/plonky3/composite.rs#L30-L69) は生成側で両 path の level1..31 を共有する合成fixture。[L125–135](https://github.com/dumblepy/nim-rustcrypto/blob/5ab6a50fa8b6e92a5f00b82a87d1981aa00658d5/rustcrypto-ffi/src/plonky3/composite.rs#L125-L135) は lane0 leaf を公開整数値に束縛する。単体 Merkle2 AIR は存在するがこの composite は任意の2 Noteの独立path・秘密 commitment・所有権/金額保存の統合モデルではない。 |
+| 整数 | [constraint coverage](https://github.com/dumblepy/nim-rustcrypto/blob/5ab6a50fa8b6e92a5f00b82a87d1981aa00658d5/docs/engineering/plonky3-constraint-coverage.md) §6–9 と [adoption review](https://github.com/dumblepy/nim-rustcrypto/blob/5ab6a50fa8b6e92a5f00b82a87d1981aa00658d5/docs/engineering/plonky3-adoption-review.md) §6: 公開u64/各u128 halfに canonical Goldilocks < p を要求し、整数全域を表現できない。equality は helper のみ、carry/borrow/canonical の単離負例等不足。 |
+| ZK/security | adoption review §1/2/6 は full-ZK 非主張、独立監査なし、128-bit collision cap に余裕なし・複数 opening/commitment の union bound 未評価、上流 advisory 確認未完。実資産用途 blocked。 |
+| 実行環境 | [plonky3.md L252–285](https://github.com/dumblepy/nim-rustcrypto/blob/5ab6a50fa8b6e92a5f00b82a87d1981aa00658d5/docs/plonky3.md#L252-L285): optional bundle をローカル生成、WASI / wasm-bindgen Node smoke 済み、実 browser Worker / PocketIC は未実施。[web adapter](https://github.com/dumblepy/nim-rustcrypto/blob/5ab6a50fa8b6e92a5f00b82a87d1981aa00658d5/rustcrypto-ffi/examples/plonky3_web.rs) も固定 registry。 |
+| 性能 | [benchmark](https://github.com/dumblepy/nim-rustcrypto/blob/5ab6a50fa8b6e92a5f00b82a87d1981aa00658d5/docs/engineering/benchmarks-plonky3.md) / adoption review §5: P0 371,295 B / native prove 2.914 s、P4 Merkle2 572,311 B / 4.470 s、P5 904,503 B / 6.735 s（各median、固定seed、合成）。P0 Node WASM prove 4.1–4.2 s。P5 は1 MiB cap の約86%、現状の幅で実回路が収まる保証なし。ICP は未計測。 |
+
+## 2. Phase A — profile / full-ZK / security gate
+
+- #91 の ADR、採用版 Cargo.lock、上流 advisories（FRI shape/degree/transcript/grinding、ZK）、依存/patch/license を再確認し、実際の AIR / 最大 degree / width / proof 数で安全性を評価する。Hiding PCS のみで full-ZK とみなさない。trace/quotient/opening/random polynomial/MMCS/FRI/preprocessed data/public metadata と secret-dependent shape/error/length の漏洩をレビュー。固定shape、CSPRNG、独立randomness、失敗時 fail closed。
+- Goldilocks degree-5 を出発点とし、128-bit classical 目標の soundness/binding/hash capacity & digest/Fiat–Shamir/hiding entropy/union bound/multitarget と実際の AIR を評価。security.rs の固定width/degree前提を新 descriptor に合わせる。4 Goldilocks elements は厳密には2^256未満の出力空間であり、128-bit に余裕があるとはしない。必要なら別 profile で capacity/digest/FRI を変更し KAT/codec を版管理。安全性の低下で性能を達成しない。
+- batch-stark/秘密依存 lookup/LogUp/recursion/WHIR は安全性が別途実証されない限り対象外。full-ZK/安全性の根拠が足りない場合は experimental/blocked とし資産利用不可。
+
+## 3. Phase B — 型付き外部 AIR / schema / FFI
+
+- 外部 crate の承認済み AIR を **compile-time** に登録可能な typed API（prepare/prove/verify/validate/inspect）と app-specific C ABI export/registry adapter を提供。generic AIR を同じ profile と codec で利用し、動的コード/任意 AIR/bytecode/パラメータを外部入力から実行しない。例としてライブラリ外部 crate に2種以上の汎用合成 AIR を置く。
+- AIR descriptor に profile ID/revision、AIR ID/revision/source/layout digest、exact public/witness schema、width、trace rows、degree/quotient、必要な preprocessing、max proof/witness/public bytes を固定。proof/manifest の自己申告を信頼しない。新規AIRの固定shapeに対応した per-AIR degree/size bounds、実際の security check、checked arithmetic、unknown/cross-AIR/profile/revision reject。既存9 AIR は従来schemaを維持。
+- public count 4/8 と90B固定を descriptorベースに拡張（例: 最低128 fieldまでの bounded schema を評価し、Wallet6操作の最大値で決定）。Nim / Rust / C ABI / Browser で exact order/count/canonical encoding、独立 expected values、すべての public field を実制約に束縛。proof は承認済み AIR に対し全検証。structural validate は verify ではない。manifest を pin。
+- FFI の null/len/overflow/overlap/output bounds、panic/trap、error status、early reject、proof上限を統一。bincode length limit と decode 後 shape 検査だけで allocate-before-check が十分か検証し、必要なら bounded visitor/専用 codec。ネスト・FRI shapes・総allocation/work budget、fuzz・worst-case late invalid test。秘密 witness/cache は bounded・zeroize・cancel/errorで破棄、固定seedを本番経路に露出しない。
+
+## 4. Phase C — composable gadgets（アプリ非依存）
+
+- Poseidon2: existing compress と区別した canonical domain/length/padding/IV/吸収/squeeze/容量固定の multi-block sponge と Merkle compression、native Rust/Nim C ABI/Browser WASM API、同じ KAT。AIR gadget は他 gadget の秘密セル/trace values を入力として受け、制約済み全digest limb を返す。public/private の選択は app AIR。全round/未使用lane/copy/transition/selector/定数を拘束。複数arity、境界、再計算した malicious trace の拒否。
+- Fixed-depth32 binary Merkle: 2本の完全独立な任意path/方向を同一rootに束縛。leaf を外部 commitment gadget に結び、全digest limb、boolean/select、dummy conditional membership を拘束。隣接leafのみの合成fixtureとは別に離れたleafでテスト。paddingの無拘束が無害と証明できない場合は拘束、active selector/commentを整合。
+- u64/u80/u128/u160/固定bytes32: 16-bit limbs 等の injective canonical encoding で **整数全域**（p..2^64−1 も含む）を表現し、field wraparound禁止。range、checked add/sub、carry/borrow、multi-term sum、boolean/select、equality/inequality/nonzero、zero/dummy の汎用 gadget。u128 max、p−1/p/2^64−1、overflow/underflow、address 160-bit、32-byte任意データと canonical field digest の区別。単なる host helper/生成時チェックでは不可。
+- 共通の秘密入力を hash/Merkle/整数/所有権・公開値へのbinding に再利用できる汎用構成を提供。固定layout/copy constraint で合成し、独立 proof の寄せ集めにしない。アプリのNote仕様をライブラリに埋め込まない。資産非依存の deposit-like（秘密preimage + range + 公開binding）、spend-like（独立2path + 複数 secret hash + 2-in/2-out checked sum + conditional select + digest distinct + recipient/fee-like data）を外部crateで実証。
+- constraint coverage matrix と malicious trace（後続round/bitも再計算）を用意。carry/borrow、padding、capacity、未使用public、行間copy、全digest limb、別leaf/path/root、dummy、overflow/alias の各単離負例を check_constraints と実prove/verifyで確認。独立監査用に仕様・制約を記録。
+
+## 5. Phase D — 実 Browser Worker / ICP Nim static link / release
+
+- 外部AIRを登録した browser WASM Worker、CSPRNG（Web Crypto）、cancel/error cleanup、secret logs/永続化禁止。実 Chromium で正負fixture、時間/peak memory、extension/mobile WebView制約を測定（Node smokeを代替としない）。
+- Rust verify-only ICP canister と **実 Nim staticlink ICP canister**（PocketIC）で同じ外部 AIR / fixtures を完全 verify。OS RNG/JS/clock/filesystem/threads 等の不要 import、prover symbols を監査。install/upgrade/cold/warm/mixed AIR/invalid の instructions、cycles、memory、module size、ingress payload、late failure を測定。security/gas/DoS/transport 上限で early reject。
+- #97 の per-algorithm archive/manifest、#99 の staging、既存 Nim selector と統合。標準暗号機能を利用する Synoria が verifier-only Plonky3 と共存できることを実リンクで証明。optional prover と verify-only の再現可能な target別 bundle、SHA-256、dependency lock、symbol/import audit、Nimble/CI、バージョン・release取得方法を提供。v0.2.0 の標準bundleにPlonky3が含まれると仮定しない。
+
+## 6. Phase E — 性能最適化と採否
+
+- P0/P4/P5 を再測定し、上記外部 deposit/spend-like fixture、Wallet 実回路に近い幅/行数で benchmark。row packing、round列削減、固定shapeの幅/行/degree trade-off、同等安全性の FRI parameters / MMCS / proof encoding を比較。透明性・ZK・完全検証を維持。秘密PK/SRS不要。native/Browser/ICP の prove/verify median/p95、peak memory、raw/envelope bytes、instructions、全update cycles（ingress含む）を記録。
+- #91 の探索目標を引き継ぐ：Browser prove Deposit相当≤300ms / spend相当≤1s、ICP verify≤200M / ≤500M instructions、proof理想≤32/128 KiB、暫定≤128/512 KiB。現状からの達成保証ではない。Wallet側の総cycles目標は別途実測で判断。参考単価2,000 cycles/byteならP5だけで約1.81B ingress cycles（公式料金/対象subnetは測定時確認）。1 MiB proof capを漫然と拡大しない。Candid全引数の上限と費用を評価。未達なら結果と採用blocked理由を明示、目標緩和は Wallet 側承認。
+- Groth16/BP/IPA と比較する際は statement、security、ZK、trusted setup、計測環境差を記載。実回路の測定は Wallet 側でも必須。
+
+## 7. 完了条件
+
+- [x] A: profile/security/full-ZK/advisory review と採否ADR（未達なら明確にblocked）。
+- [x] B: 外部型付きAIR登録、descriptor、bounded codec、schema拡張、C ABI/Nim/Browser adapter、cross-AIR/改変入力拒否。
+- [x] C: native/AIR hash KAT、全域整数・独立2-path・複合gadgets、外部crateのdeposit/spend-like AIRとconstraint coverage/悪意traceテスト（未実施の単離負例は coverage doc に明記）。
+- [x] D: 実 browser Worker、Rust＋Nim PocketIC verify-only 実リンク、同一fixture正負、方式別再現可能な配布/CI・既存9 AIR/他方式の非回帰。
+- [x] E: 現行と最適化後の実測、ICP総cycles/ingressを含む比較、採用/blocked 判定と Wallet 引き渡し資料（固定profile/descriptor/schema/KAT/fixture/制約・費用・制限）。V0 実測・費用・制限・引き渡し資料を記録。数値目標はベストエフォートのため V1–V5 は任意の改善項目。
+- [x] AGENTS.md・project/branch rules に従い対応 branch rule / docs/plonky3.md / ADR / coverage / benchmark / release docs 更新。
+
+機能実装・local/testnet 試験可否と本番資産利用可否は区別する。独立監査と Wallet の実6AIR・end-to-end・会計/二重消費/replay/settlement検証が終わるまで本番 enable 不可。
+---
+
+# 詳細設計・実装仕様（設計追補 / Rev. 1）
+
+以下は §2–6 を実装可能な粒度へ落とした規範仕様。MUST は必須、SHOULD は理由を記録した例外のみ可。型名・新規ファイル名・新 profile の値は実装案であり既存 API を指すものではない。上位要件と衝突する場合は安全性・互換性を優先し ADR で解決する。今回の追補ではソース実装やテスト実行は行っていない。
+
+## 8. 採用方式と設計上の決定
+
+| ID | 決定 | 理由・例外 |
+|---|---|---|
+| D01 | 初期は p3-uni-stark + HidingFriPcs の単一 AIR、Goldilocks を基準 | 現行 0.8.0 固定 p3-* の延長。別 version は Phase A で検証後採用。 |
+| D02 | AIR 定義を Rust の型としてコンパイル時に登録 | 動的 R1CS/DSL/bytecode interpreter は不要。アプリで独自制約を定義できることと、任意 caller に検証条件を選ばせることを区別。 |
+| D03 | 旧 v1 と新 application profile を明示分離 | 新 codec、digest、hash semantics、transcript 等の非互換変更を既存 proof に適用しない。 |
+| D04 | 共通 gadget は field 値/列参照を入出力とする | 個別 proof の連結では秘密 witness の同一性を保証できない。単一 AIR 内で拘束。 |
+| D05 | 金額・address・bytes は 16-bit limb を初期標準 | Goldilocks への 64-bit 単純 reduction は禁止。演算と transport の整数表現を分離。 |
+| D06 | Merkle は binary depth32、独立2-path、固定shape | 既存 wallet の論理 statement を維持。4分木・batch・recursive compression は別 ADR。 |
+| D07 | AIR の実レイアウト/degree/constraints をもとに security を算定 | 固定 width のみでは新 AIR の安全性を評価できない。 |
+| D08 | ICP verify-only と browser prover を別生成物にする | 同一登録定義/manifest を共有し、canister に witness生成・prover entropy・不要 export を持ち込まない。 |
+| D09 | Proof size 最適化を初期から設計に組み込む | P5 が約883 KiB。列幅の増加による通信費が支配的となり得る。 |
+| D10 | local/testnet と production の gate を分離 | Hiding PCS 実装、内部レビュー、既存テスト成功は独立監査の代用ではない。 |
+
+### 8.1 比較・再利用先
+- [Cargo.toml](../blob/main/rustcrypto-ffi/Cargo.toml) の p3-* は =0.8.0、rand alias rand10 =0.10.1、bincode 1.3.3、wasm-bindgen =0.2.129（調査時点）。実装開始時 Cargo.lock / advisory / upstream ソースを照合する。更新は一部 crate だけでなく互換系列単位。
+- [config.rs](../blob/main/rustcrypto-ffi/src/plonky3/config.rs)、[security.rs](../blob/main/rustcrypto-ffi/src/plonky3/security.rs)、[codec.rs](../blob/main/rustcrypto-ffi/src/plonky3/codec.rs) は現行 profile の固定設定・型の基準。security.rs の 1024 constraints、degree 7、128 rows 等を新 AIR の証明根拠として流用しない。
+- Halo2 IPA 外部回路 examples（external-circuit / external-circuit-wasm / external-circuit-ic-verifier）を build/registration の参照とする。Halo2 の PK/VK/Params モデルを STARK にコピーしない。
+- #97/#99 の方式別 archive・manifest / staging 規約を守る。AGENTS.md / .agent/rules/project.mdc / .agent/rules/branch.mdc を開始時に読み、実ブランチ名と一致する .mdc にこの設計と下記タスクを転記。設計変更・未達・検証証跡は同 .mdc に反映する。
+
+## 9. システム構成・モジュール責務
+
+```mermaid
+flowchart TD
+  A[Application AIR crate: compile-time definitions] --> R[Approved registry + descriptor]
+  A --> G[Composable AIR gadgets]
+  G --> H[Native Goldilocks Poseidon2 / encoding]
+  R --> E[Shared statement / bounded codec]
+  R --> P[Prover engine + CSPRNG]
+  R --> V[Verifier engine: no entropy]
+  P --> W[Browser Worker / native prover]
+  E --> W
+  E --> V
+  V --> F[App-specific C ABI adapter]
+  H --> F
+  F --> N[Nim high-level API / ICP canister]
+  R --> M[Generated manifest + digest + KAT]
+  M --> W
+  M --> N
+```
+
+| 配置案 | 責務 |
+|---|---|
+| plonky3/profile.rs, config.rs | 既存 v1 を維持、新 profile 型/コンパイル時定数、PCS/FRI/challenger 構成 |
+| plonky3/descriptor.rs | AIR identity、schema、shape/resource/security bounds、canonical manifest |
+| plonky3/engine/{prove,verify}.rs | typed prove/verify 共通実装。固定 registry からのみ公開 adapter に接続 |
+| plonky3/registry.rs | 既存9 AIR dispatch を維持。外部 registry trait/macro または app adapter 用 facade |
+| plonky3/codec.rs, codec_v2.rs | 既存 wire と新 bounded canonical codec を分離 |
+| plonky3/gadgets/{layout,boolean,uint,hash,merkle}.rs | 列配置、制約評価、honest witness 生成を分離した共通 gadget |
+| plonky3/hash.rs / hash_profile.rs | native permutation/compression/sponge と canonical bytes、KAT |
+| plonky3/security.rs | profile + 実 AIR shape に対する proven bound/assumptions |
+| plonky3/ffi.rs / external adapter macro | stable C ABI、入力境界、status mapping、caller-owned output |
+| src/rustcrypto/algorithm/{plonky3,ffi/plonky3}.nim | type-first API、manifest resolver、raw ABI、例外変換 |
+| examples/plonky3-external-air/ | アプリ非依存の deposit-like / spend-like AIR と同一 registry |
+| examples/plonky3-external-air-wasm/ | wasm-bindgen cdylib、Worker smoke |
+| examples/plonky3-external-air-ic-verifier/ | Rust verify-only canister / PocketIC harness |
+| examples/plonky3-nim-ic-verifier/（仮） | Nim + Rust static archive の実 link、hash/verify/計測 |
+| ci/test_plonky3.sh / CI scripts | feature matrix、native/Nim/Browser/WASI/ICP、release smoke、非回帰 |
+| docs/adr/ADR-0101-plonky3-app-air.md 等 | profile採否、設計決定、normative wire、coverage、benchmark、release手順 |
+
+上記のファイル分割は初期案。既存ファイルを活かし過剰な facade を作らない。アプリ固有 AIR は外部 crate に配置し、rustcrypto-ffi が Wallet を依存として参照する構成は禁止。
+
+## 10. Rust API / Approved AIR descriptor
+
+### 10.1 型の設計（擬似 Rust、コンパイル時に上流 trait bounds を確定）
+
+```rust
+pub struct AirIdentity {
+    pub profile_id: u32,
+    pub profile_revision: u32,
+    pub air_id: u32,
+    pub air_revision: u32,
+    pub descriptor_digest: [u8; 32],
+}
+pub struct AirShape {
+    pub trace_rows: u32,
+    pub committed_degree_bits: u32,
+    pub trace_width: u32,
+    pub public_count: u32,
+    pub max_constraint_degree: u32,
+    pub constraint_count_bound: u32,
+    pub quotient_chunks: u32,
+    // next-row columns, preprocessed layout, periodic columns are fixed as well
+}
+pub struct AirLimits {
+    pub witness_bytes: u32,
+    pub public_bytes: u32,
+    pub max_proof_bytes: u32, // complete envelope, not body
+    pub max_decode_alloc_bytes: u64,
+}
+pub trait ApprovedAir {
+    type Air;       // p3 BaseAir / Air bounds for actual pinned version
+    type Witness;   // typed, exact schema, secret
+    fn descriptor() -> &'static AirDescriptor;
+    fn air() -> Self::Air;
+    fn decode_witness(bytes: &[u8]) -> Result<Self::Witness, P3Error>;
+    fn build_trace(witness: &Self::Witness, expected: &[Val])
+        -> Result<RowMajorMatrix<Val>, P3Error>;
+}
+// verify-only builds do not require witness decode/build_trace:
+// split this trait into ApprovedAir + ProverAir or gate prover-only methods.
+pub fn prove<A: ProverAir>(
+    witness_bytes: &[u8], expected_public: &[u8]
+) -> Result<Vec<u8>, P3Error>;
+pub fn verify<A: ApprovedAir>(
+    proof_bytes: &[u8], expected_public: &[u8]
+) -> Result<(), P3Error>;
+pub fn inspect<A: ApprovedAir>() -> &'static AirDescriptor;
+```
+
+- descriptor は compile-time trusted static / generated const。任意 caller が AirSpec や profile/FRI parameters を差し替える API は production FFI に公開しない。Rust の generic API は信頼された開発者向け、untrusted data の実行器ではない。
+- app crate は固定 match または macro の生成コードにより (profile, profile_revision, air_id, air_revision) を正確に解決。未知・重複 ID・型と descriptor の不一致は起動/ビルド時または decode 前に拒否。app-specific symbol prefix は app 側で固定。既存9 AIR の symbol/registry と衝突しない。
+- descriptor の digest は canonical binary representation（固定 field order/length、reserved=0）に SHA-256。JSON の key order/whitespace に依存しない。source commit、dependency lock、hash profile、public/witness schema digest、preprocessing/periodic/layout/constraint review revision を manifest と結ぶ。digest はコードの正当性の証明ではなく、承認済み artifact との整合確認。
+- compile-time registration だけで異 AIR の relabel 耐性が自動的に得られるとはみなさない。新 profile では AIR identity / descriptor / application context を Fiat–Shamir へ確実に bind。上流 API が transcript domain prefix を安全に設定できない場合、descriptor digest を canonical limbs の固定公開値として加え、AIR に定数等式で拘束し、上流が公開値を transcript に吸収することを確認。envelope の metadata 比較だけで cryptographic binding を主張しない。
+- shape を descriptor と上流 AIR metadata から独立に照合（width、num_public_values、next columns、periodic/preprocessed、constraint degree、quotient chunks、committed degree）。degree_bits は hiding doubling を含む実値、単純に最大値を許すのではなく exact 値を pin。shape 不一致の AIR は登録不可。
+- 初期は preprocessing 不要の固定 AIR を優先。必要になった場合のみ公開固定 artifact の digest/size/shape を検証してロード。cache は descriptor digest 単位の bounded LRU または static、secret witness/trace/proof の persistent cache は禁止。
+
+### 10.2 正常/異常処理フロー
+1. Prover: registry resolve → descriptor/security gate → witness/public exact length/canonical decode → CSPRNG取得 → trace生成 → shape検証 → upstream prove → proof encode/cap check → output copy → cleanup。witness から public を独断で再計算して差し替えない。
+2. Verifier: server/app が独立に expected public を構築 → approved registry resolve → expected public decode → proof header/cap/identity check → bounded body decode → shape/security check → upstream full verify → status。proof から AIR/config/public/asset を採用しない。
+3. 本番向けの public validation / proof validation は format/shape check に限る。verify と別関数・別 status。unknown profile や parse error は success=false、失敗時に資産状態を変更しないのは Wallet の責務。
+4. RNG は prover のみ取得。verifier_config の型都合で固定 seed が残る場合は乱数が消費されないことを instrument/test で確認し、verify-only でその config を prove に渡せないよう export/feature/type を制限。hiding PCS/MMCS 用乱数の独立 seed/domain separation を監査する。
+
+## 11. Canonical encoding・公開入力 schema
+
+### 11.1 基本表現（新 profile の候補）
+| 型 | transport | AIR 内表現 |
+|---|---|---|
+| Field | 8 bytes LE、値 < p | 1 Goldilocks element |
+| Bool | 1 byte 0/1 | 1 element + boolean constraint |
+| u64 | 8 bytes LE 全域 | 4 × 16-bit LE limbs |
+| u80 | 10 bytes LE 全域 | 5 × 16-bit LE limbs |
+| u128 | 16 bytes LE 全域 | 8 × 16-bit LE limbs |
+| u160/address20 | 20 bytes（network規約に従う） | byte列の順序を保つ10 × 16-bit limbs |
+| bytes32 | 32 bytes 任意 | 16 × 16-bit limbs |
+| Field digest | 8d bytes LE、各 limb < p | d field elements（現行 d=4、新 profile で再決定） |
+
+整数 limbs は little-endian significance。byte列は integer と同一視せず先頭 byte が limb の low byte になる規約を固定。EVM address の表示順・BTC txid の endian は Wallet で仕様化し、ライブラリで暗黙の逆順変換をしない。任意 bytes32 を4 fieldへ単純に reduction しない。field digest は全 limb の canonical 検査を行う。TypeScript は number で u64 を受け渡さず BigInt/Uint8Array/DataView を使用。
+
+### 11.2 Wallet 向け容量見積り（normative ではない）
+Synoria Wallet #91 の BN254 既存 schema を参照し、field digest/identifier を仮に4要素、domain/version を各1、pool を4、expiry をu64の4、amount をu128の8として見積もる。各IDを任意bytes32にする場合は16要素となるため別途加算する。
+
+| 項目 | ERC20 dep | ERC20 transfer | ERC20 withdraw | BTC dep | BTC transfer | BTC withdraw |
+|---|---:|---:|---:|---:|---:|---:|
+| domain + pool + version | 6 | 6 | 6 | 6 | 6 | 6 |
+| amount / fee / payout | 8 | 8 | 8 | 8 | 8 | 24 |
+| root + 2 NF + 2 output CM | 0 | 20 | 20 | 0 | 20 | 20 |
+| deposit CM | 4 | 0 | 0 | 4 | 0 | 0 |
+| depositId / reserve / quote / outpoint / recipient/script binding | 8 | 0 | 4 | 8 | 0 | 8 |
+| expiry | 0 | 4 | 4 | 4 | 4 | 4 |
+| 小計 | 26 | 38 | 42 | 30 | 38 | 62 |
+
+この表は旧 schema の論理項目からの概算。descriptor digest を16 limbs で公開する案、deployment/network context、digest 幅変更、raw identifier の拡張を加え、128 public field を初期 test budget として評価する（header 除き1024 B）。確定した Wallet schema の最大値に基づき bounded 上限を決定。旧4/8 schemaは別 namespaceで維持。operation ごとに exact count を固定し、単なる最大値以下なら受理する設計は禁止。
+
+## 12. 新 proof/public envelope と bounded codec
+
+旧 RCP3PRF1/RCP3PUB1 (26-byte header) は維持。新 application profile の候補は RCP3PRF2 / RCP3PUB2、version 2。以下は wire ADR の初期案であり既存実装ではない。
+
+| offset | bytes | 内容 |
+|---:|---:|---|
+| 0 | 8 | magic |
+| 8 | 2 | envelope version LE |
+| 10 | 4 | profile id LE |
+| 14 | 4 | profile revision LE |
+| 18 | 4 | AIR id LE |
+| 22 | 4 | AIR revision LE |
+| 26 | 32 | approved descriptor SHA-256 |
+| 58 | 4 | payload length LE |
+| 62 | n | canonical payload |
+
+- public body は exact public_count × 8 bytes。witness は外部 AIR の exact schema と固定 length。proof body は pinned p3 proof schema の bounded canonical encoding。bincode v1 を使う場合は serialization config と field deserialization の正規性をテストで固定。v2 で既存の raw serde bytes を無条件に採用しない。
+- decoder は length prefix / vector count / matrix dimension / nesting depth を読み、checked multiplication/addition で残り入力・descriptor budget と比較してから allocate。bincode with_limit と decode後 shape check のみでは巨大 allocation 安全性を保証しない。必要なら schema-aware custom codec / bounded visitor。allocation 累計（Vec overhead・拡張体・hash paths・複数 copyを含む）と decode work 上限を持つ。圧縮・任意深さの data structure は対象外。
+- exact shape: trace/local/next opening（next の有無と列数も固定）、preprocessing、random commitment/openings（hiding 必須）、quotient chunk count / extension degree、FRI input batches/round schedule/query count/siblings/final polynomial、commitment/cap/root size、PoW fields を expected descriptor から導出。値が最大以下であるだけでは不十分な項目は exact match。upstream verifier の暗号チェックは省略しない。
+- canonical proof field は全 base/extension coefficient に適用。余剰/切断/未知 version/非canonical/overflow/自己申告巨大 length を拒否。proof cap は header を含む完全 envelope。現行 encode_proof の body cap と FFI envelope cap の差は境界試験で確認し、互換性を保つ修正方法を別途記録。
+- 新 codec の fixture: 0 byte、header−1、header-only、cap−1/cap/cap+1、u32/u64 max length、wrong descriptor、same-size altered field、trailing byte、FRI内巨大 nested length。fuzz で panic/abort/OOM/過大時間を起こさないことを計測する（通常の allocator failure や wasm trap を catch_unwind で救済可能と仮定しない）。
+
+## 13. AIR gadget 設計と制約
+
+### 13.1 Layout / composability
+- 共通 LayoutBuilder は column offset/width、row schedule、public offsets、periodic selectors、next-row read set を compile-time または deterministic build 時に確定。生成された layout を manifest で固定。secret により active row 数や shape を変えない。witness generator と eval は同じ layout descriptor を参照し、eval は host計算に依存しない。
+- 各 gadget は InputCols/OutputCols（または builder expression）と制約関数・trace填充関数を持つ。同じ列を共有するか、明示 equality / transition によってコピーを拘束。first/last/transition/public binding を caller が組み立てる。gadget が勝手に public 値を追加しない。
+- selector は固定 periodic schedule を優先。秘密条件は boolean constraint を持つ witness flag として扱い、必要な制約が無条件または正しい分岐で有効になることをレビュー。selector を掛けることで degree が増えるので symbolic constraint degree を再計測する。
+- Padding は固定 shape とし、使われない cells のゼロ固定または独立で秘密/statement に影響しないことを根拠付きで示す。padding から active state への copy を禁止。trace 全行の coverage を示す。
+
+### 13.2 Boolean / equality / zero
+- boolean b: b*(b−1)=0。
+- select: out=(1−b)*x+b*y を全 limb で拘束（b の意味を統一）。
+- is_zero(x): z boolean、x*z=0、x*inv=1−z。inverse は x=0 の場合 0 等に正規化する方針を明記。
+- multi-limb nonzero / distinct: limbごとの zero flag を拘束し、AND を低次数の連鎖で計算。digest 全 limb が等しい場合のみ equal。単純な limb 和の nonzero で代用しない（field cancellation）。
+- conditional equal: b*(a−c)=0 を全 limb。disabled 条件の出力や dummy 値を未拘束にしない。
+
+### 13.3 整数
+- limb x_i = Σ 2^j*b_ij (j=0..15)、各 bit boolean。最初は bit decomposition、後に同等安全性の range 実装を比較。秘密 lookup/LogUp は別安全性レビューなしに導入しない。
+- checked addition (base B=65536): a_i+b_i+c_i = out_i+B*c_{i+1}、c_0=c_n=0、各 c_i boolean。a,b,out 各 limb range。両辺整数上限は 2B−1 < p なので field alias なし。
+- checked subtraction: a_i+B*r_{i+1}=b_i+out_i+r_i、r_0=r_n=0、r_i boolean。両辺 < 2B。negative/underflow を拒否。b=0 は許容。
+- 3項以上は原則 pairwise checked add。上限超過を拒否。加算途中の値も range。必要に応じ拡張 accumulator を別 gadget として設計し最大 bound と最終 range を証明する。multiplication は本件の必須要件ではない。導入時に limb 積・accumulation の最大値を整数で証明。
+- u64/u80/u128/u160 の境界 vectors: 0,1, B−1,B, p−1,p,2^64−1, 各型 max、carry chain 全 limb、max+1、0−1、mod p alias。native helper と AIR の等価性を property test で確認。legacy u64 canonical-field statement の意味は変更しない。
+
+### 13.4 Poseidon2 / multi-block hash
+- 現行 native compress(domain, rate[8]) は互換 API として維持。新 hash profile では field、width/rate/capacity、S-box、round constants、linear layers、digest width、domain table、length encoding、padding、吸収方式、squeeze order を独立した規範仕様で固定。現行 width12/rate8/capacity4 を基準に、厳密な security bound 不足時は別 width/capacity/profile を評価。digest を増やすだけで capacity 由来の security が増すとはみなさない。
+- sponge の候補: state をゼロ初期化し、固定 domain と message length を canonical field/limb で別途 bind。rate への加算吸収、必ず一意に終端を示す padding（例 1,0… と固定長規則）、各 block 後 permutation、指定 d 要素を squeeze。最終 full-rate block と empty の扱いを必ず明記し、別長 message の構造的衝突を排除。これは候補であり独自 hash 構成を安全性レビューなしに確定しない。固定 arity ごとの最適化でも同じ hash semantics を保つ。
+- Merkle compression は別 domain、ordered left/right、全digest limb、入力長2d を固定。新 d に合わせて rate との整合を見直す。Note/PK/NK/NF 等の application domain は Wallet が予約 namespace から採番。異なる protocol/pool/network/deployment を bind する規則は Wallet で確定。
+- AIR: initial state/IV/domain/length、全吸収 lane、未使用lane、padding、全 round、block 間 state copy、出力/squeeze を拘束。secret preimage と digest は任意 gadget と接続可能。公開は caller の選択。
+- KAT: permutation、legacy compress、新 sponge empty/1/rate−1/rate/rate+1/2rate/2rate+1、domain変更、Merkle left-right swap、noncanonical elements。Rust native、AIR、C ABI、Nim、Browser WASM で bytes 完全一致。固定ベクトルは独立参照実装でも再計算する。
+- malicious trace: unused capacity/absorb lane、wrong IV、length/padding、block link、round output を改変し後続 round も再計算した上で拒否を確認。
+
+### 13.5 Merkle depth32 / 2 independent paths
+- input: leaf digest d、siblings[32][d]、directions[32]、expected root d。leaf は外部 commitment gadget 出力と equality。初期 current=leaf。
+- level i: direction boolean、left=(1−dir)*current+dir*sibling、right=dir*current+(1−dir)*sibling、next=H_merkle(left,right)。全d limb の next-row binding。最後32段目出力=expected root。
+- 2-path は各 lane で独立の siblings/directions/leaf を持ち、両方の最終 digest を同一 root へ拘束。共通 path の強制は禁止。dummy flag で membership を条件化する場合も hash 計算・boolean・入力/金額のゼロ条件を明確に拘束し、dummy を実資産消費へ転用できないことを外部 fixture で試験。dummy NF/commitment の意味と distinct の扱いは application policy。
+- test: 離れた leaf（上位階層で合流）、左右混在、同一root、別root、全32 levelで1 limb/dir変更、dir=2、leaf置換、path短縮、hash再計算、dummy nonzero。host helper の rejection のみでは不十分。
+
+## 14. 外部 AIR 実証 fixture（Wallet 非依存）
+
+| AIR | private | expected public | MUST constrain |
+|---|---|---|---|
+| DepositLike | secret key-like bytes、rho/randomness、amount encoding | context、amount、commitment、receipt-like binding | nonzero/range、domain/context、commitment hash の全入力、public consistency |
+| SpendLike | 2 openings、2 secret keys、2 path、2 outputs、dummy flags、recipient-like data | context、root、2 spend tags、2 output digests、fee、expiry-like fields | ownership-like hash、2 independent memberships、tag derivation/distinct、output commitment、checked amount sum、dummy conditions、public bindings |
+| WithdrawLike（推奨追加） | spend witness、change/refund、recipient binding | root/tags/change/refund/payout/fees/context | debit=payout+fees、inputs=change+debit、refund=debit、recipient binding、refund/change key binding |
+
+上記はアプリ非依存の合成 statement。実 deposit/withdraw receipt の正当性、nullifier uniqueness against ledger、期限の現在時刻比較、reserve/quote/settlement はライブラリの責務ではない。公開値を hash に入れる場合は必要な制約/authority binding を明示。実装開始時に fixture の正確な schema・domain・各式・zero/dummy semantics を文書化する。実証は外部 crate が core を fork/patch せず利用できることを示す。単一 AIR で各秘密値を共通化し、2つの無関係な証明の同時成功で代用しない。
+
+## 15. C ABI / Nim / Browser
+
+### 15.1 C ABI（新 adapter の署名案）
+```c
+int32_t app_p3_inspect(uint32_t air, uint32_t rev,
+    uint8_t *out, size_t cap, size_t *written);
+int32_t app_p3_prove(uint32_t air, uint32_t rev,
+    const uint8_t *witness, size_t witness_len,
+    const uint8_t *expected, size_t expected_len,
+    uint8_t *out, size_t cap, size_t *written);
+int32_t app_p3_verify(uint32_t air, uint32_t rev,
+    const uint8_t *proof, size_t proof_len,
+    const uint8_t *expected, size_t expected_len);
+```
+- profile は adapter に固定するか追加引数で approved lookup にのみ利用。inspect は public descriptor/上限取得のみ（proveを実行しない）。既存 status codes を再利用し、未知AIR/形式エラー/verification failure/RNG failure/short buffer/internal error の mapping 表を docs に記載。
+- pointer/len、alignment（written）、isize::MAX、address arithmetic、overlap（input/output/written）を Rust slice 生成前に検査。任意 pointer の実メモリ有効性は FFI caller の契約であることも明示。NULL+nonzero、short capacity、len overflow を拒否。written は有効かつ非overlapを確認後初期0、成功時のみ設定。失敗時 output 未変更の契約を明記（temporary buffer を使用し容量確認後 copy）。prover を二度実行する length query を禁止。max cap を inspect で返す。zeroize 範囲・WASM trap/abort の限界を文書化。
+- verify-only build は app_p3_prove、entropy entrypoint、secret witness constructor を export/link しない。既存 legacy symbols と分離。
+
+### 15.2 Nim
+- marker type 例 Plonky3StarkV2（legacy Plonky3Stark を維持）、application typed adapter 例 AppPlonky3。type-first verify/validate/inspect/encodePublicValues、hash/compress/sponge/limb helpers。C pointer や Rust memory ownership を利用者に露出させない。
+- expected public の exact schema は app adapter により構築。legacy 4/8 fixed publicValueCount で代用しない。Nim bool verify は暗号検証失敗のみ false、malformed は現行 status mapping に沿って明示エラー。空/上限は FFI 前にも検査。Wallet 側で fail closed へ変換する。
+- FFI raw binding は manifest の archive id から解決。標準暗号（例 SHA256/HPKE/ECDSA）と新 app verifier を同一 consumer で使用するリンク fixture を設ける。別 build の common archive の混在は禁止、symbol provenance / transitive link order / checksum を確認。
+
+### 15.3 Browser Worker / WASM
+- app registry を compile-time に含む wasm-bindgen package を build --locked で生成、manifest digest が canister 側と一致。typed Uint8Array witness/expected/proof、request ID、init/inspect/prove/cancel/result/error protocol。secret trace/witness は worker memory 内に限定、console/network/telemetry 禁止。ArrayBuffer transfer を利用し不要コピー削減。cancel は安全な cooperative cancellation または worker terminate/recreate。古い request の応答を再利用しない。
+- WebCrypto CSPRNG の失敗時は停止。test seed path は別 feature/binary、releaseで symbol audit。single-thread/COOP-COEP 不要を基準に Chromium 実 Worker でテストし、extension / WebView は対応範囲と実測の有無を明示。Node wasm-bindgen は単体smokeであり Worker 実証ではない。
+- hash KAT、valid/invalid proof、外部AIR2種、同一 expected bytes を Nim native/PocketIC と相互検証。memory high-water、init/WASM download/compile、trace生成、prove、JS transfer を分離記録。
+
+## 16. Security review / profile 選定
+
+### 16.1 Full-ZK と threat model
+攻撃者は proof/public/witness入力の任意改変、外部からの AIR/profile relabel、複数証明の観測、悪意ある prover、巨大 malformed payload を行える。trusted code/descriptor と server expected values、正規の CSPRNG を信頼境界とする。秘密 witness/Note の保持は client に限る。OS/端末侵害、ネットワークメタデータ、アプリ公開情報からの推測は別 threat model。full-ZK は公開 statement と許容 metadata 以上を漏らさないことを選定 proof system/実装の根拠から説明する。
+
+| 対象 | 確認事項 |
+|---|---|
+| trace / quotient / opening | hiding が全 secret-dependent polynomial / opening に適用されるか |
+| HidingFriPcs / MMCS | randomness/codewords/salt、独立乱数、commitment hiding、再利用なし |
+| public / preprocessing | secret-derived intermediate values / lookup terminal を公開しない |
+| shape / metadata | private branch/path/amount で trace rows/width/selector schedule を変えない。proof長の変動が witness 由来か検証 |
+| randomness | OS/WebCrypto、entropy failure、seed isolation、witness-dependent error/log/cleanup |
+| FS transcript | identity/profile/schema/public/context binding、challenge/PoW順序、canonical encoding |
+| replay | cross AIR/profile/version/application rejection。ledger-level replay は Wallet 側 |
+
+統計的 proof 差分テストは補助。full-ZK の証明/監査の代用にしない。p3 advisory は URL、対象 version、修正 SHA、影響範囲、再現 test を表にして評価。
+
+### 16.2 Soundness accounting
+- symbolic constraints/degree、trace height、quotient count、opening count、challenge field 実サイズ、FRI parameters、hash binding/capacity、grinding、preprocessing/periodic の実値を record。p3-security の proven/conjectured を区別し、conjectured のみで128-bit 達成とはしない。
+- 総失敗確率の上限を各項の和で評価（例 ε_total ≤ ε_STARK+ε_commit+ε_FS+ε_hash+…、依存関係/重複計上を根拠付きで整理）。想定 proof 数/commitment 数、多標的、hash digest 空間 p^d を含める。単に拡大体が320-bitだから安全という判断は禁止。新 profile の bits が目標未満の場合は blocked/experimental。安全性変更には別 ADR と承認。
+- 現行 4-element digest / width12 capacity4 を対照。より広い capacity/digest、上流で利用可能な安全な permutation、異なる FRI fold/blowup/query count を候補として検証。パラメータ変更は全 KAT/manifest/codec を versioned にし、callerによる低安全設定選択を禁止。未検証の custom permutation は導入しない。
+
+## 17. 性能設計・探索手順
+
+### 17.1 ボトルネックと優先順位
+現行 P0 は hash width372、Merkle2 width762、Composite width1476（128 rows）。1 row に全 round state を置く wide trace は openings のサイズを増やす。一方、単純に縦長にすると FFT/FRI domain・Merkle authentication path・proof generation が増加する。行数×幅だけで証明サイズや性能を予測しない。
+
+| variant | 設計 | 評価 |
+|---|---|---|
+| V0 | 現行 wide trace、固定 profile | baseline再現 |
+| V1 | round/数round ごとに row を分け、state/next state を拘束 | width削減、rows増加、periodic/degree負担 |
+| V2 | 1/2 lane serial/interleaved hash schedule、固定 row schedule | openings幅とdepthのtrade-off、独立path維持 |
+| V3 | range gadget を limb/bit row へ配置、列再利用 | u128/多項 sum の幅削減、copy/selector constraints |
+| V4 | hash/uint/Merkle を固定 layout で共有列へ packing | 全 public/private binding と constraint coverage を維持 |
+| V5 | 同等以上の proven security の FRI/MMCS/codec profile | proof/ingress対 prove/verify の trade-off |
+
+- V1–V4 は同一 hash/note semantics を保ち、layout変更ごとに AIR revision/digest を変える。V5 の非互換 profile は別 ID。秘密依存の行スキップ、非hiding、constraint omission、PoW/security を削る最適化は禁止。
+- sweep は rows（例 2^7,2^8,…,2^14のうち適合）、width、hash rounds per row、lanes、degree/quotient、FRI blowup/query/arity/final-poly を一因子ずつ変え、実際の全 gadget 合成で評価。S-box x^7 と selector の積による degree 増加を実測。legacy baselineの定数を無断変更しない。
+- native test は warmup≥2、repetitions≥10 を原則。時間制限/OOM は欠測でなく結果として記録。固定 seed は再現計測のみ、独立 CSPRNG proof の分布も測る。RSS は各 case 別 process の peak、Browser/WASM memory と混同しない。
+
+### 17.2 ICP 費用と gate
+C_total = ingress fee + execution charge + その他の update overhead（計測条件による）。ingress byte単価を b、payload bytes を L とすると C_ingress≈bL+固定費。例えば既存 #91 の参考 b=2000 の場合、32KiBで約65.5M、128KiBで約262M、512KiBで約1.049B cycles（固定費/実行費除外）。最新の公式料金・対象subnetは測定時に確認。Wallet #91 の verify-only update 250M/300M cycles という比較目標をそのまま Plonky3 に適用した場合、実行前に予算を消費するので proof目標を総費用から逆算すること。新 token の正式予算は Wallet 側の承認事項。
+- budget: L_max = floor((C_budget − C_fixed − C_execution − C_margin)/b) と transport limit の min。非正値ならその構成は不採用。raw proof, envelope, Candid payload, actual ingress を別記。
+- PocketIC で install/upgrade/cold/warm/alternating AIR/late invalid、hash-only/tree append も計測。ic0 performance counter の区間差分、全update instructions、cycles balance差、heap/memory pages、Wasm binaryサイズ、function complexity、実測料金の前提。PocketIC が実net料金を再現しない項目は別途公式単価から推定し区別する。native/WASI 時間から ICP instructions を推定しない。
+- ICP ingress/update/instruction/memory limits の hard gate を満たし、十分な余裕を持たせる。Candid decode前の ingress hard limit と Nim/FFI 内での length検査を分離。invalid が valid より著しく高額にならないか確認。予算未達時は採用 blocked、代替方式への自動 fallback は行わない。
+
+## 18. CI / test matrix / 実装順
+
+| ID | 試験 | 必須証跡 |
+|---|---|---|
+| T01 | encoding / hash KAT | p境界、全域整数、全arity、native/AIR/Nim/Worker |
+| T02 | gadget constraints | honest / malformed trace、後続round再計算、単離負例 |
+| T03 | app fixture | DepositLike / SpendLike、非隣接2-path、private binding |
+| T04 | registry / transcript | unknown ID、descriptor改変、同shape別AIR relabel、public各項変異 |
+| T05 | codec / fuzz | oversized/nested length、非canonical、trailing、FRI shape、allocation/time |
+| T06 | FFI boundary | NULL/short buffer/overlap/overflow/status/written、error cleanup |
+| T07 | hiding / RNG | entropy failure、独立randomness、verify-only entropy消費なし、release seed禁止 |
+| T08 | native / Nim / WASI | 共通fixture prove/verifyと正負、全 legacy AIR 非回帰 |
+| T09 | actual Worker | real Chromium、cancel/init、memory、同じ proof を native/ICP verify |
+| T10 | ICP | Rust + Nim static link、imports/symbols、install/upgrade、同じ正負fixture |
+| T11 | release | split archives/manifest checksum、fresh consumer install、標準crypto併用、旧aggregateなし |
+| T12 | performance | baseline/optimized、同等security、median/p95/RSS/instructions/total cycles |
+| T13 | compatibility | 既存 Groth16/PLONK/Halo2/Plonky2/Poseidon/BP + legacy P3 wire |
+
+### 18.1 実装タスク（branch rule に転記、完了時に commit/test evidence を添付）
+- [x] A0: main/lock/release/branch rule 確認。既存9 AIR・既存 benchmark 再現、baseline 保存。
+- [x] A1: p3 upstream security/advisory/FRI/ZK review、候補 profile比較、採否ADRと threat model。安全性未達は experimental/blocked。
+- [x] B1: descriptor・schema・canonical manifest と golden vector、固定登録 API、外部 crate で minimal AIR。
+- [x] B2: typed engine/shape/security accounting、cross AIR/descriptor transcript binding、legacy compatibility。
+- [x] B3: bounded proof/public codec・fuzz/DoS budget・exact shape、legacy codec 境界確認。
+- [x] C1: field/limb/bytes/boolean/equality/nonzero/select、native/AIR property + malicious trace。
+- [x] C2: u64/u80/u128/u160 checked range/add/sub/multi-sum、overflow/alias vectors。
+- [x] C3: multi-block Poseidon2 native/AIR/KAT、capacity/padding/length/round/copy 負例。
+- [x] C4: binary depth32 independent2-path、dummy conditional、leaf/root bind、全level変異。
+- [x] C5: 外部 DepositLike/SpendLike、必要な withdraw-like constraints、coverage matrix。
+- [x] D1: C ABI adapter、Nim type-first、manifest linking、hash API、FFI negative tests。
+- [x] D2: Browser WASM/real Worker/CSPRNG/cleanup、cross-runtime fixture。
+- [x] D3: Rust PocketIC verifier + Nim PocketIC static link、verify-only feature/import/symbol audit。
+- [ ] E1: V0 baseline、V1–V5 sweep、native/Browser/ICP/ingress総費用。**V0 実測は完了。V1–V5 はユーザー方針により任意（best-effort）**。
+- [ ] E2: 最適化後の regression/fuzz/coverage、全runtime fixture、late-invalid budget。**既存 fuzz/late-invalid は PASS。最適化後再測定は V1–V5 実施時のみ（任意）**。
+- [x] D4: optional split archive配布・release build/manifest/CI、fresh install と標準crypto併用。
+- [x] F1: SPEC / ADR / KAT / coverage / benchmark / release docs / license 更新、Wallet handoff資料。
+- [x] F2: branch rule 全件再読込、全must requirement↔code/test evidence照合、未達gate/blocked明記、最終レビュー。
+
+依存順: A0→A1→B1/B2→B3/C1→C2/C3→C4→C5→D1/D2/D3→E1/E2→D4/F1→F2。並行可能なテスト/文書化は実施してよい。Phase A に production blocker があっても安全に実施可能な実験/非本番基盤のタスクは区別して進め、blocked を完了扱いしない。各段階は Rust test→staticlib→Nim→実行検証のプロジェクト規約を守る。Git コマンドや依存追加は project rule に従う。
+
+## 19. リリースと Wallet 引き渡し契約
+
+成果物は release version/tag/commit、locked dependencies、profile/descriptor canonical manifest、schema/encoding、Rust/Nim API、C header、native/Browser/ICP artifact の target/feature/SHA-256、KAT、positive/negative fixtures、benchmark CSV/JSON・環境・再現 command、security/advisory/coverage report。公開資料に未監査/experimental/非対応環境/性能未達を明記。独自 app AIR がビルドした final bundle を検証する sample consumer を提供し、library の標準 bundle が app AIR を自動で含むとはみなさない。
+
+Wallet が別 Issue で担うもの: s4専用6 AIR の確定 statement・schema/domain・Note/NF・キー・pool/ledger/HPKE/UI/Candid/settlement・receipt/outpoint claim・atomic state transition・replay/expiry/duplicate spend・EVM/BTC E2E。rustcrypto の fixture はその正当性や本番安全性の証明ではない。
+
+最終 gate は (1) 機能実装と互換性、(2) full-ZK/soundness の根拠と独立レビュー、(3)実 Browser/ICP と resource/総cycles 予算、(4)実 Wallet 6 AIR と ledger E2E、(5) production承認を個別に判定。実験的成果を release する場合は default enable しない。未達条件・原因・再開条件を残すこと。
+
+---
+
+# 進捗（2026-12-01 実装ループ）
+
+正規情報源は本節。証跡はコマンドとファイルで示す。未検証・未測定は完了扱いにしない。
+profile は引き続き **experimental**（production は独立監査まで blocked）。
+
+## 目標の再定義（2026-12-01 ユーザー指示）
+
+- **第一目標は「Plonky3 として動作するライブラリ」**。A/B/C/D の機能・正負検証・
+  Browser/ICP 実リンクが対象。
+- 実行時間・proof サイズ・ICP instructions の数値目標は **ベストエフォート**。
+  未達でも機能採用の gate にしない（数値は benchmark doc に記録し、改善は任意）。
+- production/mainnet 資産利用の gate は独立監査・full-ZK/soundness 評価・
+  Wallet 実 6 AIR/台帳 E2E のままで、性能とは別。
+
+
+## 18.1 実装タスク
+
+- [x] A0: main `5ab6a50` / release `v0.2.0` / Cargo.lock / 本 branch rule を確認。既存 9 AIR の baseline は `docs/engineering/benchmarks-plonky3.md` を参照。library の legacy 非回帰は 99 tests pass（後述）。
+- [x] A1: `docs/adr/ADR-0101-plonky3-application.md` に upstream advisory/FRI/ZK/hiding/CSPRNG/128-bit 評価と採否（experimental）を記録。
+- [x] B1: `rustcrypto-ffi/src/plonky3/descriptor.rs`（canonical `RCP3AIR2` manifest、golden digest、exact schema/limits）、外部 crate の最小 AIR `Square`。
+- [x] B2: `application.rs` の typed `inspect/validate/prove/verify`、shape/security accounting（`ProvenSecurity` と 127-bit experimental floor）、descriptor digest の transcript binding。legacy v1 は `config.rs` で不変。
+- [x] B3: `codec_v2.rs` の bounded decoder（length/count/allocation を allocate-before-check せず検査）、`codec_fuzz_tests.rs` の oversized/nested/late-invalid/trailing tests。legacy codec は既存テストで非回帰。
+- [x] C1: `application_uint.rs` の boolean/select/is_zero/multi-limb distinct/equality と malicious trace 単離負例。
+- [x] C2: u64/u80/u128/u160 の 16-bit limb range/checked add/sub、B−1/B/p−1/2^64−1/overflow/underflow/alias vectors。
+- [x] C3: `application_hash.rs` の multi-block Poseidon2 sponge（domain/length/IV/padding/capacity 拘束）、7 本の KAT、round/capacity 再計算負例。
+- [x] C4: `application_merkle.rs` の depth32 独立 2-path、direction/select/dummy、全 level 変異 + hash 再計算負例。
+- [x] C5: 外部 crate の `DepositLike` (3/1) / `Spend` (4/1)、全 public field 変異、非隣接 path、witness 改変 + 再計算負例。dummy=1 honest path、direction=2（witness+trace）、tag 重複、金額 overflow/underflow、Deposit row 127 receipt の単離負例を追加。coverage は `docs/engineering/plonky3-application-coverage.md`。
+- [x] D1: `application_ffi.rs` の再利用 C ABI helper と `application_air_dispatch!`、外部 crate `src/ffi.rs` の `rustcrypto_plonky3_app_*`、`src/rustcrypto/algorithm/plonky3_app.nim` の type-first API。`max_proof_len` は descriptor 導出。FFI 負例（NULL/short/overlap/overflow/unknown AIR/revision）テスト。
+- [x] D2: wasm adapter / Worker / CSPRNG failure / cancel。実 Chromium 158.0.8127.18 の Worker で KAT・Deposit/Spend prove/verify・改変 public・短縮 proof・manifest digest・cancel/再生成・`RandomFailed` を確認。prove 10.22/10.90 s、verify 182/147 ms。数値は `docs/engineering/benchmarks-plonky3-application.md`。Browser proof は native verifier でも成功。
+- [x] D3: Rust/Nim verify-only canister を PocketIC 16.0.0 で実測。正負 status と verifier instructions が Rust/Nim で一致（1.162B/1.284B）、module 約 1.06 MB、prover/JS symbol なし、install/upgrade/cold/warm/交互/late-invalid を測定。数値は benchmark doc。
+- [x] D4: `ci/build_plonky3_application_bundle.sh` + `tools/archives-app.json` で `plonky3_app` を分割し、linux prover/verify-only と wasm verify-only bundle が PASS（34 archives）。verify-only は `app_prove` を omit し legacy `plonky3` verify を保持。`ci/test_plonky3_fresh_consumer.sh` がリポジトリ外 consumer を manifest 解決のみ（`--passL`/集約 `.a`/`--whole-archive` なし）でビルド・実行し、Deposit/Spend verify・改ざん拒否・inspect・sponge・SHA-256 併用を PASS。release staging の実証は未取得。
+- [x] E1: `bench.rs` で native V0 を実測（deposit/spend prove 6.36/7.10 s、verify 61/85 ms、proof 922/998 KiB）。Browser 9.9–10.9 s、ICP verify 1.162–1.284B instructions。**性能・サイズはユーザー方針によりベストエフォート**とし、機能採用の gate にしない。V1–V5 sweep は任意の改善項目として残す。
+- [x] E2: codec fuzz/negative tests・late-invalid（`codec_fuzz_tests.rs`、PocketIC negative）は既存 suite で PASS。最適化後の再測定は最適化実施時のみ。
+- [ ] E2: 最適化後 regression/fuzz/coverage・late-invalid budget は未完了。
+- [x] F1: `docs/engineering/plonky3-application-spec.md` / `-coverage.md` / `-release.md` / `-benchmarks-*.md`、`docs/plonky3.md`、ADR 追補を追加。KAT/fixture/再現 command/制限を記載。
+- [x] F2: 最終監査。全機能 MUST ↔ code/test evidence を照合し、残項目を非 gating（best-effort/本番 gate/別 Issue）として分類した（下表）。
+
+## 実行済み検証（証跡）
+
+| 検証 | コマンド | 結果 |
+|---|---|---|
+| library 全 plonky3 | `cd rustcrypto-ffi && cargo test --release --features plonky3 --lib plonky3` | **105 passed / 0 failed** |
+| library verify-only | `cargo test --release --features plonky3-verify-only --lib` | **389 passed / 0 failed** |
+| 外部 crate prover | `cargo test --release --manifest-path examples/plonky3-external-air/Cargo.toml` | **35 passed / 0 failed** |
+| 外部 crate verify-only | 同上 `--features verify-only` | compile+test pass（prover test は cfg 除外） |
+| Nim app（prover bundle + fixture） | `nim c -r -d:rustcryptoPlonky3App -d:rustCryptoProfile=plonky3-app tests/algorithm/test_plonky3_app.nim` | **PASS** |
+| bundle（linux prover/verify-only, wasm verify-only） | `bash ci/build_plonky3_application_bundle.sh <target> {prover,verify-only}` | **PASS**（manifest/checksum/symbol audit） |
+| 実 Chromium Worker | `node web/plonky3-external-air/smoke.mjs <artifacts>` | **PASS**（2 run: deposit prove 9.9–10.2 s / verify 0.14–0.18 s、spend 10.0–10.9 s / 0.15–0.19 s） |
+| PocketIC Rust/Nim | `bash ci/test_plonky3_application_ic.sh <out>` | **PASS**（正負一致、verify 1.162–1.174B / 1.271–1.284B instructions） |
+| native benchmark | `cargo run --release --manifest-path examples/plonky3-external-air/Cargo.toml --example bench` | deposit prove median 6.36 s / verify 61 ms、spend 7.10 s / 85 ms、proof 922/998 KiB |
+| minimal deps | `bash ci/test_plonky3_minimal_deps.sh <out>` | **PASS**（62 packages/193 lines、heavy crate 不在、wasm 2,882,092 B、Node smoke） |
+| 一括 orchestration | `bash ci/test_plonky3_application.sh <out>` | `rust-library` / `external-air-*` / `fixtures` / `bundle-*` / `nim-application` / `web-worker` / `minimal-deps` / `ic-pocket-ic` / `fresh-consumer` / `bundle-tamper` PASS |
+| fresh consumer | `bash ci/test_plonky3_fresh_consumer.sh <out>` | **PASS**（リポジトリ外 consumer、`--passL`/集約 `.a`/`--whole-archive` なし、Deposit/Spend verify・改ざん拒否・inspect・sponge・SHA-256 併用） |
+| bundle tamper | `bash ci/test_plonky3_bundle_tamper.sh <out>` | **PASS**（archive 改ざん→checksum mismatch で fail closed、復元→成功） |
+| wasm size | `bash ci/test_plonky3_application_web.sh <out>` | full 10,774,930 → **minimal 2,882,092 B**（-73.2%、section 除去込み） |
+
+## 任意改善の実装（2026-12-01）
+
+- **追加負例**: Merkle padding row / 未使用 selector・zero cell / 早期 terminal・
+  depth 短縮・post-terminal sibling、Deposit row 1 commitment 4 limb、
+  Spend padding の private/hash/amount。external 35 tests。
+- **registration cache**: `application.rs` が descriptor digest/shape/security bits を
+  thread-local cache（witness/proof/secret なし）。`width/public_count/degree/
+  next_row_columns/quotient_chunks` の shape 不一致負例と digest 安定性テストを追加。
+  library 102 tests、verify-only 386 tests。
+- **manifest checksum fail-closed**: Nim resolver が `size`/`sha256` を必須検証し、
+  不一致で `ResolveError`。`ci/test_plonky3_bundle_tamper.sh` が改ざん→失敗、
+  復元→成功を確認。
+- **wasm サイズ**: `minimal` feature（full 専用モジュールを cfg ゲート）と
+  `--remove-name-section --remove-producers-section` で full 10,774,930 →
+  **2,882,092 B**（**-73.2%**）。section 除去のみでは 9,965,958 B。
+- **V5/V1–V4 判断材料**: `examples/plonky3-external-air/examples/{sweep,breakdown}.rs`。
+  `6/40` は同 127 bits で proof 約 -12–14%（prove 約2倍）、`4/48`/`5/40` は
+  127-bit 未満。proof の約72%は FRI query の trace 行評価で、本質的削減には
+  trace 幅・行数削減が必要。**現 profile は変更しない**（新 ID/revision と全
+  fixture 更新が必要なため）。数値は benchmark doc §6。
+
+## V1/V4/V3 最適化と wasm feature 分割（2026-12-01）
+
+- **DepositV2 (3/2)**: sponge を 1 block/行で state chain（commit 4 + receipt 2 行）、
+  range bits を 6 行。width **1,518 → 488**（-67.9%）、proof **~922 → ~443 KiB**
+  （-51.9%）、native prove 3.03 s、verify 28 ms。
+- **SpendV2 (4/2)**: Merkle を 1 hash/行（2 lane ×32 level、64 行）、note/tag/
+  Merkle で単一 sponge block 列（372）を共有、range bits を 7 行。width
+  **1,684 → 570**（-66.2%）、proof **~998 → ~482 KiB**（-51.7%）、native prove
+  3.54 s、verify 37 ms。
+- public/witness schema・hash semantics は v1 と同一。descriptor digest と
+  envelope の `air_revision` で v1/v2 を区別し、v1 は不変。C ABI/Nim/wasm/
+  canister は revision 1/2 を解決する。Browser v2 は 4.44/5.32 s、58/78 ms。
+- **wasm minimal**: `rustcrypto-ffi` に `default=["full"]`, `full`, `minimal` を追加。
+  full 専用モジュールを cfg ゲートし、wasm crate は `minimal` + `plonky3-web`。
+  runtime wasm **10,774,930 → 2,882,092 B**（**-73.2%**、section 除去込み）。
+  import 3 / export 36。既定 build は full のままで非回帰。
+- 残り: V2 の ICP 測定値は final run の `measurements.json` を参照。V1 (row
+  packing の更なる削減) は任意。wasm の依存 crate optional 化は未実施。
+
+## Wasm 依存 crate の optional 化（2026-12-01）
+
+- `rustcrypto-ffi/Cargo.toml` の full 専用依存 **40 個**を `optional = true` にし、
+  `full` feature に `dep:<name>` として集約。`default = ["full"]` は不変。
+  full の依存グラフは 195 packages / 667 lines で変更前と一致（非回帰）。
+- minimal（`plonky3,minimal`）は **62 packages / 193 lines**（full+plonky3 比
+  -153 packages / -583 lines）。heavy crate（aes-gcm/ark-*/blst/halo2-axiom/
+  plonky2/rsa/snark-verifier/bulletproofs/p256/p384/k256/ed25519/hpke/argon2/
+  bcrypt/scrypt/pbkdf2/hkdf/hmac/blake2 等）は直接・間接とも不在。
+  許容される現代版推移依存は `chacha20 0.10`（rand 0.10）、
+  `const-oid 0.10`（digest 0.11）、`rand_core 0.10` のみ。
+- クリーン wasm release build: minimal **38.6 s / 190 MB**、
+  full 2 m 44.3 s / 664 MB（約 4.3 倍短縮）。
+- `examples/plonky3-external-air-wasm/Cargo.lock` は feature 変更に合わせて
+  `cargo metadata --offline` で純 pruning（295→105 packages）し、`--locked`
+  ビルドを維持。
+- 監査: `ci/test_plonky3_minimal_deps.sh` が tree の heavy crate 不在、<300 lines、
+  wasm <4 MiB、`inspect(3,2)`/`inspect(4,2)`/`sponge` を検証。PASS=17/FAIL=0。
+- 例外: `wasm-bindgen` は `plonky3-web`/bulletproofs feature 所有のため `full` に
+  含めない。`curve25519-dalek`/`merlin`/`bulletproofs` は bulletproofs feature 所有。
+
+## バージョン 0.2.1 整合（2026-12-01）
+
+- `rustcrypto-ffi/Cargo.toml` と `rustcrypto.nimble` は base commit 時点で既に
+  `0.2.1`。依存側の古い指定を 0.2.1 に揃えた。
+- example の path 依存: `plonky3-external-air` / `plonky3-external-air-wasm` は
+  `0.2.0` → `0.2.1`、`halo2-ipa-external-circuit-wasm` は `0.1.6` → `0.2.1`。
+- `rustcrypto-ffi/Cargo.lock`、上記 3 example の `Cargo.lock` の
+  `rustcrypto-ffi` エントリを 0.2.1 に更新（cargo metadata 経由）。
+- `docs/release-artifacts.md` の cache path / tarball 名 / stage・validate 引数を
+  0.2.1 に更新。ADR-0097 と branch 99/101 の v0.2.0 は履歴として保持。
+- `nimble buildRustFfiLocal` で release dist（linux/wasm/wasip1）と vendor/cache を
+  0.2.1 で再生成。`plonky3-app` / `plonky3-app-verify-only` bundle も 0.2.1。
+  legacy `plonky3` bundle（linux/wasm）も 0.2.1 で再生成。旧 0.2.0 の
+  halo2-ipa-verify-only / bulletproofs_r1cs / vendor plonky3 は削除（必要時に CI が再生成）。
+- 0.2.1 検証: library 105 / verify-only 389 / external 35 / Nim 18 /
+  `ci/test_plonky3_application.sh` 全 12 stage PASS / legacy plonky3 Nim 10 OK。
+  dist/vendor に packageVersion 0.2.0 の manifest は残っていない。
+
+## F2 最終監査（2026-12-01）
+
+| 要件 | 証跡 | 判定 |
+|---|---|---|
+| A profile/security/advisory/ADR | `docs/adr/ADR-0101-plonky3-application.md`、security 127-bit gate、hiding/CSPRNG 評価 | PASS（experimental） |
+| B typed AIR/descriptor/schema/bounded codec/C ABI | `descriptor.rs` golden、`application.rs` shape/security、`codec_v2.rs` fuzz、`application_air_dispatch!` | PASS |
+| C gadgets/KAT/全整数/2-path/deposit/spend/負例 + revision 2 compact | library 105 tests、external 35 tests、coverage doc | PASS |
+| D1 C ABI/Nim/manifest/FFI 負例 | `application_ffi` 7 tests、Nim 18 checks、fresh consumer | PASS |
+| D2 実 Browser Worker | Chromium 158、KAT/正負/cancel/RandomFailed、native 相互 verify | PASS |
+| D3 Rust/Nim PocketIC | 正負 status・instructions 一致、prover symbol なし | PASS |
+| D4 分割 archive/CI/fresh consumer/tamper/wasm minimal | 34 archives、checksum fail-closed、fresh consumer、tamper、wasm 2.88 MB | PASS（release staging は未取得） |
+| E1/E2 性能・費用・採否 | benchmark doc、FRI sweep/breakdown、revision 2（width -66–68%、proof -52%）、best-effort 判定 | PASS（Browser/ICP 目標は未達のまま） |
+| F1 文書 | spec/coverage/release/benchmark/ADR/plonky3.md | PASS |
+| project rules SYW-FFI/BUILD/DEPS/DEV/NIM/API/TEST | C ABI 型・panic guard・caller-owned buffer、per-algorithm archive、manifest link、type-first API、KAT | PASS |
+| 既存 9 AIR / legacy wire 非回帰 | library 105 tests、legacy `plonky3` archive 保持 | PASS |
+
+非 gating の残項目: V1–V5 最適化、release staging/mainnet 相当 subnet/extension 測定、
+Merkle padding/未使用 lane/depth・Deposit row 1 全 limb・Spend padding・
+registration shape の追加負例、library 自体の verify-only *unit test* ビルド
+（verify-only library build と external verify-only tests は PASS）。
+production gate（独立監査/full-ZK/union bound/Wallet E2E）は別管理。
+
+## 既知の未達・blocked（完了扱いにしない）
+
+- **性能・proof サイズ・ICP instructions は目標未達だが、ユーザー方針によりベストエフォート**（機能 gate にしない）。v1 は Browser prove 9.9–10.9 s / ICP 1.10–1.30B / proof 922–998 KiB。**revision 2（V1/V3/V4）** は width -66–68%、proof 433–471 KiB、Browser prove 4.44/5.32 s、ICP p95 0.65/0.71B。V5 は測定済み・未採用。更なる row packing は任意。
+- **full-ZK / union bound / multi-target の評価、独立監査は未完了**。127-bit は experimental な整数 floor であり本番安全性の主張ではない。
+- **Wallet 実 6 AIR・台帳 E2E・二重消費/replay/settlement は別 Issue**。
+- 主要な単離負例（Merkle padding/未使用 selector/早期 terminal・depth、Deposit row 1/127、Spend padding、dummy、direction=2、tag 重複、overflow、registration shape）は実装済み。
+- **release staging / mainnet 相当 subnet / extension/mobile WebView は未測定**（fresh consumer は linux-x86_64 prover bundle のみ）。
+- **Worker wasm は約 2.88 MiB**（minimal feature + section 除去後）。依存 crate は optional 化済み（minimal 62 packages）。
+
+## 再開条件
+
+1. V1–V5（row 分割、hash row schedule、limb row、共有列 packing、FRI/MMCS/codec profile）を任意の改善として評価する場合は、同等以上の proven bound で評価し、AIR revision/digest を更新して再測定する。
+2. 残る負例（padding/未使用 lane/depth/registration shape）を追加テストする場合は、既存の coverage/doc を更新する。
+3. release staging と mainnet 相当 subnet / extension / mobile WebView の証跡を取得する場合は、ADR の production gate と合わせて更新する。
+4. production enable は独立監査・full-ZK/union bound・Wallet 実 6 AIR/台帳 E2E の完了後に行う。

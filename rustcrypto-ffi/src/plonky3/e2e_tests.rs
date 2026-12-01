@@ -3,6 +3,7 @@
 //! These tests are intentionally small but exercise the real hiding PCS: proof
 //! generation, canonical envelope round-trip, independent public values and
 //! tamper rejection.
+#![cfg(not(feature = "plonky3-verify-only"))]
 
 use p3_field::PrimeField64;
 

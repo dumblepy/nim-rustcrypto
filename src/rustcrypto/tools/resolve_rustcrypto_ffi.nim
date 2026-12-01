@@ -1,4 +1,4 @@
-import std/[json, os, osproc, strutils]
+import std/[json, os, osproc, strutils, tables]
 
 import ./rustcrypto_ffi_paths
 
@@ -98,6 +98,94 @@ proc quoteShellArg(value: string): string =
 proc archivePath(manifestPath, file: string): string =
   manifestPath.parentDir / file
 
+## Keyed by `<manifest path>\t<archive id>` so repeated link-table queries
+## within one resolver process hash each archive at most once.
+var verifiedArchiveSha256 = initTable[string, string]()
+
+proc hostSha256(path: string): string =
+  ## Hash with a host tool instead of embedding a SHA-256 implementation in
+  ## the resolver.  Both Linux (`sha256sum`) and macOS (`shasum -a 256`) are
+  ## covered; if neither exists the resolver fails closed.
+  var command: string
+  let sha256sum = findExe("sha256sum")
+  if sha256sum.len > 0:
+    command = quoteShell(sha256sum) & " " & quoteShell(path)
+  else:
+    let shasum = findExe("shasum")
+    if shasum.len == 0:
+      raise newException(
+        ResolveError,
+        "cannot verify archive checksum: neither sha256sum nor shasum is " &
+          "available to hash " & path,
+      )
+    command = quoteShell(shasum) & " -a 256 " & quoteShell(path)
+  let (output, exitCode) = execCmdEx(command)
+  if exitCode != 0:
+    raise newException(
+      ResolveError,
+      "failed to compute sha256 for " & path & " (exit " & $exitCode & "): " &
+        output.strip,
+    )
+  let fields = output.strip.splitWhitespace
+  if fields.len == 0:
+    raise newException(
+      ResolveError, "failed to compute sha256 for " & path & ": empty output",
+    )
+  let digest = fields[0].toLowerAscii
+  if digest.len != 64:
+    raise newException(
+      ResolveError,
+      "failed to compute sha256 for " & path & ": unexpected digest " &
+        quoteShell(digest),
+    )
+  digest
+
+proc verifyArchive(
+    manifestPath, id, path: string; entry: JsonNode,
+) =
+  ## Fail closed when the bytes on disk do not match the manifest entry.
+  ## An archive without `size`/`sha256` is rejected rather than trusted.
+  let declaredSize = entry{"size"}
+  if declaredSize == nil or declaredSize.kind != JInt:
+    raise newException(
+      ResolveError,
+      "manifest archive '" & id & "' has no size entry; refusing to link " &
+        "unverified archive " & path,
+    )
+  let actualSize = getFileSize(path)
+  if actualSize != declaredSize.getInt:
+    raise newException(
+      ResolveError,
+      "archive size mismatch for '" & id & "': manifest declares " &
+        $declaredSize.getInt & " bytes, on-disk is " & $actualSize &
+        " bytes at " & path,
+    )
+
+  let declaredSha256 = entry{"sha256"}
+  if declaredSha256 == nil or declaredSha256.kind != JString or
+      declaredSha256.getStr("").len == 0:
+    raise newException(
+      ResolveError,
+      "manifest archive '" & id & "' has no sha256 entry; refusing to link " &
+        "unverified archive " & path,
+    )
+  let expected = declaredSha256.getStr("").toLowerAscii
+
+  let cacheKey = manifestPath & "\t" & id
+  var actual: string
+  if verifiedArchiveSha256.hasKey(cacheKey):
+    actual = verifiedArchiveSha256[cacheKey]
+  else:
+    actual = hostSha256(path)
+    verifiedArchiveSha256[cacheKey] = actual
+
+  if actual != expected:
+    raise newException(
+      ResolveError,
+      "archive checksum mismatch for '" & id & "': manifest declares " &
+        expected & ", on-disk is " & actual & " at " & path,
+    )
+
 proc orderArchiveIds(
     manifest: JsonNode, startId: string, groupCycle: bool,
 ): seq[string] =
@@ -144,6 +232,7 @@ proc archiveFiles(manifestPath: string; manifest: JsonNode; ids: openArray[strin
       raise newException(ResolveError, "manifest archive is missing on disk: " & path)
     if getFileSize(path) <= 0:
       raise newException(ResolveError, "manifest archive is empty: " & path)
+    verifyArchive(manifestPath, id, path, archives[id])
     result.add path
 
 proc systemFlags(manifest: JsonNode): seq[string] =

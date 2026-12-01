@@ -1,0 +1,4 @@
+service : {
+  verify : (blob) -> (blob);
+  sha256 : (blob) -> (blob);
+}

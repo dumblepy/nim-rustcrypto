@@ -290,6 +290,185 @@ jobs:
             ${{ runner.temp }}/plonky3/native-bench.csv
             ${{ runner.temp }}/plonky3/param-sweep.csv
 
+  # 外部 crate の AIR を登録した Plonky3 application profile を、native の
+  # Rust/Nim、実 wasm-bindgen Worker、PocketIC canister まで 1 ジョブで検証する。
+  # 既存 zkp-plonky3 と同じ toolchain を使い、生成物は runner temp 配下だけに置く。
+  zkp-plonky3-application:
+    name: ZKP Plonky3 external AIR application (native + Nim + Worker + ICP)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    env:
+      ZKP_RUST_WASM_TARGETS_INSTALLED: "1"
+      CC_wasm32_unknown_unknown: clang
+      CC_wasm32_wasip1: clang
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown, wasm32-wasip1
+
+      - name: Install LLVM tools for archive symbol checks
+        run: rustup component add llvm-tools-preview
+
+      - name: Install Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/groth16-prover/package-lock.json
+
+      - name: Install Nim toolchain
+        uses: jiro4989/setup-nim-action@v2
+        with:
+          nim-version: "2.2.x"
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install wasm-bindgen CLI
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.129
+
+      - name: Cache Cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-registry-${{ runner.os }}-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
+          restore-keys: |
+            cargo-registry-${{ runner.os }}-
+
+      - name: Set shared Cargo build directory
+        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/zkp-cargo-target" >> "$GITHUB_ENV"
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('web/groth16-prover/package-lock.json') }}
+
+      - name: Install browser and PocketIC dependencies
+        working-directory: web/groth16-prover
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Test Plonky3 external AIR application
+        id: plonky3_application
+        run: ./ci/test_plonky3_application.sh "$RUNNER_TEMP/plonky3-application"
+
+      - name: Upload Plonky3 external AIR application reports
+        if: ${{ !cancelled() && steps.plonky3_application.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: plonky3-application
+          path: |
+            ${{ runner.temp }}/plonky3-application/environment.txt
+            ${{ runner.temp }}/plonky3-application/report.txt
+            ${{ runner.temp }}/plonky3-application/manifest-prover.json
+            ${{ runner.temp }}/plonky3-application/manifest-verify-only.json
+            ${{ runner.temp }}/plonky3-application/sha256-prover.txt
+            ${{ runner.temp }}/plonky3-application/sha256-verify-only.txt
+            ${{ runner.temp }}/plonky3-application/symbols-prover.txt
+            ${{ runner.temp }}/plonky3-application/symbols-verify-only.txt
+            ${{ runner.temp }}/plonky3-application/fixtures-sha256.txt
+            ${{ runner.temp }}/plonky3-application/nim-test.txt
+            ${{ runner.temp }}/plonky3-application/fresh-consumer-report.txt
+            ${{ runner.temp }}/plonky3-application/tamper-report.txt
+            ${{ runner.temp }}/plonky3-application/minimal-deps-report.txt
+            ${{ runner.temp }}/plonky3-application/web-smoke.txt
+            ${{ runner.temp }}/plonky3-application/ic-smoke.txt
+            ${{ runner.temp }}/plonky3-application/web/*.png
+            ${{ runner.temp }}/plonky3-application/web/worker-metrics.json
+            ${{ runner.temp }}/plonky3-application/web/environment.txt
+            ${{ runner.temp }}/plonky3-application/web/runtime-sha256.txt
+            ${{ runner.temp }}/plonky3-application/fixtures/*.proof
+            ${{ runner.temp }}/plonky3-application/fixtures/*.public
+            ${{ runner.temp }}/plonky3-application/ic/measurements.json
+            ${{ runner.temp }}/plonky3-application/ic/environment.txt
+            ${{ runner.temp }}/plonky3-application/ic/symbols.txt
+
+  # application profile の verify-only bundle を、既存 PocketIC ジョブと同じ
+  # 依存関係で Rust/Nim 実 canister として実行する専用ジョブ。
+  zkp-plonky3-application-ic:
+    name: ZKP Plonky3 external AIR (PocketIC)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    env:
+      ZKP_RUST_WASM_TARGETS_INSTALLED: "1"
+      CC_wasm32_unknown_unknown: clang
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install LLVM tools for archive symbol checks
+        run: rustup component add llvm-tools-preview
+
+      - name: Install Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/groth16-prover/package-lock.json
+
+      - name: Install Nim toolchain
+        uses: jiro4989/setup-nim-action@v2
+        with:
+          nim-version: "2.2.x"
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Cache Cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-registry-${{ runner.os }}-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
+          restore-keys: |
+            cargo-registry-${{ runner.os }}-
+
+      - name: Set shared Cargo build directory
+        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/zkp-cargo-target" >> "$GITHUB_ENV"
+
+      - name: Install PocketIC
+        working-directory: web/groth16-prover
+        run: npm ci
+
+      - name: Build external AIR fixtures
+        run: |
+          mkdir -p "$RUNNER_TEMP/plonky3-application-ic/fixtures"
+          cd rustcrypto-ffi
+          cargo run --locked --release --manifest-path ../examples/plonky3-external-air/Cargo.toml --example fixtures -- "$RUNNER_TEMP/plonky3-application-ic/fixtures"
+
+      - name: Build verify-only application bundle
+        run: bash ci/build_plonky3_application_bundle.sh wasm32-unknown-unknown verify-only
+
+      - name: Test Plonky3 external AIR application canisters under PocketIC
+        id: plonky3_application_ic
+        env:
+          PLONKY3_IC_FIXTURES: ${{ runner.temp }}/plonky3-application-ic/fixtures
+        run: bash ci/test_plonky3_application_ic.sh "$RUNNER_TEMP/plonky3-application-ic"
+
+      - name: Upload Plonky3 external AIR PocketIC measurements
+        if: ${{ !cancelled() && steps.plonky3_application_ic.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: plonky3-application-ic
+          path: |
+            ${{ runner.temp }}/plonky3-application-ic/measurements.json
+            ${{ runner.temp }}/plonky3-application-ic/environment.txt
+            ${{ runner.temp }}/plonky3-application-ic/symbols.txt
+
   # Bulletproofs R1CS は experimental feature。Node / Worker / WASI / Nim を横断する。
   zkp-bulletproofs:
     name: ZKP Bulletproofs R1CS (Nim / Node / Worker / WASI)

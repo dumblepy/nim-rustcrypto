@@ -1,0 +1,94 @@
+## Raw C ABI declarations for the external `plonky3_app` archive.
+##
+## The application AIRs are owned by an external crate and are exported under
+## the `rustcrypto_plonky3_app_*` symbol prefix. Linking this archive is
+## opt-in: a consumer must define `-d:rustcryptoPlonky3App` (and select the
+## matching bundle profile) so that ordinary rustcrypto users never pull the
+## application AIRs into their link closure.
+##
+## The application profile is experimental and has not been independently
+## audited. Do not use it for mainnet asset custody.
+
+import ./link
+
+when defined(rustcryptoPlonky3App):
+  linkRustCryptoArchive("plonky3_app")
+
+const
+  ## Normative application profile identity.
+  Plonky3AppProfileId* = 0x5033_0002'u32
+  Plonky3AppProfileRevision* = 1'u32
+  ## `RCP3PUB2`/`RCP3PRF2` header length in bytes.
+  Plonky3AppHeaderLen* = 62
+  ## Maximum proof envelope length (header included).
+  Plonky3AppMaxProofLen* = 1_048_576
+  ## Approved AIR identifiers. Both use revision 1.
+  Plonky3AppAirDepositLike* = 3'u32
+  Plonky3AppAirSpendLike* = 4'u32
+
+proc plonky3AppInspectRaw*(
+    airId: uint32;
+    revision: uint32;
+    output: ptr uint8;
+    outputCapacity: csize_t;
+    writtenLen: ptr csize_t;
+  ): cint {.cdecl, importc: "rustcrypto_plonky3_app_inspect".}
+
+proc plonky3AppVerifyRaw*(
+    airId: uint32;
+    revision: uint32;
+    proof: ptr uint8;
+    proofLen: csize_t;
+    expectedValues: ptr uint8;
+    expectedValuesLen: csize_t;
+  ): cint {.cdecl, importc: "rustcrypto_plonky3_app_verify".}
+
+proc plonky3AppProofValidateRaw*(
+    airId: uint32;
+    revision: uint32;
+    proof: ptr uint8;
+    proofLen: csize_t;
+  ): cint {.cdecl, importc: "rustcrypto_plonky3_app_proof_validate".}
+
+proc plonky3AppPublicValuesValidateRaw*(
+    airId: uint32;
+    revision: uint32;
+    expectedValues: ptr uint8;
+    expectedValuesLen: csize_t;
+  ): cint {.cdecl, importc: "rustcrypto_plonky3_app_public_values_validate".}
+
+## Absent from verify-only builds. The high-level API never calls this entry
+## point, so a verify-only consumer can declare and link the rest safely.
+proc plonky3AppProveRaw*(
+    airId: uint32;
+    revision: uint32;
+    witness: ptr uint8;
+    witnessLen: csize_t;
+    expectedValues: ptr uint8;
+    expectedValuesLen: csize_t;
+    output: ptr uint8;
+    outputCapacity: csize_t;
+    writtenLen: ptr csize_t;
+  ): cint {.cdecl, importc: "rustcrypto_plonky3_app_prove".}
+
+proc plonky3AppSpongeRaw*(
+    domain: uint32;
+    message: ptr uint8;
+    messageLen: csize_t;
+    output: ptr uint8;
+    outputCapacity: csize_t;
+    writtenLen: ptr csize_t;
+  ): cint {.cdecl, importc: "rustcrypto_plonky3_app_sponge".}
+
+proc plonky3AppMerkleRaw*(
+    left: ptr uint8;
+    leftLen: csize_t;
+    right: ptr uint8;
+    rightLen: csize_t;
+    output: ptr uint8;
+    outputCapacity: csize_t;
+    writtenLen: ptr csize_t;
+  ): cint {.cdecl, importc: "rustcrypto_plonky3_app_merkle".}
+
+proc plonky3AppMaxProofLenRaw*(): csize_t
+  {.cdecl, importc: "rustcrypto_plonky3_app_max_proof_len".}

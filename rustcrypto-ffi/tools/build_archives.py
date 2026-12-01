@@ -283,9 +283,23 @@ def extract_objects(
     return objects
 
 
-def load_config() -> dict:
+def load_config(extra_configs: list[Path] | None = None) -> dict:
     with CONFIG_PATH.open(encoding="utf-8") as handle:
-        return json.load(handle)
+        config = json.load(handle)
+    # Optional external application bundles add trusted C ABI roots whose
+    # source lives outside rustcrypto-ffi.  Relative paths in an extra config
+    # are resolved against its declared `baseDir` (default: the config's own
+    # directory).  Only the build tool's owner may supply this file; it is not
+    # read from proofs, manifests or any runtime input.
+    for extra in extra_configs or []:
+        with extra.open(encoding="utf-8") as handle:
+            payload = json.load(handle)
+        base = (extra.parent / payload.get("baseDir", ".")).resolve()
+        for entry in payload["algorithms"]:
+            entry = dict(entry)
+            entry["_baseDir"] = base
+            config["algorithms"].append(entry)
+    return config
 
 
 def scan_roots(config: dict) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
@@ -300,7 +314,7 @@ def scan_roots(config: dict) -> tuple[dict[str, list[str]], dict[str, list[str]]
     for entry in config["algorithms"]:
         names: set[str] = set()
         for relative in entry["files"]:
-            path = CRATE_DIR / relative
+            path = entry.get("_baseDir", CRATE_DIR) / relative
             if not path.is_file():
                 raise SystemExit(f"archives.json references missing source file: {relative}")
             text = path.read_text(encoding="utf-8")
@@ -557,9 +571,19 @@ def main() -> int:
         action="store_true",
         help="profile build (for example halo2-ipa-verify-only) omits some C ABI roots",
     )
+    parser.add_argument(
+        "--extra-config",
+        type=Path,
+        action="append",
+        help="additional trusted algorithm config for an external application bundle",
+    )
+    parser.add_argument(
+        "--profile-label",
+        help="manifest profile label (defaults to --profile; does not change cargo build settings)",
+    )
     args = parser.parse_args()
 
-    config = load_config()
+    config = load_config(args.extra_config)
     roots_by_id, _ = scan_roots(config)
     nm = find_nm(args.target)
     ar = find_ar()
@@ -607,10 +631,6 @@ def main() -> int:
                 continue
             reach, missing = closure(roots, objects, strong, weak, undefined, algorithm)
             if missing:
-                if entry.get("optional"):
-                    log(f"optional algorithm {algorithm} not present in this build")
-                    reachable[algorithm] = set()
-                    continue
                 if args.allow_missing_roots:
                     log(
                         f"profile build {algorithm}: omitting roots {missing[:4]}"
@@ -622,6 +642,10 @@ def main() -> int:
                     if not present_roots[algorithm]:
                         reachable[algorithm] = set()
                         continue
+                elif entry.get("optional"):
+                    log(f"optional algorithm {algorithm} not present in this build")
+                    reachable[algorithm] = set()
+                    continue
                 else:
                     raise SystemExit(
                         f"algorithm {algorithm} roots missing from staging archive: {missing[:8]}"
@@ -846,7 +870,7 @@ def main() -> int:
             "packageVersion": package_version(),
             "target": args.target_id or args.target,
             "cargoTarget": args.target,
-            "profile": args.profile,
+            "profile": args.profile_label or args.profile,
             "rustToolchain": rust_toolchain(),
             "codegenUnits": 1024,
             "stagingStaticlib": {

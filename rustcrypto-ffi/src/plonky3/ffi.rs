@@ -234,7 +234,7 @@ fn _assert_error_type_is_used(err: P3Error) -> c_int {
     err.status()
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(feature = "plonky3-verify-only")))]
 mod tests {
     use super::*;
     use crate::plonky3::fixtures::{composite_fixture, preimage_fixture};
