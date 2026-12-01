@@ -5,6 +5,7 @@
 //! generator. The goal is fail-closed behaviour, not probabilistic coverage:
 //! malformed envelopes must return an error (or, for payload mutations, fail
 //! verification) and must never panic across the FFI boundary.
+#![cfg(not(feature = "plonky3-verify-only"))]
 
 use std::sync::OnceLock;
 

@@ -1,0 +1,105 @@
+# Plonky3 application: feature / dependency matrix（experimental）
+
+> 本表は experimental な application profile の配布・ビルド構成である。
+> production 資産用途は独立監査・full-ZK/union bound・Wallet 実 6 AIR/台帳 E2E
+> まで blocked。性能は best-effort。
+
+## 1. Feature
+
+`rustcrypto-ffi`:
+
+| feature | 意味 |
+|---|---|
+| `default = ["full"]` | 既存の全アルゴリズムをビルド（従来挙動）。 |
+| `full` | full 専用モジュールの依存 40 個を有効化。 |
+| `minimal` | Plonky3 + 共有 hash/status のみ。full 専用依存は無効。 |
+| `plonky3` | p3-*、rand 0.10、bincode、zeroize など Plonky3 本体。 |
+| `plonky3-verify-only` | prover を除外（`plonky3` を含む）。 |
+| `plonky3-web` | wasm-bindgen adapter（`plonky3` を含む）。 |
+
+`plonky3-external-air`:
+
+| feature | 意味 |
+|---|---|
+| `default = ["full"]` | bundle / native / canister 用。 |
+| `full` | `rustcrypto-ffi/full`。 |
+| `minimal` | `rustcrypto-ffi/minimal`（browser Worker 用）。 |
+| `verify-only` | `rustcrypto-ffi/plonky3-verify-only`。 |
+
+`plonky3-external-air-wasm` は `default-features = false` で
+`plonky3-external-air/minimal` + `rustcrypto-ffi/{plonky3-web,minimal}` を使う。
+
+## 2. optional 化した依存（40）
+
+- AEAD/stream: `aes-gcm`, `aes-gcm-siv`, `chacha20`, `chacha20poly1305`
+- password/KDF: `argon2`, `bcrypt`, `hkdf`, `hmac`, `password-hash`, `pbkdf2`, `scrypt`
+- hash/BLS: `blake2`, `blst`
+- ECC/signature/KEX: `ed25519`, `ed25519-dalek`, `hpke`, `k256`, `p256`, `p384`, `rsa`, `x25519-dalek`
+- OID/X.509: `const-oid`, `pem-rfc7468`, `x509-cert`
+- ZK/SNARK: `ark-bn254`, `ark-ec`, `ark-ff`, `ark-groth16`, `ark-r1cs-std`, `ark-relations`, `ark-serialize`, `genshi-core`, `genshi-math`, `halo2-axiom`, `light-poseidon`, `plonky2`, `qp-plonky2-verifier`, `snark-verifier`
+- RNG/entropy: `rand_core` 0.6, `getrandom` 0.2（wasm の旧経路）
+
+`curve25519-dalek`, `merlin`, `bulletproofs` は元から optional で、
+bulletproofs 系 feature が所有する。
+
+## 3. 非 optional（minimal でも必要）
+
+`digest`, `sha2`, `sha3`, `zeroize`, `bincode`, `p3-*`（feature 経由）,
+`rand10`, `getrandom` 0.4（wasm-unknown）, `wasm-bindgen`（`plonky3-web` 時）。
+
+## 4. 依存数とビルド時間
+
+`cargo tree --edges normal`:
+
+| 構成 | packages | lines |
+|---|---:|---:|
+| default `full` | 195 | 667 |
+| `full` + `plonky3` | 215 | 776 |
+| **`plonky3,minimal`** | **62** | **193** |
+
+クリーン wasm release build（別 target dir、`--locked`）:
+
+| 構成 | 時間 | target dir サイズ |
+|---|---:|---:|
+| `plonky3,minimal` | **38.6 s** | 190 MB |
+| `full` + `plonky3` | 2 m 44.3 s | 664 MB |
+
+minimal から heavy crate（aes-gcm/ark-*/blst/halo2-axiom/plonky2/rsa/
+snark-verifier/bulletproofs/p256/p384/k256/ed25519/hpke/argon2/bcrypt/
+scrypt/pbkdf2/hkdf/hmac/blake2 等）は直接・間接とも消える。
+
+許容される現代版の推移依存:
+- `chacha20 v0.10`（`rand 0.10` の `std_rng` 経由）
+- `const-oid v0.10`（`digest 0.11` 経由）
+- `rand_core v0.10`（`rand10` 経由）
+
+full 用の旧版（`chacha20 0.9`, `const-oid 0.9`, `rand_core 0.6`）は minimal に
+含まれない。
+
+## 5. Worker wasm
+
+| 構成 | size |
+|---|---:|
+| full facade + section 除去 | 9,965,958 B |
+| **minimal + section 除去** | **約 2.88 MiB** |
+| 削減（full 10,774,930 B 比） | **-73.2%** |
+
+minimal の import は 3、export は 36。RSA/ECDSA/HPKE/BLS/Halo2 等の export は
+含まれない。
+
+## 6. 回帰テスト
+
+```sh
+bash ci/test_plonky3_minimal_deps.sh <out>
+```
+
+- `cargo tree --locked --no-default-features --features plonky3,minimal` が
+  heavy crate を含まないこと
+- 依存 tree が < 300 lines
+- minimal wasm が < 4 MiB
+- wasm-bindgen の `inspect`/`limits`/`prove`/`verify` export と、
+  Node smoke で `inspect(3,2)`/`inspect(4,2)`/`sponge` が動くこと
+
+`examples/plonky3-external-air-wasm/Cargo.lock` は feature 変更後に
+`cargo metadata --offline --format-version 1 >/dev/null` で純 pruning し、
+`--locked` を維持する。

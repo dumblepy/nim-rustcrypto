@@ -9,6 +9,13 @@
 //! must not be enabled for mainnet asset custody.
 
 pub mod air;
+pub mod application;
+pub mod application_ffi;
+pub mod application_hash;
+pub mod application_merkle;
+pub mod application_uint;
+mod codec_v2;
+pub mod descriptor;
 pub mod chain;
 pub mod codec;
 pub mod composite;

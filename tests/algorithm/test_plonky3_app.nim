@@ -1,0 +1,353 @@
+## Tests for the typed external Plonky3 application AIR adapter.
+##
+## These tests cover the public constants, input validation that runs before
+## any proof is available, structural envelope validation, and the exact
+## `RCP3PUB2` encoding. Fixture-based positive/negative tests run only when
+## `PLONKY3_APP_FIXTURES` points at a directory containing `deposit.proof`,
+## `deposit.public`, `spend.proof` and `spend.public`.
+
+import std/os
+import unittest
+
+import ./utils
+import rustcrypto/algorithm/plonky3_app
+
+const
+  DescriptorDigestLen = 32
+  DepositPublicLen = 62 + 17 * 8
+  SpendPublicLen = 62 + 27 * 8
+  GoldilocksModulus = 0xFFFF_FFFF_0000_0001'u64
+
+let descriptorDigest = newSeq[byte](DescriptorDigestLen)
+
+proc u16At(data: openArray[byte]; offset: int): uint16 =
+  uint16(data[offset]) or (uint16(data[offset + 1]) shl 8)
+
+proc u32At(data: openArray[byte]; offset: int): uint32 =
+  uint32(data[offset]) or
+    (uint32(data[offset + 1]) shl 8) or
+    (uint32(data[offset + 2]) shl 16) or
+    (uint32(data[offset + 3]) shl 24)
+
+proc rejected(verify: proc(): bool): bool =
+  ## Parser helpers are used to treat `ValueError` as a rejection while
+  ## still asserting that no exception escapes as success.
+  try:
+    result = not verify()
+  except ValueError:
+    result = true
+
+suite "application profile constants":
+  test "normative profile and AIR constants":
+    check Plonky3AppProfileId == 0x5033_0002'u32
+    check Plonky3AppProfileRevision == 1'u32
+    check Plonky3AppHeaderLen == 62
+    check Plonky3AppMaxProofLen == 1_048_576
+    check Plonky3AppAirDepositLike == 3'u32
+    check Plonky3AppAirSpendLike == 4'u32
+    check Plonky3AppAirRevision == 1'u32
+    check Plonky3AppPublicMagic == "RCP3PUB2"
+    check Plonky3AppProofMagic == "RCP3PRF2"
+    check Plonky3AppMaxPublicFields == 128
+    check Plonky3AppMaxPublicEnvelopeLen == 62 + 128 * 8
+    check Plonky3AppSpongeMaxMessageLen == 65_536
+    check Plonky3DepositLikePublicFieldCount == 17
+    check Plonky3SpendLikePublicFieldCount == 27
+    check AppPlonky3Stark.publicHeaderLen == 62
+    check AppPlonky3Stark.maxProofLen == 1_048_576
+
+suite "unknown AIR, revision and non-canonical inputs":
+  test "unknown AIR and revision raise before any proof":
+    expect ValueError:
+      discard AppPlonky3Stark.inspect(99'u32, 1'u32)
+    expect ValueError:
+      discard AppPlonky3Stark.inspect(3'u32, 3'u32)
+    expect ValueError:
+      discard AppPlonky3Stark.verify(99'u32, 1'u32, @[byte 1], @[byte 1])
+    expect ValueError:
+      discard AppPlonky3Stark.verify(3'u32, 3'u32, @[byte 1], @[byte 1])
+    expect ValueError:
+      discard AppPlonky3Stark.encodePublicValues(
+        99'u32, 1'u32, descriptorDigest, @[0'u64]
+      )
+    expect ValueError:
+      discard AppPlonky3Stark.encodePublicValues(
+        3'u32, 3'u32, descriptorDigest, @[0'u64]
+      )
+
+  test "non-canonical Goldilocks fields raise without a proof":
+    expect ValueError:
+      discard AppPlonky3Stark.encodePublicValues(
+        3'u32, 1'u32, descriptorDigest, @[GoldilocksModulus]
+      )
+    var depositFields = newSeq[uint64](17)
+    depositFields[0] = GoldilocksModulus
+    expect ValueError:
+      discard Plonky3DepositLike.encodePublicValues(
+        descriptorDigest, depositFields
+      )
+    var spendFields = newSeq[uint64](27)
+    spendFields[26] = GoldilocksModulus
+    expect ValueError:
+      discard Plonky3SpendLike.encodePublicValues(
+        descriptorDigest, spendFields
+      )
+
+  test "sponge and merkle reject non-canonical or wrong-length input":
+    var nonCanonical = newSeq[byte](8)
+    for index in 0 ..< nonCanonical.len:
+      nonCanonical[index] = 0xFF'u8
+    expect ValueError:
+      discard AppPlonky3Stark.sponge(1'u32, nonCanonical)
+    expect ValueError:
+      discard AppPlonky3Stark.sponge(1'u32, newSeq[byte](7))
+    expect ValueError:
+      discard AppPlonky3Stark.sponge(
+        1'u32, newSeq[byte](Plonky3AppSpongeMaxMessageLen + 8)
+      )
+    var badDigest = newSeq[byte](32)
+    for index in 0 ..< badDigest.len:
+      badDigest[index] = 0xFF'u8
+    expect ValueError:
+      discard AppPlonky3Stark.merkle(badDigest, badDigest)
+    expect ValueError:
+      discard AppPlonky3Stark.merkle(newSeq[byte](31), newSeq[byte](32))
+
+  test "empty and oversized inputs are rejected before FFI":
+    expect ValueError:
+      discard Plonky3DepositLike.verify(
+        newSeq[byte](0), newSeq[byte](DepositPublicLen)
+      )
+    expect ValueError:
+      discard Plonky3SpendLike.verify(newSeq[byte](62), newSeq[byte](0))
+    expect ValueError:
+      discard AppPlonky3Stark.verify(
+        3'u32, 1'u32, newSeq[byte](0), newSeq[byte](DepositPublicLen)
+      )
+    expect ValueError:
+      discard AppPlonky3Stark.verify(
+        3'u32, 1'u32, newSeq[byte](62), newSeq[byte](0)
+      )
+    expect ValueError:
+      discard AppPlonky3Stark.verify(
+        3'u32,
+        1'u32,
+        newSeq[byte](Plonky3AppMaxProofLen + 1),
+        newSeq[byte](DepositPublicLen),
+      )
+    expect ValueError:
+      discard AppPlonky3Stark.verify(
+        3'u32,
+        1'u32,
+        newSeq[byte](62),
+        newSeq[byte](Plonky3AppMaxPublicEnvelopeLen + 1),
+      )
+
+suite "structural envelope validation":
+  test "empty, malformed and out-of-schema envelopes are rejected":
+    check not AppPlonky3Stark.validateProof(3'u32, 1'u32, newSeq[byte](0))
+    check not Plonky3DepositLike.validateProof(newSeq[byte](0))
+    check not Plonky3DepositLike.validateProof(newSeq[byte](62))
+    check not Plonky3SpendLike.validateProof(newSeq[byte](62))
+    check not AppPlonky3Stark.validatePublicValues(
+      3'u32, 1'u32, newSeq[byte](0)
+    )
+    check not Plonky3DepositLike.validatePublicValues(newSeq[byte](0))
+    check not Plonky3DepositLike.validatePublicValues(newSeq[byte](62))
+    check not Plonky3SpendLike.validatePublicValues(newSeq[byte](62))
+    check not Plonky3DepositLike.validatePublicValues(newSeq[byte](SpendPublicLen))
+    check not Plonky3SpendLike.validatePublicValues(newSeq[byte](DepositPublicLen))
+    check not AppPlonky3Stark.validateProof(99'u32, 1'u32, newSeq[byte](62))
+    check not AppPlonky3Stark.validatePublicValues(
+      3'u32, 2'u32, newSeq[byte](DepositPublicLen)
+    )
+
+  test "well-formed header with an unknown descriptor is rejected":
+    let fields = newSeq[uint64](17)
+    var envelope = Plonky3DepositLike.encodePublicValues(
+      descriptorDigest, fields
+    )
+    check envelope.len == DepositPublicLen
+    check not Plonky3DepositLike.validatePublicValues(envelope)
+    envelope[0] = byte(ord('X'))
+    check not Plonky3DepositLike.validatePublicValues(envelope)
+    # The header changed while the payload length stayed canonical.
+    check u32At(envelope, 58) == uint32(17 * 8)
+
+suite "RCP3PUB2 public-value encoding":
+  test "deposit envelope has the exact 62-byte header":
+    let fields = newSeq[uint64](17)
+    let envelope = Plonky3DepositLike.encodePublicValues(
+      descriptorDigest, fields
+    )
+    check envelope.len == DepositPublicLen
+    check envelope[0 ..< 8] == bytesFromString("RCP3PUB2")
+    check u16At(envelope, 8) == 2'u16
+    check u32At(envelope, 10) == Plonky3AppProfileId
+    check u32At(envelope, 14) == Plonky3AppProfileRevision
+    check u32At(envelope, 18) == Plonky3AppAirDepositLike
+    check u32At(envelope, 22) == Plonky3AppAirRevision
+    check envelope[26 ..< 58] == descriptorDigest
+    check u32At(envelope, 58) == uint32(17 * 8)
+    check envelope.len == 62 + 8 * 17
+
+  test "spend envelope has the exact 62-byte header":
+    let fields = newSeq[uint64](27)
+    let envelope = Plonky3SpendLike.encodePublicValues(descriptorDigest, fields)
+    check envelope.len == SpendPublicLen
+    check envelope[0 ..< 8] == bytesFromString("RCP3PUB2")
+    check u16At(envelope, 8) == 2'u16
+    check u32At(envelope, 10) == Plonky3AppProfileId
+    check u32At(envelope, 14) == Plonky3AppProfileRevision
+    check u32At(envelope, 18) == Plonky3AppAirSpendLike
+    check u32At(envelope, 22) == Plonky3AppAirRevision
+    check envelope[26 ..< 58] == descriptorDigest
+    check u32At(envelope, 58) == uint32(27 * 8)
+
+  test "generic overload encodes a bounded field list":
+    let fields = newSeq[uint64](128)
+    let envelope = AppPlonky3Stark.encodePublicValues(
+      3'u32, 1'u32, descriptorDigest, fields
+    )
+    check envelope.len == 62 + 8 * 128
+    check u32At(envelope, 58) == uint32(128 * 8)
+
+  test "wrong digest length is rejected":
+    expect ValueError:
+      discard AppPlonky3Stark.encodePublicValues(
+        3'u32, 1'u32, newSeq[byte](31), newSeq[uint64](17)
+      )
+    expect ValueError:
+      discard Plonky3DepositLike.encodePublicValues(
+        newSeq[byte](33), newSeq[uint64](17)
+      )
+    expect ValueError:
+      discard Plonky3SpendLike.encodePublicValues(
+        newSeq[byte](0), newSeq[uint64](27)
+      )
+
+  test "out-of-range field counts are rejected":
+    expect ValueError:
+      discard AppPlonky3Stark.encodePublicValues(
+        3'u32, 1'u32, descriptorDigest, newSeq[uint64](0)
+      )
+    expect ValueError:
+      discard AppPlonky3Stark.encodePublicValues(
+        3'u32, 1'u32, descriptorDigest, newSeq[uint64](129)
+      )
+    expect ValueError:
+      discard Plonky3DepositLike.encodePublicValues(
+        descriptorDigest, newSeq[uint64](16)
+      )
+    expect ValueError:
+      discard Plonky3DepositLike.encodePublicValues(
+        descriptorDigest, newSeq[uint64](18)
+      )
+    expect ValueError:
+      discard Plonky3SpendLike.encodePublicValues(
+        descriptorDigest, newSeq[uint64](26)
+      )
+    expect ValueError:
+      discard Plonky3SpendLike.encodePublicValues(
+        descriptorDigest, newSeq[uint64](28)
+      )
+
+  test "non-canonical and non-u16 schema limbs are rejected":
+    var depositFields = newSeq[uint64](17)
+    depositFields[0] = GoldilocksModulus
+    expect ValueError:
+      discard Plonky3DepositLike.encodePublicValues(
+        descriptorDigest, depositFields
+      )
+    depositFields[0] = 0'u64
+    depositFields[1] = 0x1_0000'u64
+    expect ValueError:
+      discard Plonky3DepositLike.encodePublicValues(
+        descriptorDigest, depositFields
+      )
+    var spendFields = newSeq[uint64](27)
+    spendFields[21] = 0x1_0000'u64
+    expect ValueError:
+      discard Plonky3SpendLike.encodePublicValues(
+        descriptorDigest, spendFields
+      )
+
+suite "descriptor inspection":
+  test "inspect returns the canonical manifest for both AIRs":
+    let deposit = Plonky3DepositLike.inspect()
+    check deposit.len > 62
+    check deposit[0 ..< 8] == bytesFromString("RCP3AIR2")
+    let spend = Plonky3SpendLike.inspect()
+    check spend.len > 62
+    check spend[0 ..< 8] == bytesFromString("RCP3AIR2")
+    check AppPlonky3Stark.inspect(3'u32, 1'u32) == deposit
+    check AppPlonky3Stark.inspect(4'u32, 1'u32) == spend
+    let depositV2 = Plonky3DepositLikeV2.inspect()
+    let spendV2 = Plonky3SpendLikeV2.inspect()
+    check depositV2[0 ..< 8] == bytesFromString("RCP3AIR2")
+    check spendV2[0 ..< 8] == bytesFromString("RCP3AIR2")
+    check AppPlonky3Stark.inspect(3'u32, 2'u32) == depositV2
+    check AppPlonky3Stark.inspect(4'u32, 2'u32) == spendV2
+    check depositV2 != deposit
+    check spendV2 != spend
+
+suite "fixture-backed verification":
+  let fixtureDir = getEnv("PLONKY3_APP_FIXTURES")
+  if fixtureDir.len == 0:
+    echo "SKIP: PLONKY3_APP_FIXTURES is unset; external AIR fixtures not run"
+  else:
+    test "deposit fixture verifies and tampering is rejected":
+      let proof = bytesFromString(readFile(fixtureDir / "deposit.proof"))
+      let public = bytesFromString(readFile(fixtureDir / "deposit.public"))
+      check public.len == DepositPublicLen
+      check Plonky3DepositLike.verify(proof, public)
+      check Plonky3DepositLike.validateProof(proof)
+      check Plonky3DepositLike.validatePublicValues(public)
+      check rejected(proc(): bool =
+        var altered = proof
+        let index = altered.len div 2
+        altered[index] = altered[index] xor 1'u8
+        Plonky3DepositLike.verify(altered, public)
+      )
+
+    test "spend fixture verifies and tampering is rejected":
+      let proof = bytesFromString(readFile(fixtureDir / "spend.proof"))
+      let public = bytesFromString(readFile(fixtureDir / "spend.public"))
+      check public.len == SpendPublicLen
+      check Plonky3SpendLike.verify(proof, public)
+      check Plonky3SpendLike.validateProof(proof)
+      check Plonky3SpendLike.validatePublicValues(public)
+      check rejected(proc(): bool =
+        var altered = proof
+        let index = altered.len div 2
+        altered[index] = altered[index] xor 1'u8
+        Plonky3SpendLike.verify(altered, public)
+      )
+
+    test "deposit_v2 fixture verifies and tampering is rejected":
+      let proof = bytesFromString(readFile(fixtureDir / "deposit_v2.proof"))
+      let public = bytesFromString(readFile(fixtureDir / "deposit_v2.public"))
+      check public.len == DepositPublicLen
+      check Plonky3DepositLikeV2.verify(proof, public)
+      check Plonky3DepositLikeV2.validateProof(proof)
+      check Plonky3DepositLikeV2.validatePublicValues(public)
+      check rejected(proc(): bool =
+        var altered = proof
+        let index = altered.len div 2
+        altered[index] = altered[index] xor 1'u8
+        Plonky3DepositLikeV2.verify(altered, public)
+      )
+
+    test "spend_v2 fixture verifies and tampering is rejected":
+      let proof = bytesFromString(readFile(fixtureDir / "spend_v2.proof"))
+      let public = bytesFromString(readFile(fixtureDir / "spend_v2.public"))
+      check public.len == SpendPublicLen
+      check Plonky3SpendLikeV2.verify(proof, public)
+      check Plonky3SpendLikeV2.validateProof(proof)
+      check Plonky3SpendLikeV2.validatePublicValues(public)
+      check rejected(proc(): bool =
+        var altered = proof
+        let index = altered.len div 2
+        altered[index] = altered[index] xor 1'u8
+        Plonky3SpendLikeV2.verify(altered, public)
+      )

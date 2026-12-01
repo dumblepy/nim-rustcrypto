@@ -702,6 +702,7 @@ mod tests {
         assert!(lookup(AIR_MERKLE_PATH1, PROFILE_REVISION).is_some());
     }
 
+    #[cfg(not(feature = "plonky3-verify-only"))]
     #[test]
     fn witness_length_checks_precede_allocations() {
         let err =

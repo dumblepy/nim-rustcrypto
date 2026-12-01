@@ -1,0 +1,340 @@
+//! Application-owned C ABI for the external AIR registry.
+//!
+//! The library exposes generic helpers only; this crate fixes the approved
+//! `(air_id, revision)` table and therefore the exported symbols. A consumer
+//! links `librust_crypto_ffi_plonky3_app.a` (plus `sha256` and `common`) and
+//! never passes an AIR type or profile parameter chosen by the caller.
+//!
+//! Unknown or future identifiers are rejected before any decoding. All
+//! pointer, length and overlap checks live in the library helpers.
+
+#![allow(clippy::missing_safety_doc)]
+
+use core::ffi::c_int;
+
+use rust_crypto_ffi::plonky3::application_ffi as app;
+
+use crate::deposit::DepositLike;
+use crate::deposit_v2::DepositV2;
+use crate::spend::Spend;
+use crate::spend_v2::SpendV2;
+
+/// The registry is declared once; every exported operation reuses this table.
+/// `application_air_dispatch!` emits the same match (and the same guards) that
+/// the app used to hand-write.
+macro_rules! dispatch {
+    ($air:expr, $revision:expr, $operation:tt($($argument:tt)*)) => {
+        rust_crypto_ffi::application_air_dispatch!(
+            $air,
+            $revision,
+            {
+                (3, 1) => DepositLike,
+                (3, 2) => DepositV2,
+                (4, 1) => Spend,
+                (4, 2) => SpendV2,
+            },
+            $operation($($argument)*)
+        )
+    };
+}
+
+/// Maximum proof envelope accepted by the registry (the largest descriptor
+/// budget across both revisions). A short output buffer is always rejected
+/// before proving.
+#[unsafe(no_mangle)]
+pub extern "C" fn rustcrypto_plonky3_app_max_proof_len() -> usize {
+    app::max_proof_bytes::<DepositLike>()
+        .max(app::max_proof_bytes::<Spend>())
+        .max(app::max_proof_bytes::<DepositV2>())
+        .max(app::max_proof_bytes::<SpendV2>())
+}
+
+/// Write the canonical descriptor manifest for one approved AIR.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rustcrypto_plonky3_app_inspect(
+    air: u32,
+    revision: u32,
+    output: *mut u8,
+    capacity: usize,
+    written: *mut usize,
+) -> c_int {
+    dispatch!(air, revision, inspect(output, capacity, written))
+}
+
+/// Verify a proof envelope against independently constructed expected values.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rustcrypto_plonky3_app_verify(
+    air: u32,
+    revision: u32,
+    proof: *const u8,
+    proof_len: usize,
+    expected: *const u8,
+    expected_len: usize,
+) -> c_int {
+    dispatch!(
+        air,
+        revision,
+        verify(proof, proof_len, expected, expected_len)
+    )
+}
+
+/// Structural proof validation. Never reports cryptographic success.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rustcrypto_plonky3_app_proof_validate(
+    air: u32,
+    revision: u32,
+    proof: *const u8,
+    proof_len: usize,
+) -> c_int {
+    dispatch!(air, revision, proof_validate(proof, proof_len))
+}
+
+/// Structural public-value validation. Never reports cryptographic success.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rustcrypto_plonky3_app_public_values_validate(
+    air: u32,
+    revision: u32,
+    expected: *const u8,
+    expected_len: usize,
+) -> c_int {
+    dispatch!(
+        air,
+        revision,
+        public_values_validate(expected, expected_len)
+    )
+}
+
+/// Prove a registered statement with OS entropy. Not exported by a
+/// verify-only build; the macro's `prove` arm is likewise unavailable because
+/// `prove_entry` is compiled out.
+#[cfg(not(feature = "verify-only"))]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rustcrypto_plonky3_app_prove(
+    air: u32,
+    revision: u32,
+    witness: *const u8,
+    witness_len: usize,
+    expected: *const u8,
+    expected_len: usize,
+    output: *mut u8,
+    capacity: usize,
+    written: *mut usize,
+) -> c_int {
+    dispatch!(
+        air,
+        revision,
+        prove(
+            witness,
+            witness_len,
+            expected,
+            expected_len,
+            output,
+            capacity,
+            written,
+        )
+    )
+}
+
+/// Application sponge digest over canonical little-endian field bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rustcrypto_plonky3_app_sponge(
+    domain: u32,
+    message: *const u8,
+    message_len: usize,
+    output: *mut u8,
+    capacity: usize,
+    written: *mut usize,
+) -> c_int {
+    unsafe { app::sponge_entry(domain, message, message_len, output, capacity, written) }
+}
+
+/// Ordered application Merkle compression over two canonical digests.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rustcrypto_plonky3_app_merkle(
+    left: *const u8,
+    left_len: usize,
+    right: *const u8,
+    right_len: usize,
+    output: *mut u8,
+    capacity: usize,
+    written: *mut usize,
+) -> c_int {
+    unsafe { app::merkle_entry(left, left_len, right, right_len, output, capacity, written) }
+}
+
+#[cfg(all(test, feature = "verify-only"))]
+mod verify_only_tests {
+    use super::*;
+    use rust_crypto_ffi::RUSTCRYPTO_ERR_INVALID_PARAMETER;
+
+    #[test]
+    fn verify_only_exports_dispatch_without_a_prover() {
+        let mut written = 7usize;
+        assert_eq!(
+            unsafe {
+                rustcrypto_plonky3_app_inspect(0, 1, core::ptr::null_mut(), 0, &mut written)
+            },
+            RUSTCRYPTO_ERR_INVALID_PARAMETER
+        );
+        assert_eq!(written, 0);
+        assert_eq!(
+            unsafe {
+                rustcrypto_plonky3_app_verify(0, 1, core::ptr::null(), 0, core::ptr::null(), 0)
+            },
+            RUSTCRYPTO_ERR_INVALID_PARAMETER
+        );
+        // `rustcrypto_plonky3_app_prove` is intentionally not compiled or
+        // exported by a verify-only build.
+        assert_eq!(rustcrypto_plonky3_app_max_proof_len(), 1 << 20);
+    }
+}
+
+#[cfg(all(test, not(feature = "verify-only")))]
+mod tests {
+    use super::*;
+    use crate::deposit;
+    use rust_crypto_ffi::RUSTCRYPTO_ERR_INVALID_PARAMETER as INVALID_PARAMETER;
+    use rust_crypto_ffi::plonky3::application;
+
+    #[test]
+    fn unknown_air_and_revision_are_rejected_before_decoding() {
+        assert_eq!(
+            unsafe { rustcrypto_plonky3_app_verify(0, 1, core::ptr::null(), 0, core::ptr::null(), 0) },
+            INVALID_PARAMETER
+        );
+        assert_eq!(
+            unsafe { rustcrypto_plonky3_app_verify(3, 3, core::ptr::null(), 0, core::ptr::null(), 0) },
+            INVALID_PARAMETER
+        );
+        assert_eq!(
+            unsafe { rustcrypto_plonky3_app_proof_validate(0, 1, core::ptr::null(), 0) },
+            INVALID_PARAMETER
+        );
+        assert_eq!(
+            unsafe {
+                rustcrypto_plonky3_app_public_values_validate(3, 3, core::ptr::null(), 0)
+            },
+            INVALID_PARAMETER
+        );
+        let mut written = 7usize;
+        assert_eq!(
+            unsafe {
+                rustcrypto_plonky3_app_inspect(0, 1, core::ptr::null_mut(), 0, &mut written)
+            },
+            INVALID_PARAMETER
+        );
+        assert_eq!(written, 0);
+        assert_eq!(
+            unsafe {
+                rustcrypto_plonky3_app_inspect(4, 1, core::ptr::null_mut(), 0, &mut written)
+            },
+            rust_crypto_ffi::RUSTCRYPTO_ERR_NULL_OUTPUT
+        );
+    }
+
+    #[test]
+    fn max_proof_len_is_derived_from_the_registered_descriptors() {
+        use rust_crypto_ffi::plonky3::application::ApprovedAir;
+        let expected = DepositLike::descriptor()
+            .limits
+            .max_proof_bytes
+            .max(Spend::descriptor().limits.max_proof_bytes)
+            as usize;
+        assert_eq!(rustcrypto_plonky3_app_max_proof_len(), expected);
+    }
+
+    #[test]
+    fn deposit_fixture_round_trips_through_the_c_abi() {
+        let (witness, public) = deposit::fixture();
+        let expected = application::encode_public_values::<DepositLike>(&public).unwrap();
+        let mut proof = vec![0u8; 1 << 20];
+        let mut written = 0usize;
+        assert_eq!(
+            unsafe {
+                rustcrypto_plonky3_app_prove(
+                    3,
+                    1,
+                    witness.as_ptr(),
+                    witness.len(),
+                    expected.as_ptr(),
+                    expected.len(),
+                    proof.as_mut_ptr(),
+                    proof.len(),
+                    &mut written,
+                )
+            },
+            rust_crypto_ffi::RUSTCRYPTO_OK
+        );
+        proof.truncate(written);
+        assert_eq!(
+            unsafe {
+                rustcrypto_plonky3_app_verify(
+                    3,
+                    1,
+                    proof.as_ptr(),
+                    proof.len(),
+                    expected.as_ptr(),
+                    expected.len(),
+                )
+            },
+            rust_crypto_ffi::RUSTCRYPTO_OK
+        );
+        assert_eq!(
+            unsafe {
+                rustcrypto_plonky3_app_proof_validate(3, 1, proof.as_ptr(), proof.len())
+            },
+            rust_crypto_ffi::RUSTCRYPTO_OK
+        );
+        let mut altered = expected;
+        // Keep the envelope header intact and change the first statement field
+        // (offset 62) so the failure is cryptographic, not a format error.
+        altered[62] ^= 1;
+        assert_eq!(
+            unsafe {
+                rustcrypto_plonky3_app_verify(
+                    3,
+                    1,
+                    proof.as_ptr(),
+                    proof.len(),
+                    altered.as_ptr(),
+                    altered.len(),
+                )
+            },
+            rust_crypto_ffi::RUSTCRYPTO_ERR_VERIFICATION_FAILED
+        );
+    }
+
+    #[test]
+    fn sponge_and_merkle_exports_are_canonical_and_length_checked() {
+        let mut output = [0u8; 32];
+        let mut written = 0usize;
+        assert_eq!(
+            unsafe {
+                rustcrypto_plonky3_app_sponge(
+                    9,
+                    [0u8; 16].as_ptr(),
+                    15,
+                    output.as_mut_ptr(),
+                    output.len(),
+                    &mut written,
+                )
+            },
+            rust_crypto_ffi::RUSTCRYPTO_ERR_INVALID_LENGTH
+        );
+        assert_eq!(written, 0);
+        assert_eq!(
+            unsafe {
+                rustcrypto_plonky3_app_sponge(
+                    9,
+                    [0u8; 16].as_ptr(),
+                    16,
+                    output.as_mut_ptr(),
+                    output.len(),
+                    &mut written,
+                )
+            },
+            rust_crypto_ffi::RUSTCRYPTO_OK
+        );
+        assert_eq!(written, 32);
+    }
+}

@@ -2,60 +2,98 @@
 pub mod bulletproofs_r1cs;
 #[cfg(feature = "bulletproofs-r1cs-poc")]
 mod bulletproofs_r1cs_ffi;
+#[cfg(feature = "full")]
 mod hpke;
 mod aead_common;
+#[cfg(feature = "full")]
 mod aes_gcm;
+#[cfg(feature = "full")]
 mod aes_gcm_siv;
+#[cfg(feature = "full")]
 mod argon2;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "full", not(target_arch = "wasm32")))]
 mod bcrypt;
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(feature = "full", target_arch = "wasm32"))]
 mod bcrypt_wasm;
+#[cfg(feature = "full")]
 mod bls;
+#[cfg(feature = "full")]
 mod blake2;
+#[cfg(feature = "full")]
 mod bn254;
+#[cfg(feature = "full")]
 mod chacha20poly1305;
+#[cfg(feature = "full")]
 mod ed25519;
+#[cfg(feature = "full")]
 mod groth16;
+#[cfg(feature = "full")]
 pub mod groth16_prover;
+#[cfg(feature = "full")]
 pub mod groth16_prover_ffi;
 // Public (hidden) so the native/WASI fixture smoke example can call the same
 // C ABI entry points that the Nim wrapper links against.
+#[cfg(feature = "full")]
 #[doc(hidden)]
 pub mod halo2;
+#[cfg(feature = "full")]
 pub mod halo2_ipa;
+#[cfg(feature = "full")]
 pub mod halo2_ipa_params;
+#[cfg(feature = "full")]
 pub mod halo2_ipa_registry;
+#[cfg(feature = "full")]
 pub mod halo2_range_lookup;
 mod hash;
+#[cfg(feature = "full")]
 mod hkdf;
+#[cfg(feature = "full")]
 mod hmac;
+#[cfg(feature = "full")]
 mod oid;
+#[cfg(feature = "full")]
 mod plonk_bn254;
 #[cfg(feature = "plonky3")]
 pub mod plonky3;
+#[cfg(feature = "full")]
 mod plonky2;
+#[cfg(feature = "full")]
 mod poseidon;
+#[cfg(feature = "full")]
 pub mod poseidon2;
+#[cfg(feature = "full")]
 pub mod poseidon2_chip;
+#[cfg(feature = "full")]
 pub mod poseidon2_gadget;
+#[cfg(feature = "full")]
 pub mod poseidon2_halo2;
+#[cfg(feature = "full")]
 pub mod poseidon1_halo2;
 
 /// Helpers for producing deterministic test fixtures (not part of the C ABI).
+#[cfg(feature = "full")]
 #[doc(hidden)]
 pub mod fixture;
+#[cfg(feature = "full")]
 mod p256;
+#[cfg(feature = "full")]
 mod p384;
+#[cfg(feature = "full")]
 mod password_hash;
+#[cfg(feature = "full")]
 mod pbkdf2;
+#[cfg(feature = "full")]
 mod rsa;
+#[cfg(feature = "full")]
 mod schnorr;
+#[cfg(feature = "full")]
 mod scrypt;
+#[cfg(feature = "full")]
 mod secp256k1;
+#[cfg(feature = "full")]
 mod x509;
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(feature = "full", target_arch = "wasm32"))]
 #[allow(unused_imports)]
 pub(crate) use bcrypt_wasm as bcrypt;
 
@@ -129,43 +167,81 @@ pub const BCRYPT_MIN_COST: u32 = 4;
 pub const BCRYPT_MAX_COST: u32 = 31;
 pub const BCRYPT_DEFAULT_COST: u32 = 12;
 pub const BCRYPT_MAX_PASSWORD_LEN: usize = 71;
+#[cfg(feature = "full")]
 pub const BLS12_381_SCALAR_LEN: usize = bls::BLS12_381_SCALAR_LEN;
+#[cfg(feature = "full")]
 pub const BLS12_381_G1_COMPRESSED_LEN: usize = bls::BLS12_381_G1_COMPRESSED_LEN;
+#[cfg(feature = "full")]
 pub const BLS12_381_G1_UNCOMPRESSED_LEN: usize = bls::BLS12_381_G1_UNCOMPRESSED_LEN;
+#[cfg(feature = "full")]
 pub const BLS12_381_G2_COMPRESSED_LEN: usize = bls::BLS12_381_G2_COMPRESSED_LEN;
+#[cfg(feature = "full")]
 pub const BLS12_381_G2_UNCOMPRESSED_LEN: usize = bls::BLS12_381_G2_UNCOMPRESSED_LEN;
+#[cfg(feature = "full")]
 pub const BN254_FR_LEN: usize = bn254::BN254_FR_LEN;
+#[cfg(feature = "full")]
 pub const BN254_G1_LEN: usize = bn254::BN254_G1_LEN;
+#[cfg(feature = "full")]
 pub const BN254_G2_LEN: usize = bn254::BN254_G2_LEN;
+#[cfg(feature = "full")]
 pub const GROTH16_BN254_PROOF_V1_LEN: usize = groth16::GROTH16_BN254_PROOF_V1_LEN;
+#[cfg(feature = "full")]
 pub const GROTH16_BN254_VK_V1_HEADER_LEN: usize = groth16::GROTH16_BN254_VK_V1_HEADER_LEN;
+#[cfg(feature = "full")]
 pub const GROTH16_BN254_MAX_IC_LEN: usize = groth16::GROTH16_BN254_MAX_IC_LEN;
+#[cfg(feature = "full")]
 pub const GROTH16_BN254_MAX_PUBLIC_INPUTS: usize = groth16::GROTH16_BN254_MAX_PUBLIC_INPUTS;
+#[cfg(feature = "full")]
 pub const POSEIDON_BN254_MAX_INPUTS: usize = poseidon::POSEIDON_BN254_MAX_INPUTS;
+#[cfg(feature = "full")]
 pub const POSEIDON2_BN254_WIDTH: usize = poseidon2::POSEIDON2_BN254_WIDTH;
+#[cfg(feature = "full")]
 pub const POSEIDON2_BN254_RATE: usize = poseidon2::POSEIDON2_BN254_RATE;
+#[cfg(feature = "full")]
 pub const POSEIDON2_BN254_MAX_INPUTS: usize = poseidon2::POSEIDON2_BN254_MAX_INPUTS;
+#[cfg(feature = "full")]
 pub const PLONK_BN254_VK_V1_LEN: usize = plonk_bn254::PLONK_BN254_VK_V1_LEN;
+#[cfg(feature = "full")]
 pub const PLONK_BN254_PROOF_V1_MIN_LEN: usize = plonk_bn254::PLONK_BN254_PROOF_V1_MIN_LEN;
+#[cfg(feature = "full")]
 pub const PLONK_BN254_MAX_PUBLIC_INPUTS: usize = plonk_bn254::PLONK_BN254_MAX_PUBLIC_INPUTS;
+#[cfg(feature = "full")]
 pub const PLONKY2_MAX_BLOB_LEN: usize = plonky2::PLONKY2_MAX_BLOB_LEN;
+#[cfg(feature = "full")]
 pub const HALO2_KZG_BN254_PARAMS_V1_LEN: usize = halo2::HALO2_KZG_BN254_PARAMS_V1_LEN;
+#[cfg(feature = "full")]
 pub const HALO2_KZG_BN254_MAX_PROTOCOL_LEN: usize = halo2::HALO2_KZG_BN254_MAX_PROTOCOL_LEN;
+#[cfg(feature = "full")]
 pub const HALO2_KZG_BN254_MAX_PROOF_LEN: usize = halo2::HALO2_KZG_BN254_MAX_PROOF_LEN;
+#[cfg(feature = "full")]
 pub const HALO2_IPA_BN254_CIRCUIT_CUBIC: u32 = halo2_ipa::HALO2_IPA_BN254_CIRCUIT_CUBIC;
+#[cfg(feature = "full")]
 pub const HALO2_IPA_BN254_CIRCUIT_POSEIDON2_HASH_BASE: u32 =
     halo2_ipa::HALO2_IPA_BN254_CIRCUIT_POSEIDON2_HASH_BASE;
+#[cfg(feature = "full")]
 pub const HALO2_IPA_EXTERNAL_CIRCUIT_ID_BASE: u32 =
     halo2_ipa_registry::HALO2_IPA_EXTERNAL_CIRCUIT_ID_BASE;
+#[cfg(feature = "full")]
 pub const HALO2_IPA_BN254_MIN_K: u32 = halo2_ipa::HALO2_IPA_BN254_MIN_K;
+#[cfg(feature = "full")]
 pub const HALO2_IPA_BN254_MAX_K: u32 = halo2_ipa::HALO2_IPA_BN254_MAX_K;
+#[cfg(feature = "full")]
 pub const HALO2_IPA_BN254_MAX_VK_LEN: usize = halo2_ipa::HALO2_IPA_BN254_MAX_VK_LEN;
+#[cfg(feature = "full")]
 pub const HALO2_IPA_BN254_MAX_PK_LEN: usize = halo2_ipa::HALO2_IPA_BN254_MAX_PK_LEN;
+#[cfg(feature = "full")]
 pub const HALO2_IPA_BN254_MAX_PROOF_LEN: usize = halo2_ipa::HALO2_IPA_BN254_MAX_PROOF_LEN;
+#[cfg(feature = "full")]
 pub const HALO2_IPA_BN254_MAX_INSTANCE_COLUMNS: usize = halo2_ipa::HALO2_IPA_BN254_MAX_INSTANCE_COLUMNS;
+#[cfg(feature = "full")]
 pub const HALO2_IPA_BN254_MAX_INSTANCE_VALUES: usize = halo2_ipa::HALO2_IPA_BN254_MAX_INSTANCE_VALUES;
+#[cfg(feature = "full")]
 pub const HALO2_IPA_BN254_VK_DIGEST_LEN: usize = halo2_ipa::HALO2_IPA_BN254_VK_DIGEST_LEN;
+#[cfg(feature = "full")]
 pub const HALO2_IPA_BN254_VK_MAGIC: &[u8; 8] = halo2_ipa::HALO2_IPA_BN254_VK_MAGIC;
+#[cfg(feature = "full")]
 pub const HALO2_IPA_BN254_PK_MAGIC: &[u8; 8] = halo2_ipa::HALO2_IPA_BN254_PK_MAGIC;
+#[cfg(feature = "full")]
 pub const HALO2_IPA_BN254_PROOF_MAGIC: &[u8; 8] = halo2_ipa::HALO2_IPA_BN254_PROOF_MAGIC;
+#[cfg(feature = "full")]
 pub const HALO2_IPA_BN254_INSTANCES_MAGIC: &[u8; 8] = halo2_ipa::HALO2_IPA_BN254_INSTANCES_MAGIC;

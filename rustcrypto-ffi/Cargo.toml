@@ -1,56 +1,56 @@
 [package]
 name = "rustcrypto-ffi"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 
 [dependencies]
-aes-gcm = { version = "0.10.3", default-features = false, features = ["aes", "alloc"] }
-aes-gcm-siv = { version = "0.11.1", default-features = false, features = ["aes", "alloc"] }
-argon2 = { version = "0.5.3", default-features = false, features = ["alloc", "password-hash"] }
-ark-bn254 = "0.5.0"
-ark-ec = "0.5.0"
-ark-ff = "0.5.0"
-ark-groth16 = { version = "0.5.0", default-features = false, features = ["std"] }
-ark-r1cs-std = "0.5"
-ark-relations = "0.5"
-ark-serialize = "0.5.0"
+aes-gcm = { version = "0.10.3", default-features = false, features = ["aes", "alloc"], optional = true }
+aes-gcm-siv = { version = "0.11.1", default-features = false, features = ["aes", "alloc"], optional = true }
+argon2 = { version = "0.5.3", default-features = false, features = ["alloc", "password-hash"], optional = true }
+ark-bn254 = { version = "0.5.0", optional = true }
+ark-ec = { version = "0.5.0", optional = true }
+ark-ff = { version = "0.5.0", optional = true }
+ark-groth16 = { version = "0.5.0", default-features = false, features = ["std"], optional = true }
+ark-r1cs-std = { version = "0.5", optional = true }
+ark-relations = { version = "0.5", optional = true }
+ark-serialize = { version = "0.5.0", optional = true }
 bincode = "1.3.3"
-blake2 = "0.10.6"
-blst = "0.3.16"
+blake2 = { version = "0.10.6", optional = true }
+blst = { version = "0.3.16", optional = true }
 bulletproofs = { git = "https://github.com/zkcrypto/bulletproofs", rev = "04bce4e66013ff857ed462fd4206210544101461", version = "5.0.1", features = ["yoloproofs"], optional = true }
-chacha20 = { version = "0.9", features = ["zeroize"] }
-chacha20poly1305 = { version = "0.10.1", default-features = false, features = ["alloc"] }
-const-oid = "0.9.6"
+chacha20 = { version = "0.9", features = ["zeroize"], optional = true }
+chacha20poly1305 = { version = "0.10.1", default-features = false, features = ["alloc"], optional = true }
+const-oid = { version = "0.9.6", optional = true }
 curve25519-dalek = { version = "=4.1.3", optional = true }
 digest = "0.11.2"
-ed25519 = { version = "2.2.3", default-features = false, features = ["alloc", "pem", "pkcs8"] }
-ed25519-dalek = { version = "2.2.0", default-features = false, features = ["alloc", "pkcs8", "signature", "zeroize"] }
-genshi-core = { version = "0.3.0", default-features = false, features = ["std", "math-native"] }
-genshi-math = "0.3.0"
+ed25519 = { version = "2.2.3", default-features = false, features = ["alloc", "pem", "pkcs8"], optional = true }
+ed25519-dalek = { version = "2.2.0", default-features = false, features = ["alloc", "pkcs8", "signature", "zeroize"], optional = true }
+genshi-core = { version = "0.3.0", default-features = false, features = ["std", "math-native"], optional = true }
+genshi-math = { version = "0.3.0", optional = true }
 # Direct dependency for the transparent IPA profile (same vendored 0.5.3 copy as KZG).
-halo2-axiom = "0.5.3"
-hkdf = "0.13.0"
-hmac = "0.13.0"
-hpke = { version = "0.13", default-features = false, features = ["alloc", "x25519"] }
-k256 = { version = "0.13.4", default-features = false, features = ["alloc", "ecdsa", "pem", "pkcs8", "schnorr"] }
-light-poseidon = "0.4.1"
+halo2-axiom = { version = "0.5.3", optional = true }
+hkdf = { version = "0.13.0", optional = true }
+hmac = { version = "0.13.0", optional = true }
+hpke = { version = "0.13", default-features = false, features = ["alloc", "x25519"], optional = true }
+k256 = { version = "0.13.4", default-features = false, features = ["alloc", "ecdsa", "pem", "pkcs8", "schnorr"], optional = true }
+light-poseidon = { version = "0.4.1", optional = true }
 merlin = { version = "=3.0.0", optional = true }
-p256 = { version = "0.13.2", default-features = false, features = ["alloc", "ecdsa", "pem", "pkcs8"] }
-p384 = { version = "0.13.1", default-features = false, features = ["alloc", "ecdsa", "pem", "pkcs8"] }
-password-hash = { version = "0.6.1", default-features = false, features = ["alloc", "phc"] }
-pbkdf2 = "0.13.0"
-pem-rfc7468 = "1.0.0"
-plonky2 = { version = "1.6.0", package = "qp-plonky2", default-features = false, features = ["std"] }
-qp-plonky2-verifier = { version = "1.6.0", default-features = false, features = ["std"] }
-rand_core = { version = "0.6.4", default-features = false, features = ["getrandom"] }
-rsa = { version = "0.9.8", default-features = false, features = ["pem", "sha2", "u64_digit"] }
-scrypt = "0.12.0"
-snark-verifier = { version = "0.2.7", default-features = false }
+p256 = { version = "0.13.2", default-features = false, features = ["alloc", "ecdsa", "pem", "pkcs8"], optional = true }
+p384 = { version = "0.13.1", default-features = false, features = ["alloc", "ecdsa", "pem", "pkcs8"], optional = true }
+password-hash = { version = "0.6.1", default-features = false, features = ["alloc", "phc"], optional = true }
+pbkdf2 = { version = "0.13.0", optional = true }
+pem-rfc7468 = { version = "1.0.0", optional = true }
+plonky2 = { version = "1.6.0", package = "qp-plonky2", default-features = false, features = ["std"], optional = true }
+qp-plonky2-verifier = { version = "1.6.0", default-features = false, features = ["std"], optional = true }
+rand_core = { version = "0.6.4", default-features = false, features = ["getrandom"], optional = true }
+rsa = { version = "0.9.8", default-features = false, features = ["pem", "sha2", "u64_digit"], optional = true }
+scrypt = { version = "0.12.0", optional = true }
+snark-verifier = { version = "0.2.7", default-features = false, optional = true }
 sha2 = "0.11.0"
 sha3 = "0.11.0"
 # hpke disables dalek default features; explicitly retain secret zeroization.
-x25519-dalek = { version = "2", default-features = false, features = ["zeroize", "static_secrets"] }
-x509-cert = "0.2.5"
+x25519-dalek = { version = "2", default-features = false, features = ["zeroize", "static_secrets"], optional = true }
+x509-cert = { version = "0.2.5", optional = true }
 zeroize = "1.8"
 p3-air = { version = "=0.8.0", default-features = false, optional = true }
 p3-challenger = { version = "=0.8.0", default-features = false, optional = true }
@@ -78,16 +78,16 @@ name = "rust_crypto_ffi"
 crate-type = ["staticlib", "rlib"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-bcrypt = "0.19.1"
+bcrypt = { version = "0.19.1", optional = true }
 # Re-enable halo2-axiom's parallel path on native targets. The vendored
 # halo2-axiom patch removes `multicore` from its default features so that
 # wasm32 (without atomics) can build; native keeps the same behaviour as
 # upstream by selecting it explicitly here.
-halo2-axiom = { version = "0.5.3", features = ["multicore"] }
-rand_core = { version = "0.6.4", features = ["getrandom"] }
+halo2-axiom = { version = "0.5.3", features = ["multicore"], optional = true }
+rand_core = { version = "0.6.4", features = ["getrandom"], optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-getrandom = { version = "0.2", features = ["js"] }
+getrandom = { version = "0.2", features = ["js"], optional = true }
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 getrandom = { version = "0.4", features = ["wasm_js"] }
@@ -101,6 +101,63 @@ genshi-core = { version = "0.3.0", default-features = false, features = ["std", 
 rand = "0.8"
 
 [features]
+default = ["full"]
+# Default build: compile every algorithm module (unchanged behaviour).
+# Every dependency below is optional so `minimal`/`plonky3` builds do not
+# compile or bundle algorithms they never call.
+full = [
+  # AEAD / stream ciphers
+  "dep:aes-gcm",
+  "dep:aes-gcm-siv",
+  "dep:chacha20",
+  "dep:chacha20poly1305",
+  # Password hashing / KDF
+  "dep:argon2",
+  "dep:bcrypt",
+  "dep:hkdf",
+  "dep:hmac",
+  "dep:password-hash",
+  "dep:pbkdf2",
+  "dep:scrypt",
+  # Hashes
+  "dep:blake2",
+  # BLS
+  "dep:blst",
+  # ECC / signatures / key agreement
+  "dep:ed25519",
+  "dep:ed25519-dalek",
+  "dep:hpke",
+  "dep:k256",
+  "dep:p256",
+  "dep:p384",
+  "dep:rsa",
+  "dep:x25519-dalek",
+  # OIDs / X.509
+  "dep:const-oid",
+  "dep:pem-rfc7468",
+  "dep:x509-cert",
+  # ZK / SNARK / STARK backends
+  "dep:ark-bn254",
+  "dep:ark-ec",
+  "dep:ark-ff",
+  "dep:ark-groth16",
+  "dep:ark-r1cs-std",
+  "dep:ark-relations",
+  "dep:ark-serialize",
+  "dep:genshi-core",
+  "dep:genshi-math",
+  "dep:halo2-axiom",
+  "dep:light-poseidon",
+  "dep:plonky2",
+  "dep:qp-plonky2-verifier",
+  "dep:snark-verifier",
+  # Legacy RNG path and wasm entropy (getrandom 0.2; 0.4 belongs to plonky3)
+  "dep:rand_core",
+  "dep:getrandom",
+]
+# Small shared surface: SHA-256/SHA3 + status helpers. Combine with algorithm
+# features such as `plonky3` to build a narrow module (e.g. browser Worker).
+minimal = []
 bulletproofs-r1cs-poc = ["dep:bulletproofs", "dep:curve25519-dalek", "dep:merlin"]
 bulletproofs-r1cs-web-poc = ["bulletproofs-r1cs-poc", "dep:wasm-bindgen"]
 # Verifier-only build: excludes the prover/keygen code paths and the

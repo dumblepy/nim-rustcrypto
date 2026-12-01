@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "baseDir": "..",
+  "description": "Trusted external application C ABI roots added to the rustcrypto-ffi per-algorithm bundle. Source paths are relative to baseDir (the external crate root).",
+  "algorithms": [
+    {
+      "id": "plonky3_app",
+      "title": "External Plonky3 application AIR bundle",
+      "files": [
+        "src/ffi.rs"
+      ],
+      "optional": false,
+      "forbiddenSymbolPrefixes": [
+        "rustcrypto_groth16_bn254_prove"
+      ],
+      "systemLinkFlags": [
+        "-lm"
+      ]
+    }
+  ]
+}

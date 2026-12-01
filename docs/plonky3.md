@@ -286,3 +286,114 @@ vendor/cache の同名 profile）を解決する。旧 `-d:rustCryptoPlonky3Arch
 - bincode body は完全な独自 bounded visitor ではない。proof 最大長と
   decode 後 shape 検査で bound する。fuzz は今後の課題。
 - zeroize は Rust の全コピーを保証しない。witness/proof を永続化しないこと。
+
+## 8. Application AIR profile（experimental）
+
+旧 v1 profile とは別の、外部 AIR 登録用 profile。仕様は
+[plonky3-application-spec](engineering/plonky3-application-spec.md)、制約被覆は
+[plonky3-application-coverage](engineering/plonky3-application-coverage.md)、
+実測は [benchmarks-plonky3-application](engineering/benchmarks-plonky3-application.md)、
+配布/引き渡しは [plonky3-application-release](engineering/plonky3-application-release.md)、
+feature/依存は [plonky3-application-dependencies](engineering/plonky3-application-dependencies.md)、
+実装状況は [ADR-0101](adr/ADR-0101-plonky3-application.md) を参照する。
+
+| 項目 | 値 |
+|---|---|
+| profile id / revision | `0x50330002` / `1` |
+| envelope | `RCP3PRF2` / `RCP3PUB2`、version 2、62-byte header |
+| descriptor manifest | `RCP3AIR2`、SHA-256 を transcript に束縛 |
+| public | AIR ごとの exact count（4/8 固定ではない）。最大 128 fields |
+| 登録 AIR | DepositLike `3/1`（public 17、witness 48 B、width 1,518）、Spend `4/1`（public 27、witness 2,210 B、width 1,684） |
+| 状態 | **experimental / 未監査 / 本番 blocked** |
+
+旧 v1（`0x50330001`、`RCP3PRF1`/`RCP3PUB1`、26-byte header、9 AIR）とは wire も
+registry も互換でない。同じ proof/public を相互に読み替えない。§7 の
+「実ブラウザ Worker と PocketIC はスコープ外」は旧 v1（Branch 91）時点の記述で
+あり、本節の application harness の状況とは別である。
+
+### 8.1 配布
+
+```sh
+# prover（linux-x86_64 の例）
+bash ci/build_plonky3_application_bundle.sh linux-x86_64 prover
+# verify-only（prove symbol を含めない）
+bash ci/build_plonky3_application_bundle.sh linux-x86_64 verify-only
+```
+
+- archive id は `plonky3_app`、成果物は
+  `rustcrypto-ffi/dist/<target>/<profile>/librust_crypto_ffi_plonky3_app.a`。
+- profile ディレクトリは prover が `plonky3-app`、verify-only が
+  `plonky3-app-verify-only`。
+- 集約 `.a` は作らない。Nim は manifest 経由で `plonky3_app` + `sha256` +
+  `common` を同一 bundle から解決する。
+- 標準 bundle（`nimble buildRustFfiLocal` が復元するもの）にこの archive が
+  自動で含まれると仮定しない。
+
+### 8.2 Nim
+
+目標とする最小利用は次の形。ただし 2026-12-01 時点で高レベル module
+`src/rustcrypto/algorithm/plonky3_app.nim` は未提供で、`-d:rustcryptoPlonky3App`
+を解釈するコードもない。CI は `tests/algorithm/test_plonky3_app.nim` が存在する
+場合だけこの形で実行する（現状は SKIP）。
+
+```nim
+import rustcrypto/algorithm/plonky3_app
+
+# air 3 = DepositLike、air 4 = Spend、revision は 1。
+# expected public はアプリ側で独立に構築する（4/8 固定の旧 API は使わない）。
+let proof = Plonky3App.prove(air = 3, revision = 1, witness, expected)
+doAssert Plonky3App.verify(air = 3, revision = 1, proof, expected)
+```
+
+型名・メソッド名は module 実装時に確定する仮のもので、現時点のコードには存在しない。
+
+ビルド profile は用途で分ける。
+
+```sh
+# verify-only canister / consumer
+nim c --path:src \
+  -d:rustcryptoPlonky3App \
+  -d:rustCryptoProfile=plonky3-app-verify-only \
+  your_verifier.nim
+```
+
+現時点で実際に動く Nim 側の例は raw link のみ:
+
+```nim
+import rustcrypto/algorithm/ffi/link
+import rustcrypto/algorithm/ffi/sha256
+
+linkRustCryptoArchive("plonky3_app")
+
+proc verifyRaw(air, revision: uint32,
+    proof: ptr uint8, proofLen: csize_t,
+    expected: ptr uint8, expectedLen: csize_t): cint
+  {.cdecl, importc: "rustcrypto_plonky3_app_verify".}
+```
+
+`examples/plonky3-nim-ic-verifier/canister.nim` がこの形で freestanding
+canister を実装している。高レベル API の追加は別タスク。
+
+### 8.3 Browser / ICP の入口
+
+| 用途 | 入口 |
+|---|---|
+| wasm-bindgen adapter | `examples/plonky3-external-air-wasm/src/lib.rs`（`inspect`/`limits`/`prove`/`verify`/`sponge`/`merkle`） |
+| Worker client | `web/plonky3-external-air/client.mjs`、`worker.mjs` |
+| 実 Chromium smoke | `bash ci/test_plonky3_application_web.sh <dir>`（Playwright） |
+| Rust verify-only canister | `examples/plonky3-external-air-ic-verifier/canister.rs` |
+| Nim verify-only canister | `examples/plonky3-nim-ic-verifier/canister.nim` |
+| PocketIC smoke | `bash ci/test_plonky3_application_ic.sh <dir>`、`web/plonky3-ic/smoke.cjs` |
+| 一括 regression | `bash ci/test_plonky3_application.sh <dir>` |
+
+Worker は witness を transfer で受け取り、prove 後に JS 側を 0 で埋める。
+`inspect` の manifest は利用側で SHA-256 を承認値に固定する。Browser で生成した
+proof は native verifier（`examples/plonky3-external-air-wasm/examples/verify.rs`）
+でも確認する。
+
+### 8.4 本番利用の禁止
+
+この profile は experimental であり、独立監査、full-ZK の評価、union bound/
+multi-target の評価、実 Chromium と PocketIC の記録、Wallet 実 6 AIR と台帳 E2E
+が揃っていない。**本番資産用途で enable してはならない**。自動 fallback
+（非 hiding / Groth16 / IPA 等）も行わない。

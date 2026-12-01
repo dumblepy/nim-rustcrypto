@@ -1,6 +1,6 @@
 # Package
 
-version       = "0.2.0"
+version       = "0.2.1"
 author        = "Anonymous"
 description   = "A new awesome nimble package"
 license       = "MIT"
@@ -64,3 +64,7 @@ task buildRustFfiLocal, "Build per-algorithm Rust FFI archives locally and sync 
   for target in localArchiveTargets():
     exec buildArchivesCommand(target)
   exec syncLocalRustFfiCommand()
+
+task buildPlonky3AppBundle, "Build the per-algorithm external Plonky3 application archive bundle":
+  exec "bash ci/build_plonky3_application_bundle.sh wasm32-unknown-unknown verify-only"
+  exec "bash ci/build_plonky3_application_bundle.sh linux-x86_64 prover"
