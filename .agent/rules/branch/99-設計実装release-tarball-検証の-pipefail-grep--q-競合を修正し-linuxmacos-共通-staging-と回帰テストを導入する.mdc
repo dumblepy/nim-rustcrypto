@@ -111,14 +111,63 @@ fi
 - manifest の再生成や暗号方式別 .a を旧集約 .a へ戻す: 障害箇所と無関係であり設計の後退となる。
 
 ## 6. 完了条件
-- [ ] Linux/macOS の release staging が共通処理になっている。
-- [ ] tar 読み出し異常と grep の 0/1/2+ が区別され、全ての異常系が fail-closed。
-- [ ] 合成 fixture の回帰試験が Linux/macOS PR CI で成功する。
-- [ ] 4 target の実配布 tarball / SHA-256 / 展開後 validator が成功する。
-- [ ] 既存 Rust/Nim tests、consumer install、native/WASM の未使用コード排除 gate を維持し成功する。
-- [ ] release asset のファイル名と checksum 形式の互換性を維持する。
-- [ ] 設計・検証手順を既存ドキュメントに反映する。
-- [ ] 修正後のリリース workflow が成功し、対象 release に4 tarball + 対応する4 checksum が揃い、ダウンロードして検証できる。
+- [x] Linux/macOS の release staging が共通処理になっている。
+- [x] tar 読み出し異常と grep の 0/1/2+ が区別され、全ての異常系が fail-closed。
+- [ ] 合成 fixture の回帰試験が Linux/macOS PR CI で成功する。（CI 配線済み。ローカル Linux と BSD tar + shasum 代替で全件成功。macOS runner 実行は外部検証）
+- [ ] 4 target の実配布 tarball / SHA-256 / 展開後 validator が成功する。（Linux 3 target は実 bundle で成功。macos-arm64 は macOS runner での確認が必要）
+- [x] 既存 Rust/Nim tests、consumer install、native/WASM の未使用コード排除 gate を維持し成功する。
+- [x] release asset のファイル名と checksum 形式の互換性を維持する。
+- [x] 設計・検証手順を既存ドキュメントに反映する。
+- [ ] 修正後のリリース workflow が成功し、対象 release に4 tarball + 対応する4 checksum が揃い、ダウンロードして検証できる。（GitHub Actions 実行と release 公開権限が必要な外部検証）
 
 ## 7. v0.2.0 リリース復旧方針
 失敗した run の単純 rerun は元の commit/workflow を使うため恒久修正にならない。修正を PR で検証・merge した後、既存 v0.2.0 tag と Release の公開状況（macOS の部分公開を含む）を確認する。既に公開した tag を無断で付け替えたり asset を上書きしない。通常は version 表記を整合させた新 patch version（例 v0.2.1）から再リリースする。未公開 v0.2.0 の再発行を選択する場合のみ、maintainer の明示判断と release policy に従う。修正実装・実機再現・CI 再実行・タグ変更は本 Issue 登録時点では未実施。
+
+## 8. 進捗（2026-12-01）
+
+- [x] 根本原因（`tar | grep -q` + `pipefail`、旧 archive 検査の fail-open）の分析
+- [x] `ci/check_release_archive_listing.sh` を新設（一覧の単独生成、grep 0/1/2+ の区別、完全一致、型検査、展開後 validator）
+- [x] `ci/stage_rustcrypto_ffi_release.sh` を新設（4 target、version 検証、既存 validator、SHA-256、atomic 移動、失敗時出力削除）
+- [x] `ci/test_release_archive_staging.sh` を新設（19 ケースの fixture 回帰 + 実 bundle smoke）
+- [x] `.github/workflows/release.yml` の Linux / macOS staging を共通スクリプトへ置換
+- [x] `.github/workflows/test.yml` の native gate / Linux Docker / macOS smoke に staging gate を追加
+- [x] `docs/release-artifacts.md` と ADR-0097 に staging の責務・fail-closed 条件・再現手順を追記
+- [x] ローカル検証（下記）を完了
+
+### 8.1 実装ファイル
+
+| ファイル | 内容 |
+|---|---|
+| `ci/check_release_archive_listing.sh` | tarball 一覧・型・展開後 validator の共通検査 |
+| `ci/stage_rustcrypto_ffi_release.sh` | Linux/macOS 共通 staging 本体 |
+| `ci/test_release_archive_staging.sh` | fixture 回帰テスト + 実 bundle smoke |
+| `.github/workflows/release.yml` | 共通 staging 呼び出しへ置換 |
+| `.github/workflows/test.yml` | PR CI の staging gate |
+| `docs/release-artifacts.md` / `docs/adr/ADR-0097-per-algorithm-ffi-archives.md` | 設計・検証手順 |
+
+### 8.2 検証結果
+
+- `bash ci/test_release_archive_staging.sh`（Linux/GNU tar、実 bundle 3 target 必須）: 19 ケース全成功。
+- 同テストを `bsdtar` に差し替え、`sha256sum` を PATH から除外して `shasum -a 256` を強制: 19 ケース全成功（macOS の BSD tar / shasum 経路の代替検証）。
+- 実 bundle 3 target（linux-x86_64 / wasm32-unknown-unknown / wasm32-wasip1）で tarball + `.sha256` を生成し、`sha256sum -c` と展開後 validator が成功。tarball は 34 entry（`<target>/release/` + manifest + 32 archive）で旧 archive を含まない。
+- `bash ci/test_archive_split.sh`: native unused-code gate 成功。
+- `cargo test --locked`（rustcrypto-ffi）: 成功。
+- `nimble test -y`: 全テスト成功。
+- `bash ci/test_release_consumer.sh`: 隔離 Nimble consumer install / link / 実行成功（`verification: true`）。
+- YAML 構文検証（PyYAML）成功。`git diff --check` 成功。
+
+### 8.3 外部検証として残る事項
+
+1. **macos-arm64 の実 staging**: ローカル環境は Linux のため、macOS runner の `macos-arm64-smoke` で `ci/test_release_archive_staging.sh` を実行して確認する。BSD tar と `shasum -a 256` の経路は bsdtar で代替検証済み。
+2. **修正後の release workflow 実行**: GitHub Actions の実行権限と release 公開権限が必要。merge 後に tag または `workflow_dispatch` で実行し、4 tarball + 4 checksum の生成・ダウンロード検証を行う。v0.2.0 の再発行可否はセクション 7 の復旧方針に従う。
+
+**停止理由**: 上記 2 点は、この作業環境に macOS arm64 runner と GitHub Actions / Release の実行権限がないため、ローカルでは完了できない。実装・ローカル検証・CI 配線は完了しており、残るのは外部環境での実行確認だけである。**再開条件**: PR CI の macOS ジョブと release workflow を実行できる状態になった時点で、同じコマンドと確認項目を再実行する。
+
+## 9. 調査結果・設計まとめ（追記）
+
+- `tar -tzf` の一覧は一度だけファイルへ書き出す。`grep -Fqx` の 0/1/2+ を明示的に分岐し、tar の読み出し失敗を「欠落」や「不在」と混同しない。
+- 旧集約 archive の検査は「grep 1 のみ不在として許可」とし、grep 2+ を fail-open にしない。旧 target 名 archive もシェルの case で検出する。
+- 一覧の完全一致（manifest + 宣言 archive のみ）と、tar member の型検査（通常ファイル/ディレクトリ以外を拒否）を展開前に行う。展開後にも validator を再実行し、checksum 不一致を検出する。
+- checksum は全検査成功後に basename のみで生成し、`-c` で自己照合してから最終名へ atomic に移動する。失敗時は最終 tarball / checksum を残さない。
+- Linux Docker ジョブでは dist が root 所有になるため、staging gate をホストではなくコンテナ内で実行する。
+- `ci/check_release_archive_listing.sh` を独立ヘルパーにしたことで、破損・改ざん tarball を直接渡す回帰テストと手動再現が可能になった。
