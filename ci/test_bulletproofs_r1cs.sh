@@ -78,9 +78,27 @@ wasm-bindgen "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/examples/bulletpr
 node "$repo_root/web/bulletproofs-r1cs/smoke.mjs" "$artifacts" \
   "$CARGO_TARGET_DIR/wasm32-wasip1/release/examples/bulletproofs_r1cs_interop.wasm"
 
+# Nim は集約 staging archive ではなく、feature 有効 staging から切り出した
+# bulletproofs_r1cs bundle を profile として解決する。
+echo "==> Build bulletproofs_r1cs archive bundle"
+(
+  cd "$repo_root/rustcrypto-ffi"
+  cargo build --locked --release --features "$feature" --lib
+)
+bulletproofs_bundle="$repo_root/rustcrypto-ffi/dist/linux-x86_64/bulletproofs_r1cs"
+rm -rf "$bulletproofs_bundle"
+python3 "$repo_root/rustcrypto-ffi/tools/build_archives.py" \
+  --target linux-x86_64 \
+  --profile release \
+  --staging "$CARGO_TARGET_DIR/release/librust_crypto_ffi.a" \
+  --output "$bulletproofs_bundle"
+bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
+  "$bulletproofs_bundle" linux-x86_64 "" release
+test -s "$bulletproofs_bundle/librust_crypto_ffi_bulletproofs_r1cs.a"
+
 cd "$repo_root"
 nim c --path:src -d:rustcryptoBulletproofsR1csPoc \
-  "-d:rustCryptoBulletproofsArchive=$CARGO_TARGET_DIR/release/librust_crypto_ffi.a" \
+  -d:rustCryptoProfile=bulletproofs_r1cs \
   "--out:$artifacts/nim-interop" tests/test_bulletproofs_r1cs.nim
 "$artifacts/nim-interop" "$artifacts"
 for proof in node.bin web.bin nim.bin; do

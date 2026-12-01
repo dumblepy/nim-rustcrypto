@@ -1,6 +1,7 @@
 import std/strutils
 
-import ./ffi
+import ./ffi/types
+import ./ffi/bcrypt
 import ./common
 
 type

@@ -1,6 +1,8 @@
 ## RFC 9180 Base mode, suite (0x0020, 0x0001, 0x0003).
 ## Wire: enc[32] || ciphertext || tag[16]. Fresh encapsulation per message.
-import ./[ffi, common]
+import ./ffi/types
+import ./ffi/hpke
+import ./common
 
 type
   Hpke* = object

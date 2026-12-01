@@ -1,6 +1,7 @@
 import ./common
 import ./ecdsa_common
-import ./ffi
+import ./ffi/types
+import ./ffi/schnorr
 
 type
   Schnorr* = object

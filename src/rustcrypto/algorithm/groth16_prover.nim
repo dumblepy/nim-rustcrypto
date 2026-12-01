@@ -1,5 +1,8 @@
 import std/sysrand
-import ./[ffi, common, bn254]
+import ./ffi/types
+import ./ffi/groth16_prover
+import ./common
+import ./bn254
 
 type
   Groth16Bn254Prover* = object

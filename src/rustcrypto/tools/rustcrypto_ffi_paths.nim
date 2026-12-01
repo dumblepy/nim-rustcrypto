@@ -1,6 +1,8 @@
 import std/[os, osproc, strutils]
 
 const
+  RustCryptoProfile* = "release"
+  RustCryptoManifestFile* = "manifest.json"
   RustCryptoTargetId* = "linux-x86_64"
   RustCryptoCargoArchiveName* = "librust_crypto_ffi.a"
   RustCryptoArchiveName* = "librust_crypto_ffi-linux-x86_64.a"
@@ -31,6 +33,21 @@ proc moduleRoot*(packageRoot: string): string =
 proc moduleVendorArchivePath*(packageRoot: string; targetId, archiveName: string): string =
   moduleRoot(packageRoot) / "vendor" / "rustcrypto-ffi" / targetId / archiveName
 
+proc moduleVendorBundleDir*(
+    packageRoot: string; targetId: string; profile = RustCryptoProfile,
+): string =
+  moduleRoot(packageRoot) / "vendor" / "rustcrypto-ffi" / targetId / profile
+
+proc moduleVendorManifestPath*(
+    packageRoot: string; targetId: string; profile = RustCryptoProfile,
+): string =
+  moduleVendorBundleDir(packageRoot, targetId, profile) / RustCryptoManifestFile
+
+proc repoDistManifestPath*(
+    packageRoot: string; targetId: string; profile = RustCryptoProfile,
+): string =
+  packageRoot / "rustcrypto-ffi" / "dist" / targetId / profile / RustCryptoManifestFile
+
 proc versionFromNimble*(packageRoot: string): string =
   let nimblePath = packageRoot / "rustcrypto.nimble"
   for line in readFile(nimblePath).splitLines:
@@ -55,6 +72,16 @@ proc cacheArchivePath*(version: string; targetId, archiveName: string): string =
 
 proc cacheArchivePath*(version: string): string =
   cacheArchivePath(version, RustCryptoTargetId, RustCryptoArchiveName)
+
+proc cacheManifestPath*(
+    version: string; targetId: string; profile = RustCryptoProfile,
+): string =
+  cacheRoot(version) / targetId / profile / RustCryptoManifestFile
+
+proc cacheBundleDir*(
+    version: string; targetId: string; profile = RustCryptoProfile,
+): string =
+  cacheRoot(version) / targetId / profile
 
 proc moduleVendorArchivePath*(packageRoot: string): string =
   moduleVendorArchivePath(packageRoot, RustCryptoTargetId, RustCryptoArchiveName)

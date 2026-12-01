@@ -1,4 +1,5 @@
-import ./ffi
+import ./ffi/types
+import ./ffi/chacha20poly1305
 import ./common
 
 type

@@ -33,10 +33,11 @@ Lint可能化のため、規範ルールは **Rule ID** を持つ。
 | SYW-FFI-001 | MUST | manual | Rust FFI公開API | C ABI互換型だけを公開する |
 | SYW-FFI-002 | MUST | manual | Rust FFI実装 | FFI境界を越えてpanicを漏らさない |
 | SYW-FFI-003 | MUST | manual | バッファ設計 | 所有権をRust/Nim間でまたがせない |
-| SYW-BUILD-001 | MUST | config | Cargo.toml | C/Nimリンク用に`staticlib`を出力する |
+| SYW-BUILD-001 | MUST | config | Cargo.toml / 配布archives | 配布物は方式別`staticlib`/`.a`とし、集約`.a`を配布しない |
 | SYW-BUILD-002 | MUST | manual | Rustビルド | `/application/rustcrypto-ffi` で実行する |
 | SYW-BUILD-003 | MUST | manual | Nimビルド | `/application` で実行する |
 | SYW-BUILD-004 | MUST | manual | 対象環境 | まずUbuntuで動くものを作る |
+| SYW-BUILD-005 | MUST | manual | Nimリンク | manifest解決経由で方式別archiveをリンクし、手動passLを要求しない |
 | SYW-DEPS-001 | MUST | manual | 外部パッケージ追加 | `cargo`や`nimble`などCLIで追加する |
 | SYW-DEV-001 | MUST | manual | 開発手順 | Rust/Nimともテスト駆動開発で進める |
 | SYW-NIM-001 | SHOULD | manual | Nimラッパー | アプリ側にリンク指定を漏らさない |
@@ -62,7 +63,7 @@ Lint可能化のため、規範ルールは **Rule ID** を持つ。
 
 ## 3. ビルド方針
 
-[SYW-BUILD-001][MUST][config] Rust crateはC/Nimからリンクするため、`Cargo.toml`の`[lib]`で`crate-type = ["staticlib"]`を指定する。動的ライブラリが必要な場合のみ、設計理由を残して`cdylib`を追加してよい。
+[SYW-BUILD-001][MUST][config] Rust crateはC/Nimからリンクするため、`Cargo.toml`の`[lib]`で`crate-type = ["staticlib"]`（Rustテスト・example用に`rlib`を併記してよい）を指定する。配布・Nimリンク用の成果物は暗号方式別の`librust_crypto_ffi_<id>.a`と`librust_crypto_ffi_common.a`だけとし、全方式をまとめた集約`.a`を配布・リンクしてはならない。方式別archiveは1回のCargo buildで得たstaging staticlibをobject provenanceに従って分割し、各C ABI rootをちょうど1つのarchiveが所有することを検証する。動的ライブラリが必要な場合のみ、設計理由を残して`cdylib`を追加してよい。
 
 [SYW-BUILD-002][MUST][manual] Rustをビルドする時は、作業ディレクトリを `/application/rustcrypto-ffi` に移動してから `cargo` コマンドを実行する。
 
@@ -70,9 +71,11 @@ Lint可能化のため、規範ルールは **Rule ID** を持つ。
 
 [SYW-BUILD-004][MUST][manual] 現時点ではWindowsは対象外とし、まずUbuntuでビルド・実行・検証できるものを作る。Windowsやその他OSへの対応は、Ubuntuでの最小実装が安定してから別途扱う。
 
+[SYW-BUILD-005][MUST][manual] Nim側のリンクは`manifest.json`を解決する方式別登録（`ffi/<id>.nim`の`linkRustCryptoArchive("<id>")`と`ffi/link.nim`）を経由する。consumerアプリに`--passL`、旧集約`.a`のパス、旧optional archive指定を書かせてはならない。manifestのschema/target不一致、archive欠落、checksum不一致、旧集約archiveの検出は移行エラーとしてfail closedにし、集約`.a`へfallbackしない。section GC（ELF/wasmは`--gc-sections`、macOSは`-dead_strip`）を常に有効にし、`--whole-archive`や重複定義を許すflagを既定にしない。
+
 [SYW-DEPS-001][MUST][manual] 外部パッケージの追加は `cargo`、`nimble` などのCLIを使って行う。依存関係を `Cargo.toml` や `.nimble` ファイルへ手で追記してからインストールコマンドを実行してはならない。
 
-Ubuntuでは静的ライブラリの出力名として `librust_crypto_ffi.a` を想定する。他OSの出力名やリンク差分は、対象環境を広げる段階で整理する。
+Ubuntuでは静的ライブラリの配布名として `librust_crypto_ffi_<id>.a` と `librust_crypto_ffi_common.a` を想定する。stagingの`librust_crypto_ffi.a`は分割入力であり、配布・Nimリンクの対象ではない。他OSの出力名やリンク差分は、対象環境を広げる段階で整理する。
 
 システムライブラリなどの追加リンクが必要な場合は、`cargo rustc --release --lib -- --print native-static-libs`で確認し、Nim側またはビルドスクリプト側に明示する。
 
@@ -88,7 +91,7 @@ Ubuntuでは静的ライブラリの出力名として `librust_crypto_ffi.a` �
 
 ## 5. Nim側ラッパー設計
 
-[SYW-NIM-001][SHOULD][manual] Nimアプリ本体に`--passL`やRustライブラリのパスを直接書かせない。Rust FFI専用のNimモジュールを作り、`{.link.}`、`importc`、`cdecl`、必要なパス解決をそのモジュールへ閉じ込める。
+[SYW-NIM-001][SHOULD][manual] Nimアプリ本体に`--passL`やRustライブラリのパスを直接書かせない。Rust FFI専用のNimモジュールを作り、`{.passL.}`、`importc`、`cdecl`、方式IDからmanifestを解決するlink登録をそのモジュールへ閉じ込める。高レベルモジュールは必要なraw moduleだけをimportし、方式と無関係なarchiveをリンク登録しない。
 
 Nim公開APIは、`ptr uint8`や`csize_t`を直接使う低水準procと、`string`や`array[32, byte]`を扱う高水準procを分ける。通常のアプリコードは高水準procを使う。
 

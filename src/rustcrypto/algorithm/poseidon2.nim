@@ -1,4 +1,5 @@
-import ./ffi
+import ./ffi/types
+import ./ffi/poseidon2
 import ./common
 import ./bn254
 

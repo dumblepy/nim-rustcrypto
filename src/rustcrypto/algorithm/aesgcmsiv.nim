@@ -1,4 +1,5 @@
-import ./ffi
+import ./ffi/types
+import ./ffi/aes_gcm_siv
 import ./common
 
 type

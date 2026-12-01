@@ -1,6 +1,6 @@
 # Package
 
-version       = "0.1.14"
+version       = "0.2.0"
 author        = "Anonymous"
 description   = "A new awesome nimble package"
 license       = "MIT"
@@ -16,15 +16,51 @@ requires "nim >= 2.0.0"
 proc fetchRustFfiCommand(): string =
   "nim r --hints:off --warnings:off src/rustcrypto/tools/fetch_rustcrypto_ffi.nim"
 
-task fetchRustFfi, "Download Rust FFI static archive from GitHub Release":
+proc syncLocalRustFfiCommand(): string =
+  "nim r --hints:off --warnings:off src/rustcrypto/tools/sync_local_rustcrypto_ffi.nim"
+
+proc buildArchivesCommand(target: string): string =
+  "python3 rustcrypto-ffi/tools/build_archives.py --target " & target
+
+proc hostTargetId(): string =
+  when defined(linux) and defined(amd64):
+    "linux-x86_64"
+  elif defined(macosx) and defined(arm64):
+    "macos-arm64"
+  else:
+    ""
+
+proc localArchiveTargets(): seq[string] =
+  result = @[hostTargetId()]
+  when defined(linux) and defined(amd64):
+    result.add "wasm32-unknown-unknown"
+    result.add "wasm32-wasip1"
+
+task fetchRustFfi, "Download the per-algorithm Rust FFI bundle from GitHub Release":
   exec fetchRustFfiCommand()
 
 when (defined(linux) and defined(amd64)) or (defined(macosx) and defined(arm64)):
   before install:
     exec fetchRustFfiCommand()
 
-task buildRustFfiLocal, "Build Rust FFI static archive locally and sync it":
+task buildRustFfiArchives, "Split the built Rust FFI staticlib into per-algorithm archives":
+  for target in localArchiveTargets():
+    exec buildArchivesCommand(target)
+
+task buildRustFfiLocal, "Build per-algorithm Rust FFI archives locally and sync them":
   exec "rustup target add wasm32-unknown-unknown wasm32-wasip1"
-  exec "cargo build --manifest-path rustcrypto-ffi/Cargo.toml --release --lib"
-  exec "cargo build --manifest-path rustcrypto-ffi/Cargo.toml --release --lib --target wasm32-unknown-unknown"
-  exec "cargo build --manifest-path rustcrypto-ffi/Cargo.toml --release --lib --target wasm32-wasip1"
+  when defined(macosx) and defined(arm64):
+    # Xcode's nm/ar may be older than rustc's LLVM and cannot read the staging
+    # Mach-O objects; install the matching LLVM tools used by build_archives.py.
+    exec "rustup component add llvm-tools-preview"
+    # build_archives.py looks for target/aarch64-apple-darwin/release. Build
+    # the host target explicitly so the staticlib lands in that directory.
+    exec "cd rustcrypto-ffi && cargo build --locked --release --lib --target aarch64-apple-darwin"
+  else:
+    exec "cd rustcrypto-ffi && cargo build --locked --release --lib"
+  when defined(linux) and defined(amd64):
+    exec "cd rustcrypto-ffi && cargo build --locked --release --lib --target wasm32-unknown-unknown"
+    exec "cd rustcrypto-ffi && cargo build --locked --release --lib --target wasm32-wasip1"
+  for target in localArchiveTargets():
+    exec buildArchivesCommand(target)
+  exec syncLocalRustFfiCommand()

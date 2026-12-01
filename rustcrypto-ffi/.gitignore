@@ -2,3 +2,6 @@ target
 # Deterministic public ParamsIPA artifacts are generated inputs, not source.
 # Run `ci/halo2_ipa_params_artifacts.sh` before building artifact features.
 artifacts/
+dist/
+__pycache__/
+*.pyc

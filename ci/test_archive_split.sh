@@ -1,0 +1,188 @@
+#!/usr/bin/env bash
+# Native unused-code gate for the per-algorithm RustCrypto FFI distribution.
+#
+# This gate links three minimal Nim consumers against the split archives and
+# inspects the final executable with nm:
+#   * sha256 only must contain rustcrypto_sha256 and no unrelated rustcrypto_* C
+#     ABI roots;
+#   * sha256 + hmac + secp256k1 must link without duplicate/unresolved errors;
+#   * the umbrella facade must still not retain unrelated algorithm code when
+#     only sha256 is called.
+#
+# The manifest checksums and symbol ownership are validated independently with
+# python3 (see ci/validate_rustcrypto_ffi_bundle.sh).
+#
+# Usage:
+#   bash ci/test_archive_split.sh
+#
+# Environment:
+#   CARGO_TARGET_DIR                  use this Cargo target directory
+#   RUSTCRYPTO_ARCHIVE_SPLIT_REBUILD=1
+#                                     rebuild the native bundle even if present
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+host_os="$(uname -s)"
+host_arch="$(uname -m)"
+
+if [[ "$host_os" != "Linux" || "$host_arch" != "x86_64" ]]; then
+  echo "archive split gate: skipping (requires Linux x86_64 native linking; found ${host_os}/${host_arch})" >&2
+  exit 0
+fi
+
+cargo_target_dir="${CARGO_TARGET_DIR:-$repo_root/rustcrypto-ffi/target}"
+mkdir -p "$cargo_target_dir"
+cargo_target_dir="$(cd "$cargo_target_dir" && pwd)"
+export CARGO_TARGET_DIR="$cargo_target_dir"
+
+native_bundle="$repo_root/rustcrypto-ffi/dist/linux-x86_64/release"
+
+if [[ ! -f "$native_bundle/manifest.json" || "${RUSTCRYPTO_ARCHIVE_SPLIT_REBUILD:-0}" == "1" ]]; then
+  echo "==> Building native per-algorithm archives"
+  rm -rf "$native_bundle"
+  (
+    cd "$repo_root/rustcrypto-ffi"
+    cargo build --locked --release --lib
+    python3 tools/build_archives.py \
+      --target linux-x86_64 \
+      --profile release \
+      --staging "$cargo_target_dir/release/librust_crypto_ffi.a"
+  )
+fi
+
+echo "==> Validating native manifest"
+bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
+  "$native_bundle" linux-x86_64 "" release
+
+# The wasm bundles are produced by the release job.  When they are present
+# (Linux only), validate their manifests too; this gate never links wasm.
+for wasm_target in wasm32-unknown-unknown wasm32-wasip1; do
+  wasm_bundle="$repo_root/rustcrypto-ffi/dist/$wasm_target/release"
+  if [[ -f "$wasm_bundle/manifest.json" ]]; then
+    echo "==> Validating $wasm_target manifest"
+    bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
+      "$wasm_bundle" "$wasm_target" "" release
+  fi
+done
+
+find_nm() {
+  if command -v nm >/dev/null 2>&1; then
+    command -v nm
+    return
+  fi
+  for candidate in llvm-nm llvm-nm-21 llvm-nm-20 llvm-nm-19 llvm-nm-18 llvm-nm-17; do
+    if command -v "$candidate" >/dev/null 2>&1; then
+      command -v "$candidate"
+      return
+    fi
+  done
+  return 1
+}
+
+nm_tool="$(find_nm || true)"
+if [[ -z "$nm_tool" ]]; then
+  echo "archive split gate: nm or llvm-nm is required" >&2
+  exit 1
+fi
+
+temp_base="${TMPDIR:-/tmp/opencode}"
+mkdir -p "$temp_base"
+work_root="$(mktemp -d "$temp_base/rustcrypto-archive-split.XXXXXX")"
+cleanup() {
+  local status=$?
+  rm -rf "$work_root"
+  exit "$status"
+}
+trap cleanup EXIT
+
+consumer_exe=""
+build_consumer() {
+  local name="$1"
+  local source="$2"
+  consumer_exe="$work_root/$name"
+  echo "==> Compiling $name consumer"
+  (
+    cd "$repo_root"
+    nim c --hints:off --warnings:off \
+      --path:"$repo_root/src" \
+      -o:"$consumer_exe" "$source"
+  )
+}
+
+assert_has_symbol() {
+  local executable="$1"
+  local symbol="$2"
+  if ! "$nm_tool" -g --defined-only "$executable" \
+    | awk '{print $NF}' | grep -qx "$symbol"; then
+    echo "archive split gate: $executable is missing defined symbol $symbol" >&2
+    echo "--- rustcrypto symbols in $executable ---" >&2
+    "$nm_tool" -g --defined-only "$executable" \
+      | awk '{print $NF}' | grep '^rustcrypto_' | sort -u >&2 || true
+    exit 1
+  fi
+}
+
+assert_forbidden_absent() {
+  local executable="$1"
+  local offenders
+  offenders="$("$nm_tool" -g --defined-only "$executable" \
+    | awk '{print $NF}' \
+    | grep -E '^rustcrypto_(rsa|bls12|halo2|groth16|plonk|poseidon|secp256k1)' \
+    | sort -u || true)"
+  if [[ -n "$offenders" ]]; then
+    echo "archive split gate: $executable retained unrelated rustcrypto symbols:" >&2
+    printf '  %s\n' $offenders >&2
+    exit 1
+  fi
+}
+
+sha256_source="$work_root/sha256_only.nim"
+cat > "$sha256_source" <<'NIM'
+import rustcrypto/algorithm/sha256
+
+doAssert sha256Hex("abc") ==
+  "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+NIM
+
+build_consumer sha256-only "$sha256_source"
+"$consumer_exe"
+assert_has_symbol "$consumer_exe" rustcrypto_sha256
+assert_forbidden_absent "$consumer_exe"
+
+multi_source="$work_root/multi_algorithm.nim"
+cat > "$multi_source" <<'NIM'
+import rustcrypto/algorithm/sha256
+import rustcrypto/algorithm/hmac
+import rustcrypto/algorithm/secp256k1
+
+doAssert sha256Hex("abc") ==
+  "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+doAssert hmacSha256Hex("key", "The quick brown fox jumps over the lazy dog") ==
+  "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"
+
+var secretKey: Secp256k1SecretKey
+secretKey[31] = 1
+doAssert $Secp256k1.publicKeyCompressed(secretKey) ==
+  "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+NIM
+
+build_consumer multi-algorithm "$multi_source"
+"$consumer_exe"
+assert_has_symbol "$consumer_exe" rustcrypto_sha256
+assert_has_symbol "$consumer_exe" rustcrypto_hmac_sha256
+assert_has_symbol "$consumer_exe" rustcrypto_secp256k1_public_key_from_secret_key
+
+umbrella_source="$work_root/umbrella.nim"
+cat > "$umbrella_source" <<'NIM'
+import rustcrypto
+
+doAssert sha256Hex("abc") ==
+  "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+NIM
+
+build_consumer umbrella "$umbrella_source"
+"$consumer_exe"
+assert_has_symbol "$consumer_exe" rustcrypto_sha256
+assert_forbidden_absent "$consumer_exe"
+
+echo "archive split gate passed"

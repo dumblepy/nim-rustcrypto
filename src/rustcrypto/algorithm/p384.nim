@@ -1,5 +1,6 @@
 import ./ecdsa_common
-import ./ffi
+import ./ffi/types
+import ./ffi/p384
 import ./common
 
 type

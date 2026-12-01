@@ -1,6 +1,6 @@
 [package]
 name = "rustcrypto-ffi"
-version = "0.1.6"
+version = "0.2.0"
 edition = "2024"
 
 [dependencies]
@@ -200,3 +200,14 @@ required-features = ["plonky3-web"]
 [[example]]
 name = "halo2_verify_web"
 crate-type = ["cdylib"]
+
+# Per-algorithm archive distribution relies on module-level object provenance.
+# Keep dependency objects at their normal release settings and emit the FFI
+# facade with fine-grained codegen units so unrelated algorithms never share a
+# single object file.
+[profile.release.package.rustcrypto-ffi]
+codegen-units = 1024
+
+# Debug bundles are also split by the same provenance tool.
+[profile.dev.package.rustcrypto-ffi]
+codegen-units = 1024

@@ -1,0 +1,288 @@
+{
+  "schemaVersion": 1,
+  "description": "Stable algorithm IDs, Rust symbol provenance, and archive ownership for the per-algorithm FFI distribution.",
+  "commonArchive": "common",
+  "algorithms": [
+    {
+      "id": "sha256",
+      "title": "SHA-256",
+      "files": ["src/hash/sha256.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": [
+        "rustcrypto_sha3_",
+        "rustcrypto_keccak_",
+        "rustcrypto_hmac_",
+        "rustcrypto_rsa_",
+        "rustcrypto_secp256k1_",
+        "rustcrypto_p256_",
+        "rustcrypto_p384_",
+        "rustcrypto_ed25519_",
+        "rustcrypto_bls12_",
+        "rustcrypto_halo2_",
+        "rustcrypto_groth16_",
+        "rustcrypto_plonk_",
+        "rustcrypto_plonky2_",
+        "rustcrypto_plonky3_",
+        "rustcrypto_poseidon",
+        "rustcrypto_bn254_"
+      ],
+      "systemLinkFlags": []
+    },
+    {
+      "id": "sha3",
+      "title": "SHA3 / Keccak",
+      "files": ["src/hash/sha3.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": ["rustcrypto_sha256", "rustcrypto_hmac_", "rustcrypto_rsa_", "rustcrypto_secp256k1_"],
+      "systemLinkFlags": []
+    },
+    {
+      "id": "blake2",
+      "title": "BLAKE2b / BLAKE2s",
+      "files": ["src/blake2.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": ["rustcrypto_sha256", "rustcrypto_sha3_", "rustcrypto_keccak_", "rustcrypto_rsa_"],
+      "systemLinkFlags": []
+    },
+    {
+      "id": "hmac",
+      "title": "HMAC-SHA256",
+      "files": ["src/hmac.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": ["rustcrypto_rsa_", "rustcrypto_secp256k1_", "rustcrypto_halo2_"],
+      "systemLinkFlags": []
+    },
+    {
+      "id": "hkdf",
+      "title": "HKDF-SHA256",
+      "files": ["src/hkdf.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": ["rustcrypto_rsa_", "rustcrypto_secp256k1_", "rustcrypto_halo2_"],
+      "systemLinkFlags": []
+    },
+    {
+      "id": "pbkdf2",
+      "title": "PBKDF2-HMAC-SHA256",
+      "files": ["src/pbkdf2.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": ["rustcrypto_rsa_", "rustcrypto_secp256k1_", "rustcrypto_halo2_"],
+      "systemLinkFlags": []
+    },
+    {
+      "id": "scrypt",
+      "title": "scrypt",
+      "files": ["src/scrypt.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": ["rustcrypto_rsa_", "rustcrypto_secp256k1_", "rustcrypto_halo2_"],
+      "systemLinkFlags": []
+    },
+    {
+      "id": "argon2",
+      "title": "Argon2id",
+      "files": ["src/argon2/derive.rs", "src/argon2/phc.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": ["rustcrypto_rsa_", "rustcrypto_secp256k1_", "rustcrypto_halo2_"],
+      "systemLinkFlags": []
+    },
+    {
+      "id": "password_hash",
+      "title": "PHC password hash dispatcher helpers",
+      "files": ["src/password_hash.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": ["rustcrypto_rsa_", "rustcrypto_secp256k1_", "rustcrypto_halo2_"],
+      "systemLinkFlags": []
+    },
+    {
+      "id": "bcrypt",
+      "title": "bcrypt",
+      "files": ["src/bcrypt.rs", "src/bcrypt_wasm.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": ["rustcrypto_rsa_", "rustcrypto_secp256k1_", "rustcrypto_halo2_"],
+      "systemLinkFlags": []
+    },
+    {
+      "id": "aes_gcm",
+      "title": "AES-256-GCM",
+      "files": ["src/aes_gcm.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": ["rustcrypto_rsa_", "rustcrypto_secp256k1_", "rustcrypto_halo2_"],
+      "systemLinkFlags": []
+    },
+    {
+      "id": "aes_gcm_siv",
+      "title": "AES-256-GCM-SIV",
+      "files": ["src/aes_gcm_siv.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": ["rustcrypto_rsa_", "rustcrypto_secp256k1_", "rustcrypto_halo2_"],
+      "systemLinkFlags": []
+    },
+    {
+      "id": "chacha20poly1305",
+      "title": "ChaCha20-Poly1305",
+      "files": ["src/chacha20poly1305.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": ["rustcrypto_rsa_", "rustcrypto_secp256k1_", "rustcrypto_halo2_"],
+      "systemLinkFlags": []
+    },
+    {
+      "id": "secp256k1",
+      "title": "secp256k1 ECDSA / DER",
+      "files": ["src/secp256k1.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": ["rustcrypto_rsa_", "rustcrypto_bls12_", "rustcrypto_halo2_", "rustcrypto_groth16_"],
+      "systemLinkFlags": []
+    },
+    {
+      "id": "schnorr",
+      "title": "secp256k1 Schnorr (BIP-340)",
+      "files": ["src/schnorr.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": ["rustcrypto_rsa_", "rustcrypto_bls12_", "rustcrypto_halo2_", "rustcrypto_groth16_"],
+      "systemLinkFlags": []
+    },
+    {
+      "id": "p256",
+      "title": "P-256 ECDSA",
+      "files": ["src/p256.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": ["rustcrypto_rsa_", "rustcrypto_bls12_", "rustcrypto_halo2_", "rustcrypto_secp256k1_"],
+      "systemLinkFlags": []
+    },
+    {
+      "id": "p384",
+      "title": "P-384 ECDSA",
+      "files": ["src/p384.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": ["rustcrypto_rsa_", "rustcrypto_bls12_", "rustcrypto_halo2_", "rustcrypto_secp256k1_"],
+      "systemLinkFlags": []
+    },
+    {
+      "id": "ed25519",
+      "title": "Ed25519",
+      "files": ["src/ed25519/ops.rs", "src/ed25519/pkcs8.rs", "src/ed25519/pem.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": ["rustcrypto_rsa_", "rustcrypto_bls12_", "rustcrypto_halo2_", "rustcrypto_secp256k1_"],
+      "systemLinkFlags": []
+    },
+    {
+      "id": "rsa",
+      "title": "RSA signatures and encryption",
+      "files": ["src/rsa.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": ["rustcrypto_bls12_", "rustcrypto_halo2_", "rustcrypto_groth16_", "rustcrypto_secp256k1_"],
+      "systemLinkFlags": []
+    },
+    {
+      "id": "hpke",
+      "title": "HPKE (RFC 9180) base mode",
+      "files": ["src/hpke.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": ["rustcrypto_rsa_", "rustcrypto_bls12_", "rustcrypto_halo2_", "rustcrypto_secp256k1_"],
+      "systemLinkFlags": []
+    },
+    {
+      "id": "x509",
+      "title": "X.509 certificate helpers",
+      "files": ["src/x509.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": ["rustcrypto_bls12_", "rustcrypto_halo2_", "rustcrypto_groth16_"],
+      "systemLinkFlags": []
+    },
+    {
+      "id": "bls",
+      "title": "BLS12-381",
+      "files": ["src/bls.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": ["rustcrypto_rsa_", "rustcrypto_halo2_", "rustcrypto_groth16_", "rustcrypto_secp256k1_"],
+      "systemLinkFlags": []
+    },
+    {
+      "id": "bn254",
+      "title": "BN254 primitives",
+      "files": ["src/bn254.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": ["rustcrypto_halo2_ipa_", "rustcrypto_groth16_", "rustcrypto_plonk_", "rustcrypto_bls12_"],
+      "systemLinkFlags": []
+    },
+    {
+      "id": "poseidon",
+      "title": "Poseidon (BN254)",
+      "files": ["src/poseidon.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": ["rustcrypto_halo2_", "rustcrypto_groth16_", "rustcrypto_plonk_"],
+      "systemLinkFlags": []
+    },
+    {
+      "id": "poseidon2",
+      "title": "Poseidon2 (BN254)",
+      "files": ["src/poseidon2.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": ["rustcrypto_halo2_", "rustcrypto_groth16_", "rustcrypto_plonk_"],
+      "systemLinkFlags": []
+    },
+    {
+      "id": "groth16",
+      "title": "Groth16 BN254 verifier",
+      "files": ["src/groth16.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": ["rustcrypto_groth16_bn254_prove", "rustcrypto_groth16_bn254_setup", "rustcrypto_halo2_ipa_"],
+      "systemLinkFlags": ["-lm"]
+    },
+    {
+      "id": "groth16_prover",
+      "title": "Groth16 BN254 circuit-bound prover",
+      "files": ["src/groth16_prover_ffi.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": ["rustcrypto_halo2_ipa_"],
+      "systemLinkFlags": ["-lm"]
+    },
+    {
+      "id": "plonk_bn254",
+      "title": "PLONK BN254 verifier",
+      "files": ["src/plonk_bn254.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": ["rustcrypto_groth16_bn254_prove", "rustcrypto_halo2_ipa_"],
+      "systemLinkFlags": ["-lm"]
+    },
+    {
+      "id": "plonky2",
+      "title": "Plonky2 verifier",
+      "files": ["src/plonky2.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": ["rustcrypto_groth16_bn254_prove", "rustcrypto_halo2_ipa_"],
+      "systemLinkFlags": ["-lm"]
+    },
+    {
+      "id": "halo2_kzg",
+      "title": "Halo2 KZG BN254 verifier",
+      "files": ["src/halo2.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": ["rustcrypto_halo2_ipa_", "rustcrypto_groth16_bn254_prove"],
+      "systemLinkFlags": ["-lm"]
+    },
+    {
+      "id": "halo2_ipa",
+      "title": "Halo2 IPA BN254 verifier/prover",
+      "files": ["src/halo2_ipa.rs"],
+      "optional": false,
+      "forbiddenSymbolPrefixes": ["rustcrypto_groth16_bn254_prove"],
+      "systemLinkFlags": ["-lm"]
+    },
+    {
+      "id": "plonky3",
+      "title": "Plonky3 transparent STARK (optional)",
+      "files": ["src/plonky3/ffi.rs"],
+      "optional": true,
+      "forbiddenSymbolPrefixes": ["rustcrypto_groth16_bn254_prove", "rustcrypto_halo2_ipa_"],
+      "systemLinkFlags": ["-lm"]
+    },
+    {
+      "id": "bulletproofs_r1cs",
+      "title": "Bulletproofs R1CS (optional)",
+      "files": ["src/bulletproofs_r1cs_ffi.rs"],
+      "optional": true,
+      "forbiddenSymbolPrefixes": ["rustcrypto_groth16_bn254_prove", "rustcrypto_halo2_ipa_"],
+      "systemLinkFlags": ["-lm"]
+    }
+  ]
+}

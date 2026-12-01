@@ -1,0 +1,245 @@
+---
+description: 97-設計実装-rust-ffi-静的アーカイブを暗号方式別に分割しnimnativewasm-の未使用コードを排除する ブランチでの開発時に読み込む
+alwaysApply: false
+---
+## 1. 背景・目的
+
+現在は RustCrypto FFI の全方式を `librust_crypto_ffi.a` にまとめてビルドし、Nim の共通 FFI モジュールがリンクしている。暗号方式を追加するたびに配布物・依存関係が肥大化し、特に WASM / ICP canister で不要な暗号方式・ZKP・乱数依存・定数テーブルが最終成果物に混入するリスクがある。
+
+**MUST:** 各暗号方式を個別の静的アーカイブ（.a）として生成・配布し、Nim から必要な方式だけを通常の静的リンクで利用できる構成へ変更する。未使用の方式固有コード・データは native executable / WASM の最終成果物に含めない。利用方式の実行に不可欠な推移的依存（例えば ECDSA の SHA-256、Halo2 の曲線演算）および共通ランタイムは除外対象ではない。ファイルを分けるだけでは達成とみなさない。
+
+## 2. 現行調査（main: 24deb517b8575294d674ca0fa03147ac2d537655）
+
+- [Cargo.toml](https://github.com/dumblepy/nim-rustcrypto/blob/24deb517b8575294d674ca0fa03147ac2d537655/rustcrypto-ffi/Cargo.toml): `rust_crypto_ffi` の crate-type は staticlib / rlib。大半の依存は非 optional。Plonky3 / Bulletproofs R1CS は optional feature。Halo2 IPA には verify-only、params cache、artifact 系 feature が存在。
+- [Rust lib.rs](https://github.com/dumblepy/nim-rustcrypto/blob/24deb517b8575294d674ca0fa03147ac2d537655/rustcrypto-ffi/src/lib.rs): 方式ごとのモジュール、共通 status、定数、fixture と公開 Rust API を一つの crate に集約。hash.rs には SHA-256 / SHA3 / Keccak の FFI が同居。
+- [Nim ffi.nim](https://github.com/dumblepy/nim-rustcrypto/blob/24deb517b8575294d674ca0fa03147ac2d537655/src/rustcrypto/algorithm/ffi.nim): 全方式の importc と共通定数、staticExec による target 別 archive 解決、passL が同居。Plonky3 / Bulletproofs は if/elif で archive 全体を差し替えるため、独立した選択になっていない。
+- [rustcrypto.nim](https://github.com/dumblepy/nim-rustcrypto/blob/24deb517b8575294d674ca0fa03147ac2d537655/src/rustcrypto.nim): umbrella import/export が多数の方式を読み込む。[sha256.nim](https://github.com/dumblepy/nim-rustcrypto/blob/24deb517b8575294d674ca0fa03147ac2d537655/src/rustcrypto/algorithm/sha256.nim) 自体も ECDSA 互換 API のため secp256k1 を import している。単に import 単位で passL を移すだけでは不十分。
+- [配布仕様](https://github.com/dumblepy/nim-rustcrypto/blob/24deb517b8575294d674ca0fa03147ac2d537655/docs/release-artifacts.md): 2026-11-28 記録の従来 archive サイズは Linux 58,796,568 B、wasm32-unknown-unknown 35,826,962 B、wasm32-wasip1 34,925,002 B。これらは archive サイズであり最終バイナリサイズではない。
+- [release.yml](https://github.com/dumblepy/nim-rustcrypto/blob/24deb517b8575294d674ca0fa03147ac2d537655/.github/workflows/release.yml)、Nimble、fetch / resolve / sync ツール、CI、各 ICP / WASM example が旧 archive 名に依存。
+- 対象 target: Linux x86_64、macOS arm64、wasm32-unknown-unknown、wasm32-wasip1。Windows / macOS x86_64 等の新規対応は本 Issue の対象外。
+
+## 3. 設計方針（ADR 案）
+
+### 3.1 Rust の crate / archive 境界
+
+Cargo workspace 化し、方式別の実装 crate（rlib）、共通処理 crate、配布用の静的 archive 生成処理を分離する。既存の Rust 公開 API / examples / browser cdylib は必要な feature を明示した Rust facade（従来の rustcrypto-ffi package 名・公開 module path を可能な限り維持）経由で利用する。Nim 配布用に旧集約 .a を公開しない。
+
+```text
+rustcrypto-ffi/
+  Cargo.toml                  # workspace / Rust facade、resolver を明示
+  Cargo.lock
+  crates/
+    ffi-common/               # status, buffer validation, internal helpers
+    sha256/                   # SHA256 implementation + C ABI
+    sha3/                     # SHA3 / Keccak
+    secp256k1/                # ECDSA + DER
+    schnorr/
+    ...
+    halo2-ipa/
+    plonky3/
+    bulletproofs-r1cs/
+  tools/                      # archive manifest / build / packaging
+  dist/<target>/<profile>/
+    librust_crypto_ffi_sha256.a
+    librust_crypto_ffi_sha3.a
+    librust_crypto_ffi_secp256k1.a
+    ...
+    librust_crypto_ffi_common.a
+    manifest.json
+```
+
+方式 crate は自身の依存だけを宣言する。共通 crate は status / 長さ検証 / panic 境界等の内部ヘルパーを提供し、方式固有の extern C シンボルや全方式の依存を持たない。Rust facade に実装を逆依存させない。依存方向は一方向で、他方式の内部 primitive を必要とする場合は公開 FFI 経由ではなく内部 Rust API を使用する。hash.rs、lib.rs の方式固有定数、fixture 等を適切に移動する。fixture はテスト・明示 feature に限定し、production archive の root にしない。
+
+### 3.2 静的リンクと Rust runtime の重複防止（最重要）
+
+Rust の staticlib は std や依存 crate を同梱するため、独立した staticlib をそのまま複数リンクする構成は重複シンボル、feature 不一致、allocator / panic runtime の衝突を起こし得る（[Rust Reference: linkage](https://doc.rust-lang.org/reference/linkage.html)）。単に同じ全方式 crate を複製して名前を変える方式、重複定義を無条件許容する linker flag、全 archive の whole-archive は禁止する。
+
+**採用案:** target/profile ごとに統一した Cargo 依存グラフ・toolchain で方式別 crate をコンパイルする。配布時は方式別の .a と、必要な場合の共通 .a を生成し、共有 runtime・共通依存の実体を一か所に集約する。方式 crate の object member および方式専用依存はその方式の archive が所有し、複数方式で共有される object は common に一度だけ収録する。
+
+実装初期に SHA256 + secp256k1 + Halo2 IPA の PoC を行う。Rust のサポートする staticlib 出力で一貫した依存閉包を得て、llvm-ar 等で object provenance（Cargo crate / object の所属、native object も含む）に従って方式 archive / common へ再構成する方法を第一候補とする。必要なら内部 staging 用の staticlib を一時生成してよいが、それは配布・Nim link の対象ではない。Rust rlib をそのまま C linker に渡したり、既存の集約 archive をシンボル名だけで機械的に分割したりしない。全 C ABI が staging に含まれること、分割前後で必要 object の欠落がないことを検査する。
+
+ビルドは `cargo build --locked`、target/profile/feature の統一、再現可能な manifest、object の所属・定義/未定義シンボル検査を前提とする。LTO による方式境界を越える object の融合は分割工程では回避する。PoC で archive の境界を保証できなければ、方式別 staticlib + 共有 runtime の安全な生成方式を比較し ADR を更新する。重複や未解決を残したままリリースしない。全方式を含む common archive への退避は不可。
+
+リンク順序は方式 archive → common → native system libs。循環依存を解消し、必要な platform 固有の archive 再探索は限定的に扱う。native-static-libs を target/profile ごとに検査し、必要な -lm 等を最後に追加。ELF / Mach-O / wasm object の差異を実機/CI で検証する。
+
+### 3.3 分割単位と所有権
+
+原則として独立に選択できる FFI 方式（Nim algorithm API）を 1 archive とする。名前は snake_case の安定 ID とする。以下は初期 manifest の全方式候補で、実装時に全 importc / no_mangle を照合し漏れ・重複をなくす。
+
+| 分類 | archive ID（各々独立 .a） | 備考 |
+| --- | --- | --- |
+| Hash | sha256, sha3, blake2 | SHA3/Keccak、Blake2b/s は各ファミリー内。hash.rs は分離 |
+| MAC / KDF | hmac, hkdf, pbkdf2, scrypt, argon2, bcrypt, password_hash | PHC 共通処理、bcrypt wasm 実装を維持 |
+| AEAD | aes_gcm, aes_gcm_siv, chacha20poly1305 | aead_common は内部共通処理 |
+| 公開鍵 / 署名 | secp256k1, schnorr, p256, p384, ed25519, rsa, hpke | ECDSA DER は secp256k1 に所属。鍵の PEM/PKCS8 は所有方式に所属 |
+| 証明書 | x509 | PEM/PKCS8 Nim dispatcher から必要な方式へ依存 |
+| 曲線 / ハッシュ | bls, bn254, poseidon, poseidon2 | Poseidon2 単体 hash は Halo2 をリンクしない |
+| ZKP | groth16, groth16_prover, plonk_bn254, plonky2, halo2_kzg, halo2_ipa | verifier/prover の依存方向、Halo2 gadget/registry/params の所属を明確化 |
+| Optional ZKP | plonky3, bulletproofs_r1cs | 既存の experimental / web / verify-only 制約を維持 |
+
+Bitcoin / Lightning / Ethereum / JWT は独立した Nim 高レベル API であり、利用する方式の FFI を参照する。高レベル API の import によって関係のない暗号方式が最終成果物へ入らないことを確認する。Spartan/WHIR については docs と実装・export の実在を照合し、存在する FFI のみ manifest に登録する（未実装方式は本件で追加しない）。
+
+各 C ABI シンボルは全配布 archive 集合で一つの所有先を持つ。特定方式の内部 primitive が必要でも、別方式の公開 FFI エントリポイントを自動的に引き込まない。特に groth16 verifier は prover を引き込まない、Poseidon2 hash は Halo2 gadget を引き込まない、SHA256 は署名コードを引き込まないことを検証する。方式内の未使用 API も section GC で除去できる構成を目指す。
+
+### 3.4 Nim FFI の変更
+
+```text
+src/rustcrypto/algorithm/
+  ffi.nim                      # 既存低水準 API の互換 facade
+  ffi/
+    types.nim                  # status, lengths, ABI types: link なし
+    link.nim                   # target, profile, archive resolver
+    sha256.nim                 # sha256Raw importc + 対応する .a の link
+    sha3.nim
+    secp256k1.nim
+    ...
+  sha256.nim                   # 高水準 API
+  common.nim                   # types のみ import
+```
+
+- `ffi.nim` 内の全方式共通 passL を廃止。各方式に対応する低水準 FFI ファイルへ importc 宣言と link 登録を移動。importc 名、cdecl、型、エラーコード、既存高水準 API は維持する。
+- `ffi/types.nim` と `common.nim` は archive をリンクしない。高水準モジュールは必要な raw module のみ import。SHA256 / SHA3 内の ECDSA 互換関数は secp256k1 の raw module を参照するが、互換関数を呼ばない consumer でその object が取り込まれないようにする。
+- `ffi.nim` と `rustcrypto.nim` は互換 re-export を維持する。umbrella import の場合、複数の .a が linker 入力になること自体は許容するが、未使用方式の object や section を最終成果物に含めてはならない。モジュール top-level 初期化や全関数のアドレスを集めるテーブルを追加しない。
+- direct import 時は依存 closure に必要な archive のみ解決する設計を優先。passL は import 時に登録され得るため、テンプレートに置くだけで実際の呼び出し単位になると仮定しない。PoC で Nim 2.0/2.2 の生成 C、実際の link command/map、DCE を確認する。必要な場合は import closure の link 登録と linker の archive extraction / section GC を併用する。Nim の raw proc の関数ポインタ利用も保持する。
+- Linux は section GC、macOS は dead_strip、wasm-ld は gc-sections を利用可能な範囲で有効化し、全 export / whole-archive / force_load を既定にしない。既存 ICP export whitelist は維持。正当な export は利用済みとして扱う。
+- `-d:rustcryptoPlonky3`、`-d:rustCryptoPlonky3Archive=...`、`-d:rustcryptoBulletproofsR1csPoc`、`-d:rustCryptoBulletproofsArchive=...` は方式固有の指定へ移行。if/elif の排他をなくし、同じ互換 profile で両方式の同時利用を検証する。旧集約 optional archive は誤リンクせず明確に移行エラーとする。optional archive がない通常 consumer の import は妨げない。
+- verify-only は prover シンボルを含まないことを従来通り保証。Halo2 IPA registry/params cache の状態は単一の実体とし、同じ方式の full と verify-only を同時リンクしない。artifact pin / required の fail-closed、WASM 乱数制約、browser cdylib、ICP 向け設定を維持。profile 間の ABI/feature/toolchain 混在を manifest で拒否する。
+
+### 3.5 Build / 配布 / 解決設計
+
+target ごとに既存 release asset 名 `rustcrypto-ffi-v<version>-<target>.tar.gz` と SHA-256 sidecar の配布単位を維持する案とする（初期リリースで大量の asset を増やさない）。中身を方式別 .a + manifest に変更。optional / verify-only 等の互換でない profile は別名・別ディレクトリで配布又は従来どおり明示ビルドする。配布 bundle を全部取得することと、最終バイナリへ全部取り込むことは区別する。
+
+```text
+src/rustcrypto/vendor/rustcrypto-ffi/<target>/<profile>/
+  manifest.json
+  librust_crypto_ffi_sha256.a
+  librust_crypto_ffi_halo2_ipa.a
+  ...
+  librust_crypto_ffi_common.a
+$XDG_CACHE_HOME/rustcrypto/ffi/v<version>/<target>/<profile>/...
+```
+
+manifest（schema version, package version, target, profile, Rust toolchain, feature set, algorithm ID, filename, sha256, size, archive dependencies, C ABI symbol ownership, system link flags）を単一の仕様としてビルド / pack / fetch / sync / resolve / CI が共有する。必要 archive の解決引数は `<target> <algorithm-id> [profile]`。vendor → versioned cache → 既存方針に沿う fetch / local build の順。未対応 target / ID、欠落、空ファイル、checksum 不一致、旧 format / 混在は明確なエラー。stdout は解決済みパス、diagnostic は stderr。パス quoting、同時 fetch の atomic staging、解決結果キャッシュと重複 link 登録を検証。checksum 確認後のみ配置。オフライン consumer は必要 bundle が揃えば Rust toolchain を要求しない。
+
+`nimble buildRustFfiLocal` と `fetchRustFfi`、install hook の名前は維持し、新しい共通 build entry point を利用。ローカル/CI の output path を統一し、CARGO_TARGET_DIR を尊重。target ごとの全標準 archive を生成するコマンドに加え、単一方式の build が可能な入口（共有依存も含む）を用意し、単一方式セットと全方式セットの ABI/profile 整合性を確認する。未使用方式を最終成果物に入れないことが必須で、単一方式のビルド時に他方式を一切コンパイルしないことは可能な範囲で最適化する。
+
+package version を更新して旧 v0.1.14 の cache / release を混用しない。同一 version の成果物差し替え禁止。既存ユーザーの Nim import/API は原則変更不要。直接旧 .a パスまたは公開 rustCryptoStaticLib 定数を使っている低水準 consumer には algorithm ID 付き resolver への移行手順を明記する（単一のパスを返す旧定数は廃止対象）。
+
+### 3.6 修正対象
+
+- Rust: Cargo.toml / Cargo.lock / src/lib.rs / 方式別 src、examples、tests、third_party の vendored Halo2 patch と feature 設定。
+- Nim: src/rustcrypto/algorithm/ffi.nim、全 algorithm wrappers、common / ecdsa_common、src/rustcrypto.nim、bitcoin / lightning / ethereum / jwt、rustcrypto.nimble。
+- Tools: rustcrypto_ffi_paths.nim、resolve_rustcrypto_ffi.nim、fetch_rustcrypto_ffi.nim、sync_local_rustcrypto_ffi.nim。
+- CI: .github/workflows/{release,test}.yml、ci/test_release_consumer.sh、ci/test_*_wasm.sh、ci/test_plonky3.sh、ci/test_bulletproofs_r1cs.sh、ci/halo2_ipa_params_artifacts.sh、ICP link-canister.sh、examples / web の旧 archive・feature 指定、test.sh / reinstall.sh。全 repo を rg で監査し、旧パス参照を更新。
+- Docs: README.md、docs/release-artifacts.md、docs/ffi-low-level.md、docs/zkp-dependencies.md、各方式 doc。docs/adr/ に本設計と PoC 結果を保存し、.agent/rules/project.mdc の SYW-BUILD-001 と旧 archive 名を更新する。実装ブランチに .agent/rules/branch/<issue番号>-<slug>.mdc を追加し進捗を管理。
+
+## 4. 検証設計・受け入れ条件
+
+archive サイズだけではなく **同一 toolchain、同一 release optimization / target / linker 設定で最終成果物を比較**する。旧 main の baseline を取得し、strip 前の map / symbol と strip 後の size を両方保存する。
+
+| consumer | 検証内容 |
+| --- | --- |
+| crypto API 未呼出（個別 / umbrella / raw facade import） | 方式固有 code / data がない |
+| SHA256 のみ（direct import / umbrella / raw call） | abc の既知ベクトル成功。RSA、BLS、ZKP、ECDSA 等の固有コードがない |
+| SHA256 + HMAC + secp256k1 | 複数 archive が重複定義・未解決なしでリンクし、既存ベクトル成功 |
+| Poseidon2 のみ | Halo2 / 他 ZKP の固有コード・params がない |
+| Groth16 verifier のみ | prover 固有 code / data / RNG がない（不可欠な依存は明示） |
+| Halo2 IPA verifier-only / full | artifact / registry / 外部回路 / params feature 維持、verify-only に prepare/prove 不在 |
+| Plonky3 / Bulletproofs optional | 独立・併用・標準方式との併用、未指定時の排除、既存 feature / WASM 制約 |
+| 全標準方式 | 全既存テスト・interop、ABI compatibility、link 順序変更、複数方式の連続呼出 |
+| Release consumer | 隔離 Nimble、vendor/cache/取得/ローカル build、offline、欠落・破損・version mismatch の負例 |
+
+- 各 archive を llvm-ar t / llvm-nm --defined-only / --undefined-only で検査し、manifest の C ABI 所有集合との一致、禁止シンボルの不在、object provenance、共通 object の一意性を確認する。
+- 最終 native は link map、nm/llvm-nm、section size、必要に応じ disassembly を確認。WASM は wasm-ld map、wasm-tools / wasm-objdump で code/data、imports/exports、到達可能な関数を検証する。strip による名前消失を未使用コード除去と誤認しない。link map 等で archive member の実際の取り込み元を確認する。
+- Linux x86_64 / macOS arm64 / wasm32-unknown-unknown / wasm32-wasip1 の対応範囲を網羅する。ブラウザ/Node/WASI/ICP の既存 smoke と Nim 由来 WASM の実リンク・実行を分けて検証。単に Rust WASM example が動くことを Nim WASM の合格とみなさない。
+- native size、WASM total/code/data size、archive 合計、圧縮配布 bundle、build time を baseline と比較。未使用方式の混入ゼロを必須とし、サイズ差分を記録する。実測前の恣意的な削減率は設定しない。SHA256 等の小規模 consumer で regression があれば原因を解消又は根拠を ADR に残しレビューを受ける。
+- ABI 名・引数・戻り値・status・wire format・fixture、既存の panic / buffer ownership / security invariant を変更しない。暗号実装そのものの改変は非目的。
+
+## 5. 実装手順（TDD）
+
+- [ ] Phase 0: baseline 測定、全 FFI symbol / Nim import / Rust dependency / CI archive 参照を棚卸し。PoC テストと失敗条件を先に作成。
+- [ ] Phase 1: SHA256・secp256k1・Halo2 IPA を先行分割し、共有 runtime 方式と object ownership を確立。単一・併用・umbrella・未呼出・逆順 link の native/WASM PoC を通す。結果を ADR に記録。
+- [ ] Phase 2: Rust workspace、共通処理、全方式 crate、manifest と build/pack を完成。既存 Rust rlib / fixture / examples / browser feature を維持。
+- [ ] Phase 3: Nim raw FFI 分割、共通 types と link resolver、umbrella/互換 API、optional/verify-only profile を移行。既存の Nim tests を全件通す。
+- [ ] Phase 4: Nimble、fetch / sync / cache、release workflows、CI と examples / ICP / web の移行。隔離 consumer テストを全 target に拡張。
+- [ ] Phase 5: 未使用 code/data 検査の CI gate、baseline 比較、既存 security/regression suite、移行 docs と ADR、package version 更新。
+- [ ] Phase 6: 全対象 target の検証結果・manifest/sha256・size/map report を PR に添付。旧集約 archive への本番 link fallback がないことを最終監査。
+
+## 6. 完了条件
+
+- 方式別 .a が生成され、Nim 側 FFI のリンク定義が対応する archive に移行済み。
+- 未使用方式の code/data が native / WASM に含まれないことを自動テストで実証。umbrella も対象。
+- 複数方式を安全に同時リンクでき、共通 runtime、状態、system libs、feature の整合性が保証される。
+- 現行の暗号 API / C ABI / wire format / 既存対応 target / optional feature の回帰なし。
+- 旧 release format / cache を誤利用せず、consumer が手動 passL なしで利用できる。
+- 設計、測定結果、移行手順、CI gate が docs / PR に記録され、すべての必須テストが成功する。
+
+## 7. 参考資料
+
+- [Rust Reference: Linkage](https://doc.rust-lang.org/reference/linkage.html)
+- [Nim Manual: pragmas / passL](https://nim-lang.org/docs/manual.html)
+- [LLVM lld WebAssembly: Garbage Collection](https://lld.llvm.org/WebAssembly.html)
+- [既存配布物仕様](https://github.com/dumblepy/nim-rustcrypto/blob/main/docs/release-artifacts.md)
+- [プロジェクト規約](https://github.com/dumblepy/nim-rustcrypto/blob/main/.agent/rules/project.mdc)
+
+本 Issue は設計段階。現時点ではソース調査のみで、PoC / ビルド / サイズ測定は未実施。分割境界と生成方式は上記受け入れ条件を満たすことを PoC で確認して確定する。
+
+## 8. 実装進捗（2026-11-30）
+
+### Phase 0: baseline / inventory — 完了
+- [x] Rust の全 `#[no_mangle]` C ABI root（154 個）を `rustcrypto-ffi/tools/archives.json` に方式 ID・Rust 所有ファイル付きで棚卸し。
+- [x] Nim の全 `importc` 宣言（167 宣言 / 154 ユニーク root）と照合。未 import の `rustcrypto_plonky3_error_name` は既存挙動どおり温存。
+- [x] 旧集約 archive のサイズ・symbol 参照・CI 参照を調査（旧 Linux 59,214,994 B / wasm 約 36 MB）。
+- [x] 失敗条件（重複 object、未所有 root、旧 archive 混入、未使用方式 root の混入）を `build_archives.py --check-only/--verify` として先に実装。
+
+### Phase 1: SHA256 / secp256k1 / Halo2 IPA PoC — 完了
+- [x] `src/hash.rs` を `src/hash/sha256.rs` / `src/hash/sha3.rs` に物理分割し、SHA-256 と SHA3/Keccak が同一 object に混在しないことを確認。
+- [x] `Cargo.toml` に `[profile.release.package.rustcrypto-ffi] codegen-units = 1024`（debug も同様）を追加し、方式モジュール単位の object provenance を確立。
+- [x] `tools/build_archives.py` で symbol graph から object を方式 archive / common に一意配分。`--check-only` と `--verify` が成功。
+- [x] Linux x86_64 / wasm32-unknown-unknown / wasm32-wasip1 の 32 archive + common + manifest を生成。
+- [x] SHA256 単独 C consumer（sha256.a + common.a）が既知ベクトル成功、`nm` に `rustcrypto_sha256` のみ。未使用方式 root なし。
+- [x] SHA256 + HMAC + secp256k1 の同時リンク成功（重複定義・未解決なし）。umbrella 相当の全 archive リンクでも最終 binary は使用 root のみ。
+- [x] 逆順リンク（group 内）および section GC 有効時の挙動を確認。
+
+### Phase 2: Rust archive / manifest — 完了（workspace ではなく object provenance 方式を ADR に記録）
+- [x] 全標準 32 方式の archive を生成（optional の plonky3 / bulletproofs_r1cs は別 profile bundle）。
+- [x] manifest schema v1（packageVersion / target / profile / toolchain / archives / symbolOwners / systemLinkFlags）を出力。
+- [x] 重複 object・重複 C ABI 定義・欠落 root・checksum/size 不一致・旧集約 archive を拒否する検証を実装。
+- [x] `Cargo.lock` / package version を 0.2.0 に更新（旧 v0.1.14 cache と非混在）。
+- [ ] Rust workspace への物理分割（方式別 crate）は未実施。ADR-0097 に「単一 Cargo build + object provenance 再構成」を採用理由付きで記録し、境界保証は PoC で確認済み。
+
+### Phase 3: Nim raw FFI 分割 / resolver — 完了
+- [x] `ffi/types.nim`（link なし）、`ffi/link.nim`（manifest resolver）、`ffi/<algorithm>.nim`（importc + archive 登録）へ分割。
+- [x] `ffi.nim` は互換 umbrella として全 raw module を re-export。
+- [x] 高レベル module は `ffi/types` + 必要な raw module のみ import（未使用方式の link 入力を削減）。
+- [x] `resolve_rustcrypto_ffi.nim` が `manifest.json` から target/profile/algorithm の link 引数を解決。旧集約 `.a` は明示エラー。
+- [x] `-d:rustCryptoPlonky3Archive` / `-d:rustCryptoBulletproofsArchive` は移行エラー化。
+- [x] `nim` の ELF/wasm は `--gc-sections`、macOS は `-dead_strip` を manifest resolver が付与。
+- [x] 既存 Nim テスト（algorithm 全件、ZKP 含む）が新 archive で成功。
+
+### Phase 4: Nimble / fetch / sync / release / CI — 進行中
+- [x] `buildRustFfiLocal` が cargo build → `build_archives.py` → sync を実行。
+- [x] vendor / cache を `<target>/<profile>/` bundle に変更。fetch は manifest/schema/version/checksum を検証。
+- [x] release.yml / test.yml を方式別 bundle、manifest 検証、未使用コード gate、隔離 consumer テストへ移行。`bash -n` / PyYAML parse 成功。
+- [x] optional profile: plonky3 bundle（33 archive / 162 root）を生成・verify し、`-d:rustcryptoPlonky3 -d:rustCryptoProfile=plonky3` で `test_plonky3.nim` 全件成功。
+- [x] optional profile: bulletproofs_r1cs bundle（33 archive / 160 root）を生成・verify。
+- [x] halo2-ipa verify-only bundle（151 root、prepare/prove/pk_validate を omit）を生成・verify。Nim consumer で prepare/prove シンボル不在を確認。
+- [x] `ci/test_release_consumer.sh` を新レイアウトへ更新（実行は最終監査で確認）。
+
+### Phase 5: 未使用 code/data gate / docs / version — 進行中
+- [x] ADR-0097、release-artifacts、ffi-low-level、zkp-dependencies、README、project.mdc を更新。
+- [x] CI gate `ci/test_archive_split.sh` + `ci/validate_rustcrypto_ffi_bundle.sh` を native / wasm 3 target に対して実行し合格（SHA256-only / multi / umbrella の nm 検査、manifest checksum / symbol ownership）。
+- [x] 全 target の archive サイズを manifest / docs に記録（native 53,657,530 B、wasm32-unknown-unknown 30,940,482 B、wasm32-wasip1 30,774,350 B）。旧集約 archive は 59,214,994 B。
+- [ ] 最終監査での cargo test / nimble test / release consumer 再実行結果を確定する。
+
+### Phase 6: 最終監査 — 完了（ホスト制約を明記）
+- [x] `cargo test --locked`: 314 unit + 6 + 14 + 1 + 12 tests ほか全件成功。
+- [x] `nimble test -y`: 312 `[OK]`、失敗 0。
+- [x] `ci/test_archive_split.sh`: SHA256-only / multi / umbrella の nm gate すべて合格。
+- [x] `ci/test_release_consumer.sh`: 隔離 Nimble install、sha256 + halo2 consumer、手動 passL なしで合格。
+- [x] 全 6 bundle（native/wasm×2 標準、plonky3、bulletproofs_r1cs、halo2-ipa-verify-only）で `build_archives.py --verify` 成功。
+- [x] `grep` 監査: 旧集約 archive 参照は staging 入力・負例検査・移行エラー文言のみ。配布・本番 link fallback なし。
+- [x] 最終状態で `target/release/librust_crypto_ffi.a` は標準 feature の staging、vendor/dist は標準 bundle に復元済み。
+- [ ] wasm32 Nim 実行バイナリの実リンク・実行は未実施（archive は llvm-nm で 154 root / 所有権 / checksum を検証済み）。Nim wasm toolchain を持つ CI で追加確認する。
+- [ ] macOS arm64 は本ホストでビルド不可のため未実行。GitHub Actions の macos job で同一手順を実行する。Xcode の nm/ar は rustc の LLVM より古く Mach-O object を読めないため、workflow / test.sh で `rustup component add llvm-tools-preview` を実行し、`build_archives.py` は rustup sysroot の llvm-nm/llvm-ar を優先し、Mach-O の `_` 接頭辞を正規化する。
+- [ ] 物理的な Cargo workspace（方式別 crate）分割は未実施。ADR-0097 の object provenance 方式で境界保証を達成（3.2 の採用案・第一候補）。

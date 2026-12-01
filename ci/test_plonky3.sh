@@ -2,11 +2,11 @@
 # Branch 91 Plonky3 native/WASM/Nim regression.
 #
 # This is intentionally separate from test.sh: the Plonky3 profile is an
-# optional Cargo feature and its static archive is not part of the default
-# release asset. The script builds both the prover archive and the
-# verify-only archive, audits the exported symbols, runs the Rust tests,
-# optionally runs the measurement commands, and links the Nim wrapper against
-# the prover archive.
+# optional Cargo feature and its archive bundle is not part of the default
+# release asset. The script builds both the prover bundle and the verify-only
+# bundle from feature-enabled staging archives, audits the exported symbols,
+# runs the Rust tests, optionally runs the measurement commands, and links the
+# Nim wrapper against the prover bundle via `-d:rustCryptoProfile=plonky3`.
 #
 # Environment:
 #   PLONKY3_RUN_BENCHMARKS=0  skip `plonky3_bench` and `plonky3_param_sweep`.
@@ -23,6 +23,7 @@ out_dir="$(cd "$out_dir" && pwd)"
 cargo_target="${CARGO_TARGET_DIR:-$repo_root/rustcrypto-ffi/target}"
 mkdir -p "$cargo_target"
 cargo_target="$(cd "$cargo_target" && pwd)"
+export CARGO_TARGET_DIR="$cargo_target"
 
 cd "$repo_root/rustcrypto-ffi"
 
@@ -37,10 +38,20 @@ cd "$repo_root/rustcrypto-ffi"
 echo "==> Rust unit/e2e tests (plonky3)"
 cargo test --locked --release --features plonky3 --lib plonky3
 
-echo "==> Native prover archive"
+echo "==> Native prover archive bundle"
 cargo build --locked --release --features plonky3 --lib
-cp "$cargo_target/release/librust_crypto_ffi.a" "$out_dir/librust_crypto_ffi-plonky3.a"
-nm -g --defined-only "$out_dir/librust_crypto_ffi-plonky3.a" \
+prover_bundle="$repo_root/rustcrypto-ffi/dist/linux-x86_64/plonky3"
+rm -rf "$prover_bundle"
+python3 tools/build_archives.py \
+  --target linux-x86_64 \
+  --profile release \
+  --staging "$cargo_target/release/librust_crypto_ffi.a" \
+  --output "$prover_bundle"
+bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
+  "$prover_bundle" linux-x86_64 "" release
+prover_archive="$prover_bundle/librust_crypto_ffi_plonky3.a"
+test -s "$prover_archive"
+nm -g --defined-only "$prover_archive" \
   | grep -E 'rustcrypto_plonky3' | sort -u > "$out_dir/symbols-prover.txt"
 for sym in rustcrypto_plonky3_prove rustcrypto_plonky3_verify \
   rustcrypto_plonky3_proof_validate rustcrypto_plonky3_public_values_validate \
@@ -48,10 +59,15 @@ for sym in rustcrypto_plonky3_prove rustcrypto_plonky3_verify \
   rustcrypto_plonky3_max_proof_len; do
   grep -q " T $sym\$" "$out_dir/symbols-prover.txt"
 done
-echo "==> Native verify-only archive"
+
+echo "==> Native verify-only archive audit"
+# build_archives.py treats a partially-present optional algorithm as absent, so
+# the verify-only staging archive is audited directly instead of being split.
+# The Nim wrapper always links the full prover bundle above.
 cargo build --locked --release --features plonky3-verify-only --lib
-cp "$cargo_target/release/librust_crypto_ffi.a" "$out_dir/librust_crypto_ffi-plonky3-verify-only.a"
-nm -g --defined-only "$out_dir/librust_crypto_ffi-plonky3-verify-only.a" \
+verify_staging="$cargo_target/release/librust_crypto_ffi.a"
+test -s "$verify_staging"
+nm -g --defined-only "$verify_staging" \
   | grep -E 'rustcrypto_plonky3' | sort -u > "$out_dir/symbols-verify-only.txt"
 if grep -q ' T rustcrypto_plonky3_prove$' "$out_dir/symbols-verify-only.txt"; then
   echo "verify-only archive unexpectedly exports rustcrypto_plonky3_prove" >&2
@@ -69,27 +85,38 @@ cargo build --locked --release --features plonky3 --lib --target wasm32-unknown-
 cargo build --locked --release --features plonky3 --lib --target wasm32-wasip1
 test -s "$cargo_target/wasm32-unknown-unknown/release/librust_crypto_ffi.a"
 test -s "$cargo_target/wasm32-wasip1/release/librust_crypto_ffi.a"
-cp "$cargo_target/wasm32-unknown-unknown/release/librust_crypto_ffi.a" \
-  "$out_dir/librust_crypto_ffi-plonky3-wasm32-unknown-unknown.a"
-cp "$cargo_target/wasm32-wasip1/release/librust_crypto_ffi.a" \
-  "$out_dir/librust_crypto_ffi-plonky3-wasm32-wasip1.a"
 
-echo "==> wasm symbol audit"
+echo "==> Locate LLVM tools"
 llvm_nm="$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin/llvm-nm"
+llvm_ar="$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin/llvm-ar"
 if [[ ! -x "$llvm_nm" ]]; then
-  echo "llvm-nm not found at $llvm_nm; skipping wasm symbol audit" >&2
-else
-  "$llvm_nm" -g --defined-only "$out_dir/librust_crypto_ffi-plonky3-wasm32-unknown-unknown.a" \
+  llvm_nm="$(command -v llvm-nm || true)"
+fi
+if [[ ! -x "$llvm_ar" ]]; then
+  llvm_ar="$(command -v llvm-ar || true)"
+fi
+
+wasm_prover_bundle="$repo_root/rustcrypto-ffi/dist/wasm32-unknown-unknown/plonky3"
+rm -rf "$wasm_prover_bundle"
+if [[ -x "$llvm_nm" && -x "$llvm_ar" ]]; then
+  echo "==> wasm32-unknown-unknown prover archive bundle"
+  NM="$llvm_nm" AR="$llvm_ar" python3 tools/build_archives.py \
+    --target wasm32-unknown-unknown \
+    --profile release \
+    --staging "$cargo_target/wasm32-unknown-unknown/release/librust_crypto_ffi.a" \
+    --output "$wasm_prover_bundle"
+  "$llvm_nm" -g --defined-only "$wasm_prover_bundle/librust_crypto_ffi_plonky3.a" \
     | grep -E 'rustcrypto_plonky3' | sort -u > "$out_dir/symbols-wasm-prover.txt"
   grep -q ' T rustcrypto_plonky3_prove$' "$out_dir/symbols-wasm-prover.txt"
+else
+  echo "llvm-nm/llvm-ar not found at $llvm_nm/$llvm_ar; skipping wasm archive bundles" >&2
 fi
 
 cargo build --locked --release --features plonky3-verify-only --lib --target wasm32-unknown-unknown
-cp "$cargo_target/wasm32-unknown-unknown/release/librust_crypto_ffi.a" \
-  "$out_dir/librust_crypto_ffi-plonky3-verify-only-wasm32-unknown-unknown.a"
 if [[ -x "$llvm_nm" ]]; then
+  echo "==> wasm32-unknown-unknown verify-only archive audit"
   "$llvm_nm" -g --defined-only \
-    "$out_dir/librust_crypto_ffi-plonky3-verify-only-wasm32-unknown-unknown.a" \
+    "$cargo_target/wasm32-unknown-unknown/release/librust_crypto_ffi.a" \
     | grep -E 'rustcrypto_plonky3' | sort -u > "$out_dir/symbols-wasm-verify-only.txt"
   if grep -q ' T rustcrypto_plonky3_prove$' "$out_dir/symbols-wasm-verify-only.txt"; then
     echo "verify-only wasm archive unexpectedly exports rustcrypto_plonky3_prove" >&2
@@ -99,7 +126,15 @@ if [[ -x "$llvm_nm" ]]; then
 fi
 
 echo "==> archive SHA-256"
-sha256sum "$out_dir"/librust_crypto_ffi-plonky3*.a > "$out_dir/archive-sha256.txt"
+sha256sum "$prover_bundle"/*.a > "$out_dir/archive-sha256.txt"
+if [[ -d "$wasm_prover_bundle" ]]; then
+  sha256sum "$wasm_prover_bundle"/*.a >> "$out_dir/archive-sha256.txt"
+fi
+if [[ -x "$llvm_nm" ]]; then
+  sha256sum "$verify_staging" >> "$out_dir/archive-sha256.txt"
+  sha256sum "$cargo_target/wasm32-unknown-unknown/release/librust_crypto_ffi.a" \
+    >> "$out_dir/archive-sha256.txt"
+fi
 
 if [[ "$run_benchmarks" == "1" ]]; then
   echo "==> Native benchmark"
@@ -138,7 +173,7 @@ echo "==> Nim wrapper"
 cd "$repo_root"
 nim c -r --hints:off --warnings:off --path:"$repo_root/src" \
   -d:rustcryptoPlonky3 \
-  -d:rustCryptoPlonky3Archive="$out_dir/librust_crypto_ffi-plonky3.a" \
+  -d:rustCryptoProfile=plonky3 \
   -o:"$out_dir/test_plonky3" \
   tests/algorithm/test_plonky3.nim | tee "$out_dir/nim-test.txt"
 

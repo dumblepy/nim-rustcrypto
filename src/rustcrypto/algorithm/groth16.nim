@@ -1,4 +1,5 @@
-import ./ffi
+import ./ffi/types
+import ./ffi/groth16
 import ./common
 import ./bn254
 

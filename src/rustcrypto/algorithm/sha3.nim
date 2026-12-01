@@ -1,4 +1,5 @@
-import ./ffi
+import ./ffi/types
+import ./ffi/sha3
 import ./common
 
 type

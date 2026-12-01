@@ -1,4 +1,5 @@
-import ./ffi
+import ./ffi/types
+import ./ffi/scrypt
 import ./common
 
 type

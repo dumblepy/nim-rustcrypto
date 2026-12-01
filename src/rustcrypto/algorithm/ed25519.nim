@@ -1,4 +1,5 @@
-import ./ffi
+import ./ffi/types
+import ./ffi/ed25519
 import ./pkcs8
 import ./common
 

@@ -241,10 +241,11 @@ atomics / threads / rayon / COOP/COEP を要求しない（`ADR-0091:43`–`46`�
 
 以下をすべて満たすこと。満たさない場合は採用しない。
 
-1. **別 archive**: `cargo build --release --features plonky3 --lib` で
-   `librust_crypto_ffi.a` を作り、Nim は `-d:rustcryptoPlonky3` と
-   `-d:rustCryptoPlonky3Archive=<abs path>` で明示的にリンクする。
-   default archive には含めない。
+1. **別 profile bundle**: `cargo build --release --features plonky3 --lib` の
+   staging staticlib を `build_archives.py --output dist/<target>/plonky3` で
+   方式別 bundle にし、Nim は `-d:rustcryptoPlonky3` と
+   `-d:rustCryptoProfile=plonky3` で選ぶ。標準 release bundle には含めない。
+   旧 `-d:rustCryptoPlonky3Archive` は移行エラーになる。
 2. **profile 固定の確認**: 起動時に `rustcrypto_plonky3_profile_id` /
    `_profile_revision` が `0x50330001` / `1` であることを確認する。
    profile 変更は wire 非互換として扱う。

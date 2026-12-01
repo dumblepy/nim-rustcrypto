@@ -43,14 +43,35 @@ if [[ -z "$llvm_nm" ]]; then
   echo "llvm-nm was not found; install LLVM tools to verify archive symbols" >&2
   exit 1
 fi
+llvm_ar=""
+for candidate in llvm-ar llvm-ar-21 llvm-ar-20 llvm-ar-19 llvm-ar-18; do
+  if command -v "$candidate" >/dev/null 2>&1; then
+    llvm_ar="$(command -v "$candidate")"
+    break
+  fi
+done
+if [[ -z "$llvm_ar" ]]; then
+  llvm_ar="$(find "$(rustc --print sysroot)" -type f -name llvm-ar 2>/dev/null | head -n 1 || true)"
+fi
+if [[ -z "$llvm_ar" ]]; then
+  echo "llvm-ar was not found; install LLVM tools to split wasm archives" >&2
+  exit 1
+fi
+
+echo "==> Split wasm archives into per-algorithm bundles"
+for target in wasm32-unknown-unknown wasm32-wasip1; do
+  rm -rf "$repo_root/rustcrypto-ffi/dist/$target/release"
+  NM="$llvm_nm" AR="$llvm_ar" python3 tools/build_archives.py \
+    --target "$target" --profile release
+done
 
 symbols=(
   rustcrypto_poseidon2_bn254_permute
   rustcrypto_poseidon2_bn254_hash
 )
 archives=(
-  "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/librust_crypto_ffi.a"
-  "$CARGO_TARGET_DIR/wasm32-wasip1/release/librust_crypto_ffi.a"
+  "$repo_root/rustcrypto-ffi/dist/wasm32-unknown-unknown/release/librust_crypto_ffi_poseidon2.a"
+  "$repo_root/rustcrypto-ffi/dist/wasm32-wasip1/release/librust_crypto_ffi_poseidon2.a"
 )
 
 echo "==> Check Poseidon2 C ABI symbols"
@@ -79,10 +100,11 @@ node "$repo_root/ci/poseidon2_wasm_smoke.mjs" \
 
 echo "==> wasm smoke (wasm32-unknown-unknown cdylib via WebAssembly)"
 # Cargo.toml is owned by another task and has no `[[example]]` entry for this
-# cdylib, so the example is compiled directly and linked against the same
-# wasm32 static archive that the Nim wrapper links. Declaring the C ABI in the
-# example (instead of linking the whole crate as an rlib) keeps the module to
-# the Poseidon2 code path and gives it zero host imports.
+# cdylib, so the example is compiled directly and linked against the Cargo
+# staging staticlib (the per-algorithm split is audited separately above).
+# Declaring the C ABI in the example (instead of linking the whole crate as an
+# rlib) keeps the module to the Poseidon2 code path and gives it zero host
+# imports.
 web_wasm="$artifacts/poseidon2_web.wasm"
 rustc --edition 2024 --crate-type cdylib \
   --target wasm32-unknown-unknown \

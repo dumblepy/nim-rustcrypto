@@ -22,6 +22,47 @@ concurrency:
 #   native bench / FRI parameter sweep）は PR ゲートから外し、workflow_dispatch 時のみ実行する。
 # - 合否判定を持つ検証は 1 件も削除していない。
 jobs:
+  # 方式別 .a の生成・manifest 境界・native 未使用コード除去を 1 ジョブで検証する。
+  # 既存の ZKP matrix とは独立させ、失敗箇所を切り分けられるようにする。
+  archive-split-native:
+    name: Rust FFI per-algorithm archives (native gate)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Nim toolchain
+        uses: jiro4989/setup-nim-action@v2
+        with:
+          nim-version: "2.2.x"
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Cache Cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-registry-${{ runner.os }}-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
+          restore-keys: |
+            cargo-registry-${{ runner.os }}-
+
+      - name: Build and check native per-algorithm archives
+        run: |
+          set -euo pipefail
+          cd rustcrypto-ffi
+          cargo build --locked --release --lib
+          python3 tools/build_archives.py --target linux-x86_64 --profile release
+          python3 tools/build_archives.py --target linux-x86_64 --profile release --check-only
+
+      - name: Run native unused-code archive split gate
+        run: ./ci/test_archive_split.sh
+
   # default feature の native / wasm32 アーカイブを使う Halo2 KZG + IPA 検証。
   zkp-halo2:
     name: ZKP Halo2 KZG / IPA (native + WASM)

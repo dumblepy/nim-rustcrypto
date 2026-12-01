@@ -2,8 +2,9 @@
 //!
 //! Built as a cdylib and called from `ci/poseidon2_wasm_smoke.mjs`. It declares
 //! the two exported C ABI functions and is linked against the same
-//! `librust_crypto_ffi.a` archive that the Nim wrapper links, so the compiled
-//! module contains only the Poseidon2 code path and imports no host functions.
+//! `librust_crypto_ffi_poseidon2.a` + `librust_crypto_ffi_common.a` archives
+//! that the Nim wrapper links, so the compiled module contains only the
+//! Poseidon2 code path and imports no host functions.
 //!
 //! Returns 0 on success, or a bit mask describing the failed check.
 //!
