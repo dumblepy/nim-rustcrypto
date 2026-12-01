@@ -63,6 +63,12 @@ jobs:
       - name: Run native unused-code archive split gate
         run: ./ci/test_archive_split.sh
 
+      - name: Run release archive staging gate
+        env:
+          RUSTCRYPTO_STAGE_REAL_TARGETS: linux-x86_64
+          RUSTCRYPTO_STAGE_REQUIRE_REAL: "1"
+        run: ./ci/test_release_archive_staging.sh
+
   # default feature の native / wasm32 アーカイブを使う Halo2 KZG + IPA 検証。
   zkp-halo2:
     name: ZKP Halo2 KZG / IPA (native + WASM)
@@ -641,6 +647,15 @@ jobs:
       - name: Run package checks
         run: docker compose exec -T app bash -lc '/application/test.sh'
 
+      # test.sh はコンテナ内で dist/ を生成するため、staging も同じコンテナ内で
+      # 実行し、root 所有の bind mount に対するホスト側の権限差を避ける。
+      - name: Run release archive staging gate (all Linux bundles)
+        run: |
+          docker compose exec -T \
+            -e RUSTCRYPTO_STAGE_REAL_TARGETS="linux-x86_64 wasm32-unknown-unknown wasm32-wasip1" \
+            -e RUSTCRYPTO_STAGE_REQUIRE_REAL=1 \
+            app bash -lc 'bash /application/ci/test_release_archive_staging.sh'
+
       - name: Stop compose services
         if: always()
         run: docker compose down --remove-orphans
@@ -669,3 +684,9 @@ jobs:
           set -euo pipefail
           cd "$GITHUB_WORKSPACE"
           ./test.sh
+
+      - name: Run release archive staging gate (macOS)
+        env:
+          RUSTCRYPTO_STAGE_REAL_TARGETS: macos-arm64
+          RUSTCRYPTO_STAGE_REQUIRE_REAL: "1"
+        run: ./ci/test_release_archive_staging.sh

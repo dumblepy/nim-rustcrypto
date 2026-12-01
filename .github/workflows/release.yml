@@ -224,23 +224,8 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          archive_dir="rustcrypto-ffi/dist"
           for target in linux-x86_64 wasm32-unknown-unknown wasm32-wasip1; do
-            bundle="$archive_dir/$target/release"
-            test -s "$bundle/manifest.json"
-            tarball="$archive_dir/rustcrypto-ffi-v${VERSION}-${target}.tar.gz"
-            rm -f "$tarball" "$tarball.sha256"
-            tar -C "$archive_dir" -czf "$tarball" "$target/release"
-            if tar -tzf "$tarball" | grep -qx "$target/release/librust_crypto_ffi.a"; then
-              echo "staged tarball contains the old aggregate archive" >&2
-              exit 1
-            fi
-            if ! tar -tzf "$tarball" | grep -qx "$target/release/manifest.json"; then
-              echo "staged tarball is missing $target/release/manifest.json" >&2
-              exit 1
-            fi
-            (cd "$archive_dir" && sha256sum "rustcrypto-ffi-v${VERSION}-${target}.tar.gz" \
-              > "rustcrypto-ffi-v${VERSION}-${target}.tar.gz.sha256")
+            bash ci/stage_rustcrypto_ffi_release.sh rustcrypto-ffi/dist "$target" "$VERSION"
           done
 
       # 生成した tar.gz と sha256 を GitHub Release asset として公開する。
@@ -431,22 +416,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          archive_dir="rustcrypto-ffi/dist"
-          bundle="$archive_dir/macos-arm64/release"
-          test -s "$bundle/manifest.json"
-          tarball="$archive_dir/rustcrypto-ffi-v${VERSION}-macos-arm64.tar.gz"
-          rm -f "$tarball" "$tarball.sha256"
-          tar -C "$archive_dir" -czf "$tarball" macos-arm64/release
-          if tar -tzf "$tarball" | grep -qx "macos-arm64/release/librust_crypto_ffi.a"; then
-            echo "staged tarball contains the old aggregate archive" >&2
-            exit 1
-          fi
-          if ! tar -tzf "$tarball" | grep -qx "macos-arm64/release/manifest.json"; then
-            echo "staged tarball is missing macos-arm64/release/manifest.json" >&2
-            exit 1
-          fi
-          (cd "$archive_dir" && shasum -a 256 "rustcrypto-ffi-v${VERSION}-macos-arm64.tar.gz" \
-            > "rustcrypto-ffi-v${VERSION}-macos-arm64.tar.gz.sha256")
+          bash ci/stage_rustcrypto_ffi_release.sh rustcrypto-ffi/dist macos-arm64 "$VERSION"
 
       - name: Upload GitHub Release asset (macOS arm64)
         uses: softprops/action-gh-release@v2

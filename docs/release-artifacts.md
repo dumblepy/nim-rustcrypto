@@ -237,6 +237,10 @@ jq -r '.archives[] | "\(.sha256)  \(.file)"' manifest.json | sha256sum -c -
 `shasum -a 256` で個別に照合する。空ファイル・checksum 不一致・manifest の
 `target` 不一致は resolver がエラーにする。
 
+release tarball 自体の作成（staging）と `.sha256` sidecar の生成は
+[7. リリース tarball staging](#7-リリース-tarball-staging) にまとめる。sidecar は
+tarball の basename だけを記録するため、照合は tarball と同じディレクトリで行う。
+
 ## 3. 検証手順
 
 標準の検証は次の 1 コマンドである。
@@ -472,3 +476,210 @@ proof は検証できない。bundle を作り直し、VK digest（Poseidon2 ari
 `fa95ba371951e00820a1ea9b6f8b1a940b0c76bab8f4398b55800acf43b449f8`）と
 artifact を再 pin すること。公開 params artifact の再生成・検証方法は
 [`halo2-ipa.md`](halo2-ipa.md) を参照。
+
+## 7. リリース tarball staging
+
+release asset の tarball は、`rustcrypto-ffi/dist/<target>/<profile>/` の
+bundle を `<target>/<profile>/` だけをトップレベルに持つ構造で tar.gz にし、
+同じ basename の `.sha256` sidecar を添えたものである。bundle の内容検証は
+`ci/validate_rustcrypto_ffi_bundle.sh` が担い、tarball の作成・一覧検査・
+checksum 生成は Linux / macOS 共通の staging スクリプトが担う。
+
+staging は **fail-closed** である。tar の読み出しに失敗した場合、一覧検査を
+実行できない場合、checksum を生成できない場合は、たとえ archive の中身が
+正しく見えても asset を公開しない。途中で失敗した tarball や checksum が
+最終名で残らないことを、成功条件そのものとして扱う。
+
+### 7.1 スクリプトの契約
+
+| スクリプト | 用途 |
+|---|---|
+| `ci/stage_rustcrypto_ffi_release.sh <dist-dir> <target> <version>` | release profile の bundle から tarball と `.sha256` を生成する |
+| `ci/check_release_archive_listing.sh <tarball> <target> <bundle-dir> [expected-version] [expected-profile]` | 既存 tarball の一覧・展開・validator 検査だけを行う独立ヘルパー |
+| `ci/test_release_archive_staging.sh` | fixture による高速な正常系・異常系の回帰テスト |
+
+`stage_rustcrypto_ffi_release.sh` が受け付ける target は release profile の
+次の 4 つだけである。それ以外の target、空文字やパス区切りを含む version は
+引数不正として拒否する。release 以外の profile は、入力 bundle の検証で
+拒否される。
+
+```text
+linux-x86_64
+wasm32-unknown-unknown
+wasm32-wasip1
+macos-arm64
+```
+
+処理順は次のとおり。
+
+1. 入力 bundle を `ci/validate_rustcrypto_ffi_bundle.sh` で検証する。schema /
+   version / target / profile / archive checksum / 旧集約 archive の不在という
+   既存の bundle 契約をここで確認し、staging はその結果を弱めない。
+2. `dist` 配下に一時作業ディレクトリを作り、`trap` で後始末する。従来名の
+   tarball / `.sha256` が残っていても、成功した staging の出力として扱わない。
+3. `tar -C "$dist" -czf "$tmp_tarball" "$target/release"` で staging する。
+   含めるのは bundle ディレクトリだけであり、dist 内の他 target や中間ファイル
+   は含めない。
+4. `tar -tzf "$tmp_tarball" > "$listing"` を**一度だけ**実行し、終了状態を
+   確認する。読み出しに失敗した時点で「tarball listing failed」として停止する。
+5. 一覧ファイルに対して `grep -Fqx -- "$target/release/manifest.json"` を
+   実行し、exit 0 を存在、exit 1 を欠落、exit 2 以上を検査不能として区別する。
+   `-F` により `.` などの正規表現メタ文字をワイルドカードにしない。
+6. 同じ一覧に対して旧集約 archive の完全一致を検査する。exit 0 は混入なので
+   失敗、exit 1 のみ不在として許可、exit 2 以上は検査不能として失敗する。
+7. 一覧が `manifest.json` と manifest が宣言する archive だけの完全一致で
+   あることを検査する。旧 target 名の archive、余計なファイル、重複 entry、
+   `../` や絶対パスなどの不正パスは拒否する。
+8. tar の member metadata を展開前に検査し、通常ファイルとディレクトリ以外
+   （symlink・hardlink 等）を拒否する。その後、安全な一時領域へ展開し、
+   展開物にも通常ファイル・ディレクトリ以外がないことを確認してから、
+   展開後の bundle に対して validator を再実行する。
+9. ここまでの検査がすべて成功した後にだけ SHA-256 を生成する。Linux は
+   `sha256sum`、macOS は `shasum -a 256` を使い、checksum には一時パスでは
+   なく tarball の basename を記録する。生成した sidecar はその場で `-c`
+   により自己照合する。
+10. 検証済みの tarball と checksum を最終名へ atomic に移動する。移動前に
+    失敗した場合は、不完全な tarball / checksum を最終名で残さない。
+
+**`tar -tzf "$tarball" | grep -q ...` は使わない。** `set -o pipefail` の下では、
+`grep -q` が最初の一致で入力を閉じ、残りを書き出そうとした `tar` が
+SIGPIPE / EPIPE で非ゼロ終了し得る。すると grep が 0 でも pipeline 全体が
+非ゼロになり、`!` を付けた存在チェックが「欠落」と誤判定する。さらに旧集約
+archive の検査では、同じ非ゼロ終了が `if` を偽にして混入を見逃す fail-open
+経路になる。一覧をファイルへ一度だけ書き出し、そのファイルを `grep -Fqx` で
+調べる方式は、この競合を構文レベルで排除する。
+
+スクリプトは macOS の Bash 3.2 と BSD tar でも動作する構文に限定する。
+連想配列、`mapfile`、`${var,,}` など Bash 4 以降の機能や、GNU tar 固有の
+オプションに依存しない。
+
+### 7.2 fail-closed 条件
+
+| 条件 | 結果 |
+|---|---|
+| 引数不足、未許可 target、不正な version（空文字・パス区切りなど） | 非ゼロ。tarball / checksum を出力しない |
+| 入力 bundle が validator 不合格（manifest 欠落・release 以外の profile・checksum 不一致・旧集約 archive 混入など） | 非ゼロ。staging しない |
+| tar の作成失敗 | 非ゼロ。一時ファイルも最終名の出力も残さない |
+| `tar -tzf` による一覧の読み出し失敗（gzip 破損・途中切断を含む） | 非ゼロ。「listing failed」として扱い、欠落や不在と混同しない |
+| `manifest.json` が一覧にない（`grep -Fqx` が 1） | 非ゼロ。欠落を明示する |
+| `grep` が 2 以上で終了した | 非ゼロ。検査不能として拒否する |
+| 旧集約 archive（`librust_crypto_ffi.a`）が一覧にある（`grep -Fqx` が 0） | 非ゼロ。混入を明示する |
+| 旧 target 名 archive（`librust_crypto_ffi-<target>.a`）が一覧にある | 非ゼロ。配布契約外として拒否する |
+| 一覧に余計な entry、重複 entry、不正パスがある | 非ゼロ。完全一致のみ許可する |
+| manifest が宣言する archive が一覧にない | 非ゼロ。欠落を明示する |
+| tar member または展開物に通常ファイル・ディレクトリ以外（symlink 等）が含まれる | 非ゼロ。展開前の型検査で拒否し、展開後 validator も実行しない |
+| 展開後の validator が不合格 | 非ゼロ。tarball を最終名にしない |
+| SHA-256 の生成に失敗した | 非ゼロ。checksum なしの asset を残さない |
+| 最終名への移動前に失敗した | 不完全な tarball / checksum を最終名で残さない |
+
+`test_release_archive_staging.sh` の合成 fixture は一覧処理の異常系を作る
+ためのものであり、正常な配布 bundle に余分な entry を許すものではない。
+
+### 7.3 再現コマンド
+
+Linux x86_64 の bundle を staging する。
+
+```sh
+cd /application
+bash ci/stage_rustcrypto_ffi_release.sh rustcrypto-ffi/dist linux-x86_64 0.2.0
+```
+
+成功すると `rustcrypto-ffi/dist/` に次の 2 ファイルができる。
+
+```text
+rustcrypto-ffi-v0.2.0-linux-x86_64.tar.gz
+rustcrypto-ffi-v0.2.0-linux-x86_64.tar.gz.sha256
+```
+
+sidecar は `<SHA-256><空白 2 つ><basename>` という `sha256sum` の既定形式
+なので、[checksum](#checksum) 節のコマンドでそのまま照合できる。basename
+だけを記録するため、必ず tarball と同じディレクトリで実行する。
+
+```sh
+cd rustcrypto-ffi/dist
+sha256sum -c rustcrypto-ffi-v0.2.0-linux-x86_64.tar.gz.sha256      # Linux
+shasum -a 256 -c rustcrypto-ffi-v0.2.0-linux-x86_64.tar.gz.sha256  # macOS
+```
+
+展開して bundle 契約を再検証する。
+
+```sh
+work="$(mktemp -d /tmp/opencode/rustcrypto-stage.XXXXXX)"
+tar -xzf rustcrypto-ffi/dist/rustcrypto-ffi-v0.2.0-linux-x86_64.tar.gz -C "$work"
+bash ci/validate_rustcrypto_ffi_bundle.sh \
+  "$work/linux-x86_64/release" linux-x86_64 0.2.0 release
+```
+
+一覧・展開・validator の検査だけを独立に実行する場合は
+`ci/check_release_archive_listing.sh` を使う。破損した tarball を直接渡せる
+ため、異常系の再現にも使える。
+
+```sh
+bash ci/check_release_archive_listing.sh \
+  rustcrypto-ffi/dist/rustcrypto-ffi-v0.2.0-linux-x86_64.tar.gz \
+  linux-x86_64 rustcrypto-ffi/dist/linux-x86_64/release 0.2.0 release
+```
+
+### 7.4 4 target の実 staging
+
+release workflow では、Linux ジョブが linux-x86_64 と 2 つの wasm target を、
+macOS ジョブが macos-arm64 を staging する。各 target の bundle は、その
+target をビルドできるホストで `build_archives.py` により生成済みであること
+が必要である。
+
+```sh
+cd /application
+for target in linux-x86_64 wasm32-unknown-unknown wasm32-wasip1; do
+  bash ci/stage_rustcrypto_ffi_release.sh rustcrypto-ffi/dist "$target" 0.2.0
+done
+```
+
+macOS arm64 では macOS ホストで同じスクリプトを実行する。
+
+```sh
+cd /application
+bash ci/stage_rustcrypto_ffi_release.sh rustcrypto-ffi/dist macos-arm64 0.2.0
+```
+
+`.github/workflows/release.yml` の Linux Stage release archives と macOS
+Stage macOS arm64 release archive は、本ブランチでこの共通スクリプトを呼ぶ
+形に置き換えている。upload 対象のパス、事前テスト、bundle validator は従来
+どおりである。
+
+PR CI の `.github/workflows/test.yml` には、native gate、Linux Docker
+（linux-x86_64 / wasm32-unknown-unknown / wasm32-wasip1 の 3 target）、
+macOS smoke で実 staging を検証する配線を追加している。通常の PR では
+release の publish は行わない。
+
+### 7.5 fixture 回帰テスト
+
+fixture だけで高速に正常系・異常系を確認する。
+
+```sh
+cd /application
+bash ci/test_release_archive_staging.sh
+```
+
+実 bundle の smoke を含める場合は、対象 target を空白区切りで指定する。
+`RUSTCRYPTO_STAGE_REQUIRE_REAL=1` を付けると、指定した target の bundle が
+ない場合に成功扱いせず失敗する。
+
+```sh
+RUSTCRYPTO_STAGE_REAL_TARGETS="linux-x86_64 wasm32-unknown-unknown wasm32-wasip1" \
+RUSTCRYPTO_STAGE_REQUIRE_REAL=1 \
+  bash ci/test_release_archive_staging.sh
+```
+
+回帰テストは少なくとも次を検証する。
+
+- manifest が一覧の先頭付近にあり、後続が pipe buffer を十分超える大量 entry
+  でも成功する（旧 `tar | grep -q` pipeline の broken pipe 回帰）
+- manifest が一覧の末尾にある正常な tarball で成功する
+- manifest 不在、旧集約 archive の混入、`manifestXjson` のような完全一致
+  以外の名前を拒否する
+- 破損 gzip、`grep` の異常終了（exit 2 を模擬）を検査不能として拒否する
+- manifest が宣言する archive の欠落、checksum 不一致、余分な entry、重複
+  entry を拒否する
+- checksum 生成の失敗、および古い最終出力が成功扱いされないことを確認する
+- 実 bundle の smoke で tarball と checksum が生成され、展開後の validator と
+  checksum 照合が通る
