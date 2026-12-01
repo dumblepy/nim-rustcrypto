@@ -11,4 +11,5 @@ diff:
 main:
 	git switch main
 	git pull
+	git pull origin main --tags
 	git pull -p

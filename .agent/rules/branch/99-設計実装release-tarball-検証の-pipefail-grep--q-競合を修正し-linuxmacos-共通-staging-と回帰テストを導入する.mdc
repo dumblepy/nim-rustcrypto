@@ -1,0 +1,124 @@
+---
+description: 99-設計実装release-tarball-検証の-pipefail-grep--q-競合を修正し-linuxmacos-共通-staging-と回帰テストを導入する ブランチでの開発時に読み込む
+alwaysApply: false
+---
+## 背景・対象
+#97 / #98（暗号方式別静的アーカイブ配布への移行）の follow-up。v0.2.0 の release workflow において Linux の release asset staging が失敗した。
+
+- 対象 commit: [348b7ed](https://github.com/dumblepy/nim-rustcrypto/commit/348b7edc56299dfd9ef96fbf0807a2d4384ae2cd)
+- [失敗ジョブ build-release-asset-linux / Stage release archives (step 18)](https://github.com/dumblepy/nim-rustcrypto/actions/runs/46542413914/job/142284255704)
+- [Linux 側の該当コード L220-L244](https://github.com/dumblepy/nim-rustcrypto/blob/348b7edc56299dfd9ef96fbf0807a2d4384ae2cd/.github/workflows/release.yml#L220-L244)
+- [macOS 側の同型コード L428-L449](https://github.com/dumblepy/nim-rustcrypto/blob/348b7edc56299dfd9ef96fbf0807a2d4384ae2cd/.github/workflows/release.yml#L428-L449)
+
+## 1. 障害調査（根本原因）
+実ログ末尾:
+```text
+tar: stdout: write error
+staged tarball is missing linux-x86_64/release/manifest.json
+##[error]Process completed with exit code 1.
+```
+Rust unit test 314 件成功、Rust staticlib build、方式別 archive 生成、manifest 検証、native unused-code gate、Nim tests、Nimble consumer install および native-static-libs 出力はいずれも成功。失敗は release tarball 作成後の一覧検査であり、Upload GitHub Release asset は skipped。
+
+```bash
+set -euo pipefail
+# ...
+if tar -tzf "$tarball" | grep -qx "$target/release/librust_crypto_ffi.a"; then
+  exit 1
+fi
+if ! tar -tzf "$tarball" | grep -qx "$target/release/manifest.json"; then
+  exit 1
+fi
+```
+
+grep -q は一致した時点で stdin の読み取りを終了する。残りの一覧を出力する tar は EPIPE / SIGPIPE 等の非ゼロ終了になり得る。pipefail によって grep が 0 でも pipeline 全体が非ゼロとなり、manifest 存在チェックは ! により「欠落」と誤判定する。実ログの tar: stdout: write error はこの機序に一致する。tarball 自体は取得していないため manifest の実在と個別終了コードは現物の再現試験で確認すること。
+より重大な点として、旧集約 archive 存在チェックでは同じ非ゼロ終了が if を偽にするため、禁止ファイル混入を見逃す fail-open 経路がある。正規表現 grep -x の . がワイルドカードになる問題も合わせて解消する。
+macOS の staging にも同型の処理がある（調査時 macOS release job は in progress であり、実際の失敗は未確認）。
+
+## 2. 設計目標 / 非目標
+- tar の読み出し成功、必須 manifest の存在、禁止 archive の不在を独立した条件として評価し、読み出し不能・検査不能時は fail-closed。
+- Linux / macOS で共通の staging 処理を用い、PR CI で release 固有の回帰を検出する。GNU tar / BSD tar、Bash 3.2 互換を考慮する。
+- ADR-0097 / SYW-BUILD-005 の方式別 bundle、manifest schema v1、target/profile/version/checksum、未使用コード排除の契約を維持する。
+- 暗号処理、Rust FFI ABI、Nim resolver、archive ownership、配布ファイル名、checksum 形式は変更しない。
+
+## 3. 実装設計
+### 3.1 共通スクリプト
+新設案: `ci/stage_rustcrypto_ffi_release.sh <dist-dir> <target> <version>`。release profile を対象とし、現行の4 target (linux-x86_64, wasm32-unknown-unknown, wasm32-wasip1, macos-arm64) を明示的に許可する。version は既存の配布規約に従い検証し、パス区切り等を拒否する。引数不正は非ゼロ。
+
+処理順:
+1. `set -euo pipefail` を維持。既存の `ci/validate_rustcrypto_ffi_bundle.sh` を使用して入力 bundle を検証（schema/version/target/profile/checksum/旧 archive 不在）。既存 manifest 検証を弱めない。
+2. 作業用一時ディレクトリを dist 配下に mktemp で作成、trap で掃除する。従来名の tar.gz と .sha256 の古い出力が成功扱いされないように管理する。
+3. `tar -C "$dist" -czf "$tmp_tarball" "$target/release"` で staging。
+4. `tar -tzf "$tmp_tarball" > "$listing"` を単独で実行し終了状態を確認。失敗時は「tarball listing failed」と出力して即座に失敗。一覧は一度だけ生成。
+5. 一覧ファイルに対し `grep -Fqx -- "$target/release/manifest.json" "$listing"` で完全一致を確認し、exit 0 は存在、1 は欠落、2 以上は検査エラーとして拒否する。
+6. 同様に禁止ファイル `$target/release/librust_crypto_ffi.a` を検査し、0 は混入で失敗、1 のみ不在として許可、2 以上は検査エラーとして失敗。旧 target suffix archive 等も配布契約に照らして拒否。manifest に宣言された archive と実際の通常ファイルの一致、重複パス、不正パス・余計なファイルの不在も既存の bundle 契約に沿って検証する。必要に応じて安全な一時領域へ展開し既存 validator を再利用する（展開前にパス/型を検証）。
+7. 検査が全て通った後に SHA-256 を生成。Linux は sha256sum、macOS は shasum -a 256（利用可能コマンドを判定）。checksum には一時パスではなく従来の tarball basename を記録する。両ファイルを最終名へ移動し、途中失敗時は不完全な出力を upload させない。
+
+中核の例（概念コード）:
+```bash
+if ! tar -tzf "$tmp_tarball" > "$listing"; then
+  echo "tarball listing failed: $target" >&2
+  exit 1
+fi
+if grep -Fqx -- "$target/release/manifest.json" "$listing"; then
+  :
+else
+  rc=$?
+  if [ "$rc" -eq 1 ]; then
+    echo "staged tarball is missing $target/release/manifest.json" >&2
+  else
+    echo "manifest listing check failed: $rc" >&2
+  fi
+  exit 1
+fi
+if grep -Fqx -- "$target/release/librust_crypto_ffi.a" "$listing"; then
+  echo "staged tarball contains the old aggregate archive" >&2
+  exit 1
+else
+  rc=$?
+  if [ "$rc" -ne 1 ]; then
+    echo "legacy archive listing check failed: $rc" >&2
+    exit 1
+  fi
+fi
+```
+
+### 3.2 Workflow
+- `.github/workflows/release.yml`: Linux Stage release archives は3 targetをループして共通スクリプトを実行。macOS Stage macOS arm64 release archive も同じスクリプトに置換。既存の upload 対象パス、事前テストと validator は維持。
+- `.github/workflows/test.yml`: PR でも staging 回帰テストを走らせる。既存 native gate に実 bundle staging smoke を追加し、macOS runner でも共通スクリプトを検証。WASM は既存の生成済み release profile bundle が利用できるジョブで実 staging を検証、又は独立した release packaging gate で検証する。通常 PR で release publish は行わない。
+- 新設案 `ci/test_release_archive_staging.sh`: fixture による高速な正/異常系テスト。必要なら一覧検査を関数または独立 helper として切り出し、破損済み tarball を直接渡せるようにする。
+- `docs/release-artifacts.md`（実際の配置に従う）および ADR-0097 に staging の責務、fail-closed 条件、再現コマンドを記録する。プロジェクトの既存 rule/ADR 運用に合わせる。
+
+## 4. テスト設計
+| Case | 期待結果 |
+|---|---|
+| 正常 bundle、manifest が一覧先頭付近かつ後続が pipe buffer を十分超える大量 entry（一覧検査の合成 fixture） | 旧 pipeline で broken pipe を再現できる条件でも新方式は成功 |
+| manifest が末尾の正常 tarball | 成功 |
+| manifest 不在 | 非ゼロ、欠落を明示 |
+| 旧集約 archive が先頭付近に存在し後続が大量 | 非ゼロ、混入を明示 |
+| manifest.json に似た名前（manifestXjson 等）のみ | 非ゼロ、完全一致以外を認めない |
+| tarball 切断・gzip 破損、途中まで正常な一覧が出る | 非ゼロ、読み出し失敗として判定 |
+| grep の異常終了（モック等で exit 2） | 非ゼロ、禁止ファイル不在扱いにしない |
+| manifest が宣言する archive 欠落・checksum 不一致、余分/重複 entry | 非ゼロ |
+| checksum 生成失敗 | 非ゼロ、upload されない |
+| 正常4 targetの実 bundle | tarball と sha256 が生成され、展開後 validator / checksum verify が通過 |
+| Linux GNU tar / macOS BSD tar | 同じ合否・配布契約 |
+
+合成 fixture の大量 entry は一覧処理のテスト専用。正常配布 bundle に余分な entry を許す意図ではない。
+
+## 5. 採用しない対処
+- pipefail の解除、`|| true` による無条件成功、tar エラーの stderr 抑制: 実際の archive 破損を隠すため不可。
+- 単に grep -q を外す: 早期終了を避ける最小修正にはなるが、禁止ファイル検査で tar の失敗と「不在」を独立判定できないため、共通 staging では採用しない。
+- manifest の再生成や暗号方式別 .a を旧集約 .a へ戻す: 障害箇所と無関係であり設計の後退となる。
+
+## 6. 完了条件
+- [ ] Linux/macOS の release staging が共通処理になっている。
+- [ ] tar 読み出し異常と grep の 0/1/2+ が区別され、全ての異常系が fail-closed。
+- [ ] 合成 fixture の回帰試験が Linux/macOS PR CI で成功する。
+- [ ] 4 target の実配布 tarball / SHA-256 / 展開後 validator が成功する。
+- [ ] 既存 Rust/Nim tests、consumer install、native/WASM の未使用コード排除 gate を維持し成功する。
+- [ ] release asset のファイル名と checksum 形式の互換性を維持する。
+- [ ] 設計・検証手順を既存ドキュメントに反映する。
+- [ ] 修正後のリリース workflow が成功し、対象 release に4 tarball + 対応する4 checksum が揃い、ダウンロードして検証できる。
+
+## 7. v0.2.0 リリース復旧方針
+失敗した run の単純 rerun は元の commit/workflow を使うため恒久修正にならない。修正を PR で検証・merge した後、既存 v0.2.0 tag と Release の公開状況（macOS の部分公開を含む）を確認する。既に公開した tag を無断で付け替えたり asset を上書きしない。通常は version 表記を整合させた新 patch version（例 v0.2.1）から再リリースする。未公開 v0.2.0 の再発行を選択する場合のみ、maintainer の明示判断と release policy に従う。修正実装・実機再現・CI 再実行・タグ変更は本 Issue 登録時点では未実施。
