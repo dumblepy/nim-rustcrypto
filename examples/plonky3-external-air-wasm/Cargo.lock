@@ -644,7 +644,7 @@ checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
 name = "rustcrypto-ffi"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "bincode",
  "digest",
@@ -658,6 +658,7 @@ dependencies = [
  "p3-goldilocks",
  "p3-matrix",
  "p3-merkle-tree",
+ "p3-poseidon2",
  "p3-security",
  "p3-symmetric",
  "p3-uni-stark",

@@ -1,7 +1,7 @@
 ## Typed adapter for the external Plonky3 application AIR registry.
 ##
 ## This is the high-level, type-first API for the fixed application profile
-## (`0x5033_0002`, revision 1). It covers the two approved example AIRs:
+## (`0x5033_0002`, revision 2). It covers the two approved example AIRs:
 ## `DepositLike` (AIR 3, revision 1) and `SpendLike` (AIR 4, revision 1).
 ##
 ## Proofs and public-value envelopes are canonical byte strings with the
@@ -12,6 +12,12 @@
 ## This profile is experimental and has not been independently audited.
 ## Structural validation only checks encoding and shape; it is not proof
 ## verification. Do not use this profile for mainnet asset custody.
+##
+## The type-first surface distinguishes `Plonky3Proof`, `Plonky3PublicInputs`
+## and `Plonky3Digest` and provides `prove`, `verify`, `validateProof` and
+## `validatePublicValues` overloads. Constructing or validating a value never
+## performs cryptographic verification, and the byte-buffer overloads remain
+## available for low-level callers.
 ##
 ## Linking the application archive is opt-in: consumers must build the
 ## application bundle and compile with `-d:rustcryptoPlonky3App` (and the
@@ -25,7 +31,7 @@ import ./common
 const
   ## Normative application profile identity.
   Plonky3AppProfileId* = 0x5033_0002'u32
-  Plonky3AppProfileRevision* = 1'u32
+  Plonky3AppProfileRevision* = 2'u32
   ## `RCP3PUB2`/`RCP3PRF2` application header length in bytes.
   Plonky3AppHeaderLen* = 62
   ## Maximum proof envelope length (header included).
@@ -60,7 +66,23 @@ const
   ## `examples/plonky3-external-air/src/spend.rs` pins `PUBLIC_COUNT` to 27.
   Plonky3SpendLikePublicFieldCount* = 27
 
+  ## Exact canonical witness lengths from the same Rust descriptors.
+  ## DepositLike: key + nonce + amount, each as eight LE u16 limbs.
+  Plonky3DepositLikeWitnessLen* = 3 * 8 * 2
+  ## SpendLike: four 24-byte notes, two flags, and two depth-32 paths.
+  Plonky3SpendLikeWitnessLen* = 4 * 24 + 2 + 2 * (32 * 32 + 32)
+  ## Upper bound for any approved application witness.
+  Plonky3AppMaxWitnessLen* = Plonky3SpendLikeWitnessLen
+
   Plonky3GoldilocksModulus = 0xFFFF_FFFF_0000_0001'u64
+
+  ## The prover entry point is absent from verify-only bundles. Consumers of a
+  ## verify-only archive select `-d:rustCryptoProfile=plonky3-app-verify-only`;
+  ## the proving API is then not compiled, so it cannot accidentally reference
+  ## the missing symbol.
+  plonky3AppBuildProfile {.strdefine: "rustCryptoProfile".} = "plonky3-app"
+  Plonky3AppProverEnabled* =
+    plonky3AppBuildProfile != "plonky3-app-verify-only"
 
   ## Offsets of the only non-field public schema items.
   DepositAmountFirst = 1
@@ -79,6 +101,21 @@ type
   Plonky3DepositLikeV2* = object
   ## Namespace marker for the compact SpendV2 AIR (4, revision 2).
   Plonky3SpendLikeV2* = object
+  ## A canonical `RCP3PRF2` application proof envelope.
+  ##
+  ## The distinct type prevents a proof from being passed where public inputs
+  ## or an arbitrary byte buffer is expected. Construct it with `proof`.
+  Plonky3Proof* = distinct seq[byte]
+  ## A canonical `RCP3PUB2` application public-value envelope.
+  ##
+  ## Construct it with `publicInputs`. The distinct type does not make the
+  ## values trusted; the application must still derive them independently.
+  Plonky3PublicInputs* = distinct seq[byte]
+  ## A canonical four-field Goldilocks digest (32 bytes).
+  ##
+  ## Construct it with `digest`; construction rejects wrong lengths and
+  ## non-canonical field limbs.
+  Plonky3Digest* = distinct array[Plonky3AppDigestLen, byte]
 
 proc appendU16Le(output: var seq[byte]; value: uint16) =
   output.add byte(value and 0xFF'u16)
@@ -89,6 +126,14 @@ proc appendU32Le(output: var seq[byte]; value: uint32) =
   output.add byte((value shr 8) and 0xFF'u32)
   output.add byte((value shr 16) and 0xFF'u32)
   output.add byte((value shr 24) and 0xFF'u32)
+
+proc readLeU16(data: openArray[byte]; offset: int): uint16 =
+  for index in 0 ..< 2:
+    result = result or (uint16(data[offset + index]) shl (index * 8))
+
+proc readLeU32(data: openArray[byte]; offset: int): uint32 =
+  for index in 0 ..< 4:
+    result = result or (uint32(data[offset + index]) shl (index * 8))
 
 proc readLeU64(data: openArray[byte]; offset: int): uint64 =
   for index in 0 ..< 8:
@@ -132,6 +177,41 @@ proc isKnownAirRevision(airId, revision: uint32): bool =
   (airId == Plonky3AppAirDepositLike or airId == Plonky3AppAirSpendLike) and
     (revision == Plonky3AppAirRevision or revision == Plonky3AppRevisionV2)
 
+proc checkCanonicalEnvelope(
+    data: openArray[byte]; magic: string; operation: string
+  ) =
+  ## Checks the parts of the 62-byte application header that do not depend on
+  ## the selected AIR: magic, version, profile, known AIR/revision and the
+  ## declared body length. This is structural validation only.
+  if data.len < Plonky3AppHeaderLen:
+    raise newException(
+      ValueError,
+      operation & ": envelope is shorter than the " & $Plonky3AppHeaderLen &
+        "-byte header",
+    )
+  for index in 0 ..< 8:
+    if data[index] != byte(ord(magic[index])):
+      raise newException(ValueError, operation & ": bad envelope magic")
+  if readLeU16(data, 8) != 2'u16:
+    raise newException(ValueError, operation & ": unsupported envelope version")
+  if readLeU32(data, 10) != Plonky3AppProfileId or
+      readLeU32(data, 14) != Plonky3AppProfileRevision:
+    raise newException(ValueError, operation & ": unsupported profile")
+  let airId = readLeU32(data, 18)
+  let revision = readLeU32(data, 22)
+  if not isKnownAirRevision(airId, revision):
+    raise newException(
+      ValueError,
+      operation & ": unknown AIR id/revision " & $airId & "/" & $revision,
+    )
+  let bodyLen = int(readLeU32(data, 58))
+  if bodyLen == 0:
+    raise newException(ValueError, operation & ": empty envelope body")
+  if bodyLen != data.len - Plonky3AppHeaderLen:
+    raise newException(
+      ValueError, operation & ": envelope body length does not match the header"
+    )
+
 proc checkProofInput(proof: openArray[byte]; operation: string) =
   if proof.len == 0:
     raise newException(ValueError, operation & ": empty proof")
@@ -144,6 +224,45 @@ proc checkPublicInput(expectedValues: openArray[byte]; operation: string) =
   if expectedValues.len > Plonky3AppMaxPublicEnvelopeLen:
     raise newException(ValueError, operation & ": expected values too large")
 
+proc proof*(bytes: openArray[byte]): Plonky3Proof =
+  ## Wraps a canonical `RCP3PRF2` proof envelope.
+  ##
+  ## Construction rejects empty, oversized and non-canonical envelopes. This
+  ## is not proof verification; call `verify` for the cryptographic check.
+  checkProofInput(bytes, "Plonky3Proof")
+  checkCanonicalEnvelope(bytes, Plonky3AppProofMagic, "Plonky3Proof")
+  Plonky3Proof(@bytes)
+
+proc publicInputs*(bytes: openArray[byte]): Plonky3PublicInputs =
+  ## Wraps a canonical `RCP3PUB2` public-value envelope.
+  ##
+  ## Construction rejects empty, oversized and non-canonical envelopes. The
+  ## caller must still construct the expected values independently of the
+  ## witness and proof.
+  checkPublicInput(bytes, "Plonky3PublicInputs")
+  checkCanonicalEnvelope(bytes, Plonky3AppPublicMagic, "Plonky3PublicInputs")
+  Plonky3PublicInputs(@bytes)
+
+proc digest*(bytes: openArray[byte]): Plonky3Digest =
+  ## Wraps exactly 32 bytes as a canonical four-field Goldilocks digest.
+  requireCanonicalDigest(bytes, "Plonky3Digest")
+  var value: array[Plonky3AppDigestLen, byte]
+  for index in 0 ..< Plonky3AppDigestLen:
+    value[index] = bytes[index]
+  Plonky3Digest(value)
+
+proc asBytes*(value: Plonky3Proof): seq[byte] =
+  ## Returns the canonical proof envelope bytes.
+  seq[byte](value)
+
+proc asBytes*(value: Plonky3PublicInputs): seq[byte] =
+  ## Returns the canonical public-value envelope bytes.
+  seq[byte](value)
+
+proc asBytes*(value: Plonky3Digest): array[Plonky3AppDigestLen, byte] =
+  ## Returns the canonical digest bytes.
+  array[Plonky3AppDigestLen, byte](value)
+
 proc checkExactPublicLength(
     expectedValues: openArray[byte]; fieldCount: int; operation: string
   ) =
@@ -153,6 +272,51 @@ proc checkExactPublicLength(
       ValueError,
       operation & ": expected " & $expectedLen & " public bytes, got " &
         $expectedValues.len,
+    )
+
+proc expectedWitnessLen(airId, revision: uint32; operation: string): int =
+  checkAirRevision(airId, revision)
+  case airId
+  of Plonky3AppAirDepositLike:
+    Plonky3DepositLikeWitnessLen
+  of Plonky3AppAirSpendLike:
+    Plonky3SpendLikeWitnessLen
+  else:
+    raise newException(
+      ValueError, operation & ": unknown AIR id " & $airId
+    )
+
+proc checkWitnessInput(
+    airId, revision: uint32; witness: openArray[byte]; operation: string
+  ) =
+  if witness.len == 0:
+    raise newException(ValueError, operation & ": empty witness")
+  if witness.len > Plonky3AppMaxWitnessLen:
+    raise newException(
+      ValueError,
+      operation & ": witness exceeds " & $Plonky3AppMaxWitnessLen & " bytes",
+    )
+  let expected = expectedWitnessLen(airId, revision, operation)
+  if witness.len != expected:
+    raise newException(
+      ValueError,
+      operation & ": expected " & $expected & " witness bytes, got " &
+        $witness.len,
+    )
+
+proc checkPublicForAir(
+    expectedValues: openArray[byte];
+    airId, revision: uint32;
+    operation: string;
+  ) =
+  checkPublicInput(expectedValues, operation)
+  checkCanonicalEnvelope(expectedValues, Plonky3AppPublicMagic, operation)
+  if readLeU32(expectedValues, 18) != airId or
+      readLeU32(expectedValues, 22) != revision:
+    raise newException(
+      ValueError,
+      operation & ": public envelope does not bind AIR " & $airId & "/" &
+        $revision,
     )
 
 proc checkFieldCount(fields: openArray[uint64]; expected: int; operation: string) =
@@ -178,6 +342,37 @@ proc publicHeaderLen*(T: type AppPlonky3Stark): int =
 proc maxProofLen*(T: type AppPlonky3Stark): int =
   ## Maximum proof envelope length accepted by the application registry.
   int(plonky3AppMaxProofLenRaw())
+
+proc profileId*(T: type AppPlonky3Stark): uint32 =
+  ## Profile id reported by the linked Rust archive. Used to detect a stale
+  ## Nim/Rust ABI without trusting a duplicated compile-time constant.
+  plonky3AppProfileIdRaw()
+
+proc profileRevision*(T: type AppPlonky3Stark): uint32 =
+  ## Profile revision reported by the linked Rust archive.
+  plonky3AppProfileRevisionRaw()
+
+proc headerLen*(T: type AppPlonky3Stark): int =
+  ## Canonical envelope header length reported by the linked Rust archive.
+  int(plonky3AppHeaderLenRaw())
+
+proc digestLen*(T: type AppPlonky3Stark): int =
+  ## Goldilocks digest length in bytes reported by the linked Rust archive.
+  int(plonky3AppDigestLenRaw())
+
+proc maxPublicFields*(T: type AppPlonky3Stark): int =
+  ## Maximum descriptor public-field count reported by the linked Rust archive.
+  int(plonky3AppMaxPublicFieldsRaw())
+
+proc abiMatchesRust*(T: type AppPlonky3Stark): bool =
+  ## True when the Nim constants and the linked Rust archive agree. This is a
+  ## structural ABI/schema check, not proof verification.
+  T.profileId == Plonky3AppProfileId and
+    T.profileRevision == Plonky3AppProfileRevision and
+    T.headerLen == Plonky3AppHeaderLen and
+    T.digestLen == Plonky3AppDigestLen and
+    T.maxPublicFields == Plonky3AppMaxPublicFields and
+    T.maxProofLen == Plonky3AppMaxProofLen
 
 proc verify*(
     T: type AppPlonky3Stark;
@@ -258,6 +453,167 @@ proc verify*(
     expectedValues,
   )
 
+proc verify*(
+    T: type AppPlonky3Stark;
+    airId, revision: uint32;
+    proof: Plonky3Proof;
+    expectedValues: Plonky3PublicInputs;
+  ): bool =
+  ## Typed verification overload.
+  ##
+  ## Delegates to the byte-buffer entry point, which re-checks lengths,
+  ## envelopes and the cryptographic statement. The distinct types only make
+  ## the caller's intent explicit: they are not verification and do not make
+  ## either value trusted.
+  AppPlonky3Stark.verify(
+    airId, revision, proof.asBytes, expectedValues.asBytes
+  )
+
+proc verify*(
+    T: type Plonky3DepositLike;
+    proof: Plonky3Proof;
+    expectedValues: Plonky3PublicInputs;
+  ): bool =
+  ## Typed DepositLike (AIR 3, revision 1) verification overload. It keeps the
+  ## exact 17-field public schema check performed by the byte API.
+  Plonky3DepositLike.verify(proof.asBytes, expectedValues.asBytes)
+
+proc verify*(
+    T: type Plonky3SpendLike;
+    proof: Plonky3Proof;
+    expectedValues: Plonky3PublicInputs;
+  ): bool =
+  ## Typed SpendLike (AIR 4, revision 1) verification overload. It keeps the
+  ## exact 27-field public schema check performed by the byte API.
+  Plonky3SpendLike.verify(proof.asBytes, expectedValues.asBytes)
+
+proc verify*(
+    T: type Plonky3DepositLikeV2;
+    proof: Plonky3Proof;
+    expectedValues: Plonky3PublicInputs;
+  ): bool =
+  ## Typed DepositV2 (AIR 3, revision 2) verification overload.
+  Plonky3DepositLikeV2.verify(proof.asBytes, expectedValues.asBytes)
+
+proc verify*(
+    T: type Plonky3SpendLikeV2;
+    proof: Plonky3Proof;
+    expectedValues: Plonky3PublicInputs;
+  ): bool =
+  ## Typed SpendV2 (AIR 4, revision 2) verification overload.
+  Plonky3SpendLikeV2.verify(proof.asBytes, expectedValues.asBytes)
+
+when Plonky3AppProverEnabled:
+  proc prove*(
+      T: type AppPlonky3Stark;
+      airId, revision: uint32;
+      witness, expectedValues: openArray[byte];
+    ): Plonky3Proof =
+    ## Proves a registered statement using OS entropy.
+    ##
+    ## `witness` must have the exact canonical length for the selected AIR and
+    ## `expectedValues` must be a canonical `RCP3PUB2` envelope bound to the
+    ## same AIR and revision. The prover never derives the expected values from
+    ## the witness.
+    ##
+    ## The output buffer is caller-owned. Only an `OUTPUT_TOO_SHORT` status
+    ## grows the buffer, up to `Plonky3AppMaxProofLen`; every other status is
+    ## raised with `raiseRustCryptoStatus`.
+    const operation = "AppPlonky3Stark.prove"
+    checkAirRevision(airId, revision)
+    checkWitnessInput(airId, revision, witness, operation)
+    checkPublicForAir(expectedValues, airId, revision, operation)
+    var capacity = min(4096, Plonky3AppMaxProofLen)
+    while capacity > 0:
+      var buffer = newSeq[byte](capacity)
+      var written: csize_t
+      let status = plonky3AppProveRaw(
+        airId,
+        revision,
+        bytesPtr(witness),
+        csize_t(witness.len),
+        bytesPtr(expectedValues),
+        csize_t(expectedValues.len),
+        cast[ptr uint8](addr buffer[0]),
+        csize_t(capacity),
+        addr written,
+      )
+      if status == RustCryptoOk:
+        if written == 0 or written > csize_t(capacity):
+          raise newException(
+            ValueError, operation & ": invalid proof length"
+          )
+        buffer.setLen(int(written))
+        return proof(buffer)
+      if status != RustCryptoErrOutputTooShort:
+        raiseRustCryptoStatus(status, "rustcrypto_plonky3_app_prove")
+      if capacity >= Plonky3AppMaxProofLen:
+        break
+      capacity = min(capacity * 2, Plonky3AppMaxProofLen)
+    raise newException(
+      ValueError,
+      operation & ": proof does not fit in " & $Plonky3AppMaxProofLen &
+        " bytes",
+    )
+
+  proc prove*(
+      T: type Plonky3DepositLike;
+      witness, expectedValues: openArray[byte];
+    ): Plonky3Proof =
+    ## Proves the fixed DepositLike statement (AIR 3, revision 1).
+    ##
+    ## Enforces the 48-byte witness schema and the exact 17-field public-value
+    ## schema before delegating to the generic proving entry point.
+    const operation = "Plonky3DepositLike.prove"
+    checkAirRevision(Plonky3AppAirDepositLike, Plonky3AppAirRevision)
+    checkWitnessInput(
+      Plonky3AppAirDepositLike,
+      Plonky3AppAirRevision,
+      witness,
+      operation,
+    )
+    checkPublicInput(expectedValues, operation)
+    checkExactPublicLength(
+      expectedValues,
+      Plonky3DepositLikePublicFieldCount,
+      operation,
+    )
+    AppPlonky3Stark.prove(
+      Plonky3AppAirDepositLike,
+      Plonky3AppAirRevision,
+      witness,
+      expectedValues,
+    )
+
+  proc prove*(
+      T: type Plonky3SpendLike;
+      witness, expectedValues: openArray[byte];
+    ): Plonky3Proof =
+    ## Proves the fixed SpendLike statement (AIR 4, revision 1).
+    ##
+    ## Enforces the 2210-byte witness schema and the exact 27-field public-value
+    ## schema before delegating to the generic proving entry point.
+    const operation = "Plonky3SpendLike.prove"
+    checkAirRevision(Plonky3AppAirSpendLike, Plonky3AppAirRevision)
+    checkWitnessInput(
+      Plonky3AppAirSpendLike,
+      Plonky3AppAirRevision,
+      witness,
+      operation,
+    )
+    checkPublicInput(expectedValues, operation)
+    checkExactPublicLength(
+      expectedValues,
+      Plonky3SpendLikePublicFieldCount,
+      operation,
+    )
+    AppPlonky3Stark.prove(
+      Plonky3AppAirSpendLike,
+      Plonky3AppAirRevision,
+      witness,
+      expectedValues,
+    )
+
 proc validateProof*(
     T: type AppPlonky3Stark;
     airId, revision: uint32;
@@ -301,6 +657,22 @@ proc validateProof*(T: type Plonky3SpendLike; proof: openArray[byte]): bool =
     bytesPtr(proof),
     csize_t(proof.len),
   ) == RustCryptoOk
+
+proc validateProof*(
+    T: type AppPlonky3Stark;
+    airId, revision: uint32;
+    proof: Plonky3Proof;
+  ): bool =
+  ## Typed structural proof validation. This is not verification.
+  AppPlonky3Stark.validateProof(airId, revision, proof.asBytes)
+
+proc validateProof*(T: type Plonky3DepositLike; proof: Plonky3Proof): bool =
+  ## Typed structural DepositLike proof validation. This is not verification.
+  Plonky3DepositLike.validateProof(proof.asBytes)
+
+proc validateProof*(T: type Plonky3SpendLike; proof: Plonky3Proof): bool =
+  ## Typed structural SpendLike proof validation. This is not verification.
+  Plonky3SpendLike.validateProof(proof.asBytes)
 
 proc validatePublicValues*(
     T: type AppPlonky3Stark;
@@ -349,6 +721,30 @@ proc validatePublicValues*(
     bytesPtr(expectedValues),
     csize_t(expectedValues.len),
   ) == RustCryptoOk
+
+proc validatePublicValues*(
+    T: type AppPlonky3Stark;
+    airId, revision: uint32;
+    expectedValues: Plonky3PublicInputs;
+  ): bool =
+  ## Typed structural public-value validation. This is not verification.
+  AppPlonky3Stark.validatePublicValues(
+    airId, revision, expectedValues.asBytes
+  )
+
+proc validatePublicValues*(
+    T: type Plonky3DepositLike; expectedValues: Plonky3PublicInputs
+  ): bool =
+  ## Typed structural DepositLike public-value validation. This is not
+  ## verification.
+  Plonky3DepositLike.validatePublicValues(expectedValues.asBytes)
+
+proc validatePublicValues*(
+    T: type Plonky3SpendLike; expectedValues: Plonky3PublicInputs
+  ): bool =
+  ## Typed structural SpendLike public-value validation. This is not
+  ## verification.
+  Plonky3SpendLike.validatePublicValues(expectedValues.asBytes)
 
 proc inspect*(T: type AppPlonky3Stark; airId, revision: uint32): seq[byte] =
   ## Returns the canonical descriptor manifest for an approved AIR.
@@ -531,6 +927,26 @@ proc validatePublicValues*(T: type Plonky3SpendLikeV2;
   plonky3AppPublicValuesValidateRaw(Plonky3AppAirSpendLike,
     Plonky3AppRevisionV2, bytesPtr(expectedValues),
     csize_t(expectedValues.len)) == RustCryptoOk
+
+proc validateProof*(T: type Plonky3DepositLikeV2; proof: Plonky3Proof): bool =
+  ## Typed structural DepositV2 proof validation. This is not verification.
+  Plonky3DepositLikeV2.validateProof(proof.asBytes)
+
+proc validateProof*(T: type Plonky3SpendLikeV2; proof: Plonky3Proof): bool =
+  ## Typed structural SpendV2 proof validation. This is not verification.
+  Plonky3SpendLikeV2.validateProof(proof.asBytes)
+
+proc validatePublicValues*(T: type Plonky3DepositLikeV2;
+    expectedValues: Plonky3PublicInputs): bool =
+  ## Typed structural DepositV2 public-value validation. This is not
+  ## verification.
+  Plonky3DepositLikeV2.validatePublicValues(expectedValues.asBytes)
+
+proc validatePublicValues*(T: type Plonky3SpendLikeV2;
+    expectedValues: Plonky3PublicInputs): bool =
+  ## Typed structural SpendV2 public-value validation. This is not
+  ## verification.
+  Plonky3SpendLikeV2.validatePublicValues(expectedValues.asBytes)
 
 proc inspect*(T: type Plonky3DepositLikeV2): seq[byte] =
   AppPlonky3Stark.inspect(Plonky3AppAirDepositLike, Plonky3AppRevisionV2)

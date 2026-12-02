@@ -5,14 +5,15 @@
 //! ids, revisions, public-value counts, or witness lengths are rejected before
 //! any trace allocation. The prover never lets a proof choose its own AIR.
 
-#[cfg(not(feature = "plonky3-verify-only"))]
-use p3_uni_stark::prove;
-use p3_uni_stark::verify;
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+
+use p3_air::BaseAir;
 
 use super::chain::{CHAIN_WIDTH, ChainAir};
 #[cfg(not(feature = "plonky3-verify-only"))]
 use super::chain::{ChainWitness, chain_public, chain_trace};
-use super::codec::{self, CodecError, P3Proof};
+use super::codec::{self, CodecError};
 #[cfg(not(feature = "plonky3-verify-only"))]
 use super::composite::composite_public_values;
 use super::composite::{COMPOSITE_PUBLIC_VALUES, COMPOSITE_WIDTH, CompositeAir};
@@ -23,6 +24,7 @@ use super::config::config_with_os_entropy;
 #[cfg(not(feature = "plonky3-verify-only"))]
 use super::config::config_with_seed;
 use super::config::{Plonky3Config, Val, verifier_config};
+use super::engine;
 use super::gadget::{GADGET_WIDTH, U128GadgetAir};
 #[cfg(not(feature = "plonky3-verify-only"))]
 use super::gadget::{U128Witness, u128_trace};
@@ -50,6 +52,8 @@ pub enum P3Error {
     InvalidWitness,
     InvalidPublicValues,
     ProofEncoding,
+    UnsupportedProfile,
+    ResourceLimit,
     VerificationFailed,
     RandomFailed,
     Panic,
@@ -61,9 +65,11 @@ impl P3Error {
             Self::InvalidParameter => crate::RUSTCRYPTO_ERR_INVALID_PARAMETER,
             Self::InvalidLength => crate::RUSTCRYPTO_ERR_INVALID_LENGTH,
             Self::InvalidFieldElement => crate::RUSTCRYPTO_ERR_INVALID_FIELD_ELEMENT,
-            Self::InvalidWitness => crate::RUSTCRYPTO_ERR_INVALID_PROOF_FORMAT,
+            Self::InvalidWitness => crate::RUSTCRYPTO_ERR_INVALID_WITNESS,
             Self::InvalidPublicValues => crate::RUSTCRYPTO_ERR_INVALID_PUBLIC_INPUT_COUNT,
             Self::ProofEncoding => crate::RUSTCRYPTO_ERR_INVALID_PROOF_FORMAT,
+            Self::UnsupportedProfile => crate::RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE,
+            Self::ResourceLimit => crate::RUSTCRYPTO_ERR_RESOURCE_LIMIT,
             Self::VerificationFailed => crate::RUSTCRYPTO_ERR_VERIFICATION_FAILED,
             Self::RandomFailed => crate::RUSTCRYPTO_ERR_RANDOM_FAILED,
             Self::Panic => crate::RUSTCRYPTO_ERR_PANIC,
@@ -76,16 +82,16 @@ impl From<CodecError> for P3Error {
         match value {
             CodecError::BadFieldElement => Self::InvalidFieldElement,
             CodecError::BadPublicCount => Self::InvalidPublicValues,
+            CodecError::BadProfile => Self::UnsupportedProfile,
+            CodecError::LengthTooLarge => Self::ResourceLimit,
             CodecError::DecodeFailed
             | CodecError::BadMagic
             | CodecError::BadVersion
             | CodecError::BadProofShape
-            | CodecError::BadProfile
             | CodecError::BadAir
             | CodecError::BadRevision
             | CodecError::TrailingBytes
-            | CodecError::LengthOverflow
-            | CodecError::LengthTooLarge => Self::ProofEncoding,
+            | CodecError::LengthOverflow => Self::ProofEncoding,
             CodecError::TooShort => Self::InvalidLength,
         }
     }
@@ -219,6 +225,107 @@ pub fn lookup(air_id: u32, revision: u32) -> Option<AirSpec> {
     } else {
         None
     }
+}
+
+/// Shape and security parameters for an approved [`AirSpec`]. The degree and
+/// quotient-chunk values mirror `codec::legacy_proof_shape`; the periodic count
+/// matches the fixed selector columns of the hash AIRs.
+fn legacy_shape(kind: AirKind) -> (usize, usize, bool) {
+    match kind {
+        AirKind::Poseidon2Preimage => (7, 16, false),
+        AirKind::Merkle1 | AirKind::Merkle2 | AirKind::HashChain | AirKind::Composite => {
+            (7, 16, true)
+        }
+        AirKind::U128Gadget | AirKind::U64Add | AirKind::U80Add | AirKind::U64Sub => (2, 4, false),
+    }
+}
+
+fn legacy_periodic_columns(kind: AirKind) -> usize {
+    match kind {
+        AirKind::Merkle1 | AirKind::Merkle2 | AirKind::HashChain | AirKind::Composite => 2,
+        _ => 0,
+    }
+}
+
+fn legacy_limits<'a>(spec: AirSpec, next: &'a [usize]) -> engine::RegistrationLimits<'a> {
+    let (degree, quotient_chunks, _) = legacy_shape(spec.kind);
+    engine::RegistrationLimits {
+        trace_rows: PADDED_TRACE_ROWS,
+        degree_bits: COMMITTED_DEGREE_BITS,
+        trace_width: spec.width,
+        public_count: spec.public_values,
+        max_constraint_degree: degree,
+        // The legacy registry had no per-AIR constraint-count bound; the
+        // symbolic count still has to be positive and the degree exact.
+        constraint_count_bound: usize::MAX,
+        quotient_chunks,
+        next_row_columns: next,
+        periodic_columns: legacy_periodic_columns(spec.kind),
+        max_decode_alloc_bytes: MAX_PROOF_BYTES,
+        modulus_bits: CHALLENGE_FIELD_BITS,
+        collision_resistance: 128,
+        min_security_bits: 128,
+    }
+}
+
+fn register_kind(spec: AirSpec) -> Result<engine::Registration, P3Error> {
+    macro_rules! register_air {
+        ($ty:ty, $air:expr) => {{
+            let air: $ty = $air;
+            let next = <$ty as BaseAir<Val>>::main_next_row_columns(&air);
+            engine::register(&air, legacy_limits(spec, &next))
+        }};
+    }
+    let registered = match spec.kind {
+        AirKind::Poseidon2Preimage => {
+            register_air!(
+                super::air::Poseidon2PreimageAir,
+                super::air::Poseidon2PreimageAir
+            )
+        }
+        AirKind::Merkle1 => register_air!(Merkle1Air, Merkle1Air),
+        AirKind::Merkle2 => register_air!(Merkle2Air, Merkle2Air),
+        AirKind::U128Gadget => register_air!(U128GadgetAir, U128GadgetAir),
+        AirKind::Composite => register_air!(CompositeAir, CompositeAir),
+        AirKind::U64Add => register_air!(U64Air, U64Air),
+        AirKind::U80Add => register_air!(U80Air, U80Air),
+        AirKind::HashChain => register_air!(ChainAir, ChainAir),
+        AirKind::U64Sub => register_air!(U64SubAir, U64SubAir),
+    }?;
+
+    let (_, quotient_chunks, trace_next) = legacy_shape(spec.kind);
+    if registered.main_width != spec.width
+        || registered.proof_shape.trace_width != spec.width
+        || registered.proof_shape.trace_next != trace_next
+        || registered.proof_shape.degree_bits != COMMITTED_DEGREE_BITS
+        || registered.proof_shape.quotient_chunks != quotient_chunks
+        || registered.proof_shape.max_decode_alloc_bytes != MAX_PROOF_BYTES
+        || registered.quotient_chunks != quotient_chunks
+        || registered.security_bits < 128
+    {
+        return Err(P3Error::InvalidParameter);
+    }
+    Ok(registered)
+}
+
+// Bounded by the compile-time AIR table. The key is the fixed registry id and
+// entries contain only public registration metadata.
+thread_local! {
+    static LEGACY_REGISTRATIONS: RefCell<BTreeMap<u32, engine::Registration>> =
+        RefCell::new(BTreeMap::new());
+}
+
+fn registration(spec: AirSpec) -> Result<engine::Registration, P3Error> {
+    if let Some(registered) =
+        LEGACY_REGISTRATIONS.with(|cache| cache.borrow().get(&spec.id).cloned())
+    {
+        return Ok(registered);
+    }
+    let registered = register_kind(spec)?;
+    LEGACY_REGISTRATIONS.with(|cache| {
+        cache.borrow_mut().insert(spec.id, registered.clone());
+    });
+    Ok(registered)
 }
 
 #[cfg(not(feature = "plonky3-verify-only"))]
@@ -561,53 +668,79 @@ fn prepare(spec: AirSpec, witness: &[u8], public: &[u8]) -> Result<Prepared, P3E
     }
 }
 
+/// Length of the pinned legacy `RCP3PRF1` header. Kept in sync with the codec
+/// constants; `codec::decode_proof` remains the structural authority.
+const LEGACY_HEADER_BYTES: usize = 8 + 2 + 4 + 4 + 4 + 4;
+
+/// Wrap a canonical proof body in the pinned legacy envelope. The engine has
+/// already produced the exact body that `codec::encode_proof` would serialise,
+/// so only the fixed header is added here.
+#[cfg(not(feature = "plonky3-verify-only"))]
+fn wrap_legacy_proof(spec: AirSpec, body: Vec<u8>) -> Result<Vec<u8>, P3Error> {
+    let length = u32::try_from(body.len()).map_err(|_| P3Error::ProofEncoding)?;
+    let mut bytes = Vec::with_capacity(LEGACY_HEADER_BYTES + body.len());
+    bytes.extend_from_slice(&PROOF_MAGIC);
+    bytes.extend_from_slice(&ENVELOPE_VERSION.to_le_bytes());
+    bytes.extend_from_slice(&PROFILE_ID.to_le_bytes());
+    bytes.extend_from_slice(&spec.id.to_le_bytes());
+    bytes.extend_from_slice(&spec.revision.to_le_bytes());
+    bytes.extend_from_slice(&length.to_le_bytes());
+    bytes.extend_from_slice(&body);
+    Ok(bytes)
+}
+
 #[cfg(not(feature = "plonky3-verify-only"))]
 fn prove_prepared(
     cfg: &Plonky3Config,
     spec: AirSpec,
     prepared: Prepared,
 ) -> Result<Vec<u8>, P3Error> {
+    // Ensure the legacy shape/security registration exists before proving.
+    registration(spec)?;
+    let cap = (MAX_PROOF_BYTES - LEGACY_HEADER_BYTES).max(1);
+    macro_rules! prove_air {
+        ($air:expr, $trace:expr, $public:expr) => {
+            engine::prove_body(cfg, &$air, $trace, $public, cap)?
+        };
+    }
     let proof = match (spec.kind, prepared) {
-        (AirKind::Poseidon2Preimage, Prepared::Preimage(w, p)) => {
-            let trace = super::air::preimage_trace(&w, PADDED_TRACE_ROWS);
-            prove(cfg, &super::air::Poseidon2PreimageAir, trace, &p)
-        }
+        (AirKind::Poseidon2Preimage, Prepared::Preimage(w, p)) => prove_air!(
+            super::air::Poseidon2PreimageAir,
+            super::air::preimage_trace(&w, PADDED_TRACE_ROWS),
+            &p
+        ),
         (AirKind::Merkle1, Prepared::Merkle1(w, p)) => {
-            let trace = merkle1_trace(&w);
-            prove(cfg, &Merkle1Air, trace, &p)
+            prove_air!(Merkle1Air, merkle1_trace(&w), &p)
         }
         (AirKind::Merkle2, Prepared::Merkle2(w, p)) => {
-            let trace = merkle2_trace(&w);
-            prove(cfg, &Merkle2Air, trace, &p)
+            prove_air!(Merkle2Air, merkle2_trace(&w), &p)
         }
         (AirKind::U128Gadget, Prepared::U128(w, p)) => {
             let trace = u128_trace(&w).ok_or(P3Error::InvalidWitness)?;
-            prove(cfg, &U128GadgetAir, trace, &p)
+            prove_air!(U128GadgetAir, trace, &p)
         }
         (AirKind::Composite, Prepared::Composite(w, p)) => {
             let trace = composite_trace(&w).ok_or(P3Error::InvalidWitness)?;
-            prove(cfg, &CompositeAir, trace, &p)
+            prove_air!(CompositeAir, trace, &p)
         }
         (AirKind::U64Add, Prepared::U64(w, p)) => {
             let trace = u64_trace(&w).ok_or(P3Error::InvalidWitness)?;
-            prove(cfg, &U64Air, trace, &p)
+            prove_air!(U64Air, trace, &p)
         }
         (AirKind::U80Add, Prepared::U80(w, p)) => {
             let trace = u80_trace(&w).ok_or(P3Error::InvalidWitness)?;
-            prove(cfg, &U80Air, trace, &p)
+            prove_air!(U80Air, trace, &p)
         }
         (AirKind::HashChain, Prepared::Chain(w, p)) => {
-            let trace = chain_trace(&w);
-            prove(cfg, &ChainAir, trace, &p)
+            prove_air!(ChainAir, chain_trace(&w), &p)
         }
         (AirKind::U64Sub, Prepared::U64Sub(w, p)) => {
             let trace = u64_sub_trace(&w).ok_or(P3Error::InvalidWitness)?;
-            prove(cfg, &U64SubAir, trace, &p)
+            prove_air!(U64SubAir, trace, &p)
         }
         _ => return Err(P3Error::InvalidParameter),
-    }
-    .map_err(|_| P3Error::ProofEncoding)?;
-    codec::encode_proof(spec, &proof).map_err(P3Error::from)
+    };
+    wrap_legacy_proof(spec, proof)
 }
 
 /// Prove with OS entropy. Used by the C ABI and production paths.
@@ -645,25 +778,47 @@ fn decode_and_verify(
     proof_bytes: &[u8],
     public: &[u8],
 ) -> Result<(), P3Error> {
-    if super::security::proven_security_bits(spec.width) < 128 {
+    let registered = registration(spec)?;
+    if registered.security_bits < 128 {
         return Err(P3Error::VerificationFailed);
     }
-    let proof: P3Proof = codec::decode_proof(proof_bytes, spec).map_err(P3Error::from)?;
+    // Keep the codec as the structural authority for the legacy envelope and
+    // its historical error mapping. The body is then verified through the
+    // shared engine so the upstream verifier is called from exactly one place.
+    codec::decode_proof(proof_bytes, spec).map_err(P3Error::from)?;
+    let body = proof_bytes
+        .get(LEGACY_HEADER_BYTES..)
+        .ok_or(P3Error::InvalidLength)?;
     let public = decode_public_values(spec, public)?;
-    let result = match spec.kind {
-        AirKind::Poseidon2Preimage => {
-            verify(cfg, &super::air::Poseidon2PreimageAir, &proof, &public)
+    match spec.kind {
+        AirKind::Poseidon2Preimage => engine::verify_body(
+            cfg,
+            &super::air::Poseidon2PreimageAir,
+            body,
+            &public,
+            registered.proof_shape,
+        ),
+        AirKind::Merkle1 => {
+            engine::verify_body(cfg, &Merkle1Air, body, &public, registered.proof_shape)
         }
-        AirKind::Merkle1 => verify(cfg, &Merkle1Air, &proof, &public),
-        AirKind::Merkle2 => verify(cfg, &Merkle2Air, &proof, &public),
-        AirKind::U128Gadget => verify(cfg, &U128GadgetAir, &proof, &public),
-        AirKind::Composite => verify(cfg, &CompositeAir, &proof, &public),
-        AirKind::U64Add => verify(cfg, &U64Air, &proof, &public),
-        AirKind::U80Add => verify(cfg, &U80Air, &proof, &public),
-        AirKind::HashChain => verify(cfg, &ChainAir, &proof, &public),
-        AirKind::U64Sub => verify(cfg, &U64SubAir, &proof, &public),
-    };
-    result.map_err(|_| P3Error::VerificationFailed)
+        AirKind::Merkle2 => {
+            engine::verify_body(cfg, &Merkle2Air, body, &public, registered.proof_shape)
+        }
+        AirKind::U128Gadget => {
+            engine::verify_body(cfg, &U128GadgetAir, body, &public, registered.proof_shape)
+        }
+        AirKind::Composite => {
+            engine::verify_body(cfg, &CompositeAir, body, &public, registered.proof_shape)
+        }
+        AirKind::U64Add => engine::verify_body(cfg, &U64Air, body, &public, registered.proof_shape),
+        AirKind::U80Add => engine::verify_body(cfg, &U80Air, body, &public, registered.proof_shape),
+        AirKind::HashChain => {
+            engine::verify_body(cfg, &ChainAir, body, &public, registered.proof_shape)
+        }
+        AirKind::U64Sub => {
+            engine::verify_body(cfg, &U64SubAir, body, &public, registered.proof_shape)
+        }
+    }
 }
 
 /// Verify an envelope against independent expected public values.

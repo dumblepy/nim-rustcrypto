@@ -8,7 +8,9 @@
 - host: AMD EPYC Processor (with IBPB), 8 logical CPUs, Linux x86_64, RAM 24 GiB
 - Rust: 1.99.1、`--release`
 - Nim: 2.2.12 / Node: 24.22.1 / wasm-bindgen 0.2.129 / Chromium 158.0.8127.18
-- profile: `0x50330002` revision 1（application profile）
+- profile: `0x50330002` revision 1（Issue 103 前の測定。revision 2 は
+  Pad10Sponge と AIR 変更を含むため、この数値を revision 2 の性能保証として
+  流用しない）
 - FRI: Goldilocks、5 次拡大体、Poseidon2 width 12 / rate 8 / capacity 4、
   hiding FRI、log_blowup 5、48 queries、query/batch/OOD PoW 16 bits
 - trace: 128 rows（committed degree 8）。prover RNG は OS CSPRNG。

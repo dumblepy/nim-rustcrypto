@@ -9,10 +9,11 @@ use p3_air::{Air, AirBuilder, BaseAir, WindowAccess};
 use p3_field::{Algebra, Field, PrimeCharacteristicRing, PrimeField64};
 use p3_goldilocks::{
     GOLDILOCKS_POSEIDON2_RC_12_EXTERNAL_FINAL, GOLDILOCKS_POSEIDON2_RC_12_EXTERNAL_INITIAL,
-    GOLDILOCKS_POSEIDON2_RC_12_INTERNAL, Goldilocks, MATRIX_DIAG_12_GOLDILOCKS,
+    GOLDILOCKS_POSEIDON2_RC_12_INTERNAL, GenericPoseidon2LinearLayersGoldilocks, Goldilocks,
 };
 use p3_matrix::Matrix;
 use p3_matrix::dense::RowMajorMatrix;
+use p3_poseidon2::GenericPoseidon2LinearLayers;
 
 use super::config::Val;
 use super::profile::*;
@@ -21,56 +22,25 @@ fn rc_external<F: PrimeCharacteristicRing>(values: &[Goldilocks; STATE_WIDTH]) -
     core::array::from_fn(|i| F::from_u64(values[i].as_canonical_u64()))
 }
 
-fn mat4<E: Algebra<F> + Clone, F: PrimeCharacteristicRing>(x: &mut [E; 4]) {
-    let t01 = x[0].clone() + x[1].clone();
-    let t23 = x[2].clone() + x[3].clone();
-    let t0123 = t01.clone() + t23.clone();
-    let t01123 = t0123.clone() + x[1].clone();
-    let t01233 = t0123 + x[3].clone();
-    // The order matters: x[0] and x[2] are overwritten after x[1] and x[3].
-    x[3] = t01233.clone() + x[0].double();
-    x[1] = t01123.clone() + x[2].double();
-    x[0] = t01123 + t01;
-    x[2] = t01233 + t23;
-}
-
-fn external_linear<E: Algebra<F> + Clone, F: PrimeCharacteristicRing>(
-    state: &mut [E; STATE_WIDTH],
-) {
-    for chunk in state.chunks_exact_mut(4) {
-        let mut block: [E; 4] = core::array::from_fn(|i| chunk[i].clone());
-        mat4(&mut block);
-        for (dst, src) in chunk.iter_mut().zip(block.iter()) {
-            *dst = src.clone();
-        }
-    }
-    let sums: [E; 4] = core::array::from_fn(|k| {
-        state
-            .iter()
-            .skip(k)
-            .step_by(4)
-            .map(|v| v.clone())
-            .fold(E::ZERO, |a, b| a + b)
-    });
-    for (i, value) in state.iter_mut().enumerate() {
-        *value = value.clone() + sums[i % 4].clone();
-    }
-}
-
-fn internal_linear<E: Algebra<F> + Clone, F: PrimeCharacteristicRing>(
-    state: &mut [E; STATE_WIDTH],
-) {
-    let sum = state.iter().map(|v| v.clone()).fold(E::ZERO, |a, b| a + b);
-    for (i, value) in state.iter_mut().enumerate() {
-        let diag = E::from(F::from_u64(MATRIX_DIAG_12_GOLDILOCKS[i].as_canonical_u64()));
-        *value = value.clone() * diag + sum.clone();
-    }
-}
-
+/// Multiplicative S-box `x -> x^7` over an arbitrary algebra.
+///
+/// The exponent is the profile's Goldilocks Poseidon2 parameter. The power is
+/// computed with the upstream `PrimeCharacteristicRing::exp_u64` public API,
+/// which works for both `Goldilocks` and `p3_air::SymbolicExpression`. The
+/// native path still uses the upstream `Poseidon2Goldilocks` permutation, and
+/// tests compare both paths.
 fn sbox7<E: Algebra<F> + Clone, F: PrimeCharacteristicRing>(value: &mut E) {
-    let x2 = value.clone() * value.clone();
-    let x4 = x2.clone() * x2.clone();
-    *value = x4 * x2 * value.clone();
+    *value = value.exp_u64(7);
+}
+
+/// The external linear layer is the upstream Goldilocks Poseidon2 MDS light
+/// permutation; the internal layer is the upstream diagonal-plus-sum matrix.
+fn external_linear<E: PrimeCharacteristicRing>(state: &mut [E; STATE_WIDTH]) {
+    GenericPoseidon2LinearLayersGoldilocks::external_linear_layer(state);
+}
+
+fn internal_linear<E: PrimeCharacteristicRing>(state: &mut [E; STATE_WIDTH]) {
+    GenericPoseidon2LinearLayersGoldilocks::internal_linear_layer(state);
 }
 
 fn external_round<E: Algebra<F> + Clone, F: PrimeCharacteristicRing>(
@@ -295,5 +265,74 @@ mod tests {
         for i in 0..DIGEST_ELEMS {
             assert_eq!(trace.values[last + i], digest[i]);
         }
+    }
+
+    /// The AIR route must agree with the upstream native permutation for
+    /// adversarial boundary values and a large deterministic sample.
+    #[test]
+    fn air_trace_matches_upstream_for_boundary_and_random_states() {
+        let p_minus_1 = Val::new(Goldilocks::ORDER_U64 - 1);
+        let boundary: [[Val; STATE_WIDTH]; 4] = [
+            [Val::ZERO; STATE_WIDTH],
+            [Val::ONE; STATE_WIDTH],
+            [p_minus_1; STATE_WIDTH],
+            {
+                let mut mixed = [Val::ZERO; STATE_WIDTH];
+                for (i, value) in mixed.iter_mut().enumerate() {
+                    *value = if i % 2 == 0 { Val::ZERO } else { p_minus_1 };
+                }
+                mixed
+            },
+        ];
+        for input in boundary {
+            let states = permutation_states(&input);
+            let mut direct = input;
+            hash::permute(&mut direct);
+            assert_eq!(states[TOTAL_ROUNDS], direct);
+        }
+
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut boundary_hits = 0usize;
+        for _ in 0..10_000 {
+            let input: [Val; STATE_WIDTH] = core::array::from_fn(|_| {
+                state = state
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                let raw = match state % 16 {
+                    0 => 0,
+                    1 => Goldilocks::ORDER_U64 - 1,
+                    2 => 1,
+                    _ => state % Goldilocks::ORDER_U64,
+                };
+                if raw == 0 || raw == 1 || raw == Goldilocks::ORDER_U64 - 1 {
+                    boundary_hits += 1;
+                }
+                Val::new(raw)
+            });
+            let states = permutation_states(&input);
+            let mut direct = input;
+            hash::permute(&mut direct);
+            assert_eq!(states[TOTAL_ROUNDS], direct);
+        }
+        assert!(boundary_hits > 1_000, "boundary sampling must be frequent");
+    }
+
+    #[test]
+    fn symbolic_constraint_count_and_degree_match_the_layout() {
+        use p3_air::{AirLayout, SymbolicExpr, get_symbolic_constraints};
+        let air = Poseidon2PreimageAir;
+        let layout = AirLayout::from_air::<Val>(&air);
+        let constraints = get_symbolic_constraints::<Val, _>(&air, layout);
+        assert_eq!(
+            constraints.len(),
+            TOTAL_ROUNDS * STATE_WIDTH + DIGEST_ELEMS + CAPACITY
+        );
+        let degree = constraints
+            .iter()
+            .map(SymbolicExpr::degree_multiple)
+            .max()
+            .unwrap();
+        assert_eq!(degree, 7);
+        assert_eq!(layout.main_width, HASH_COLS);
     }
 }

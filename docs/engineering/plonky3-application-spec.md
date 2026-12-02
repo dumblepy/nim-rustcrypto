@@ -1,11 +1,11 @@
 # Plonky3 application AIR profile 仕様（experimental）
 
 - profile id: `0x5033_0002`
-- revision: `1`
-- 日付: 2026-12-01
+- revision: `2`
+- 日付: 2026-12-02
 - 位置づけ: **experimental / 未監査 / 本番資産用途で有効化しない**
 - 対象コード（この文書が記述する実装）:
-  `rustcrypto-ffi/src/plonky3/{descriptor,application,application_ffi,application_hash,application_merkle,application_uint,codec_v2,config,profile}.rs`、
+  `rustcrypto-ffi/src/plonky3/{descriptor,application,application_ffi,application_hash,application_merkle,application_uint,application,engine,codec,config,profile}.rs`、
   `examples/plonky3-external-air/src/{lib,deposit,spend,ffi}.rs`、
   `ci/build_plonky3_application_bundle.sh`、`rustcrypto-ffi/tools/build_archives.py`
 
@@ -40,12 +40,29 @@
 | proof / public magic | `RCP3PRF2` / `RCP3PUB2`、version 2 | `application.rs:33`–`34`、`209`–`211` |
 
 - FRI の fold 数は `degree_bits + log_blowup − (log_blowup + log_final_poly_len)`、
-  登録 AIR では 8 round になる（`codec_v2.rs:118`–`123`）。
-- `registration` は hash collision cap として整数 `127` を
+  登録 AIR では 8 round になる（`codec.rs` の bounded reader）。
+- `engine::register` は hash collision cap として整数 `127` を
   `StarkSecurityParams` に渡し、`ProvenSecurity` の `security_bits() >= 127` を
-  要求する（`application.rs:130`–`167`）。これは「commitment collision cap
+  要求する（`engine.rs`）。これは「commitment collision cap
   ちょうど」を強制する実験的な floor であり、余裕・union bound を含まない
-  （`profile.rs:53`–`56`）。
+  （`profile.rs`）。
+
+### 1.1 Sponge（revision 2）
+
+- ネイティブ hash は上流 `p3_symmetric::Pad10Sponge` の `hash_iter` を使う。
+  独自の加算吸収・終端マーカーは存在しない。
+- domain 分離は IV 容量タグではなく、domain ごとの `Increment` derangement
+  `d(x) = x + (domain + 1)` で行う。Merkle compressor は u32 domain の
+  `d+1` と衝突しない `p − 1` を使う。
+- 吸収は overwrite。位置 `position < len` はメッセージ、`position == len`
+  は sentinel `d(0) = increment`、それ以降は 0。最終ブロックが満杯
+  （`len` が非ゼロの rate 倍数）の場合は `state[RATE] += increment` の
+  容量パディングを行う。
+- ブロック数は空メッセージ 1、それ以外 `ceil(len / 8)`。外部 AIR の
+  メッセージ長 `7, 9, 13, 25` と Merkle `8` は幅不変である。
+- AIR は吸収、sentinel、容量パディング、全ラウンド、ブロック連結、
+  最終 digest を同じ statement として拘束する。旧 revision 1 の
+  digest / proof / public / fixture は受理しない。
 
 ## 2. Descriptor と AIR identity
 
@@ -91,7 +108,7 @@ digest は JSON ではなく、次の固定順バイナリの SHA-256 である
 |---:|---:|---|
 | 0 | 8 | magic `RCP3AIR2` |
 | 8 | 4 | profile id `0x50330002` |
-| 12 | 4 | profile revision `1` |
+| 12 | 4 | profile revision `2` |
 | 16 | 4 | air id |
 | 20 | 4 | air revision |
 | 24 | 32 | `source_digest` |
@@ -215,7 +232,7 @@ header は proof/public で同一の 62 bytes（`application.rs:201`–`256`）�
 | 0 | 8 | magic（`RCP3PRF2` または `RCP3PUB2`） |
 | 8 | 2 | envelope version = 2（LE） |
 | 10 | 4 | profile id `0x50330002`（LE） |
-| 14 | 4 | profile revision `1`（LE） |
+| 14 | 4 | profile revision `2`（LE） |
 | 18 | 4 | AIR id（LE） |
 | 22 | 4 | AIR revision（LE） |
 | 26 | 32 | descriptor SHA-256 |
@@ -227,8 +244,8 @@ header は proof/public で同一の 62 bytes（`application.rs:201`–`256`）�
 - magic/version/profile/revision/air/digest/length のいずれかが違えば拒否する。
 - public payload は §3.2 の exact body。
 - proof payload は pinned p3 0.8 proof を bincode v1 の default（fixint LE）で
-  encode したもの（`codec_v2.rs:42`–`49`）。decode は bincode ではなく、
-  descriptor から導出した exact shape を読む専用 reader（`codec_v2.rs:51`–`163`）。
+  encode したもの（`codec.rs` の encode 専用 bincode）。decode は bincode ではなく、
+  descriptor から導出した exact shape を読む専用 reader（`codec.rs` の checked reader）。
   - commitments: trace cap 1、quotient cap 1、random cap は必須（hiding）。
   - opened values: trace local `width`、trace next は `trace_next` に一致、
     preprocessed は 2 つの absent flag、quotient は `quotient_chunks`（16）chunk ×
@@ -237,7 +254,7 @@ header は proof/public で同一の 62 bytes（`application.rs:201`–`256`）�
   - FRI は 8 fold、各 fold 48 sibling、multiproof、final poly 1、query/batch/OOD PoW。
   - `commit_pow_witnesses` は commit PoW 0 bits のためすべて 0 でなければならない。
   - `degree_bits` は descriptor と一致、trailing byte は拒否、割当は
-    `max_decode_alloc_bytes` の累計 budget 内（`codec_v2.rs:220`–`236`）。
+    `max_decode_alloc_bytes` の累計 budget 内（`codec.rs` の allocation budget）。
 - `validate_proof` はこの構造検査のみで、暗号検証ではない（§7）。
 
 ## 5. AIR registry

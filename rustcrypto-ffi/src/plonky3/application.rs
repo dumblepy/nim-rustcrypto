@@ -5,31 +5,24 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use p3_air::{
-    Air, BaseAir, BaseEntry, BaseLeaf, SymbolicAirBuilder, SymbolicExpr, SymbolicExpression,
-    get_symbolic_constraints,
-};
-use p3_security::{fri::FriRegime, grinding::GrindingSites};
-use p3_uni_stark::{
-    AirLayout, OpeningShape, ProvenSecurity, StarkSecurityParams, VerifierConstraintFolder,
-    num_batched_openings,
-};
+use p3_air::{Air, BaseAir, SymbolicAirBuilder};
+use p3_uni_stark::VerifierConstraintFolder;
 
 #[cfg(not(feature = "plonky3-verify-only"))]
 use {
-    super::codec_v2::encode_body,
     super::config::config_with_entropy,
-    p3_air::{DebugConstraintBuilder, check_all_constraints},
-    p3_matrix::dense::RowMajorMatrix,
+    p3_air::DebugConstraintBuilder,
+    p3_matrix::{Matrix, dense::RowMajorMatrix},
     p3_uni_stark::QuotientAir,
     zeroize::Zeroize,
 };
 
-use super::codec_v2::{ProofShape, decode_body};
+use super::codec::{ProofShape, decode_body};
 use super::config::{Plonky3Config, Val, application_verifier_config};
 use super::descriptor::{
     APPLICATION_HEADER_BYTES, APPLICATION_PROFILE_ID, APPLICATION_PROFILE_REVISION, AirDescriptor,
 };
+use super::engine;
 use super::profile::*;
 use super::registry::P3Error;
 
@@ -80,14 +73,14 @@ thread_local! {
 
 fn registration<A: ApprovedAir>(air: &A::Air) -> Result<Registration, P3Error> {
     let key = A::descriptor() as *const AirDescriptor as usize;
-    if let Some(registered) = REGISTRATIONS.with(|cache| cache.borrow().get(&key).copied()) {
+    if let Some(registered) = REGISTRATIONS.with(|cache| cache.borrow().get(&key).cloned()) {
         return Ok(registered);
     }
     let registered = compute_registration::<A>(air)?;
     // Compute before locking the map so an error (or a re-entrant AIR) never
     // leaves a partially built entry or a poisoned cache.
     REGISTRATIONS.with(|cache| {
-        cache.borrow_mut().insert(key, registered);
+        cache.borrow_mut().insert(key, registered.clone());
     });
     Ok(registered)
 }
@@ -96,137 +89,57 @@ fn compute_registration<A: ApprovedAir>(air: &A::Air) -> Result<Registration, P3
     let descriptor = A::descriptor();
     let digest = descriptor.digest().map_err(|_| P3Error::InvalidParameter)?;
     let shape = &descriptor.shape;
-    let layout = AirLayout::from_air(air);
-    let next = air.main_next_row_columns();
-    let trace_next = !next.is_empty();
-    let rows = shape.trace_rows as usize;
-    let degree_bits = shape.committed_degree_bits as usize;
-    if !rows.is_power_of_two()
-        || !(PADDED_TRACE_ROWS..=MAX_TRACE_ROWS).contains(&rows)
-        || degree_bits != rows.ilog2() as usize + 1
-        || layout.main_width != shape.trace_width as usize
-        || layout.num_public_values != shape.public_count as usize
-        || layout.preprocessed_width != 0
-        || air.preprocessed_trace().is_some()
-        || air.num_periodic_columns() != 0
-        || !air.periodic_columns().is_empty()
-        || air.assumes_boolean_trace()
-        || !air.public_boundary_io().is_empty()
-        || !next
-            .iter()
-            .copied()
-            .eq(shape.next_row_columns.iter().map(|&i| i as usize))
-        || rows < 2 * (FRI_NUM_QUERIES + CHALLENGE_DEGREE * (1 + usize::from(trace_next)))
-    {
-        return Err(P3Error::InvalidParameter);
-    }
-
-    let constraints = get_symbolic_constraints(air, layout);
-    let count = constraints.len();
-    let degree = constraints
+    let expected_next: Vec<usize> = shape
+        .next_row_columns
         .iter()
-        .map(SymbolicExpr::degree_multiple)
-        .max()
-        .unwrap_or(0);
-    let chunk_degree = degree.max(air.max_constraint_degree().unwrap_or(0));
-    if count == 0
-        || count > shape.constraint_count_bound as usize
-        || degree != shape.max_constraint_degree as usize
-        || chunk_degree > 1 << FRI_LOG_BLOWUP
-        || air.num_constraints().is_some_and(|hint| hint != count)
-    {
-        return Err(P3Error::InvalidParameter);
-    }
-    let quotient_chunks = chunk_degree.max(1).next_power_of_two() * 2;
-    if quotient_chunks != shape.quotient_chunks as usize {
-        return Err(P3Error::InvalidParameter);
-    }
-
-    // This detects missing references. Algebraic binding still needs review of
-    // the constraints, including selector schedules and cancellations.
-    let mut public_used = vec![false; layout.num_public_values];
-    let mut next_used = vec![false; layout.main_width];
-    for constraint in &constraints {
-        record_references(constraint, &mut public_used, &mut next_used);
-    }
-    if public_used.contains(&false)
-        || next_used
-            .iter()
-            .enumerate()
-            .any(|(index, used)| *used && !next.contains(&index))
-    {
-        return Err(P3Error::InvalidParameter);
-    }
-
-    let params = StarkSecurityParams::new(
-        FriRegime {
-            log_blowup: FRI_LOG_BLOWUP,
-            num_queries: FRI_NUM_QUERIES,
-            log_final_poly_len: FRI_LOG_FINAL_POLY_LEN,
-            max_log_arity: FRI_MAX_LOG_ARITY,
-            commit_pow_bits: FRI_COMMIT_PROOF_OF_WORK_BITS,
-            query_pow_bits: FRI_QUERY_PROOF_OF_WORK_BITS,
-        },
-        CHALLENGE_FIELD_BITS - 1,
+        .map(|&column| column as usize)
+        .collect();
+    let max_decode_alloc_bytes = usize::try_from(descriptor.limits.max_decode_alloc_bytes)
+        .map_err(|_| P3Error::InvalidParameter)?;
+    let limits = engine::RegistrationLimits {
+        trace_rows: shape.trace_rows as usize,
+        degree_bits: shape.committed_degree_bits as usize,
+        trace_width: shape.trace_width as usize,
+        public_count: shape.public_count as usize,
+        max_constraint_degree: shape.max_constraint_degree as usize,
+        constraint_count_bound: shape.constraint_count_bound as usize,
+        quotient_chunks: shape.quotient_chunks as usize,
+        next_row_columns: &expected_next,
+        periodic_columns: 0,
+        max_decode_alloc_bytes,
+        modulus_bits: CHALLENGE_FIELD_BITS - 1,
         // floor(log2(p^4) / 2), before multi-target and other reductions
-        127,
-        count,
-        degree,
-        1 + usize::from(trace_next),
-        num_batched_openings(
-            layout.main_width,
-            trace_next,
-            0,
-            false,
-            quotient_chunks,
-            CHALLENGE_DEGREE,
-            OpeningShape::hiding(HIDING_RANDOM_CODEWORDS),
-        ),
-        quotient_chunks,
-    )
-    .with_grinding(GrindingSites {
-        out_of_domain: OOD_PROOF_OF_WORK_BITS,
-        batch_combination: FRI_BATCH_PROOF_OF_WORK_BITS,
-        lookup_challenge: 0,
-    });
-    let conservative_bits =
-        ProvenSecurity::compute_from_proof(degree_bits, &params).security_bits();
-    // An experimental floor for the pinned profile. This is not an application
-    // security or zero-knowledge claim, nor a production enablement gate.
-    if conservative_bits < 127 {
+        collision_resistance: 127,
+        // An experimental floor for the pinned profile. This is not an
+        // application security or zero-knowledge claim, nor a production
+        // enablement gate.
+        min_security_bits: 127,
+    };
+    let registered = engine::register(air, limits)?;
+
+    // The engine derived the shape from the same trusted limits; re-check the
+    // returned metadata against the descriptor so a future engine change cannot
+    // silently desynchronise the envelope from the committed proof shape.
+    let trace_next = !expected_next.is_empty();
+    if registered.proof_shape.trace_width != shape.trace_width as usize
+        || registered.proof_shape.trace_next != trace_next
+        || registered.proof_shape.degree_bits != shape.committed_degree_bits as usize
+        || registered.proof_shape.quotient_chunks != shape.quotient_chunks as usize
+        || registered.proof_shape.max_decode_alloc_bytes != max_decode_alloc_bytes
+        || registered.main_width != shape.trace_width as usize
+        || registered.trace_next != trace_next
+        || registered.quotient_chunks != shape.quotient_chunks as usize
+        || registered.next_row_columns != expected_next
+        || registered.security_bits < 127
+    {
         return Err(P3Error::InvalidParameter);
     }
 
     Ok(Registration {
         digest,
-        proof_shape: ProofShape {
-            trace_width: layout.main_width,
-            trace_next,
-            degree_bits,
-            quotient_chunks,
-            max_decode_alloc_bytes: usize::try_from(descriptor.limits.max_decode_alloc_bytes)
-                .map_err(|_| P3Error::InvalidParameter)?,
-        },
-        conservative_bits,
+        proof_shape: registered.proof_shape,
+        conservative_bits: registered.security_bits,
     })
-}
-
-fn record_references(expr: &SymbolicExpression<Val>, public: &mut [bool], next: &mut [bool]) {
-    match expr {
-        SymbolicExpr::Leaf(BaseLeaf::Variable(variable)) => match variable.entry {
-            BaseEntry::Public => public[variable.index] = true,
-            BaseEntry::Main { offset: 1 } => next[variable.index] = true,
-            _ => {}
-        },
-        SymbolicExpr::Leaf(_) => {}
-        SymbolicExpr::Add { x, y, .. }
-        | SymbolicExpr::Sub { x, y, .. }
-        | SymbolicExpr::Mul { x, y, .. } => {
-            record_references(x, public, next);
-            record_references(y, public, next);
-        }
-        SymbolicExpr::Neg { x, .. } => record_references(x, public, next),
-    }
 }
 
 fn write_envelope(
@@ -357,9 +270,8 @@ pub fn verify<A: ApprovedAir>(proof: &[u8], expected: &[u8]) -> Result<(), P3Err
         proof,
         descriptor.limits.max_proof_bytes as usize,
     )?;
-    let proof = decode_body(registered.proof_shape, body)?;
     let config = application_verifier_config(registered.digest);
-    p3_uni_stark::verify(&config, &air, &proof, &values).map_err(|_| P3Error::VerificationFailed)
+    engine::verify_body(&config, &air, body, &values, registered.proof_shape)
 }
 
 #[cfg(not(feature = "plonky3-verify-only"))]
@@ -381,21 +293,14 @@ pub fn prove<A: ProverAir>(witness: &[u8], expected: &[u8]) -> Result<Vec<u8>, P
     drop(witness);
 
     let shape = &descriptor.shape;
-    let trace_size = (shape.trace_width as usize)
-        .checked_mul(shape.trace_rows as usize)
-        .ok_or(P3Error::InvalidParameter)?;
-    if trace.width != shape.trace_width as usize
-        || trace.values.len() != trace_size
-        || !check_all_constraints(&air, &trace, &values, Some(1)).is_ok()
-    {
+    // `prove_body` checks the width, matrix size and every constraint. The
+    // descriptor additionally pins the exact committed row count.
+    if trace.height() != shape.trace_rows as usize {
         trace.values.fill(Val::default());
         return Err(P3Error::InvalidWitness);
     }
-    // The pinned prover takes ownership of the matrix and internal copies.
-    let proof =
-        p3_uni_stark::prove(&config, &air, trace, &values).map_err(|_| P3Error::ProofEncoding)?;
     let cap = descriptor.limits.max_proof_bytes as usize - APPLICATION_HEADER_BYTES;
-    let body = encode_body(&proof, cap)?;
+    let body = engine::prove_body(&config, &air, trace, &values, cap)?;
     write_envelope(descriptor, &registered.digest, PROOF_MAGIC, &body)
 }
 

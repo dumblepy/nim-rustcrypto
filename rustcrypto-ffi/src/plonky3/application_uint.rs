@@ -6,12 +6,18 @@
 //! borrow chain. No composed integer is reduced into a Goldilocks element.
 
 use p3_air::AirBuilder;
-use p3_field::{Field, PrimeCharacteristicRing};
+use p3_field::{Field, PrimeCharacteristicRing, PrimeField64};
+use p3_matrix::Matrix;
+use p3_matrix::dense::RowMajorMatrix;
 
 use super::config::Val;
 
-const LIMB_BITS: usize = u16::BITS as usize;
+/// Bits per limb. Both integer AIR families use a 16-bit limb.
+pub const LIMB_BITS: usize = 16;
 const LIMB_BASE: u64 = 1 << LIMB_BITS;
+/// Goldilocks `2^32 - 1`, the boundary that distinguishes the excluded
+/// non-canonical u64 interval `[p, 2^64)`.
+const HIGH32_MAX: u64 = 0xffff_ffff;
 
 /// The bit columns are contiguous, limb-major, with least significant bit first.
 #[derive(Clone)]
@@ -38,6 +44,246 @@ pub fn encode_limbs(limbs: &[u16], out: &mut [u8]) -> Option<()> {
     for (limb, pair) in limbs.iter().zip(out.chunks_exact_mut(2)) {
         pair.copy_from_slice(&limb.to_le_bytes());
     }
+    Some(())
+}
+
+/// Convert a `u64` into a base-field element.
+pub fn field(value: u64) -> Val {
+    Val::new(value)
+}
+
+/// Multiplicative inverse in the base field; zero maps to zero.
+pub fn inverse(value: Val) -> Val {
+    value.exp_u64(Val::ORDER_U64 - 2)
+}
+
+/// Write `limbs` into the trace row starting at `base`.
+pub fn write_limbs(trace: &mut RowMajorMatrix<Val>, row: usize, base: usize, limbs: &[u64]) {
+    let width = trace.width();
+    for (i, limb) in limbs.iter().enumerate() {
+        trace.values[row * width + base + i] = Val::new(*limb);
+    }
+}
+
+/// Write the little-endian 16-bit bit decomposition of `limbs`, starting at
+/// `bit_base`.
+pub fn write_bits(trace: &mut RowMajorMatrix<Val>, row: usize, bit_base: usize, limbs: &[u64]) {
+    let width = trace.width();
+    for (i, limb) in limbs.iter().enumerate() {
+        for j in 0..LIMB_BITS {
+            let bit = (*limb >> j) & 1;
+            trace.values[row * width + bit_base + i * LIMB_BITS + j] = Val::new(bit);
+        }
+    }
+}
+
+/// Constrain `limbs` boolean bit columns and their recomposition into the limb
+/// columns. This only proves each limb is in `[0, 2^16)`; the caller's
+/// carry/borrow relation binds the arithmetic.
+pub fn eval_limb_bits<AB: AirBuilder>(
+    builder: &mut AB,
+    local: &[AB::Var],
+    limb_base: usize,
+    bit_base: usize,
+    limbs: usize,
+) where
+    AB::F: Field,
+{
+    for i in 0..limbs {
+        let mut acc = AB::Expr::ZERO;
+        let mut scale: AB::F = AB::F::ONE;
+        for j in 0..LIMB_BITS {
+            let bit: AB::Expr = local[bit_base + i * LIMB_BITS + j].into();
+            builder.assert_zero(bit.clone() * (bit.clone() - AB::F::ONE));
+            acc += bit * scale;
+            scale *= AB::F::from_u64(2);
+        }
+        builder.assert_eq(local[limb_base + i], acc);
+    }
+}
+
+/// Recompose `limbs` local limb columns starting at `base + first` into a field
+/// expression using 16-bit little-endian weights.
+pub fn recompose_limbs<AB: AirBuilder>(
+    local: &[AB::Var],
+    base: usize,
+    first: usize,
+    limbs: usize,
+) -> AB::Expr
+where
+    AB::F: Field,
+{
+    let mut acc: AB::Expr = AB::Expr::ZERO;
+    let mut scale: u64 = 1;
+    for i in 0..limbs {
+        let limb: AB::Expr = local[base + first + i].into();
+        acc += limb * AB::F::from_u64(scale);
+        scale = scale.wrapping_mul(LIMB_BASE);
+    }
+    acc
+}
+
+/// Split a value into `N` little-endian 16-bit limbs.
+pub fn to_limbs<const N: usize>(value: u128) -> [u64; N] {
+    core::array::from_fn(|i| ((value >> (i * LIMB_BITS)) & 0xffff) as u64)
+}
+
+/// Recompose little-endian 16-bit limbs into a value.
+pub fn from_limbs<const N: usize>(limbs: &[u64; N]) -> u128 {
+    let mut out = 0u128;
+    for (i, limb) in limbs.iter().enumerate() {
+        out |= (*limb as u128) << (i * LIMB_BITS);
+    }
+    out
+}
+
+/// Constrain a checked-addition carry chain. The first carry is zero and the
+/// final carry is implicitly zero (the top limb has no next carry), so the sum
+/// cannot wrap.
+pub fn eval_add_chain<AB: AirBuilder>(
+    builder: &mut AB,
+    local: &[AB::Var],
+    x_base: usize,
+    b_base: usize,
+    out_base: usize,
+    carry_base: usize,
+    limbs: usize,
+) where
+    AB::F: Field,
+{
+    for i in 0..limbs {
+        builder.assert_bool(local[carry_base + i]);
+    }
+    let base = AB::F::from_u64(LIMB_BASE);
+    builder.assert_eq(local[carry_base], AB::F::ZERO);
+    for i in 0..limbs {
+        let x: AB::Expr = local[x_base + i].into();
+        let b: AB::Expr = local[b_base + i].into();
+        let out: AB::Expr = local[out_base + i].into();
+        let carry_in: AB::Expr = local[carry_base + i].into();
+        let next_carry: AB::Expr = if i + 1 < limbs {
+            local[carry_base + i + 1].into()
+        } else {
+            AB::Expr::ZERO
+        };
+        builder.assert_eq(x + b + carry_in, out + next_carry * base.clone());
+    }
+}
+
+/// Proves that at least one limb at `b_base` is non-zero. The check is over
+/// integer limbs, so `b = p` is still a non-zero integer with a valid witness.
+pub fn eval_nonzero_limbs<AB: AirBuilder>(
+    builder: &mut AB,
+    local: &[AB::Var],
+    b_base: usize,
+    nz_base: usize,
+    nz_inv_base: usize,
+    sum_inv: usize,
+    limbs: usize,
+) where
+    AB::F: Field,
+{
+    let mut sum: AB::Expr = AB::Expr::ZERO;
+    for i in 0..limbs {
+        let nz: AB::Expr = local[nz_base + i].into();
+        let inv: AB::Expr = local[nz_inv_base + i].into();
+        let limb: AB::Expr = local[b_base + i].into();
+        builder.assert_bool(local[nz_base + i]);
+        builder.assert_eq(limb.clone() * inv, nz.clone());
+        builder.assert_eq(limb * (AB::Expr::ONE - nz.clone()), AB::F::ZERO);
+        sum += nz;
+    }
+    let sum_inv: AB::Expr = local[sum_inv].into();
+    builder.assert_eq(sum * sum_inv, AB::F::ONE);
+}
+
+/// Enforces a u64 value `< p`, i.e. a unique canonical binding to the public
+/// field element. `p - 1` is accepted; `[p, 2^64)` is rejected.
+pub fn eval_canonical_u64<AB: AirBuilder>(
+    builder: &mut AB,
+    local: &[AB::Var],
+    limb_base: usize,
+    first: usize,
+    aux_base: usize,
+) where
+    AB::F: Field,
+{
+    let low32: AB::Expr = {
+        let lo: AB::Expr = local[limb_base + first].into();
+        let hi: AB::Expr = local[limb_base + first + 1].into();
+        lo + hi * AB::F::from_u64(LIMB_BASE)
+    };
+    let high32: AB::Expr = {
+        let lo: AB::Expr = local[limb_base + first + 2].into();
+        let hi: AB::Expr = local[limb_base + first + 3].into();
+        lo + hi * AB::F::from_u64(LIMB_BASE)
+    };
+    let is_max: AB::Expr = local[aux_base].into();
+    let inv: AB::Expr = local[aux_base + 1].into();
+    builder.assert_bool(local[aux_base]);
+    let diff: AB::Expr = high32 - AB::F::from_u64(HIGH32_MAX);
+    let not_max: AB::Expr = AB::Expr::ONE - is_max.clone();
+    builder.assert_eq(diff.clone() * inv, not_max);
+    builder.assert_eq(diff * is_max.clone(), AB::F::ZERO);
+    builder.assert_eq(is_max * low32, AB::F::ZERO);
+}
+
+/// Returns the canonical-binding aux witnesses for a u64, or `None` when the
+/// value is in the excluded interval `[p, 2^64)`.
+pub fn canonical_aux(value: u64) -> Option<(u64, u64)> {
+    let low32 = value & 0xffff_ffff;
+    let high32 = value >> 32;
+    if high32 == HIGH32_MAX {
+        if low32 != 0 {
+            return None;
+        }
+        Some((1, 0))
+    } else {
+        let diff = field(high32) - field(HIGH32_MAX);
+        Some((0, inverse(diff).as_canonical_u64()))
+    }
+}
+
+/// Write canonical-binding aux witnesses for `value` at `aux_base`.
+pub fn write_canonical(
+    trace: &mut RowMajorMatrix<Val>,
+    row: usize,
+    value: u64,
+    aux_base: usize,
+) -> Option<()> {
+    let (is_max, inv) = canonical_aux(value)?;
+    let width = trace.width();
+    trace.values[row * width + aux_base] = field(is_max);
+    trace.values[row * width + aux_base + 1] = field(inv);
+    Some(())
+}
+
+/// Write non-zero flags, per-limb inverses and the inverse of the flag count
+/// for `limbs`. Returns `None` when every limb is zero.
+pub fn write_nonzero(
+    trace: &mut RowMajorMatrix<Val>,
+    row: usize,
+    nz_base: usize,
+    nz_inv_base: usize,
+    sum_inv: usize,
+    limbs: &[u64],
+) -> Option<()> {
+    let width = trace.width();
+    let mut nz_count = 0u64;
+    for (i, limb) in limbs.iter().enumerate() {
+        let nz = *limb != 0;
+        trace.values[row * width + nz_base + i] = if nz { field(1) } else { field(0) };
+        trace.values[row * width + nz_inv_base + i] = if nz {
+            field(inverse(field(*limb)).as_canonical_u64())
+        } else {
+            field(0)
+        };
+        nz_count += u64::from(nz);
+    }
+    if nz_count == 0 {
+        return None;
+    }
+    trace.values[row * width + sum_inv] = field(inverse(field(nz_count)).as_canonical_u64());
     Some(())
 }
 
@@ -614,5 +860,67 @@ mod tests {
         let proof = p3_uni_stark::prove(&cfg, &air, matrix, &public).unwrap();
         p3_uni_stark::verify(&cfg, &air, &proof, &public).unwrap();
         assert!(p3_uni_stark::verify(&cfg, &air, &proof, &[Val::ZERO; 4]).is_err());
+    }
+
+    #[test]
+    fn limb_helpers_roundtrip_all_boundaries() {
+        for value in [0u128, 1, (1 << LIMB_BITS) - 1, 1 << LIMB_BITS] {
+            let limbs = to_limbs::<4>(value);
+            assert!(limbs.iter().all(|limb| *limb < LIMB_BASE));
+            assert_eq!(from_limbs(&limbs), value);
+        }
+        // Little-endian limb order is exact at the 16-bit boundary.
+        assert_eq!(to_limbs::<2>(1 << LIMB_BITS), [0, 1]);
+
+        let max = u128::MAX;
+        let limbs = to_limbs::<8>(max);
+        assert!(limbs.iter().all(|limb| *limb == u64::from(u16::MAX)));
+        assert_eq!(from_limbs(&limbs), max);
+    }
+
+    struct LimbBitsAir<const N: usize>;
+
+    impl<const N: usize> BaseAir<Val> for LimbBitsAir<N> {
+        fn width(&self) -> usize {
+            N + N * LIMB_BITS
+        }
+
+        fn main_next_row_columns(&self) -> Vec<usize> {
+            Vec::new()
+        }
+    }
+
+    impl<AB: AirBuilder<F = Val>, const N: usize> Air<AB> for LimbBitsAir<N> {
+        fn eval(&self, builder: &mut AB) {
+            let local: Vec<AB::Var> = builder.main().current_slice().to_vec();
+            eval_limb_bits(builder, &local, 0, N, N);
+        }
+    }
+
+    fn limb_bits_trace<const N: usize>(limbs: &[u64; N]) -> RowMajorMatrix<Val> {
+        let width = <LimbBitsAir<N> as BaseAir<Val>>::width(&LimbBitsAir::<N>);
+        let mut trace = RowMajorMatrix::new(Val::zero_vec(width), width);
+        write_limbs(&mut trace, 0, 0, limbs);
+        write_bits(&mut trace, 0, N, limbs);
+        trace
+    }
+
+    #[test]
+    fn limb_bits_accept_boolean_bits_and_reject_corruption() {
+        const N: usize = 4;
+        let limbs = [0x1234u64, 0xffff, 0, 1];
+        let honest = limb_bits_trace::<N>(&limbs);
+        assert!(check_all_constraints(&LimbBitsAir::<N>, &honest, &[], Some(1)).is_ok());
+
+        let mut non_boolean = limb_bits_trace::<N>(&limbs);
+        non_boolean.values[N] = Val::new(2);
+        assert!(!check_all_constraints(&LimbBitsAir::<N>, &non_boolean, &[], Some(1)).is_ok());
+
+        let mut wrong_recomposition = limb_bits_trace::<N>(&limbs);
+        // Flip a boolean bit without changing the limb column.
+        wrong_recomposition.values[N + 1] = Val::ONE;
+        assert!(
+            !check_all_constraints(&LimbBitsAir::<N>, &wrong_recomposition, &[], Some(1)).is_ok()
+        );
     }
 }

@@ -13,6 +13,11 @@
 use core::ffi::c_int;
 
 use rust_crypto_ffi::plonky3::application_ffi as app;
+use rust_crypto_ffi::plonky3::descriptor::{
+    APPLICATION_HEADER_BYTES, APPLICATION_PROFILE_ID, APPLICATION_PROFILE_REVISION,
+    MAX_PUBLIC_FIELDS,
+};
+use rust_crypto_ffi::plonky3::profile::DIGEST_BYTES;
 
 use crate::deposit::DepositLike;
 use crate::deposit_v2::DepositV2;
@@ -36,6 +41,37 @@ macro_rules! dispatch {
             $operation($($argument)*)
         )
     };
+}
+
+/// Application profile identity, exported so Nim can verify that its
+/// compile-time constants still match the Rust source of truth.
+#[unsafe(no_mangle)]
+pub extern "C" fn rustcrypto_plonky3_app_profile_id() -> u32 {
+    APPLICATION_PROFILE_ID
+}
+
+/// Application profile revision, exported for the same ABI/schema check.
+#[unsafe(no_mangle)]
+pub extern "C" fn rustcrypto_plonky3_app_profile_revision() -> u32 {
+    APPLICATION_PROFILE_REVISION
+}
+
+/// Canonical application envelope header length in bytes.
+#[unsafe(no_mangle)]
+pub extern "C" fn rustcrypto_plonky3_app_header_len() -> usize {
+    APPLICATION_HEADER_BYTES
+}
+
+/// Canonical Goldilocks digest length in bytes (four field elements).
+#[unsafe(no_mangle)]
+pub extern "C" fn rustcrypto_plonky3_app_digest_len() -> usize {
+    DIGEST_BYTES
+}
+
+/// Maximum number of public fields accepted by the descriptor manifest.
+#[unsafe(no_mangle)]
+pub extern "C" fn rustcrypto_plonky3_app_max_public_fields() -> usize {
+    MAX_PUBLIC_FIELDS
 }
 
 /// Maximum proof envelope accepted by the registry (the largest descriptor
@@ -171,9 +207,7 @@ mod verify_only_tests {
     fn verify_only_exports_dispatch_without_a_prover() {
         let mut written = 7usize;
         assert_eq!(
-            unsafe {
-                rustcrypto_plonky3_app_inspect(0, 1, core::ptr::null_mut(), 0, &mut written)
-            },
+            unsafe { rustcrypto_plonky3_app_inspect(0, 1, core::ptr::null_mut(), 0, &mut written) },
             RUSTCRYPTO_ERR_INVALID_PARAMETER
         );
         assert_eq!(written, 0);
@@ -197,13 +231,35 @@ mod tests {
     use rust_crypto_ffi::plonky3::application;
 
     #[test]
+    fn introspection_exports_match_the_rust_profile() {
+        assert_eq!(rustcrypto_plonky3_app_profile_id(), APPLICATION_PROFILE_ID);
+        assert_eq!(
+            rustcrypto_plonky3_app_profile_revision(),
+            APPLICATION_PROFILE_REVISION
+        );
+        assert_eq!(
+            rustcrypto_plonky3_app_header_len(),
+            APPLICATION_HEADER_BYTES
+        );
+        assert_eq!(rustcrypto_plonky3_app_digest_len(), DIGEST_BYTES);
+        assert_eq!(
+            rustcrypto_plonky3_app_max_public_fields(),
+            MAX_PUBLIC_FIELDS
+        );
+    }
+
+    #[test]
     fn unknown_air_and_revision_are_rejected_before_decoding() {
         assert_eq!(
-            unsafe { rustcrypto_plonky3_app_verify(0, 1, core::ptr::null(), 0, core::ptr::null(), 0) },
+            unsafe {
+                rustcrypto_plonky3_app_verify(0, 1, core::ptr::null(), 0, core::ptr::null(), 0)
+            },
             INVALID_PARAMETER
         );
         assert_eq!(
-            unsafe { rustcrypto_plonky3_app_verify(3, 3, core::ptr::null(), 0, core::ptr::null(), 0) },
+            unsafe {
+                rustcrypto_plonky3_app_verify(3, 3, core::ptr::null(), 0, core::ptr::null(), 0)
+            },
             INVALID_PARAMETER
         );
         assert_eq!(
@@ -211,23 +267,17 @@ mod tests {
             INVALID_PARAMETER
         );
         assert_eq!(
-            unsafe {
-                rustcrypto_plonky3_app_public_values_validate(3, 3, core::ptr::null(), 0)
-            },
+            unsafe { rustcrypto_plonky3_app_public_values_validate(3, 3, core::ptr::null(), 0) },
             INVALID_PARAMETER
         );
         let mut written = 7usize;
         assert_eq!(
-            unsafe {
-                rustcrypto_plonky3_app_inspect(0, 1, core::ptr::null_mut(), 0, &mut written)
-            },
+            unsafe { rustcrypto_plonky3_app_inspect(0, 1, core::ptr::null_mut(), 0, &mut written) },
             INVALID_PARAMETER
         );
         assert_eq!(written, 0);
         assert_eq!(
-            unsafe {
-                rustcrypto_plonky3_app_inspect(4, 1, core::ptr::null_mut(), 0, &mut written)
-            },
+            unsafe { rustcrypto_plonky3_app_inspect(4, 1, core::ptr::null_mut(), 0, &mut written) },
             rust_crypto_ffi::RUSTCRYPTO_ERR_NULL_OUTPUT
         );
     }
@@ -238,8 +288,7 @@ mod tests {
         let expected = DepositLike::descriptor()
             .limits
             .max_proof_bytes
-            .max(Spend::descriptor().limits.max_proof_bytes)
-            as usize;
+            .max(Spend::descriptor().limits.max_proof_bytes) as usize;
         assert_eq!(rustcrypto_plonky3_app_max_proof_len(), expected);
     }
 
@@ -280,9 +329,7 @@ mod tests {
             rust_crypto_ffi::RUSTCRYPTO_OK
         );
         assert_eq!(
-            unsafe {
-                rustcrypto_plonky3_app_proof_validate(3, 1, proof.as_ptr(), proof.len())
-            },
+            unsafe { rustcrypto_plonky3_app_proof_validate(3, 1, proof.as_ptr(), proof.len()) },
             rust_crypto_ffi::RUSTCRYPTO_OK
         );
         let mut altered = expected;

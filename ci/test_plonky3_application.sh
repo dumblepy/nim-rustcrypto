@@ -171,6 +171,15 @@ cp "$prover_bundle/archive-sha256.txt" "$out_dir/sha256-prover.txt"
 cp "$prover_bundle/symbols-plonky3_app.txt" "$out_dir/symbols-prover.txt"
 assert_manifest_symbol "$out_dir/manifest-prover.json" \
   rustcrypto_plonky3_app_prove require
+# Rust is the source of truth for the profile/wire constants. The Nim wrapper
+# verifies these at runtime; the bundle must export them in both modes.
+for sym in rustcrypto_plonky3_app_profile_id \
+  rustcrypto_plonky3_app_profile_revision \
+  rustcrypto_plonky3_app_header_len \
+  rustcrypto_plonky3_app_digest_len \
+  rustcrypto_plonky3_app_max_public_fields; do
+  grep -q "$sym" "$out_dir/symbols-prover.txt"
+done
 report_line "PASS bundle-prover"
 
 echo "==> Build verify-only application bundle"
@@ -185,6 +194,13 @@ cp "$verify_bundle/archive-sha256.txt" "$out_dir/sha256-verify-only.txt"
 cp "$verify_bundle/symbols-plonky3_app.txt" "$out_dir/symbols-verify-only.txt"
 assert_manifest_symbol "$out_dir/manifest-verify-only.json" \
   rustcrypto_plonky3_app_prove forbid
+for sym in rustcrypto_plonky3_app_profile_id \
+  rustcrypto_plonky3_app_profile_revision \
+  rustcrypto_plonky3_app_header_len \
+  rustcrypto_plonky3_app_digest_len \
+  rustcrypto_plonky3_app_max_public_fields; do
+  grep -q "$sym" "$out_dir/symbols-verify-only.txt"
+done
 report_line "PASS bundle-verify-only"
 
 # ---------------------------------------------------------------------------
@@ -207,6 +223,27 @@ else
   echo "SKIP: tests/algorithm/test_plonky3_app.nim is not present; the Nim application wrapper will be tested when the file lands." \
     | tee "$out_dir/nim-test.txt"
   report_line "SKIP nim-application (tests/algorithm/test_plonky3_app.nim missing)"
+fi
+
+# Typed (distinct Proof/PublicInputs/Digest) API surface. This is a separate
+# compile/run target so a break in the type-first wrappers is not masked by the
+# byte-buffer regression above.
+nim_typed_test="$repo_root/tests/algorithm/test_plonky3_app_typed.nim"
+if [[ -f "$nim_typed_test" ]]; then
+  echo "==> Nim typed application wrapper"
+  (
+    cd "$repo_root"
+    nim c -r --hints:off --warnings:off --path:src \
+      -d:rustcryptoPlonky3App \
+      -d:rustCryptoProfile=plonky3-app \
+      -o:"$out_dir/test_plonky3_app_typed" \
+      tests/algorithm/test_plonky3_app_typed.nim
+  ) 2>&1 | tee "$out_dir/nim-typed-test.txt"
+  report_line "PASS nim-application-typed"
+else
+  echo "SKIP: tests/algorithm/test_plonky3_app_typed.nim is not present." \
+    | tee "$out_dir/nim-typed-test.txt"
+  report_line "SKIP nim-application-typed (test file missing)"
 fi
 
 # ---------------------------------------------------------------------------

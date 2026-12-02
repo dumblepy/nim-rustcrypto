@@ -2365,7 +2365,7 @@ dependencies = [
 
 [[package]]
 name = "rustcrypto-ffi"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "aes-gcm",
  "aes-gcm-siv",
@@ -2407,6 +2407,7 @@ dependencies = [
  "p3-goldilocks",
  "p3-matrix",
  "p3-merkle-tree",
+ "p3-poseidon2",
  "p3-security",
  "p3-symmetric",
  "p3-uni-stark",

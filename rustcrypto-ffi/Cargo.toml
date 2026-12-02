@@ -1,6 +1,6 @@
 [package]
 name = "rustcrypto-ffi"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 
 [dependencies]
@@ -61,6 +61,7 @@ p3-fri = { version = "=0.8.0", default-features = false, optional = true }
 p3-goldilocks = { version = "=0.8.0", default-features = false, optional = true }
 p3-matrix = { version = "=0.8.0", default-features = false, optional = true }
 p3-merkle-tree = { version = "=0.8.0", default-features = false, optional = true }
+p3-poseidon2 = { version = "=0.8.0", default-features = false, optional = true }
 p3-symmetric = { version = "=0.8.0", default-features = false, optional = true }
 p3-uni-stark = { version = "=0.8.0", default-features = false, optional = true }
 p3-util = { version = "=0.8.0", default-features = false, optional = true }
@@ -190,6 +191,7 @@ p3-fri = ["dep:p3-fri"]
 p3-goldilocks = ["dep:p3-goldilocks"]
 p3-matrix = ["dep:p3-matrix"]
 p3-merkle-tree = ["dep:p3-merkle-tree"]
+p3-poseidon2 = ["dep:p3-poseidon2"]
 p3-symmetric = ["dep:p3-symmetric"]
 p3-uni-stark = ["dep:p3-uni-stark"]
 p3-util = ["dep:p3-util"]
@@ -207,6 +209,7 @@ plonky3 = [
   "p3-goldilocks",
   "p3-matrix",
   "p3-merkle-tree",
+  "p3-poseidon2",
   "p3-symmetric",
   "p3-uni-stark",
   "p3-util",

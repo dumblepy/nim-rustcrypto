@@ -61,6 +61,9 @@ const
   RustCryptoErrInvalidVerifyingKey* = 23.cint
   RustCryptoErrInvalidPublicInputCount* = 24.cint
   RustCryptoErrInvalidCircuitData* = 25.cint
+  RustCryptoErrInvalidWitness* = 26.cint
+  RustCryptoErrUnsupportedProfile* = 27.cint
+  RustCryptoErrResourceLimit* = 28.cint
   RustCryptoErrPanic* = -1.cint
   Secp256k1PublicKeyFormatUncompressed* = 0.cint
   Secp256k1PublicKeyFormatCompressed* = 1.cint

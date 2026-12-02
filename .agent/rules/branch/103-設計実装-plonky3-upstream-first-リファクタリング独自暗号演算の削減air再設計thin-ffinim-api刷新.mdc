@@ -1,0 +1,307 @@
+---
+description: 103-設計実装-plonky3-upstream-first-リファクタリング独自暗号演算の削減air再設計thin-ffinim-api刷新 ブランチでの開発時に読み込む
+alwaysApply: false
+---
+# Plonky3 リファクタリング設計書・詳細実装計画
+
+## 0. 背景・目的
+
+**Upstream First / Thin C ABI / Nim-first API** を採用する。Nim製Plonky3を実装するのではなく、Plonky3本家をRust側の実行主体とし、Nimは型安全で使いやすいインターフェースに集中する。
+
+既存のprove/verify、FRI、PCS、有限体、コミットメント、soundness分析は既に本家のp3-*を利用している。一方、Poseidon2 AIR内部のラウンド演算、独自sponge、Merkle/整数gadget、複数codec、Nim/Rust間の定数重複などに改善余地がある。
+
+**今回の明示的な設計判断：後方互換性は不要。** 旧Nim API・C ABI・証明フォーマット・AIRの列構成・ハッシュ値・profile ID・fixture・バンドル形式との互換性を、設計上の制約としない。旧実装を併存させるためだけのadapterやfallbackも不要とする。必要に応じて置換・削除する。ただし、変更前後の形式の識別、不正入力の拒否、暗号学的statementの正確性、安全性は必須であり、互換性不要を理由に弱めない。過去のハッシュや証明を新形式として誤受理しない。永続データの再生成・移行・失効が必要な場合は利用側に明示する。
+
+- 関連: #91（基本プロファイル）、#101（外部AIR・s4-token）、#97（方式別archive）。
+- 調査基準: [main f3c00a877d29dc6d3854c5dfb5349e2015f53de4](https://github.com/dumblepy/nim-rustcrypto/commit/f3c00a877d29dc6d3854c5dfb5349e2015f53de4)。
+- 現行上流依存: crates.io p3-* =0.8.0。[ADR-0101](https://github.com/dumblepy/nim-rustcrypto/blob/main/docs/adr/ADR-0101-plonky3-application.md)記載の配布元SHAは [a21e3ed42905040ad49c519e402f018381c12d0c](https://github.com/Plonky3/Plonky3/tree/a21e3ed42905040ad49c519e402f018381c12d0c)。実装開始時にCargo.lock・配布物・タグ・advisoryを再照合する。
+- 本文は静的調査による設計提案。以下の変更・ビルド・ベンチ・独立監査は未実施。experimental / production blockedを維持する。
+
+## 1. アーキテクチャ
+
+~~~mermaid
+flowchart TD
+    A[Nim Application / ICP / Wallet] --> B[Nim typed API]
+    B --> C[Nim raw FFI / manifest resolver]
+    C --> D[Rust thin C ABI]
+    D --> E[Profile / approved AIR / bounded codec]
+    E --> F[Plonky3 upstream p3-*]
+    G[External Rust AIR crate] --> E
+    F --> H[Field / Poseidon2 / STARK / PCS / MMCS / security]
+~~~
+
+| 層 | 責務 | 禁止事項 |
+|---|---|---|
+| Nim high-level | marker type + type-first API、型安全なProof/Digest/PublicInputs、引数整形、例外・結果、caller-owned buffer | 有限体・Poseidon2・FRI・証明検証の独自実装 |
+| Nim raw FFI | importc/cdecl、方式別archiveのmanifest解決 | consumerへの手動passL要求、Rust所有権の露出 |
+| Rust C ABI | pointer/length、入力上限、status、panic境界、出力バッファ | Vec/String/Rust参照/trait objectのABI露出、秘密ログ |
+| Rust profile/AIR adapter | 固定プロファイル、AIR・witness/trace、domain、descriptor、bounded codec、登録・検証ポリシー | proof由来パラメータの信頼、非承認AIRの実行 |
+| Plonky3 upstream | 有限体、Poseidon2演算、DFT、FRI/PCS、MMCS、challenger、prove/verify、soundness分析 | 同等の機能が存在する場合の不要な独自実装 |
+
+Walletの台帳・二重消費・所有権・replay・settlementはアプリ側の責務。外部Rust AIR登録は維持し、Nimから任意の非信頼AIRをverifierへ渡す設計にはしない。
+
+### 設計原則（MUST）
+
+- 暗号演算は本家公開APIに委譲する。独自処理は本家に同等機能がない場合に限り、理由、上流SHA、テスト、監査範囲を記録。
+- 本家の正式なリリース済みcrateを同一バージョンで固定する。main浮動依存、フォーク、vendoringは原則禁止。未リリース修正が不可欠なら全p3系のソースを整合させ、commit固定とADRで承認。
+- 暗号パラメータ・AIR・wire変更を許容するが、新しいprofile/descriptor/wire versionを明確に識別し、旧形式を拒否する。旧互換コードを新規実装しない。
+- hiding PCS/MMCS、独立したexpected public values、承認済みdescriptor、fail-closed、OS CSPRNG、verify-onlyを弱めない。
+- プロジェクトの [.agent/rules/project.mdc](https://github.com/dumblepy/nim-rustcrypto/blob/main/.agent/rules/project.mdc) に従う。依存追加はcargo CLI、Ubuntu優先、TDD、方式別archive、manifest経由リンク、marker type + type-first API。
+- Plonky3はopt-inのまま。minimal、verify-only、webの用途を維持し、無関係な暗号方式の利用者に依存を強制しない。
+- 本Issueではmainnet利用を承認しない。full-ZK、総合soundness、独立監査、Wallet実AIR/台帳E2Eは別途既存ADRのゲートを満たす必要がある。
+
+## 2. 変更対象と優先順位
+
+Rustパスは rustcrypto-ffi/src/plonky3/ 配下。
+
+| 優先度 | 対象 | 現状・変更方針 |
+|---|---|---|
+| P0 | Cargo.toml / Cargo.lock | p3-*固定は維持。必要な公開上流APIを直接依存に追加、不要依存削除。全利用crateで同一source/version |
+| P0 | air.rs | mat4、external_linear、internal_linear、sbox7、external_round、internal_round、apply_round、permute_state等の独自演算を削減。上流AIR採用を第一候補とする |
+| P0 | application_hash.rs / hash.rs | 本家permutation・sponge・compressorを再利用し、ネイティブhashとAIRの意味を統一 |
+| P0 | config.rs / profile.rs / security.rs | 上流型・分析を維持、新規profileの安全性とhidingを再評価 |
+| P0 | codec.rs / codec_v2.rs | 旧codec維持不要。単一のbounded codecに整理。上流の安全な型/serde実装を利用可能な範囲で再利用 |
+| P1 | merkle.rs / merkle1.rs / application_merkle.rs / chain.rs / composite.rs | 同等のAIR gadgetを統合。本家のMMCSとアプリのmembership AIRを混同しない |
+| P1 | uint.rs / gadget.rs / application_uint.rs | limb・carry/borrow・range制約の共通化。上流に安全な同等機能があれば採用 |
+| P1 | application.rs / descriptor.rs / registry.rs | 外部AIRの承認・登録・shape・public bindingを単一のengineに整理 |
+| P1 | ffi.rs / application_ffi.rs | C ABIを統一/縮小、入力チェック・error mappingの共通化 |
+| P1 | src/rustcrypto/algorithm/{plonky3,plonky3_app}.nim と ffi/配下 | 型安全な高レベルAPIとraw FFIに整理。Rustを仕様の正本にする |
+| P2 | examples/plonky3-external-air*、web/、ci/、配布ツール | 新profile/API/fixtureに更新、Browser/ICP/Native計測 |
+
+## 3. Phase A — upstream調査・ベースライン・依存設計
+
+- [ ] 現行の全Plonky3モジュールについて関数単位で upstream直接利用 / 必須adapter / 重複 / 削除候補に分類し、設計資料に一覧化する。
+- [ ] p3 0.8.0の公開API、最新の安定リリースとadvisory、非推奨API、license、Rust MSRV、native/wasm対応を確認する。既存採用版と更新候補を比較し、採用理由をADR化する。
+- [ ] p3-poseidon2 の直接依存を必要に応じてcargo addで追加する。p3-poseidon2-airは採用判定後のみ追加する。例（0.8.0を採用する場合）:
+  ~~~sh
+  cargo add p3-poseidon2@=0.8.0 --optional --no-default-features
+  ~~~
+  plonky3 featureで必要なdepを明示し、既存の個別feature名を整理する。transitive依存を暗黙に使わない。
+- [ ] root、外部AIR、外部WASMのmanifest/lockをすべて監査し、p3系の重複バージョン・異なるsource・意図しないfeatureの混入がないことを確認。cargo tree --locked、cargo metadata --locked、cargo tree -dを記録。
+- [ ] 修正前のbaselineを採取: 全AIRのconstraint degree/count、width/rows、quotient chunks、proof bytes、prove/verify p50/p95、RSS、WASMサイズ、ICP instructions/cycles。fixture・入力規模・CPU・toolchain・build flagsを記録。
+- [ ] 実装開始時にAGENTS.mdに従い、新Issue用branch ruleを作成し、タスクと受入条件・進捗の正本とする。
+
+## 4. Phase B — Poseidon2 AIRをupstream中心に再設計（最優先）
+
+現行 [air.rs](https://github.com/dumblepy/nim-rustcrypto/blob/main/rustcrypto-ffi/src/plonky3/air.rs) は本家定数を使用するが、MDS/内部線形層/S-box/ラウンドを再実装し、12 × 31 = 372列で全ラウンド状態を保持する。ネイティブ [hash.rs](https://github.com/dumblepy/nim-rustcrypto/blob/main/rustcrypto-ffi/src/plonky3/hash.rs) の実際のpermutationは既に本家を使用している。この2経路の同値性と監査負荷が改善対象。
+
+### B1: 本家AIRの採用可否を実装スパイクで判定
+
+- [ ] [p3-poseidon2-air v0.8.0](https://github.com/Plonky3/Plonky3/tree/v0.8.0/poseidon2-air) の Poseidon2Air、Poseidon2Cols、RoundConstants、generate_trace_rows、GenericPoseidon2LinearLayersGoldilocksを調査。
+- [ ] Goldilocks width12、degree7、4+4 full rounds、22 partial roundsの固定版を用いる試作を作成。S-box補助列0/1の双方について列数・制約次数・quotient・性能を計測。上流の列構造とtrace generationを利用する。
+- [ ] 任意のcolumn offset、複数permutationの複合AIR、first/last/transition、public digest bindingに対応できるか検証。upstream内部のpub(crate) evalを外部crateから直接呼べるとは仮定しない。公開Air::evalを使う安全なscoped builder/window adapterまたは上流が公式に提供する後継APIを比較。builderのpublic/preprocessed/next-row等の意味を壊さない。
+- [ ] 本家main READMEにp3-poseidon2-airのv0.9.0以降の非推奨予定があるため、リリース時点の実態・後継・メンテ状況を確認し、採用リスクを記録。非推奨crateへの恒久依存を無条件で選ばない。
+- [ ] 方針決定: 安全かつ保守可能な公開上流AIRが利用できるならそれを採用し、旧372列AIRと独自ラウンド実装を削除。採用が困難ならB2を実施する。互換性維持を不採用理由にしない。
+
+### B2: 公開upstream primitiveへの委譲（AIR全体の再利用が困難な場合）
+
+- [ ] [GenericPoseidon2LinearLayers](https://github.com/Plonky3/Plonky3/blob/v0.8.0/poseidon2/src/generic.rs) と [GenericPoseidon2LinearLayersGoldilocks](https://github.com/Plonky3/Plonky3/blob/v0.8.0/goldilocks/src/poseidon2.rs) を使用し、mat4 / external_linear / internal_linearを削除。
+- [ ] S-boxはp3-fieldの公開べき乗API等を使えるかSymbolicExpressionとVal双方で確認。上流のround helperが必要とするtrait boundに適合しない場合は安全な最小限の式を残し、例外理由を記録。
+- [ ] native hashはdefault_goldilocks_poseidon2_12 / Permutation等の上流実装に一本化。AIRは制約構築だけを担当し、必要な中間状態/列の生成を共有する。全permutationの手書きコピーを残さない。
+- [ ] ラウンド定数、初期線形層、S-box exponent、内部/外部round数、出力レーンを上流と一致させる。誤った次数やconstraintの消失を防ぐ。
+
+### B3: テスト
+
+- [ ] 固定KATと決定的乱数による多数（例: 10,000件）の状態で、native upstream permutationとAIR trace最終状態を一致させる。0、1、p−1、混合値を含める。
+- [ ] 中間列、S-box補助列、入力capacity/domain、出力digest、複合AIRのbinding、selector、遷移を個別に破壊し、constraint検査と実prove/verifyで拒否する。悪意あるtrace生成側のチェック回避も試験する。
+- [ ] symbolic constraint count/max degree/next-column setと実trace shapeを照合し、最適化後のhidingとsecurityを再計算する。
+
+## 5. Phase C — hash / sponge / Merkle / integer gadget
+
+### C1: hash profileの刷新
+
+- [ ] [p3-symmetric](https://github.com/Plonky3/Plonky3/tree/v0.8.0/symmetric) の PaddingFreeSponge（固定長専用）、Pad10Sponge（可変長）、TruncatedPermutation等を比較。現行application_hash.rsは加算吸収・独自capacity tag・長さ・終端、本家はoverwrite型であり結果が異なる。今回は変更可能なので、上流constructionを優先し、独自吸収ループを削減する。
+- [ ] domain/lengthの注入方法、canonical field encoding、終端、空入力、最大長、固定長/可変長区別を仕様化。prefix-freeでambiguousなメッセージ表現を許さない。PaddingFreeSpongeを攻撃者が長さを決める入力に使用しない。
+- [ ] AIR内のsponge/compressionがnative APIと完全に同じstatementを証明することを保証する。本家native spongeを呼ぶだけではAIR制約は成立しない。吸収・padding・domain・block linkage・digest bindingを拘束する。
+- [ ] ordered Merkle leaf/nodeのdomain separationと左右順を定義する。現行のdepth32、2-path/dummy semanticsの必要性を利用側と照合。p3-merkle-treeのMMCSはSTARK内部コミットメントであり、アプリmembership AIRの代替とは限らない。
+- [ ] 旧hash仕様と異なる場合は新profile ID・KAT・Merkle root生成・fixtureに置換し、古いroot/commitmentの再生成が必要と明記。旧hash APIを自動fallbackしない。
+
+### C2: gadget統合
+
+- [ ] merkle.rs / merkle1.rs / application_merkle.rs の重複を整理し、共通のtyped path・step/selector・input/output binding・trace layoutを利用。1-path、複数pathを必要に応じconst generic等で表現。意味の異なる旧statementは無理に統合しない。
+- [ ] chain/composite/application AIRから共通hash gadgetを参照。各AIRで独自round式を持たない。
+- [ ] uint/gadget/application_uintの共通range/limb/carry/borrow制約を整理。u64/u80/u128の境界を明確化し、fieldへの剰余で整数オーバーフローを隠さない。lookup導入はfull-ZKの別評価が必要なので自動採用しない。
+- [ ] dummy path、direction bit、path長、carry/borrow、limb範囲、overflow/underflow、public bindingの単離負例を追加する。
+
+## 6. Phase D — profile / engine / descriptor / security
+
+- [ ] 旧registryとapplication engineを調査し、必要な基本AIRと外部AIRを一つのapproved registry/typed engineに整理。ApprovedAir/ProverAir等を活用し、prove/verifyはp3_uni_starkに委譲。証明IDだけでAIRを選択せず、呼び出し側の承認済みID/descriptorと照合する。
+- [ ] profile設定をRustの単一の正本にする。field、permutation、rate/capacity/digest、extension degree、FRI、hiding、trace limitsを定義する。旧ID/revisionの再利用禁止。
+- [ ] 新profile候補として現行width12/rate8/capacity4/digest4と、ADR-0101のwidth16/rate8/capacity8/digest5以上を比較。理想的なdigest/capacityの誕生日上限、round security、MMCS/ordered compressionの幅とdomain、transcript、proof sizeを評価。幅16で単純にdigestを増やすだけでは2個のdigestがrate8に収まらないので、圧縮constructionを別途設計する。
+- [ ] p3-securityのprovenとconjectured reportを分離。Goldilocks p^4の誕生日上限は厳密には128未満であり、整数丸めを保証としない。旧applicationのexperimental 127-bit gateを事実として扱い、新profileの目標をADRで定める。総合128-bitを主張する場合はhash/commitment/opening/Fiat–Shamir/hiding/multi-targetを含むunion boundを提示する。
+- [ ] 全AIRの実shapeでhiding条件を再評価（既存ADRの N >= 2(q + 5s) 等、選定版の前提を再検証）。必要なmasking/salt/独立CSPRNGを維持。hiding PCS利用だけをfull-ZKとみなさない。
+- [ ] descriptorにAIR/schema/shape/profile/limits/依存および実際のrelationを識別するsource provenanceを拘束し、transcriptへdomain分離して吸収する。外部crate build.rsのsource digestは外部srcだけでなく、path依存の共有AIR/gadget変更を検出できる設計にする。Cargo.lockだけではローカル依存のコードは固定できない。再現可能なprovenance、明示的なrerun-if-changed（ファイル追加/削除も含む）、prover/verifier間のdescriptor一致を試験する。
+- [ ] 承認済みdescriptorは信頼されたアプリ設定/配布artifactに固定。inspectで得た未知のdigestをそのまま承認しない。expected public valuesはproof/witnessから独立に構築し、未拘束の公開列を拒否する。
+
+## 7. Phase E — 単一wire・bounded decoder
+
+現行codec.rsはbincode + decode後shape検査、codec_v2.rsは配列長をメモリ確保前に検査して上流Proofを構築する。後方互換性不要のため二系統維持をやめる。
+
+- [ ] 上流Proofの公式serializationと安全なbounded deserializeの可否を調査。上流serdeを活用できる場合も、入力長制限だけで巨大なVec確保が防げるとは仮定しない。
+- [ ] codec_v2.rsのchecked reader/try_reserve/shape前置検査を優先して単一codecを設計。上流型の内部構造への依存はcodec一箇所に閉じ、上流更新時の回帰試験を明示。
+- [ ] magic、wire version、profile、AIR ID/revision、descriptor digest、body長等のcanonical envelopeをADRで定義。固定endianness、canonical field (< p)、exact length、trailing bytes禁止、max proof/witness/public、checked arithmetic、expected shapeを規定。
+- [ ] デコード前に宣言長・配列要素数・round/path/arity・総確保量/計算量を制限。深さ/サイズの上限は信頼済みdescriptorから導出。巨大長、切断、不正field、非canonical、shape mismatch、旧wireを拒否。
+- [ ] validateEncodingとverifyを別APIとし、形式が正しいだけで暗号検証成功を返さない。
+- [ ] fuzz/property test、golden bytes、異なるhost間の同じfixture検証、allocation budget/悪性入力の時間上限を測定。ランダムな証明生成はbyte-identicalを要求せず、共通fixtureのverifyと同じstatementの検証を要求する。
+
+## 8. Phase F — Rust Thin FFI・Nim API
+
+### F1: Rust ABI
+- [ ] 旧C ABI維持は不要。proof generation / verification / format validation / profile info / public encoding / hash / Merkle compressionを最小のnamespaceにまとめる。具体的symbol名とheaderを設計書に確定する。
+- [ ] C ABI型のみ、caller-owned input/output。nullとzero lenの定義、max length、ptr/length arithmetic、overlap・aliasing禁止条件、written length、容量不足、失敗時出力の扱いを明文化。FFIに任意アドレスの有効性検証能力はないためcaller contractを明示。
+- [ ] statusをinvalid witness / invalid public / invalid proof format / verification failure / unsupported profile / entropy failure / resource limit / panic等に分離。現状のInvalidWitness→InvalidProofFormatのような曖昧な写像を改善する。
+- [ ] unwind可能な環境でcatch_unwind、panic=abort/wasm trap環境ではcatch_unwindだけで安全とみなさず、不正入力でpanicしない経路を試験する。秘密ログなし。verifierからprover/OS entropy依存を分離。
+- [ ] OS/Web Crypto entropy failureはfail closed。固定seedはtest/fixture限定。witness/trace/cacheの寿命、zeroize可能なバッファ、キャンセル時cleanupを規定。全中間コピーの消去を未検証のまま保証しない。
+
+### F2: Nim公開API（設計例・確定前）
+~~~
+type
+  Plonky3Stark* = object
+  Plonky3Proof* = distinct seq[byte]
+  Plonky3PublicInputs* = distinct seq[byte]
+  # Digestの長さは新profile確定時に生成
+  Plonky3Digest* = distinct array[Plonky3DigestLen, byte]
+  GoldilocksElement* = distinct uint64
+
+# marker type + type-firstの正規API
+let inputs = Plonky3Stark.encodePublicInputs(approvedAir, values)
+let proof = Plonky3Stark.prove(approvedAir, witness, inputs)
+let valid = Plonky3Stark.verify(approvedAir, proof, inputs)
+~~~
+- [ ] Proof/Digest/PublicInputs/fieldを型で区別し、canonical constructorを提供。Nim利用者がRust genericsやFRI内部型を知らなくても利用可能にする。
+- [ ] 承認済みAIRを型または明示的なtrusted descriptorで選択。raw byte APIは必要な低水準用途に限定し、固定レイアウトのpublic inputをtyped record/constructorで提供。
+- [ ] Rust側がprofile ID、AIR ID、digest長、field modulus、上限、schema、wire仕様の正本となる。build時にNim constants/型定義を生成するか、C ABI introspectionで取得する。生成物の差分・ABI/schema mismatchをCIで検査。公開入力の正規化はRustで厳格に再検証。
+- [ ] raw FFIと高レベルAPIの分離、manifest resolverによるlink、Rust/Nim間の所有権境界を維持。既存のPlonky3Stark/AppPlonky3Starkや重複overloadは新APIに整理し、移行のための旧互換wrapperを新設しない。
+
+## 9. Phase G — 配布・CI・性能測定
+
+- [ ] default/full、plonky3/minimal、verify-only、webのbuild matrix。p3依存が通常の暗号方式のbundleへ混入しないこと、verify-onlyにprove symbolと不要なentropy要求がないことをnm/llvm-nm・import表・実際のリンクで確認。
+- [ ] #97方式別archiveのobject provenance、symbol owner唯一性、manifest checksum/target/profile/ABI mismatch、tamper fail-closed、section GC、fresh Nim consumer（--passLなし）を維持・更新。集約staticlibをconsumerに配布しない。
+- [ ] Native Rust → C ABI → Nim、WASI、実Chromium Worker、Rust/Nim ICP canister（PocketIC）で新fixtureを共通検証。native/browserでのprove、ICはverify-only。異常入力とentropy failureも実環境で試験。
+- [ ] 非Plonky3の既存暗号アルゴリズムの回帰テスト。
+- [ ] baselineと同一statement・同等以上のセキュリティ設定・入力サイズでA/B測定。変更で意味や安全性が異なる場合は別比較として明記。trace width/rows/degree、proof bytes、prove/verify p50/p95、RSS、Worker wasm bytes、ICP instructions/cyclesを記録。warmup、サンプル数、toolchain、host、CPU featuresを明示。
+- [ ] 現行のminimal依存・WASMサイズbudget（CIの4 MiB等）と性能目標を比較し、悪化は理由と代替策を記録。目標達成のためセキュリティを低下させない。#101のBrowser/ICP目標未達は隠さず報告。
+- [ ] native SIMD/parallelはオプションで評価。配布汎用バイナリをtarget-cpu=nativeで固定しない。WASM threads/atomicsを必須にしない。証明互換性は旧版ではなく新profileの各platform間で保証する。
+
+### 実行すべき既存CI（名称変更時は同等の更新版）
+- ci/test_plonky3.sh
+- ci/test_plonky3_application.sh
+- ci/test_plonky3_application_web.sh
+- ci/test_plonky3_application_ic.sh
+- ci/test_plonky3_minimal_deps.sh
+- ci/test_plonky3_fresh_consumer.sh
+- ci/test_plonky3_bundle_tamper.sh
+- ci/build_plonky3_application_bundle.sh
+
+Rust側では cargo test --locked --release --no-default-features --features plonky3,minimal とverify-only構成、外部AIR crateのprover/verify-only構成を実行する（具体的なtest filterやfeature名は再設計に合わせ更新）。project ruleの /application/rustcrypto-ffi、/application を作業ディレクトリとする。実行していないテストを成功扱いしない。
+
+## 10. 必須負例マトリクス
+
+| 分類 | 必須検証 |
+|---|---|
+| Poseidon2 | 上流KAT、ランダム比較、境界field、round/補助列改変 |
+| Sponge | 空、rate−1/rate/rate+1、最大長、末尾0/1、異なるdomain/length、非canonical field |
+| Merkle | 左右逆転、誤root、誤leaf、path長、方向bit、dummy、遷移改変 |
+| Integer | limb範囲、carry/borrow、overflow/underflow、field alias、公開値改変 |
+| Proof | 旧wire、未知profile/AIR、descriptor改変、別AIR relabel、body切断、余剰byte、巨大長、FRI shape、public mismatch |
+| FFI | NULL、空入力、非zero長NULL、容量不足、上限超え、status、panic/trap、entropy failure |
+| 配布 | archive欠落/改ざん、wrong target/profile、ABI/schema mismatch、verify-only prove symbol不在 |
+| Host | Native/Nim/WASI/Browser/ICPで共通fixtureを検証、異なるpublic inputsで拒否 |
+
+## 11. 成果物
+
+- [ ] 実装コード、依存manifest/lock、不要な旧Plonky3コードの削除。
+- [ ] docs/adr/ADR-<issue>-plonky3-upstream-first.md（採用版・代替案・profile・security・breaking changes）。
+- [ ] docs/engineering/plonky3-upstream-refactor.md（責務分離・関数単位の再利用表・設計・測定・残存独自実装の根拠）。
+- [ ] docs/plonky3.md とREADME/AGENTS.mdの設計原則、Nim使用例、旧APIからの変更点（互換layer不要）。
+- [ ] 新wire/descriptor仕様、canonical KAT、正負fixture、test/fuzz/benchmark、CI実行ログと再現手順。
+- [ ] upstream依存と残存独自演算の棚卸し、セキュリティ上の未解決事項、production blockedの明記。
+
+## 12. 完了条件（Definition of Done）
+
+- [ ] 暗号演算の重複を棚卸しし、本家が提供する同等機能は本家へ委譲。独自Poseidon2の線形層・ラウンド再実装を削減し、残存コードには必要性と検証を記録。
+- [ ] 上流AIR採用の可否・非推奨リスク・選定理由が明確であり、互換性を理由とする不要な旧実装がない。
+- [ ] prove/verify・hiding・承認済みAIR・独立したpublic inputs・安全なbounded decodeが成立。新profileの安全性評価、既知advisory確認、旧形式誤受理防止を完了。
+- [ ] 新Nim APIが型安全で、暗号処理をRustに委譲。Rust/Nim定数重複の同期を自動検証。C ABI・メモリ・error契約を満たす。
+- [ ] p3バージョン/source整合、locked builds、minimal/verify-only/Web/方式別archive、fresh consumer、既存暗号非回帰が成立。
+- [ ] 全必須テスト・fuzz・実host測定とbaseline比較を実行し、結果を保存。未実施・未達・ブロッカーは明示。
+- [ ] experimental / production blockedを維持。独立監査・full-ZK・総合128-bit・Wallet E2Eを完了したと誤って宣言しない。
+
+作業順序は A → B → C → D → E → F → G → 最終監査。設計中の新profile/ABIは仮案であり、実装・測定・安全性評価に基づきADRとbranch ruleを更新する。未達の受入条件を削除して完了扱いにしない。
+
+## 参考資料
+
+- [Plonky3 workspace](https://github.com/Plonky3/Plonky3/blob/v0.8.0/Cargo.toml)
+- [p3-poseidon2 generic linear layers](https://github.com/Plonky3/Plonky3/blob/v0.8.0/poseidon2/src/generic.rs)
+- [Goldilocks Poseidon2](https://github.com/Plonky3/Plonky3/blob/v0.8.0/goldilocks/src/poseidon2.rs)
+- [p3-poseidon2-air](https://github.com/Plonky3/Plonky3/tree/v0.8.0/poseidon2-air)
+- [upstream README / deprecation notice](https://github.com/Plonky3/Plonky3/blob/main/README.md)
+- [p3-symmetric sponge](https://github.com/Plonky3/Plonky3/blob/v0.8.0/symmetric/src/sponge.rs)
+- [Plonky3 advisories](https://github.com/Plonky3/Plonky3/security/advisories)
+- [ADR-0091](https://github.com/dumblepy/nim-rustcrypto/blob/main/docs/adr/ADR-0091-plonky3.md) / [ADR-0101](https://github.com/dumblepy/nim-rustcrypto/blob/main/docs/adr/ADR-0101-plonky3-application.md)
+
+## 進捗（Issue 103 実装）
+
+最終更新: 2026-12-02。チェックは「実装 + 検証済み」のみ完了とする。
+未チェック項目は未完了であり、完了扱いにしない。
+
+### Phase A
+- [x] 全Plonky3モジュールの関数単位棚卸し（docs/engineering/plonky3-upstream-refactor.md）。
+- [x] p3 0.8.0固定、直接依存p3-poseidon2追加、p3-poseidon2-air不採用判断（ADR-0103）。
+- [x] `cargo add p3-poseidon2@=0.8.0 --optional --no-default-features --offline` 実施。plonky3 featureへ明示配線。
+- [x] `cargo tree --locked` / `cargo metadata --locked` / `cargo tree -d` でp3系単一source・単一versionを確認。
+- [x] baseline: air.rs変更前 105 tests passed (release, plonky3,minimal)。bench結果は docs/engineering/plonky3-upstream-measurements-103.md に記録。
+- [x] branch ruleを進捗の正本として更新。
+
+### Phase B
+- [x] B1: p3-poseidon2-air 0.8.0は固定offline registryに存在せず、上流も非推奨予定のためB2を採用。
+- [x] B2: air.rsのmat4/external_linear/internal_linearを削除し、`GenericPoseidon2LinearLayersGoldilocks` へ委譲。S-box x^7は上流 `PrimeCharacteristicRing::exp_u64(7)` に委譲（`add_rc_and_sbox_generic` の generic bound 理由はADR/engineeringに記録）。
+- [x] B3: 境界値（0,1,p-1,混合）と決定的乱数10,000状態でAIR traceと上流native permutationの一致を検証。constraint count 368 / max degree 7を検証。
+- [x] B3: S-box/round列改変、domain改変、public digest改変をconstraint_testsとnegative matrixで拒否確認。複合AIRのselector/遷移も既存試験で確認。
+
+### Phase C
+- [x] C1: 上流 `p3_symmetric::Pad10Sponge` へネイティブ経路を完全置換。domainはdomain+1のIncrement、Merkleはp-1。AIRはoverwrite吸収・sentinel・容量パディング・全ラウンド・連結・digestを拘束。application profile revision 2、KAT/fixture再生成。
+- [x] C1: 空/rate−1/rate/rate+1/倍数/最大付近でnativeと明示的上流Pad10Spongeの一致を検証。sentinel/容量パディング/連結/domain/digestの負例を追加。
+- [x] C2: merkle1/merkle2/chain/compositeの方向bit・root・遷移の負例は既存+negative matrixで検証。
+- [x] C2: 16-bit limbのtrace書き込み・bit分解・range制約・変換・carry/nonzero/canonical helperを `application_uint.rs` に完全統合し、`limb.rs` を削除。
+- [x] C2: Merkleは `air::eval_hash_core` を共有し、1-path/2-pathの意味が異なるstatementは分離維持（branch ruleの「無理に統合しない」に従う）。borrow/subtractとu128 statementのみ各AIRに保持。
+
+### Phase D
+- [x] descriptor provenance: 外部AIRのbuild.rsがCargo.lockだけでなく共有`rustcrypto-ffi/src/plonky3`のAIR/gadget源をdigestし、`rerun-if-changed`（ディレクトリ含む）を出力。テスト追加。
+- [x] D: `engine.rs` にregistration/shape/constraint/security/`prove_body`/`verify_body`の単一typed coreを実装し、legacy registryとapplication engineの双方が利用。本番コードの`p3_uni_stark::prove/verify`はengineの1箇所のみ。
+
+### Phase E
+- [x] 単一bounded decoderへ統合（bincodeはencode専用、decodeは事前shape/allocation検査）。codec_v2削除。
+- [x] validateEncodingとverifyを別APIとして維持。
+- [x] fuzz/property/truncation/trailing/non-canonicalの回帰試験を統合。
+
+### Phase F
+- [x] status分離: INVALID_WITNESS / UNSUPPORTED_PROFILE / RESOURCE_LIMITを追加し曖昧なInvalidWitness→InvalidProofFormat写像を解消。
+- [x] Nim typed API: Plonky3Proof / Plonky3PublicInputs / Plonky3Digest とprove/verify/validateの型付き経路を追加。
+- [x] 型付きper-AIR overloadと低水準byte APIを分離。byte APIは低水準用途に限定し、型付き経路は独自検証を行う（互換wrapperの新設ではない）。
+
+### Phase G
+- [x] `ci/test_plonky3.sh`（PLONKY3_RUN_BENCHMARKS=0）PASS: WASI smoke、web(node) verify/prove、Nim wrapper。
+- [x] `ci/test_plonky3_application.sh` PASS 13項目: web-worker（実Chromium）、ic-pocket-ic（PocketIC verify-only, status=0）、fresh-consumer、bundle-tamper、nim-application-typed。
+- [x] `ci/test_plonky3_minimal_deps.sh` PASS 17/0。web wasm 2.703 MiB（4 MiB budget内）。
+- [x] `ci/test_plonky3_fresh_consumer.sh` / `ci/test_plonky3_bundle_tamper.sh` PASS。
+- [x] 非Plonky3暗号の回帰テスト: default full lib 314 passed。
+- [ ] G残: 変更前WASM artifact不在のためWASMサイズの厳密A/Bのみ未実施。独立監査/full-ZK/Wallet E2Eは対象外で未実施。
+
+### 検証結果（最終）
+- Rust plonky3,minimal lib: 146 passed。
+- Rust plonky3-verify-only,minimal lib: 112 passed。
+- Rust default full lib（非Plonky3回帰）: 314 passed。
+- 外部AIR prover: 36 + descriptor provenance 2 passed。verify-only: 1 + 2 passed。
+- `ci/test_plonky3.sh`: PASS（WASI/web-node/Nim）。
+- `ci/test_plonky3_application.sh`: PASS 13項目（web-worker、PocketIC status=0、fresh consumer、bundle tamper、typed Nim）。
+- Nim application wrapper（fixtureあり）: deposit/spend/v2 verify・tamper拒否すべてOK。
+- Nim typed wrapper: 9 tests OK（`abiMatchesRust` 含む）。
+- native benchmark: proof bytesは変更前と全ケース一致。P0 prove 2,728 ms / verify 20.3 ms（変更前 2,914 / 25.8）。
+
+### 未解決・ブロッカー
+- p3-poseidon2-airはoffline registryに存在せず、ネットワーク取得も不可のため採用スパイクはビルド不可。
+- Rust正本からのNim定数の自動生成は未完了（C ABI introspectionによる照合は実装済み）。
+- WASMサイズ厳密A/B、独立監査、full-ZK、総合128-bit union bound、Wallet実台帳E2Eは未実施。
+- bounded decoderのproperty/truncation試験は実行したが、cargo-fuzz等の長時間fuzzキャンペーンは未実施。
+  実行していない検証を成功扱いしない。
