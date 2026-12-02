@@ -29,7 +29,7 @@ cargo metadata --locked --no-default-features --features plonky3,minimal --forma
 
 観測:
 
-- `p3-goldilocks v0.8.0` は `rustcrypto-ffi v0.2.1` から直接参照。
+- `p3-goldilocks v0.8.0` は `rustcrypto-ffi v0.2.2` から直接参照。
 - p3-* はすべて crates.io の 0.8.0 単一 source。重複バージョンなし。
 - metadata 上の p3 系: air, challenger, commit, dft, field, fri, goldilocks,
   keccak, matrix, maybe-rayon, mds, merkle-tree, poseidon1, poseidon2,
