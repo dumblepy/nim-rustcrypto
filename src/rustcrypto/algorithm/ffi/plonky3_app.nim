@@ -17,7 +17,7 @@ when defined(rustcryptoPlonky3App):
 const
   ## Normative application profile identity.
   Plonky3AppProfileId* = 0x5033_0002'u32
-  Plonky3AppProfileRevision* = 1'u32
+  Plonky3AppProfileRevision* = 2'u32
   ## `RCP3PUB2`/`RCP3PRF2` header length in bytes.
   Plonky3AppHeaderLen* = 62
   ## Maximum proof envelope length (header included).
@@ -57,8 +57,10 @@ proc plonky3AppPublicValuesValidateRaw*(
     expectedValuesLen: csize_t;
   ): cint {.cdecl, importc: "rustcrypto_plonky3_app_public_values_validate".}
 
-## Absent from verify-only builds. The high-level API never calls this entry
-## point, so a verify-only consumer can declare and link the rest safely.
+## Absent from verify-only builds. The high-level `prove` API is compiled only
+## when `rustCryptoProfile` is not `plonky3-app-verify-only`, so a verify-only
+## consumer can declare and link the verify/validate entries safely without
+## referencing this symbol.
 proc plonky3AppProveRaw*(
     airId: uint32;
     revision: uint32;
@@ -92,3 +94,17 @@ proc plonky3AppMerkleRaw*(
 
 proc plonky3AppMaxProofLenRaw*(): csize_t
   {.cdecl, importc: "rustcrypto_plonky3_app_max_proof_len".}
+
+## Rust is the source of truth for the profile identity and canonical sizes.
+## These introspection entry points let the Nim wrapper detect an archive whose
+## schema no longer matches the compile-time constants.
+proc plonky3AppProfileIdRaw*(): uint32
+  {.cdecl, importc: "rustcrypto_plonky3_app_profile_id".}
+proc plonky3AppProfileRevisionRaw*(): uint32
+  {.cdecl, importc: "rustcrypto_plonky3_app_profile_revision".}
+proc plonky3AppHeaderLenRaw*(): csize_t
+  {.cdecl, importc: "rustcrypto_plonky3_app_header_len".}
+proc plonky3AppDigestLenRaw*(): csize_t
+  {.cdecl, importc: "rustcrypto_plonky3_app_digest_len".}
+proc plonky3AppMaxPublicFieldsRaw*(): csize_t
+  {.cdecl, importc: "rustcrypto_plonky3_app_max_public_fields".}

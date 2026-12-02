@@ -14,18 +14,20 @@ pub mod application_ffi;
 pub mod application_hash;
 pub mod application_merkle;
 pub mod application_uint;
-mod codec_v2;
 pub mod descriptor;
 pub mod chain;
 pub mod codec;
 pub mod composite;
 pub mod config;
+pub mod engine;
 #[cfg(test)]
 mod codec_fuzz_tests;
 #[cfg(test)]
 mod constraint_tests;
 #[cfg(test)]
 mod e2e_tests;
+#[cfg(test)]
+mod upstream_refactor_tests;
 pub mod ffi;
 #[doc(hidden)]
 pub mod fixtures;

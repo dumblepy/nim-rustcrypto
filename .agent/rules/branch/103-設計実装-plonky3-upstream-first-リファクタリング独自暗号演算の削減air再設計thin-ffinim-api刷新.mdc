@@ -239,3 +239,69 @@ Rust側では cargo test --locked --release --no-default-features --features plo
 - [p3-symmetric sponge](https://github.com/Plonky3/Plonky3/blob/v0.8.0/symmetric/src/sponge.rs)
 - [Plonky3 advisories](https://github.com/Plonky3/Plonky3/security/advisories)
 - [ADR-0091](https://github.com/dumblepy/nim-rustcrypto/blob/main/docs/adr/ADR-0091-plonky3.md) / [ADR-0101](https://github.com/dumblepy/nim-rustcrypto/blob/main/docs/adr/ADR-0101-plonky3-application.md)
+
+## 進捗（Issue 103 実装）
+
+最終更新: 2026-12-02。チェックは「実装 + 検証済み」のみ完了とする。
+未チェック項目は未完了であり、完了扱いにしない。
+
+### Phase A
+- [x] 全Plonky3モジュールの関数単位棚卸し（docs/engineering/plonky3-upstream-refactor.md）。
+- [x] p3 0.8.0固定、直接依存p3-poseidon2追加、p3-poseidon2-air不採用判断（ADR-0103）。
+- [x] `cargo add p3-poseidon2@=0.8.0 --optional --no-default-features --offline` 実施。plonky3 featureへ明示配線。
+- [x] `cargo tree --locked` / `cargo metadata --locked` / `cargo tree -d` でp3系単一source・単一versionを確認。
+- [x] baseline: air.rs変更前 105 tests passed (release, plonky3,minimal)。bench結果は docs/engineering/plonky3-upstream-measurements-103.md に記録。
+- [x] branch ruleを進捗の正本として更新。
+
+### Phase B
+- [x] B1: p3-poseidon2-air 0.8.0は固定offline registryに存在せず、上流も非推奨予定のためB2を採用。
+- [x] B2: air.rsのmat4/external_linear/internal_linearを削除し、`GenericPoseidon2LinearLayersGoldilocks` へ委譲。S-box x^7は上流 `PrimeCharacteristicRing::exp_u64(7)` に委譲（`add_rc_and_sbox_generic` の generic bound 理由はADR/engineeringに記録）。
+- [x] B3: 境界値（0,1,p-1,混合）と決定的乱数10,000状態でAIR traceと上流native permutationの一致を検証。constraint count 368 / max degree 7を検証。
+- [x] B3: S-box/round列改変、domain改変、public digest改変をconstraint_testsとnegative matrixで拒否確認。複合AIRのselector/遷移も既存試験で確認。
+
+### Phase C
+- [x] C1: 上流 `p3_symmetric::Pad10Sponge` へネイティブ経路を完全置換。domainはdomain+1のIncrement、Merkleはp-1。AIRはoverwrite吸収・sentinel・容量パディング・全ラウンド・連結・digestを拘束。application profile revision 2、KAT/fixture再生成。
+- [x] C1: 空/rate−1/rate/rate+1/倍数/最大付近でnativeと明示的上流Pad10Spongeの一致を検証。sentinel/容量パディング/連結/domain/digestの負例を追加。
+- [x] C2: merkle1/merkle2/chain/compositeの方向bit・root・遷移の負例は既存+negative matrixで検証。
+- [x] C2: 16-bit limbのtrace書き込み・bit分解・range制約・変換・carry/nonzero/canonical helperを `application_uint.rs` に完全統合し、`limb.rs` を削除。
+- [x] C2: Merkleは `air::eval_hash_core` を共有し、1-path/2-pathの意味が異なるstatementは分離維持（branch ruleの「無理に統合しない」に従う）。borrow/subtractとu128 statementのみ各AIRに保持。
+
+### Phase D
+- [x] descriptor provenance: 外部AIRのbuild.rsがCargo.lockだけでなく共有`rustcrypto-ffi/src/plonky3`のAIR/gadget源をdigestし、`rerun-if-changed`（ディレクトリ含む）を出力。テスト追加。
+- [x] D: `engine.rs` にregistration/shape/constraint/security/`prove_body`/`verify_body`の単一typed coreを実装し、legacy registryとapplication engineの双方が利用。本番コードの`p3_uni_stark::prove/verify`はengineの1箇所のみ。
+
+### Phase E
+- [x] 単一bounded decoderへ統合（bincodeはencode専用、decodeは事前shape/allocation検査）。codec_v2削除。
+- [x] validateEncodingとverifyを別APIとして維持。
+- [x] fuzz/property/truncation/trailing/non-canonicalの回帰試験を統合。
+
+### Phase F
+- [x] status分離: INVALID_WITNESS / UNSUPPORTED_PROFILE / RESOURCE_LIMITを追加し曖昧なInvalidWitness→InvalidProofFormat写像を解消。
+- [x] Nim typed API: Plonky3Proof / Plonky3PublicInputs / Plonky3Digest とprove/verify/validateの型付き経路を追加。
+- [x] 型付きper-AIR overloadと低水準byte APIを分離。byte APIは低水準用途に限定し、型付き経路は独自検証を行う（互換wrapperの新設ではない）。
+
+### Phase G
+- [x] `ci/test_plonky3.sh`（PLONKY3_RUN_BENCHMARKS=0）PASS: WASI smoke、web(node) verify/prove、Nim wrapper。
+- [x] `ci/test_plonky3_application.sh` PASS 13項目: web-worker（実Chromium）、ic-pocket-ic（PocketIC verify-only, status=0）、fresh-consumer、bundle-tamper、nim-application-typed。
+- [x] `ci/test_plonky3_minimal_deps.sh` PASS 17/0。web wasm 2.703 MiB（4 MiB budget内）。
+- [x] `ci/test_plonky3_fresh_consumer.sh` / `ci/test_plonky3_bundle_tamper.sh` PASS。
+- [x] 非Plonky3暗号の回帰テスト: default full lib 314 passed。
+- [ ] G残: 変更前WASM artifact不在のためWASMサイズの厳密A/Bのみ未実施。独立監査/full-ZK/Wallet E2Eは対象外で未実施。
+
+### 検証結果（最終）
+- Rust plonky3,minimal lib: 146 passed。
+- Rust plonky3-verify-only,minimal lib: 112 passed。
+- Rust default full lib（非Plonky3回帰）: 314 passed。
+- 外部AIR prover: 36 + descriptor provenance 2 passed。verify-only: 1 + 2 passed。
+- `ci/test_plonky3.sh`: PASS（WASI/web-node/Nim）。
+- `ci/test_plonky3_application.sh`: PASS 13項目（web-worker、PocketIC status=0、fresh consumer、bundle tamper、typed Nim）。
+- Nim application wrapper（fixtureあり）: deposit/spend/v2 verify・tamper拒否すべてOK。
+- Nim typed wrapper: 9 tests OK（`abiMatchesRust` 含む）。
+- native benchmark: proof bytesは変更前と全ケース一致。P0 prove 2,728 ms / verify 20.3 ms（変更前 2,914 / 25.8）。
+
+### 未解決・ブロッカー
+- p3-poseidon2-airはoffline registryに存在せず、ネットワーク取得も不可のため採用スパイクはビルド不可。
+- Rust正本からのNim定数の自動生成は未完了（C ABI introspectionによる照合は実装済み）。
+- WASMサイズ厳密A/B、独立監査、full-ZK、総合128-bit union bound、Wallet実台帳E2Eは未実施。
+- bounded decoderのproperty/truncation試験は実行したが、cargo-fuzz等の長時間fuzzキャンペーンは未実施。
+  実行していない検証を成功扱いしない。

@@ -299,7 +299,7 @@ feature/依存は [plonky3-application-dependencies](engineering/plonky3-applica
 
 | 項目 | 値 |
 |---|---|
-| profile id / revision | `0x50330002` / `1` |
+| profile id / revision | `0x50330002` / `2`（Issue 103 で revision 1 から更新） |
 | envelope | `RCP3PRF2` / `RCP3PUB2`、version 2、62-byte header |
 | descriptor manifest | `RCP3AIR2`、SHA-256 を transcript に束縛 |
 | public | AIR ごとの exact count（4/8 固定ではない）。最大 128 fields |
@@ -397,3 +397,103 @@ proof は native verifier（`examples/plonky3-external-air-wasm/examples/verify.
 multi-target の評価、実 Chromium と PocketIC の記録、Wallet 実 6 AIR と台帳 E2E
 が揃っていない。**本番資産用途で enable してはならない**。自動 fallback
 （非 hiding / Groth16 / IPA 等）も行わない。
+
+## 9. Upstream First リファクタリング（Issue 103）
+
+Branch 103 の設計判断を追記する。固定 v1 profile は維持し、application
+profile は revision 2 へ更新した。詳細は
+[ADR-0103](adr/ADR-0103-plonky3-upstream-first.md) と
+[engineering/plonky3-upstream-refactor.md](engineering/plonky3-upstream-refactor.md)
+を参照する。§1–§8 の profile パラメータ、AIR の意味、wire の説明は
+本節の対象外であり、変更しない。
+
+### 9.1 依存と Poseidon2 演算の委譲
+
+- `p3-poseidon2 = "=0.8.0"` を optional 直接依存として追加し、`plonky3`
+  feature に明示的に含める。transitive 依存への暗黙依存をやめる。
+- `rustcrypto-ffi/src/plonky3/air.rs` は `mat4`、`external_linear`、
+  `internal_linear` の独自実装を削除し、上流の
+  `p3_poseidon2::GenericPoseidon2LinearLayers` と
+  `p3_goldilocks::GenericPoseidon2LinearLayersGoldilocks` に委譲する。
+  ラウンド定数は上流の `GOLDILOCKS_POSEIDON2_RC_12_*` を使う。
+- S-box `x^7` は上流 `PrimeCharacteristicRing::exp_u64(7)` に委譲する。
+  `add_rc_and_sbox_generic` は generic な `Air<AB>` の `AB::Expr` に対する
+  `InjectiveMonomial<7>` bound を要求するため使わないが、べき乗式は独自実装
+  しない。ネイティブ経路は上流 `default_goldilocks_poseidon2_12()` のままで
+  あり、AIR 経路との一致をテストで拘束する。
+- `p3-poseidon2-air` は採用しない（B2: primitive は上流、AIR 制約はローカル）。
+  上流 README は v0.9.0 以降の deprecated crate に同 crate を含めており、
+  固定 offline registry にも存在しない。AIR 列数は 372 のままである。
+
+### 9.2 互換性の破壊
+
+Branch 103 は後方互換性を設計制約にしない。
+
+- 旧 proof、旧 public envelope、旧 hash、旧 Merkle root、旧 commitment、
+  旧 fixture、旧 bundle、旧 Nim API を新形式として受理しない。自動 fallback
+  も行わない。
+- Phase C/E で sponge、整数 gadget、codec、C ABI を変更する場合、新 profile
+  ID / revision / descriptor / wire version を付与する。旧 ID/revision を
+  再利用しない。
+- 今回の B2 は AIR 列数（372）と v1 wire を結果として維持するが、これを
+  互換保証とはみなさない。永続データは新 profile の KAT・root・commitment
+  で再生成し、旧値の移行・失効を利用側へ明示する。
+- `validateProof` / `validateEncoding` は構造検査であり、暗号検証成功では
+  ない。形式が正しいだけの proof を受理したと誤認しないこと。
+
+### 9.3 Nim API の方向
+
+- 正規 API は marker type + type-first とする。`Plonky3Proof`、
+  `Plonky3PublicInputs`、`Plonky3Digest`、Goldilocks element を型で区別し、
+  canonical constructor を提供する。
+- 承認済み AIR は型または明示的な trusted descriptor で選ぶ。proof 内の
+  AIR id や public 値から AIR を切り替えない。
+- profile ID、AIR ID、digest 長、modulus、上限、schema、wire は Rust を正本と
+  し、Nim 側の定数・型定義は生成または ABI introspection で同期する。
+  Rust/Nim の定数重複を手作業で維持しない。
+- 2026-12-02 時点の作業ツリーでは、application profile の typed adapter
+  `src/rustcrypto/algorithm/plonky3_app.nim` が存在する。§8.2 の
+  「未提供」はそれ以前の記述である。typed `prove` / `verify` / `validate`
+  と distinct 型、FFI status 分離、C ABI introspection による profile/header/
+  digest/max-public-fields の照合（`abiMatchesRust`）は実装済みである。
+  ただし、Rust 正本からの定数の自動生成と CI での差分検査は未完了である。
+- 旧 `Plonky3Stark` / `AppPlonky3Stark` の互換 wrapper を新設しない。
+  raw FFI は低水準用途に限定し、通常のアプリコードは typed API を使う。
+
+### 9.4 Application profile revision 2（sponge / engine / 整数helper）
+
+- application sponge は独自の加算吸収・終端マーカーを廃止し、上流
+  `p3_symmetric::Pad10Sponge` に置換した。domain 分離は容量 IV ではなく、
+  domain ごとに異なる `Increment` derangement で行う。Merkle は
+  `p − 1` を使う。AIR は overwrite 吸収、sentinel、容量パディング、
+  全ラウンド、ブロック連結、最終 digest を拘束する。
+- `APPLICATION_PROFILE_ID` は `0x5033_0002` のまま、revision を `2` に
+  更新した。旧 revision 1 の application proof/public/fixture は受理しない。
+- `engine.rs` に registration / shape / constraint / security /
+  `prove_body` / `verify_body` の単一 typed core を置き、固定 v1 registry と
+  application engine の双方が利用する。本番コードの
+  `p3_uni_stark::prove/verify` は engine の1箇所だけである。
+- 整数 AIR の 16-bit limb、range、carry、non-zero、canonical helper は
+  `application_uint.rs` に統合した。`limb.rs` は削除し、borrow/subtract と
+  u128 statement のみ各 AIR の意味に合わせてローカルに残す。
+
+### 9.5 状態と検証範囲
+
+- 本節の変更後も **experimental / 未監査 / production blocked** である。
+  mainnet 資産用途、full-ZK、総合 128-bit、独立監査済みという主張を行わない。
+- 固定 v1 の proven report は commitment collision cap として 128-bit を返すが、
+  余裕はない。application profile の 127-bit は experimental gate であり、
+  目標 128-bit に対する不足を隠さない。hash/commitment/opening/
+  Fiat–Shamir/hiding/multi-target を含む union bound は未提示である。
+- 本作業で `cargo test --locked --release --lib
+  --no-default-features --features plonky3,minimal plonky3::air` を実行し、
+  4 tests passed を確認した。境界値と決定的乱数 10,000 状態で AIR trace と
+  上流ネイティブ permutation が一致し、symbolic constraint 368、degree 7、
+  width 372 を確認している。最終時点で Plonky3 lib は 146 passed、
+  verify-only は 112 passed、default full（非Plonky3回帰）は 314 passed である。
+- `ci/test_plonky3.sh` と `ci/test_plonky3_application.sh` は PASS し、
+  実 Chromium Worker と PocketIC verify-only（`status=0`）、fresh consumer、
+  bundle tamper を含む。WASM は 2.703 MiB（4 MiB budget 内）である。
+- 変更前 artifact が残っていないため WASM サイズの厳密 A/B は未実施である。
+  独立監査、full-ZK、総合 128-bit union bound、Wallet 実台帳 E2E も未実施で
+  あり、実行していない検証を成功扱いしない。

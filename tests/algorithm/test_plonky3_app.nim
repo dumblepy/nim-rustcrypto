@@ -40,7 +40,7 @@ proc rejected(verify: proc(): bool): bool =
 suite "application profile constants":
   test "normative profile and AIR constants":
     check Plonky3AppProfileId == 0x5033_0002'u32
-    check Plonky3AppProfileRevision == 1'u32
+    check Plonky3AppProfileRevision == 2'u32
     check Plonky3AppHeaderLen == 62
     check Plonky3AppMaxProofLen == 1_048_576
     check Plonky3AppAirDepositLike == 3'u32

@@ -1,8 +1,8 @@
 # Plonky3 application AIR 制約カバレッジ（profile `0x50330002`）
 
-- 日付: 2026-12-01
-- 対象 profile: `0x5033_0002` revision 1（[application spec](plonky3-application-spec.md)）
-- 対象コード: `rustcrypto-ffi/src/plonky3/{application,application_ffi,application_hash,application_merkle,application_uint,codec_v2,descriptor}.rs`、`examples/plonky3-external-air/src/{lib,deposit,spend,ffi}.rs`
+- 日付: 2026-12-02
+- 対象 profile: `0x5033_0002` revision 2（[application spec](plonky3-application-spec.md)）
+- 対象コード: `rustcrypto-ffi/src/plonky3/{application,engine,application_ffi,application_hash,application_merkle,application_uint,codec,descriptor}.rs`、`examples/plonky3-external-air/src/{lib,deposit,spend,ffi}.rs`
 - 位置づけ: **experimental 実装の内部記録**。監査済み・本番保証の資料ではない。
 - 本表はソースとテスト関数の記載に基づく。全テストを再実行して結果を取得した
   記録ではない。

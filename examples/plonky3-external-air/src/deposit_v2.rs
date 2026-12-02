@@ -18,8 +18,9 @@
 //! - rows 1..=6: six range rows, four limbs (64 bits) per row, covering every
 //!   private limb exactly once.
 //! - rows 7..=10: the four commitment sponge blocks (`25` fields, rate `8`).
-//!   Block 0 starts from `SpongeBlock::initial_state(0x1001, 25)`; each later
-//!   block consumes the previous row's output state.
+//!   Block 0 starts from the all-zero `SpongeBlock::initial_state(0x1001, 25)`
+//!   state; the domain is carried by the Pad10 padding increment `0x1002`.
+//!   Each later block consumes the previous row's output state.
 //! - rows 11..=12: the two receipt sponge blocks (`13` fields).
 //! - rows 13..=127: padding. Control, range, link and hash cells are forced to
 //!   zero. The copied private limbs persist only through the explicit
@@ -37,7 +38,7 @@ use p3_air::{Air, AirBuilder, BaseAir, WindowAccess};
 use p3_field::PrimeCharacteristicRing;
 use rust_crypto_ffi::plonky3::{
     application::ApprovedAir,
-    application_hash::{block_message_len, SpongeBlock},
+    application_hash::{SpongeBlock, block_message_len},
     application_uint::assert_range_16,
     config::Val,
     descriptor::{AirDescriptor, AirLimits, AirShape, SchemaField, ValueEncoding},
@@ -74,11 +75,11 @@ const RANGE_ROWS: usize = LIMB_COUNT / RANGE_LIMBS;
 
 const COMMIT_DOMAIN: u32 = 0x1001;
 const COMMIT_MESSAGE: usize = 1 + LIMB_COUNT;
-const COMMIT_BLOCKS: usize = COMMIT_MESSAGE / RATE + 1;
+const COMMIT_BLOCKS: usize = SpongeBlock::blocks(COMMIT_MESSAGE);
 
 const RECEIPT_DOMAIN: u32 = 0x1002;
 const RECEIPT_MESSAGE: usize = 1 + LIMBS_PER_GROUP + 4;
-const RECEIPT_BLOCKS: usize = RECEIPT_MESSAGE / RATE + 1;
+const RECEIPT_BLOCKS: usize = SpongeBlock::blocks(RECEIPT_MESSAGE);
 
 const WITNESS_BYTES: usize = LIMB_COUNT * 2;
 const PUBLIC_COUNT: usize = 1 + LIMBS_PER_GROUP + 4 + 4;
@@ -267,17 +268,20 @@ impl<AB: AirBuilder<F = Val>> Air<AB> for DepositV2Air {
             .when_transition()
             .assert_eq(next[COMMIT_SEL], expr[RANGE_SEL + RANGE_ROWS - 1].clone());
         for block in 1..COMMIT_BLOCKS {
-            builder
-                .when_transition()
-                .assert_eq(next[COMMIT_SEL + block], expr[COMMIT_SEL + block - 1].clone());
+            builder.when_transition().assert_eq(
+                next[COMMIT_SEL + block],
+                expr[COMMIT_SEL + block - 1].clone(),
+            );
         }
-        builder
-            .when_transition()
-            .assert_eq(next[RECEIPT_SEL], expr[COMMIT_SEL + COMMIT_BLOCKS - 1].clone());
+        builder.when_transition().assert_eq(
+            next[RECEIPT_SEL],
+            expr[COMMIT_SEL + COMMIT_BLOCKS - 1].clone(),
+        );
         for block in 1..RECEIPT_BLOCKS {
-            builder
-                .when_transition()
-                .assert_eq(next[RECEIPT_SEL + block], expr[RECEIPT_SEL + block - 1].clone());
+            builder.when_transition().assert_eq(
+                next[RECEIPT_SEL + block],
+                expr[RECEIPT_SEL + block - 1].clone(),
+            );
         }
 
         // ---- copied private limbs ---------------------------------------------
@@ -361,10 +365,7 @@ impl<AB: AirBuilder<F = Val>> Air<AB> for DepositV2Air {
             let mut gated = builder.when_transition();
             let mut gated = gated.when(expr[COMMIT_SEL + block - 1].clone());
             for lane in 0..STATE_WIDTH {
-                gated.assert_eq(
-                    next[LINK + lane],
-                    expr[HASH_DIGEST + lane].clone(),
-                );
+                gated.assert_eq(next[LINK + lane], expr[HASH_DIGEST + lane].clone());
             }
         }
         for block in 0..COMMIT_BLOCKS {
@@ -390,6 +391,7 @@ impl<AB: AirBuilder<F = Val>> Air<AB> for DepositV2Air {
                 &row[HASH..HASH + SpongeBlock::width()],
                 block,
                 COMMIT_MESSAGE,
+                COMMIT_DOMAIN,
                 &input,
                 &message,
             );
@@ -418,10 +420,7 @@ impl<AB: AirBuilder<F = Val>> Air<AB> for DepositV2Air {
             let mut gated = builder.when_transition();
             let mut gated = gated.when(expr[RECEIPT_SEL + block - 1].clone());
             for lane in 0..STATE_WIDTH {
-                gated.assert_eq(
-                    next[LINK + lane],
-                    expr[HASH_DIGEST + lane].clone(),
-                );
+                gated.assert_eq(next[LINK + lane], expr[HASH_DIGEST + lane].clone());
             }
         }
         for block in 0..RECEIPT_BLOCKS {
@@ -440,16 +439,14 @@ impl<AB: AirBuilder<F = Val>> Air<AB> for DepositV2Air {
                 &row[HASH..HASH + SpongeBlock::width()],
                 block,
                 RECEIPT_MESSAGE,
+                RECEIPT_DOMAIN,
                 &input,
                 &message,
             );
             if block + 1 == RECEIPT_BLOCKS {
                 let mut binding = builder.when(selector);
                 for limb in 0..4 {
-                    binding.assert_eq(
-                        digest[limb].clone(),
-                        public[PUBLIC_RECEIPT + limb].clone(),
-                    );
+                    binding.assert_eq(digest[limb].clone(), public[PUBLIC_RECEIPT + limb].clone());
                 }
             }
         }
@@ -527,6 +524,7 @@ impl ProverAir for DepositV2 {
                 &mut row[HASH..HASH + SpongeBlock::width()],
                 block,
                 COMMIT_MESSAGE,
+                COMMIT_DOMAIN,
                 &state,
                 &message[start..start + used],
             )
@@ -546,6 +544,7 @@ impl ProverAir for DepositV2 {
                 &mut row[HASH..HASH + SpongeBlock::width()],
                 block,
                 RECEIPT_MESSAGE,
+                RECEIPT_DOMAIN,
                 &state,
                 &expected[start..start + used],
             )
@@ -583,7 +582,11 @@ mod tests {
         public
     }
 
-    fn honest_trace() -> ([u8; WITNESS_BYTES], [Val; PUBLIC_COUNT], RowMajorMatrix<Val>) {
+    fn honest_trace() -> (
+        [u8; WITNESS_BYTES],
+        [Val; PUBLIC_COUNT],
+        RowMajorMatrix<Val>,
+    ) {
         let (bytes, public) = fixture();
         let witness = DepositV2::decode_witness(&bytes).unwrap();
         let trace = DepositV2::build_trace(&witness, &public).unwrap();

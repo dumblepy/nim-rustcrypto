@@ -221,6 +221,9 @@ pub extern "C" fn rustcrypto_plonky3_error_name(code: c_int) -> *const core::ffi
         crate::RUSTCRYPTO_ERR_INVALID_FIELD_ELEMENT => b"INVALID_FIELD_ELEMENT\0",
         crate::RUSTCRYPTO_ERR_INVALID_PROOF_FORMAT => b"INVALID_PROOF_FORMAT\0",
         crate::RUSTCRYPTO_ERR_INVALID_PUBLIC_INPUT_COUNT => b"INVALID_PUBLIC_INPUT_COUNT\0",
+        crate::RUSTCRYPTO_ERR_INVALID_WITNESS => b"INVALID_WITNESS\0",
+        crate::RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE => b"UNSUPPORTED_PROFILE\0",
+        crate::RUSTCRYPTO_ERR_RESOURCE_LIMIT => b"RESOURCE_LIMIT\0",
         crate::RUSTCRYPTO_ERR_VERIFICATION_FAILED => b"VERIFICATION_FAILED\0",
         crate::RUSTCRYPTO_ERR_RANDOM_FAILED => b"RANDOM_FAILED\0",
         crate::RUSTCRYPTO_ERR_PANIC => b"PANIC\0",
@@ -308,6 +311,45 @@ mod tests {
         assert_eq!(status, crate::RUSTCRYPTO_ERR_INVALID_LENGTH);
         // The call above must not produce a proof for an empty witness.
         assert_eq!(written, 0);
+    }
+
+    #[test]
+    fn ffi_status_codes_for_witness_format_and_resources_are_distinct() {
+        use crate::plonky3::codec::CodecError;
+        use core::ffi::CStr;
+
+        let witness = P3Error::InvalidWitness.status();
+        let format = P3Error::ProofEncoding.status();
+        let resource = P3Error::from(CodecError::LengthTooLarge).status();
+        let profile = P3Error::from(CodecError::BadProfile).status();
+
+        assert_eq!(witness, crate::RUSTCRYPTO_ERR_INVALID_WITNESS);
+        assert_eq!(format, crate::RUSTCRYPTO_ERR_INVALID_PROOF_FORMAT);
+        assert_eq!(resource, crate::RUSTCRYPTO_ERR_RESOURCE_LIMIT);
+        assert_eq!(profile, crate::RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE);
+        assert_eq!(
+            P3Error::InvalidParameter.status(),
+            crate::RUSTCRYPTO_ERR_INVALID_PARAMETER
+        );
+        assert_ne!(witness, format);
+        assert_ne!(witness, resource);
+        assert_ne!(format, resource);
+        assert_ne!(profile, format);
+
+        let expected = [
+            (witness, "INVALID_WITNESS"),
+            (format, "INVALID_PROOF_FORMAT"),
+            (resource, "RESOURCE_LIMIT"),
+            (profile, "UNSUPPORTED_PROFILE"),
+        ];
+        for (code, name) in expected {
+            let ptr = rustcrypto_plonky3_error_name(code);
+            assert!(!ptr.is_null(), "missing name for status {code}");
+            let actual = unsafe { CStr::from_ptr(ptr) }
+                .to_str()
+                .expect("error name is valid UTF-8");
+            assert_eq!(actual, name);
+        }
     }
 
     #[test]
