@@ -1,3 +1,16 @@
+#[cfg(all(
+    any(
+        feature = "lean-sphincs",
+        feature = "lean-xmss",
+        feature = "lean-vm"
+    ),
+    target_arch = "wasm32"
+))]
+compile_error!(
+    "leanSPHINCS/leanXMSS/leanVM are native-only in this release; \
+     build wasm without the lean features"
+);
+
 #[cfg(feature = "bulletproofs-r1cs-poc")]
 pub mod bulletproofs_r1cs;
 #[cfg(feature = "bulletproofs-r1cs-poc")]
@@ -93,6 +106,15 @@ mod secp256k1;
 #[cfg(feature = "full")]
 mod x509;
 
+// leanEthereum/leanVM post-quantum surface. Native-only: the pinned upstream
+// crates and the aggregation prover are not part of the wasm release matrix.
+#[cfg(all(feature = "lean-sphincs", not(target_arch = "wasm32")))]
+pub mod lean_sphincs;
+#[cfg(all(feature = "lean-xmss", not(target_arch = "wasm32")))]
+pub mod lean_xmss;
+#[cfg(all(feature = "lean-vm", not(target_arch = "wasm32")))]
+pub mod lean_vm;
+
 #[cfg(all(feature = "full", target_arch = "wasm32"))]
 #[allow(unused_imports)]
 pub(crate) use bcrypt_wasm as bcrypt;
@@ -160,6 +182,30 @@ pub const ED25519_PRIVATE_KEY_DER_MAX_LEN: usize = 48;
 pub const ED25519_PUBLIC_KEY_DER_MAX_LEN: usize = 44;
 pub const ED25519_PRIVATE_KEY_PEM_MAX_LEN: usize = 119;
 pub const ED25519_PUBLIC_KEY_PEM_MAX_LEN: usize = 113;
+#[cfg(feature = "lean-sphincs")]
+pub const LEAN_SPHINCS_SEED_LEN: usize = 32;
+#[cfg(feature = "lean-sphincs")]
+pub const LEAN_SPHINCS_PUBLIC_KEY_LEN: usize = 32;
+#[cfg(feature = "lean-sphincs")]
+pub const LEAN_SPHINCS_MESSAGE_LEN: usize = 32;
+#[cfg(feature = "lean-sphincs")]
+pub const LEAN_SPHINCS_SIGNATURE_LEN: usize = 7740;
+#[cfg(feature = "lean-xmss")]
+pub const LEAN_XMSS_SEED_LEN: usize = 32;
+#[cfg(feature = "lean-xmss")]
+pub const LEAN_XMSS_PUBLIC_KEY_LEN: usize = 32;
+#[cfg(feature = "lean-xmss")]
+pub const LEAN_XMSS_MESSAGE_LEN: usize = 32;
+#[cfg(feature = "lean-xmss")]
+pub const LEAN_XMSS_SIGNATURE_LEN: usize = 2404;
+#[cfg(feature = "lean-xmss")]
+pub const LEAN_XMSS_LOG_LIFETIME: usize = 32;
+#[cfg(feature = "lean-vm")]
+pub const LEAN_VM_MAX_CHILDREN: usize = 16;
+#[cfg(feature = "lean-vm")]
+pub const LEAN_VM_MAX_PROOF_LEN: usize = 64 * 1024 * 1024;
+#[cfg(feature = "lean-vm")]
+pub const LEAN_VM_MAX_CLAIMS: usize = 1 << 20;
 pub const ARGON2ID_MIN_HASH_LEN: usize = 4;
 pub const ARGON2ID_MAX_HASH_LEN: usize = u32::MAX as usize;
 pub const BCRYPT_HASH_LEN: usize = 60;

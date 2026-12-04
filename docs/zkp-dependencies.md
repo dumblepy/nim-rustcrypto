@@ -26,6 +26,9 @@ profiles/APIs, not replacements for the existing KZG/Groth16 verifiers.
 | `p3-merkle-tree` | 0.8.0 | MIT OR Apache-2.0 | hiding Merkle MMCS | native, wasm build |
 | `p3-security` | 0.8.0 | MIT OR Apache-2.0 | proven security accounting | native, wasm build |
 | `rand` | 0.10.1 | MIT OR Apache-2.0 | prover CSPRNG seed material (`rand10` alias) | all |
+| `lean_sphincs` | git `22bd46a` | MIT OR Apache-2.0 | leanSPHINCS stateless PQ signatures (optional `lean-sphincs`) | native |
+| `lean_xmss` | git `22bd46a` | MIT OR Apache-2.0 | leanXMSS stateful PQ signatures (optional `lean-xmss`) | native |
+| `lean_vm` | git `22bd46a` | MIT OR Apache-2.0 | recursive aggregate proof (optional `lean-vm`) | native |
 
 Other transitive dependencies retain their own licenses. See the generated
 `Cargo.lock` and each crate's repository for the authoritative list.
@@ -82,6 +85,7 @@ roots in `rustcrypto-ffi/tools/archives.json` and validated by
 | `common` | Shared Rust runtime and dependency objects | Defines no public C ABI root, including no ZKP root. It is not a backend and must not be used as a fallback for an omitted ZKP archive. |
 | `plonky3` (optional) | Plonky3 transparent STARK (prove/verify) | Separate optional bundle/profile. `plonky3-verify-only` omits the prove root. Not part of the standard bundle. |
 | `bulletproofs_r1cs` (optional) | Bulletproofs R1CS/Ristretto255 | Separate optional bundle/profile. Not part of the standard bundle. |
+| `lean_sphincs` / `lean_xmss` / `lean_vm` (optional) | leanEthereum PQ signatures and aggregation | Separate optional native-only bundle pinned to leanVM `bindings-v0.20.0`. XMSS needs a durable state store; leanVM is experimental. Not part of the standard bundle. |
 
 The `poseidon2` and `groth16` boundaries are enforced physically, not only by
 documentation:

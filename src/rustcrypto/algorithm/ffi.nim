@@ -40,6 +40,11 @@ import ./ffi/sha256
 import ./ffi/sha3
 import ./ffi/x509
 
+when defined(rustcryptoLean):
+  import ./ffi/lean_sphincs
+  import ./ffi/lean_xmss
+  import ./ffi/lean_vm
+
 export types
 export aes_gcm
 export aes_gcm_siv
@@ -73,6 +78,11 @@ export secp256k1
 export sha256
 export sha3
 export x509
+
+when defined(rustcryptoLean):
+  export lean_sphincs
+  export lean_xmss
+  export lean_vm
 
 when defined(rustcryptoBulletproofsR1csPoc):
   import ./ffi/bulletproofs_r1cs

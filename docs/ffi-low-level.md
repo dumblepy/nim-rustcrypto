@@ -39,6 +39,16 @@ src/rustcrypto/algorithm/
 - Optional algorithms (`plonky3`, `bulletproofs_r1cs`) are separate bundles; see
   [Optional profiles](#optional-profiles).
 
+### lean PQ raw modules
+
+`ffi/lean_sphincs.nim`, `ffi/lean_xmss.nim`, and `ffi/lean_vm.nim` declare the
+`rustcrypto_lean_*` C ABI and register the optional `lean_sphincs`,
+`lean_xmss`, and `lean_vm` archives. They are not imported by `ffi.nim` unless
+`-d:rustcryptoLean` is set. XMSS and leanVM expose opaque Rust handles; the Nim
+side must always release them with the matching destroy entry point and must
+never free Rust-owned memory itself. The high-level modules add durable leaf
+reservation, canonical claim handling, and `ValueError` mapping.
+
 `ffi.nim` and the high-level wrappers do not expose Rust ownership, Rust types,
 or exceptions. The C ABI names, argument order, return codes, and buffer
 ownership are unchanged from the aggregate-archive era.
@@ -284,6 +294,10 @@ list):
 | `RustCryptoErrInvalidVerifyingKey` (23) | Malformed verifying key |
 | `RustCryptoErrInvalidPublicInputCount` (24) | Public-input count mismatch |
 | `RustCryptoErrInvalidCircuitData` (25) | Malformed Plonky2 common circuit data |
+| `RustCryptoErrLeafReuse` (29) | XMSS leaf index was already reserved |
+| `RustCryptoErrLeafExhausted` (30) | XMSS key lifetime exhausted |
+| `RustCryptoErrStatePersistence` (31) | Durable XMSS state could not be read/written |
+| `RustCryptoErrVersionMismatch` (32) | Pinned profile/protocol version mismatch |
 | `RustCryptoErrPanic` | Rust side caught a panic at the FFI boundary |
 
 Prefer the typed wrappers (`sha256`, `aes256gcmEncrypt`, ...) unless you are

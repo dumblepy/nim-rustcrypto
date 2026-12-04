@@ -55,6 +55,16 @@ The **Plonky3** profile is an optional Cargo feature (`plonky3`, or
 experimental and not enabled for mainnet asset custody. See
 [Plonky3 docs](docs/plonky3.md) and [ADR-0091](docs/adr/ADR-0091-plonky3.md).
 
+The **leanSPHINCS / leanXMSS / leanVM** post-quantum surface is opt-in
+(`lean-sphincs`, `lean-xmss`, `lean-vm` Cargo features; `-d:rustcryptoLean` for
+the Nim umbrella) and pinned to leanEthereum/leanVM `bindings-v0.20.0`
+(`22bd46a`). It is experimental and upstream does not consider leanVM
+production-ready. XMSS signing requires a durable state store. Native Linux
+x86_64 and macOS arm64 are the initial targets; wasm is not claimed. See
+[leanSPHINCS](docs/lean-sphincs.md), [leanXMSS](docs/lean-xmss.md),
+[leanVM](docs/lean-vm.md), and
+[ADR-0106](docs/adr/0106-lean-pq-signatures.md).
+
 The **Halo2 IPA/BN254** profile (no trusted setup) and **Poseidon2/BN254** are also
 verified on both wasm targets. Their wasm smokes execute the committed KATs/fixture
 under Node. The Poseidon2 cdylib has zero host imports; the IPA verifier is executed
@@ -118,6 +128,9 @@ per-protocol guides. Per-primitive and per-protocol guides (English):
 - [secp256k1 ECDSA](docs/secp256k1-ecdsa.md)
 - [secp256k1 ECDSA (DER)](docs/secp256k1-ecdsa-der.md)
 - [secp256k1 Schnorr (BIP340-style)](docs/secp256k1-schnorr.md)
+- [leanSPHINCS (stateless PQ)](docs/lean-sphincs.md)
+- [leanXMSS (stateful PQ)](docs/lean-xmss.md)
+- [leanVM (PQ aggregation)](docs/lean-vm.md)
 - [Ed25519](docs/ed25519.md)
 - [P-256 ECDSA](docs/p256-ecdsa.md)
 - [P-384 ECDSA](docs/p384-ecdsa.md)

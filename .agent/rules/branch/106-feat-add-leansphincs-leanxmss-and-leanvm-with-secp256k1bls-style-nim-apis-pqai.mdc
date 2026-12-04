@@ -1,0 +1,270 @@
+---
+description: 106-feat-add-leansphincs-leanxmss-and-leanvm-with-secp256k1bls-style-nim-apis-pqai ブランチでの開発時に読み込む
+alwaysApply: false
+---
+## 背景・目的
+
+Ethereum の PQAI 移行に向け、leanSPHINCS（ユーザー署名）、leanXMSS（stateful 署名）、leanVM（署名検証の再帰的証明集約）を nim-rustcrypto に追加する。
+
+最重要要件は既存の `Secp256k1` / `Bls` と同じ typedesc ベースの Nim API、引数順、エラー処理、バイナリ型、import の使い勝手を維持すること。ただし XMSS の状態管理や leanVM の claim binding を隠して危険な互換 API を作らない。既存方式の削除・変更、Ethereum のトランザクション形式やアカウント移行の実装は本 Issue の対象外。
+
+## 1. 上流選定と互換性
+
+- [leanEthereum/leanVM](https://github.com/leanEthereum/leanVM) の Rust crates `lean_sphincs`, `lean_xmss`, `lean_vm` および verifier / claims / aggregation を優先して利用する。独自の暗号プリミティブ・証明システムは再実装しない。
+- 初期比較基準: [bindings-v0.20.0](https://github.com/leanEthereum/leanVM/tree/bindings-v0.20.0) = `22bd46aead59bfc675d197624bd05dc44e4f3200`。Cargo git rev と lockfile を固定し、採用時に EIP/devnet の profile と適合性、監査・ライセンス（MIT/Apache-2.0）、依存/MSRVを記録する。main の追従や暗黙の profile 変更は禁止。
+- [上流 Nim binding](https://github.com/leanEthereum/leanVM/tree/bindings-v0.20.0/bindings/nim) および [Rust facade](https://github.com/leanEthereum/leanVM/tree/bindings-v0.20.0/bindings/rust) を API と相互運用テストの参照にする。上流は Nim 2.2.12+ / results / 独自 staticlib を利用するが、本リポジトリの Nim >=2.0.0、既存 ValueError 契約と ADR-0097 を維持するため、原則 Rust 側の公開 crate を直接薄くラップする。非公開 facade を必要とする場合は ADR で理由を説明し、同一 rev に固定。別 staticlib を無条件で二重リンクしない。
+- 旧 leanSig / Poseidon ベース devnet と新 Keccak 系 leanXMSS を同一 profile とみなさない。upstream package version と protocol version、wire codec、security parameters を個別に記録し、異なる profile の混用は拒否。
+- leanVM は上流自身が production-ready ではないと明記。初期導入は experimental/opt-in とし、正式仕様・実装監査・互換テスト完了までは production/PQAI 安全性を保証しない。
+
+参考: [EIP-8530 (draft)](https://eips.ethereum.org/EIPS/eip-8530), [EIP-8504 discussion](https://ethereum-magicians.org/t/eip-8504-proof-frames-for-leansphincs-signatures/30448), [upstream binding docs](https://github.com/leanEthereum/leanVM/blob/bindings-v0.20.0/bindings/README.md)。
+
+## 2. アーキテクチャ / ファイル設計
+
+既存の `src/rustcrypto/algorithm/secp256k1.nim`, `bls.nim`, `ffi/bls.nim`, `common.nim`, `rustcrypto-ffi/src/status.rs` を踏襲する。
+
+| 層 | 新規・変更対象 |
+|---|---|
+| Rust facade | `rustcrypto-ffi/src/lean_sphincs.rs`, `lean_xmss.rs`, `lean_vm/` (mod, codec, aggregate, verify, FFI; 必要なら prover を別 module に) |
+| Rust build | Cargo.toml, Cargo.lock, src/lib.rs, status.rs |
+| Raw Nim | `src/rustcrypto/algorithm/ffi/{lean_sphincs,lean_xmss,lean_vm}.nim`, ffi/types.nim, ffi.nim |
+| High-level Nim | `src/rustcrypto/algorithm/{lean_sphincs,lean_xmss,lean_vm}.nim`, umbrella `src/rustcrypto.nim` |
+| 配布 | `rustcrypto-ffi/tools/archives.json`, build/resolver/manifest/CI scripts, release workflow |
+| Docs | `docs/lean-sphincs.md`, `docs/lean-xmss.md`, `docs/lean-vm.md`, ADR, README, docs/README.md, ffi-low-level.md, release-artifacts.md, zkp-dependencies.md |
+| Tests | Rust unit/integration, `tests/algorithm/test_lean_*.nim`, examples, test.sh, CI |
+
+ADR-0097 の一回の staging staticlib build → object provenance 分割を維持。archive ID は `lean_sphincs`, `lean_xmss`, `lean_vm`（必要に応じ verifier/prover を分割）。raw module は `linkRustCryptoArchive("...")` を使用。共有依存は既存 common archive へ。手動 passL、whole-archive、独自ダウンローダー不要。既存アーカイブのみ利用するバイナリに新方式の symbol/data が残らないことを nm/section/link closure で検証する。
+
+## 3. Nim API 設計（提案、実装時に上流 profile に照合）
+
+現行 BLS の `generatePrivateKey / privateKeyFromSeed / publicKey / sign(message, privateKey) / verify(message, publicKey, signature)` と、secp256k1 の `generateSecretKey` を基準とする。新方式は `generateSecretKey` / `generatePrivateKey` を安全に両立できる場合のみ alias とする。
+
+固定長パラメータ（上記 pin の確認値）:
+
+| 型 | leanSPHINCS | leanXMSS |
+|---|---:|---:|
+| seed / secret seed | 32 B | 32 B |
+| public key | 32 B | 32 B |
+| message/signing root | 32 B | 32 B |
+| signature | 7740 B | 2404 B |
+| lifetime | 最大 2^30 messages | 2^32 leaf indices |
+
+定数は upstream exported constants との一致を Rust compile-time assertion と Nim fixture test で確認。値を profile 間で流用しない。同じ長さの別方式の型は distinct または wrapper で区別し、誤った鍵・署名の暗黙変換を禁止する。
+
+### 3.1 leanSPHINCS
+
+```nim
+# Proposed public signatures, not implemented yet.
+type
+  LeanSphincs* = object
+  LeanSphincsSeed* = distinct array[32, byte]
+  LeanSphincsSecretKey* = object # private storage; zeroization where feasible
+  LeanSphincsPublicKey* = distinct array[32, byte]
+  LeanSphincsMessageDigest* = distinct array[32, byte]
+  LeanSphincsSignature* = distinct array[7740, byte]
+
+proc generateSecretKey*(T: type LeanSphincs): LeanSphincsSecretKey
+proc generatePrivateKey*(T: type LeanSphincs): LeanSphincsSecretKey
+proc privateKeyFromSeed*(T: type LeanSphincs;
+    seed: LeanSphincsSeed): LeanSphincsSecretKey
+proc publicKey*(T: type LeanSphincs;
+    secretKey: LeanSphincsSecretKey): LeanSphincsPublicKey
+proc sign*(T: type LeanSphincs; message: LeanSphincsMessageDigest;
+    secretKey: LeanSphincsSecretKey): LeanSphincsSignature
+proc verify*(T: type LeanSphincs; message: LeanSphincsMessageDigest;
+    publicKey: LeanSphincsPublicKey; signature: LeanSphincsSignature): bool
+```
+
+```nim
+let sk = LeanSphincs.generateSecretKey()
+let pk = LeanSphincs.publicKey(sk)
+let sig = LeanSphincs.sign(root, sk) # root: LeanSphincsMessageDigest
+doAssert LeanSphincs.verify(root, pk, sig)
+```
+
+- 上流の deterministic sign を利用。seed は OS CSPRNG または明示された seed。RNG failure は error。
+- upstream の message は正確に32 bytes。既存 secp256k1 の string overload が SHA-256 を行うことをそのまま流用しない。Ethereum signing root は二重ハッシュせず渡す。openArray[byte] overload を設ける場合も32 bytes のみ、任意長 convenience は明示的な hash/domain を持つ別 API とし、初期範囲から除外可。
+- canonical toBytes/fromBytes、public key/signature の hex helper を追加し、decode は厳密長と上流検証。秘密鍵の `$` / 自動ログは禁止し、seed export は明示操作とする。
+- stateless は無制限署名を意味しない。profile lifetime 2^30 を doc に明記し、運用側の鍵ローテーション責任を説明する。
+
+### 3.2 leanXMSS（stateful）
+
+BLS と同じ sign/verify の形を可能な範囲で維持するが、コピー可能な seed だけで署名する安全 API は提供しない。
+
+```nim
+type
+  LeanXmss* = object
+  LeanXmssSeed* = distinct array[32, byte]
+  LeanXmssPublicKey* = distinct array[32, byte]
+  LeanXmssMessageDigest* = distinct array[32, byte]
+  LeanXmssSignature* = distinct array[2404, byte]
+  LeanXmssSecretKey* = object # noncopyable or shared guarded handle
+  LeanXmssStateStore* = ref object # proposed durable reservation abstraction
+
+proc generateSecretKey*(T: type LeanXmss;
+    store: LeanXmssStateStore): LeanXmssSecretKey
+proc privateKeyFromSeed*(T: type LeanXmss; seed: LeanXmssSeed;
+    store: LeanXmssStateStore): LeanXmssSecretKey
+proc publicKey*(T: type LeanXmss;
+    secretKey: LeanXmssSecretKey): LeanXmssPublicKey
+proc sign*(T: type LeanXmss; message: LeanXmssMessageDigest;
+    secretKey: var LeanXmssSecretKey): LeanXmssSignature
+proc signAt*(T: type LeanXmss; message: LeanXmssMessageDigest;
+    secretKey: var LeanXmssSecretKey; leafIndex: uint32): LeanXmssSignature
+proc verify*(T: type LeanXmss; message: LeanXmssMessageDigest;
+    publicKey: LeanXmssPublicKey; signature: LeanXmssSignature): bool
+proc leafIndex*(T: type LeanXmss; signature: LeanXmssSignature): uint32
+```
+
+```nim
+var sk = LeanXmss.generateSecretKey(store)
+let pk = LeanXmss.publicKey(sk)
+let sig = LeanXmss.sign(root, sk)
+doAssert LeanXmss.verify(root, pk, sig)
+# Consensus fixed-index mode: LeanXmss.signAt(root, sk, protocolLeaf)
+```
+
+状態管理 MUST:
+- key identity = profile + canonical public key。leaf index の使用予約を durable transaction / fsync 相当で確定してから署名生成・返却。失敗時も予約済み index は再利用しない。署名生成後の保存方式は禁止。
+- 自動順次 mode は high-water counter (uint64, 2^32 を exhaustion sentinel に使用)。明示 index mode は使用済み index ledger / 安全な単調制約を実装し、任意の既使用 index を拒否。同一 key で両 mode を無秩序に混ぜない。
+- スレッド・プロセス間で同じ state store を排他/atomic に扱う。複数ホストでは単一の共有耐久 store または安全な排他的 index 割当が必須。独立したローカル store で同じ seed を運用しない。
+- crash/rollback/backup 復元/複製時の再利用を防ぐ運用契約を明記。古い state の復元を検出できない一般ファイル store を完全な anti-rollback と称さない。状態の欠損時は既存鍵を再初期化せず fail closed、必要に応じ鍵をローテーション。
+- upstream の expanded secret key/cache を opaque Rust handle で保持し、Nim 値のコピーが別 signer を生成しない。明示 close と destructor の二重 free 防止、close/sign 競合禁止。cache は署名使用履歴ではない。cache import は上流の root 検証を使用。
+- EIP-8530 の protocol leaf mapping/slashing policy は呼び出し側の責任。verify は cryptographic validity と expected leaf check を区別し、必要なら expectedLeafIndex overload を提供。generic sequential signer は consensus client と同義ではない。
+- raw FFI に stateless sign-at 相当を出す必要がある場合は unsafe/advanced と明示し、通常の高レベル API から予約なしで到達できない構造を選ぶ。安全な durable store 未実装なら高レベル signing をリリースしない。
+
+### 3.3 leanVM (署名集約)
+
+BLS の `aggregate / verifyMessages` の使い勝手を参考にするが、署名列だけでは集約できない。各署名の public key と 32-byte message (および XMSS の index を検証するために必要な profile の情報) が必要。結果は signature ではなく proof。
+
+```nim
+type
+  LeanVM* = object
+  LeanSphincsClaim* = object
+    publicKey*: LeanSphincsPublicKey
+    message*: LeanSphincsMessageDigest
+  LeanXmssClaim* = object
+    publicKey*: LeanXmssPublicKey
+    message*: LeanXmssMessageDigest
+  LeanSphincsSignedMessage* = object
+    claim*: LeanSphincsClaim
+    signature*: LeanSphincsSignature
+  LeanXmssSignedMessage* = object
+    claim*: LeanXmssClaim
+    signature*: LeanXmssSignature
+  LeanVmAggregateProof* = object # variable-length proof + explicit profile metadata
+  LeanVmVerifiedAggregate* = object # verified proof and bound claim lists
+
+proc aggregate*(T: type LeanVM;
+    xmss: openArray[LeanXmssSignedMessage];
+    sphincs: openArray[LeanSphincsSignedMessage]): LeanVmAggregateProof
+proc verify*(T: type LeanVM; proof: LeanVmAggregateProof;
+    xmssClaims: openArray[LeanXmssClaim];
+    sphincsClaims: openArray[LeanSphincsClaim]): bool
+proc verifyAggregate*(T: type LeanVM; proof: LeanVmAggregateProof;
+    xmssClaims: openArray[LeanXmssClaim];
+    sphincsClaims: openArray[LeanSphincsClaim]): LeanVmVerifiedAggregate
+proc merge*(T: type LeanVM;
+    children: openArray[LeanVmVerifiedAggregate]): LeanVmAggregateProof
+```
+
+```nim
+let signed = LeanSphincsSignedMessage(
+  claim: LeanSphincsClaim(publicKey: pk, message: root), signature: sig)
+let proof = LeanVM.aggregate([], [signed])
+doAssert LeanVM.verify(proof, [], [signed.claim])
+```
+
+- claim encoding/canonicalization/duplicate semantics は pinned upstream を厳密に踏襲。上記 binding では claim 順不同・同一 claim の重複は一件として扱う。署名件数・validator weight はアプリ側で独立検証。別 scheme/profile/key/message の置換や不足・余分 claim を拒否。
+- XMSS の leaf policy が必要な用途では、集約 proof がその leaf を実際に bind するかを仕様で確認する。上流 claim が (pk,msg) のみなら leaf policy を証明済みと称さず、必要な追加 statement/profile が定まるまで consensus 互換を保証しない。
+- proof wire bytes は upstream 形式そのもの。profile/version/claim list は別の明示 metadata とし、独自 envelope を Ethereum wire と混同しない。untrusted proof は検証前に verified 型に変換できない。
+- 子 proof merge (upstream 初期上限16)、mixed schemes、単一方式、再帰をサポート。aggregateOnly/subset は第二段階。空 aggregate は明示仕様なしでは拒否。
+- 上流 stable prover を初期比較・正当性基準にし、experimental prover / SIMD tier は測定後に optional。prover setup/threads は一回の初期化と process-wide 制約、同時 prove 数、fork 制約を明文化。proof byte/count/depth/memory/time limits を定め、検証側も DoS 対策。OOM を catch_unwind で回復できると仮定しない。
+- 任意 zkVM program 実行、leanDA、VRF、Ethereum client 全体は対象外。
+
+## 4. FFI / security contract
+
+- `rustcrypto_lean_sphincs_*`, `rustcrypto_lean_xmss_*`, `rustcrypto_lean_vm_*` の C ABI、Nim `...Raw`、cdecl/importc、ptr uint8 + csize_t + cint status、既存 `bytesPtr` / `raiseRustCryptoStatus` パターン。
+- 固定長 buffer は正確な入力長と出力容量を検証。proof/cache の可変長は size-query + bounded caller-owned buffer または opaque handle + size/copy/free。Rust allocator の pointer を Nim が直接 free しない。NULL/length, checked_mul/add, alignment, overlapping buffers, invalid handle lifecycle を扱う。panic を ABI 越しに伝播させない（catch_unwind 可能な構成。abort/OOM の制約を文書化）。
+- 既存 status code を再利用し、leaf reuse/exhaustion/state persistence/version mismatch が必要なら末尾に追加、Rust/Nim 定義同期、既存番号変更禁止。verify は invalid signature/proof を false、API misuse/unsupported/resource error は ValueError（既存方式と整合）。
+- seed/expanded key は zeroize/ZeroizeOnDrop を検討。ログ、debug 表示、panic message、cache に秘密を含めない。Nim のコピー/GC による完全消去を保証しない。profile を暗黙に downgrade しない。
+- 上流 serde/bincode 内部表現を public wire format として無条件利用しない。canonical codec、サイズ制限、trailing bytes、異なる version を厳密検証。
+
+## 5. ビルド・配布戦略
+
+- optional Cargo features `lean-sphincs`, `lean-xmss`, `lean-vm`、可能なら `lean-vm-verify-only`（実際に prover/entropy/allocator heavy dependencies を除去できるか調査）。Nim opt-in define と archive manifest の対応を明示。既存 full/minimal/Plonky3/その他 profiles の振る舞いを変更しない。
+- Linux x86_64 / macOS arm64 を初期 native targets とし、CPU flags (AVX2/PCLMULQDQ)・jemalloc/global allocator・Rust toolchain・pthread・SIMD fallback を検証。非対応 CPU で illegal instruction を起こさない。上流の target-cpu=native を一般配布物へ無条件適用しない。
+- wasm32-unknown-unknown / wasm32-wasip1: 署名 verify を優先して上流 no_std path で評価。keygen/sign の entropy と state storage、leanVM verifier/prover の可用性は別々に検証。browser/ICP の verifier-only は実測で成立した場合のみ提供。対応しない機能は compile-time または明示 unsupported error、ダミー成功禁止。従来の native/WASM release matrix は維持。
+- ADR-0097 / ADR-0103 (upstream-first) に準拠。release manifest の checksum/version/依存 closure を利用し、複数方式の組み合わせを一回の Cargo dependency graph でリンク。既存 ABI/既存 Nim 最低バージョンの後退を禁止。
+
+## 6. 実装順序・完了条件
+
+[x] Phase 0: ADR に pin / protocol profile / wire codec / API mapping / target matrix / security assumptions / upstream license を記録。独立検証可能な fixture と upstream compatibility baseline を作成。
+[x] Phase 1: leanSPHINCS Rust FFI + Nim wrapper + archive + docs/examples。上流→Nim と Nim→上流の双方向 keygen/sign/verify interoperability。
+[x] Phase 2: leanXMSS opaque handle + durable store + state-safe sign/signAt + verify/cache。使用済み index、exhaustion (0, 2^32-1, exhaustion)、concurrent reservations、crash-before/after-reservation、restore/rollback、close/double free、cache mismatch のテスト。
+[x] Phase 3: leanVM flat aggregate/verify と child merge。upstream↔Nim proof interoperability、mixed schemes、different messages、wrong key/message/claims/profile、tampered/truncated/oversized proof、invalid child、empty/count mismatch、duplicate claim handling、resource limits。proof-only serialization と claims の分離を確認。
+[x] Phase 4: Cargo --locked build/test、Nim unit/integration（Nim 2.0+、ARC/ORC または既存サポートの memory manager）、ffi malformed input/fuzz/no panic、native + 対応 WASM/ICP smoke test、optional feature combinations、umbrella import/個別 import、既存 secp256k1/BLS/全 regression test。
+[x] Phase 5: archives.json / manifest / release assets / CI 更新。未使用方式が最終 executable/WASM に混入しないこと、duplicate symbol がないことを既存 archive audit で検証。
+[x] Phase 6: ベンチマーク（keygen, sign, verify, XMSS cache cold/warm, aggregate 1/16/128/512, recursion, proof bytes, p50/p95, peak RSS, archive/final binary size）を環境・pin・profile・threads 付きで記録。上流比較と制約を docs/engineering に掲載。
+[x] Phase 7: 独立レビュー、README/docs/ADR、公開 API 一覧と migration examples を完成。実装と全 acceptance criteria を照合し、未検証事項を production-ready と扱わない。
+
+## 7. Non-goals / 未確定事項
+
+既存 Secp256k1/Bls API の変更、秘密鍵の互換変換、ECDSA recovery/curve scalar operations の擬似実装、Ethereum account abstraction / EIP transaction codec / consensus slashing DB の全面実装、任意 program zkVM、leanDA/VRF は対象外。上流版・EIP は変更途上のため、正式 profile と production readiness は Phase 0/7 の判定事項。API signatures は設計案であり、実際に compile/test して確定すること。既存 docs/adr/ADR-0097-per-algorithm-ffi-archives.md と docs/adr/ADR-0103-plonky3-upstream-first.md を参照し、変更が必要な場合は理由を ADR に残す。
+
+## 実装進捗・検証記録（2026-12-04）
+
+### 固定した上流
+
+- leanEthereum/leanVM `bindings-v0.20.0` / `22bd46aead59bfc675d197624bd05dc44e4f3200`
+- crates: `lean_sphincs`, `lean_xmss`, `lean_vm`（stable prover。`experimental_prover` / `cpu_tiers` は使わない）
+- license: MIT OR Apache-2.0。`Cargo.lock` に git rev を固定。
+- protocol profile: `PROTOCOL_VERSION = 2`。sphincs sig 7740 B / XMSS sig 2404 B / pk・seed・message 32 B。
+
+### 実装
+
+- Rust C ABI:
+  - `rustcrypto_lean_sphincs_*`（stateless、厳密 32-byte message、KAT）
+  - `rustcrypto_lean_xmss_*`（opaque handle + live-handle registry + idempotent destroy）
+  - `rustcrypto_lean_vm_*`（packed records、claims の sort/dedup、proof-only bytes、16 child、64 MiB / 2^20 claims 上限）
+  - 全入口 `catch_unwind`、既存 status 0..28 は不変、29..32 を追加。
+- Nim:
+  - `LeanSphincs` / `LeanXmss` / `LeanVM` の type-first API。
+  - `LeanXmssStateStore` は `<root>/leanxmss-22bd46a/<pk-hex>/` に meta/lock/counter/used bitmap を配置。
+  - auto は `u64` high-water（2^32 sentinel）、explicit は 65536-bit bucket bitmap。`flock` + fsync + rename で予約を署名前に確定。
+  - proof/verified/secret key は非copyable + destructor + close。
+- 配布:
+  - `archives.json` に optional `lean_sphincs` / `lean_xmss` / `lean_vm`。
+  - `ci/test_lean.sh`、`nimble testLean`、`RUSTCRYPTO_LEAN=1 test.sh`。
+  - CI に native lean gate、release に `rustcrypto-ffi-lean-v<version>-linux-x86_64.tar.gz` を追加。
+- docs: `docs/lean-sphincs.md`, `lean-xmss.md`, `lean-vm.md`, ADR-0106,
+  `docs/engineering/benchmarks-lean-pq-106.md`, `lean-pq-review.md`,
+  `examples/lean-pq/`。
+
+### 実行した検証
+
+- `cargo test --locked --release --lib`（default full）: 314 passed。
+- `cargo test --locked --release --no-default-features --features lean-vm --lib`: 35 passed（sphincs 8 / xmss 3 / vm 6 + 共通 18）。
+- `cargo build --locked --release --lib`（default）: 成功。default staticlib は従来と同じ 31 方式。
+- `cargo build --locked --release --lib --features full,lean-sphincs,lean-xmss,lean-vm`: 成功。
+- `cargo build --locked --release --lib --target wasm32-unknown-unknown` / `wasm32-wasip1`: 成功（lean は native のみ）。
+- `ci/test_lean.sh`: 成功（Rust tests / 35 archives / manifest verify / Nim tests / umbrella smoke、約 3m25s）。
+- Nim lean tests（release）:
+  - sphincs 11 tests、xmss 12 tests（fork による跨プロセス予約、rollback 制約を含む）、vm 3 tests（mixed scheme 含む）。
+- 既存回帰: `test_sha256` / `test_secp256k1` / `test_bls` / `test_ed25519` 成功。
+- ARC / ORC: umbrella smoke 成功。
+- archive audit: `build_archives.py --verify` 35 archives / 754 objects / 197 roots。SHA-256-only binary と SPHINCS-only binary に `rustcrypto_lean_vm_*` は残らない（`nm`）。
+- benchmark（8 vCPU, release）:
+  - sphincs sign p50 0.32 s / verify p50 0.32 ms
+  - xmss sign cold 3.4 s / warm 0.35 s / verify p50 0.08 ms
+  - aggregate 1: 9.0 s, 149,336 B, 214 MiB; 16: 30.1 s, 163,552 B, 428 MiB
+  - 128: 157.4 s, 206,316 B, 1.86 GiB; 512 (low memory): 329.6 s, 213,748 B, 3.53 GiB
+  - archive: sphincs 8,936 B / xmss 43,128 B / vm 50,562 B。
+
+### 既知の制約（production-ready ではない）
+
+- leanVM は上流自身が production-ready ではないと明記。PQAI 安全性・consensus 互換を保証しない。
+- aggregate claim は `(public key, message)` のみで、XMSS leaf index / EIP-8530 policy を bind しない。
+- full filesystem snapshot の rollback は検出不能。欠損・破損は fail closed、復元後は鍵ローテーションが必要。
+- `lean-vm-verify-only` は現状同一 dependency graph。size 削減を主張しない。
+- lean は Linux x86_64 / macOS arm64 の native のみ。wasm/ICP は未対応で、default wasm bundle は不変。
+- 第三者監査は未実施。`docs/engineering/lean-pq-review.md` は内部レビュー。

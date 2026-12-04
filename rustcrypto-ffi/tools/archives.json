@@ -283,6 +283,30 @@
       "optional": true,
       "forbiddenSymbolPrefixes": ["rustcrypto_groth16_bn254_prove", "rustcrypto_halo2_ipa_"],
       "systemLinkFlags": ["-lm"]
+    },
+    {
+      "id": "lean_sphincs",
+      "title": "leanSPHINCS stateless post-quantum signatures (optional)",
+      "files": ["src/lean_sphincs.rs"],
+      "optional": true,
+      "forbiddenSymbolPrefixes": ["rustcrypto_lean_xmss_", "rustcrypto_lean_vm_"],
+      "systemLinkFlags": ["-lpthread"]
+    },
+    {
+      "id": "lean_xmss",
+      "title": "leanXMSS stateful post-quantum signatures (optional)",
+      "files": ["src/lean_xmss.rs"],
+      "optional": true,
+      "forbiddenSymbolPrefixes": ["rustcrypto_lean_sphincs_", "rustcrypto_lean_vm_"],
+      "systemLinkFlags": ["-lpthread"]
+    },
+    {
+      "id": "lean_vm",
+      "title": "leanVM recursive signature aggregation (optional)",
+      "files": ["src/lean_vm/ffi.rs"],
+      "optional": true,
+      "forbiddenSymbolPrefixes": ["rustcrypto_lean_sphincs_", "rustcrypto_lean_xmss_"],
+      "systemLinkFlags": ["-lpthread"]
     }
   ]
 }
