@@ -53,6 +53,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "aggregation"
+version = "0.1.0"
+source = "git+https://github.com/leanEthereum/leanVM.git?rev=22bd46aead59bfc675d197624bd05dc44e4f3200#22bd46aead59bfc675d197624bd05dc44e4f3200"
+dependencies = [
+ "claims",
+ "fiat_shamir_prover",
+ "isa",
+ "keccak256",
+ "lean_da",
+ "lean_sphincs",
+ "lean_xmss",
+ "stable_lean_vm_core",
+ "stable_pcs",
+ "stable_primitives",
+ "tracing",
+ "verifier",
+ "zkdsl_compiler",
+]
+
+[[package]]
 name = "ahash"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -571,6 +591,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "claims"
+version = "0.1.0"
+source = "git+https://github.com/leanEthereum/leanVM.git?rev=22bd46aead59bfc675d197624bd05dc44e4f3200#22bd46aead59bfc675d197624bd05dc44e4f3200"
+dependencies = [
+ "lean_sphincs",
+ "lean_xmss",
+]
+
+[[package]]
 name = "clear_on_drop"
 version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -949,6 +978,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "28dea519a9695b9977216879a3ebfddf92f1c08c05d984f8996aecd6ecdc811d"
 
 [[package]]
+name = "fiat_shamir_prover"
+version = "0.1.0"
+source = "git+https://github.com/leanEthereum/leanVM.git?rev=22bd46aead59bfc675d197624bd05dc44e4f3200#22bd46aead59bfc675d197624bd05dc44e4f3200"
+dependencies = [
+ "keccak256",
+ "verifier",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1069,6 +1107,18 @@ dependencies = [
 
 [[package]]
 name = "getrandom"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "899def5c37c4fd7b2664648c28120ecec138e4d395b459e5ca34f9cce2dd77fd"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "r-efi 5.3.0",
+ "wasip2",
+]
+
+[[package]]
+name = "getrandom"
 version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0de51e6874e94e7bf76d726fc5d13ba782deca734ff60d5bb2fb2607c7406555"
@@ -1076,7 +1126,7 @@ dependencies = [
  "cfg-if",
  "js-sys",
  "libc",
- "r-efi",
+ "r-efi 6.0.0",
  "rand_core 0.10.1",
  "wasip2",
  "wasip3",
@@ -1340,6 +1390,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "isa"
+version = "0.1.0"
+source = "git+https://github.com/leanEthereum/leanVM.git?rev=22bd46aead59bfc675d197624bd05dc44e4f3200#22bd46aead59bfc675d197624bd05dc44e4f3200"
+dependencies = [
+ "verifier",
+]
+
+[[package]]
 name = "itertools"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1426,12 +1484,69 @@ dependencies = [
 ]
 
 [[package]]
+name = "keccak256"
+version = "0.1.0"
+source = "git+https://github.com/leanEthereum/leanVM.git?rev=22bd46aead59bfc675d197624bd05dc44e4f3200#22bd46aead59bfc675d197624bd05dc44e4f3200"
+
+[[package]]
 name = "lazy_static"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bbd2bcb4c963f2ddae06a2efc7e9f3591312473c50c6685e1f298068316e66fe"
 dependencies = [
  "spin 0.9.8",
+]
+
+[[package]]
+name = "lean_da"
+version = "0.1.0"
+source = "git+https://github.com/leanEthereum/leanVM.git?rev=22bd46aead59bfc675d197624bd05dc44e4f3200#22bd46aead59bfc675d197624bd05dc44e4f3200"
+dependencies = [
+ "keccak256",
+ "stable_pcs",
+ "stable_primitives",
+ "tracing",
+ "verifier",
+]
+
+[[package]]
+name = "lean_sphincs"
+version = "0.1.0"
+source = "git+https://github.com/leanEthereum/leanVM.git?rev=22bd46aead59bfc675d197624bd05dc44e4f3200#22bd46aead59bfc675d197624bd05dc44e4f3200"
+dependencies = [
+ "keccak256",
+]
+
+[[package]]
+name = "lean_vm"
+version = "0.1.0"
+source = "git+https://github.com/leanEthereum/leanVM.git?rev=22bd46aead59bfc675d197624bd05dc44e4f3200#22bd46aead59bfc675d197624bd05dc44e4f3200"
+dependencies = [
+ "aggregation",
+ "claims",
+ "isa",
+ "lean_da",
+ "lean_sphincs",
+ "lean_vrf",
+ "lean_xmss",
+ "stable_lean_vm_core",
+ "verifier",
+]
+
+[[package]]
+name = "lean_vrf"
+version = "0.1.0"
+source = "git+https://github.com/leanEthereum/leanVM.git?rev=22bd46aead59bfc675d197624bd05dc44e4f3200#22bd46aead59bfc675d197624bd05dc44e4f3200"
+dependencies = [
+ "keccak256",
+]
+
+[[package]]
+name = "lean_xmss"
+version = "0.1.0"
+source = "git+https://github.com/leanEthereum/leanVM.git?rev=22bd46aead59bfc675d197624bd05dc44e4f3200#22bd46aead59bfc675d197624bd05dc44e4f3200"
+dependencies = [
+ "keccak256",
 ]
 
 [[package]]
@@ -2243,6 +2358,12 @@ dependencies = [
 
 [[package]]
 name = "r-efi"
+version = "5.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69cdb34c158ceb288df11e18b4bd39de994f6657d83847bdffdbd7f346754b0f"
+
+[[package]]
+name = "r-efi"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
@@ -2412,12 +2533,16 @@ dependencies = [
  "genshi-core",
  "genshi-math",
  "getrandom 0.2.17",
+ "getrandom 0.3.4",
  "getrandom 0.4.2",
  "halo2-axiom",
  "hkdf 0.13.0",
  "hmac 0.13.0",
  "hpke",
  "k256",
+ "lean_sphincs",
+ "lean_vm",
+ "lean_xmss",
  "light-poseidon",
  "merlin",
  "p256",
@@ -2675,6 +2800,61 @@ dependencies = [
 ]
 
 [[package]]
+name = "stable_keccak_gkr"
+version = "0.1.0"
+source = "git+https://github.com/leanEthereum/leanVM.git?rev=22bd46aead59bfc675d197624bd05dc44e4f3200#22bd46aead59bfc675d197624bd05dc44e4f3200"
+dependencies = [
+ "fiat_shamir_prover",
+ "stable_parallel",
+ "stable_pcs",
+ "stable_primitives",
+ "tracing",
+ "verifier",
+]
+
+[[package]]
+name = "stable_lean_vm_core"
+version = "0.1.0"
+source = "git+https://github.com/leanEthereum/leanVM.git?rev=22bd46aead59bfc675d197624bd05dc44e4f3200#22bd46aead59bfc675d197624bd05dc44e4f3200"
+dependencies = [
+ "isa",
+ "stable_keccak_gkr",
+ "stable_parallel",
+ "stable_pcs",
+ "stable_primitives",
+ "tracing",
+ "verifier",
+]
+
+[[package]]
+name = "stable_parallel"
+version = "0.1.0"
+source = "git+https://github.com/leanEthereum/leanVM.git?rev=22bd46aead59bfc675d197624bd05dc44e4f3200#22bd46aead59bfc675d197624bd05dc44e4f3200"
+
+[[package]]
+name = "stable_pcs"
+version = "0.1.0"
+source = "git+https://github.com/leanEthereum/leanVM.git?rev=22bd46aead59bfc675d197624bd05dc44e4f3200#22bd46aead59bfc675d197624bd05dc44e4f3200"
+dependencies = [
+ "fiat_shamir_prover",
+ "stable_parallel",
+ "stable_primitives",
+ "tracing",
+ "verifier",
+]
+
+[[package]]
+name = "stable_primitives"
+version = "0.1.0"
+source = "git+https://github.com/leanEthereum/leanVM.git?rev=22bd46aead59bfc675d197624bd05dc44e4f3200#22bd46aead59bfc675d197624bd05dc44e4f3200"
+dependencies = [
+ "fiat_shamir_prover",
+ "keccak256",
+ "stable_parallel",
+ "verifier",
+]
+
+[[package]]
 name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2900,6 +3080,11 @@ name = "valuable"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
+
+[[package]]
+name = "verifier"
+version = "0.1.0"
+source = "git+https://github.com/leanEthereum/leanVM.git?rev=22bd46aead59bfc675d197624bd05dc44e4f3200#22bd46aead59bfc675d197624bd05dc44e4f3200"
 
 [[package]]
 name = "version_check"
@@ -3174,6 +3359,16 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.117",
+]
+
+[[package]]
+name = "zkdsl_compiler"
+version = "0.1.0"
+source = "git+https://github.com/leanEthereum/leanVM.git?rev=22bd46aead59bfc675d197624bd05dc44e4f3200#22bd46aead59bfc675d197624bd05dc44e4f3200"
+dependencies = [
+ "isa",
+ "keccak256",
+ "verifier",
 ]
 
 [[package]]

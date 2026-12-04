@@ -29,4 +29,9 @@ pub const RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA: c_int = 25;
 pub const RUSTCRYPTO_ERR_INVALID_WITNESS: c_int = 26;
 pub const RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE: c_int = 27;
 pub const RUSTCRYPTO_ERR_RESOURCE_LIMIT: c_int = 28;
+// leanXMSS durable-state errors. Existing numbers are frozen; new codes append.
+pub const RUSTCRYPTO_ERR_LEAF_REUSE: c_int = 29;
+pub const RUSTCRYPTO_ERR_LEAF_EXHAUSTED: c_int = 30;
+pub const RUSTCRYPTO_ERR_STATE_PERSISTENCE: c_int = 31;
+pub const RUSTCRYPTO_ERR_VERSION_MISMATCH: c_int = 32;
 pub const RUSTCRYPTO_ERR_PANIC: c_int = -1;

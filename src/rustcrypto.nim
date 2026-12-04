@@ -59,6 +59,16 @@ export jwt
 import ./rustcrypto/algorithm/hpke
 export hpke
 
+# Post-quantum leanEthereum surface is opt-in.  Importing the scheme module
+# directly also works; this define only adds it to the umbrella.
+when defined(rustcryptoLean):
+  import ./rustcrypto/algorithm/lean_sphincs
+  import ./rustcrypto/algorithm/lean_xmss
+  import ./rustcrypto/algorithm/lean_vm
+  export lean_sphincs
+  export lean_xmss
+  export lean_vm
+
 when defined(rustcryptoBulletproofsR1csPoc):
   import ./rustcrypto/algorithm/bulletproofs_r1cs
   export bulletproofs_r1cs

@@ -36,7 +36,14 @@
    [`plonky3-adoption-review.md`](plonky3-adoption-review.md)
    experimental 判定、実測、制限、引き渡し条件。
 
-6. **その他**
+6. **leanEthereum post-quantum**
+   [`benchmarks-lean-pq-106.md`](benchmarks-lean-pq-106.md)
+   leanSPHINCS / leanXMSS の keygen/sign/verify、leanVM aggregate 1/16/128/512、
+   proof bytes、peak RSS、archive/executable サイズ。実験的・opt-in。
+   [`lean-pq-review.md`](lean-pq-review.md)
+   内部レビュー、状態安全性、既知の制約、第三者監査ではないことの明記。
+
+7. **その他**
    [`misc/groth16-prover-validation.md`](misc/groth16-prover-validation.md)
    Groth16 prover の実装検証記録。
 

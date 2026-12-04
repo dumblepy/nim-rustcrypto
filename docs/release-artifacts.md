@@ -58,6 +58,16 @@ groth16 groth16_prover plonk_bn254 plonky2 halo2_kzg halo2_ipa
 リンクする。Halo2 IPA の verify-only も full とは別 profile の bundle とし、
 同一リンクに混在させない。
 
+leanEthereum の post-quantum 方式 `lean_sphincs` / `lean_xmss` / `lean_vm`
+も optional であり、標準 bundle には含めない。`full,lean-sphincs,lean-xmss,lean-vm`
+でビルドした別 bundle を作り、Nim 側は `-d:rustcryptoLean` または各 scheme
+module の直接 import で opt-in する。リリースでは
+`rustcrypto-ffi-lean-v<version>-linux-x86_64.tar.gz`（Linux のみ、wasm 非対応）
+として標準 bundle とは別 asset にする。詳細は
+[ADR-0106](adr/0106-lean-pq-signatures.md) と
+[lean-sphincs](lean-sphincs.md) / [lean-xmss](lean-xmss.md) /
+[lean-vm](lean-vm.md) を参照する。wasm bundle には lean archive を含めない。
+
 旧集約 archive（`librust_crypto_ffi.a`、
 `librust_crypto_ffi-linux-x86_64.a` など）は**配布しない**。resolver は旧
 archive を検出すると移行エラーとして拒否する。

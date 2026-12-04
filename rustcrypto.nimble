@@ -68,3 +68,6 @@ task buildRustFfiLocal, "Build per-algorithm Rust FFI archives locally and sync 
 task buildPlonky3AppBundle, "Build the per-algorithm external Plonky3 application archive bundle":
   exec "bash ci/build_plonky3_application_bundle.sh wasm32-unknown-unknown verify-only"
   exec "bash ci/build_plonky3_application_bundle.sh linux-x86_64 prover"
+
+task testLean, "Build the opt-in leanSPHINCS/leanXMSS/leanVM archives and run the Nim tests":
+  exec "bash ci/test_lean.sh"

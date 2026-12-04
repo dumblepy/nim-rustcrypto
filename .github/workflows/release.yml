@@ -107,6 +107,35 @@ jobs:
             python3 tools/build_archives.py --target "$target" --profile release
           done
 
+      # lean PQ は opt-in の別 bundle として公開する。標準 bundle には含めない。
+      - name: Build opt-in leanPQ archives (linux-x86_64)
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd rustcrypto-ffi
+          CARGO_TARGET_DIR=target/lean cargo build --locked --release --lib \
+            --features full,lean-sphincs,lean-xmss,lean-vm
+          rm -rf "dist/lean/linux-x86_64"
+          python3 tools/build_archives.py \
+            --target linux-x86_64 \
+            --profile release \
+            --staging target/lean/release/librust_crypto_ffi.a \
+            --output dist/lean/linux-x86_64/release
+          cd ..
+          bash ci/validate_rustcrypto_ffi_bundle.sh \
+            "rustcrypto-ffi/dist/lean/linux-x86_64/release" \
+            linux-x86_64 "$VERSION" release
+          tar -C rustcrypto-ffi/dist/lean -czf \
+            "rustcrypto-ffi/dist/rustcrypto-ffi-lean-v${VERSION}-linux-x86_64.tar.gz" \
+            linux-x86_64/release
+          (
+            cd rustcrypto-ffi/dist
+            sha256sum "rustcrypto-ffi-lean-v${VERSION}-linux-x86_64.tar.gz" \
+              > "rustcrypto-ffi-lean-v${VERSION}-linux-x86_64.tar.gz.sha256"
+          )
+
       # manifest の schema / version / checksum / symbol ownership / 旧集約 .a の不在を検証する。
       - name: Validate per-algorithm manifests
         shell: bash
@@ -242,6 +271,8 @@ jobs:
             rustcrypto-ffi/dist/rustcrypto-ffi-v${{ steps.version.outputs.version }}-wasm32-unknown-unknown.tar.gz.sha256
             rustcrypto-ffi/dist/rustcrypto-ffi-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz
             rustcrypto-ffi/dist/rustcrypto-ffi-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz.sha256
+            rustcrypto-ffi/dist/rustcrypto-ffi-lean-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz
+            rustcrypto-ffi/dist/rustcrypto-ffi-lean-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz.sha256
           generate_release_notes: true
 
   build-release-macos-arm64:

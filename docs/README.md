@@ -48,6 +48,13 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [RSA signatures and encryption](rsa-signatures-and-encryption.md)
 - [X.509 (minimal)](x509-certificates.md)
 
+## ポスト量子署名 / 集約
+
+- [leanSPHINCS（stateless）](lean-sphincs.md)
+- [leanXMSS（stateful / durable store）](lean-xmss.md)
+- [leanVM（再帰集約 proof）](lean-vm.md)
+- [ADR-0106: leanEthereum upstream pin と opt-in 方針](adr/0106-lean-pq-signatures.md)
+
 ## ゼロ知識証明
 
 - [BN254 fields and curve encodings](bn254.md)

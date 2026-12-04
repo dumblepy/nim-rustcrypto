@@ -41,3 +41,8 @@ import ./algorithm/test_sha3
 import ./algorithm/test_x509
 
 import ./algorithm/test_hpke
+
+when defined(rustcryptoLean):
+  import ./algorithm/test_lean_sphincs
+  import ./algorithm/test_lean_xmss
+  import ./algorithm/test_lean_vm

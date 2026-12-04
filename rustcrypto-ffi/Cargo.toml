@@ -87,6 +87,16 @@ bcrypt = { version = "0.19.1", optional = true }
 halo2-axiom = { version = "0.5.3", features = ["multicore"], optional = true }
 rand_core = { version = "0.6.4", features = ["getrandom"], optional = true }
 
+# leanEthereum/leanVM post-quantum primitives, pinned to the bindings-v0.20.0
+# comparison baseline (22bd46a). These are opt-in: `full` does not enable them,
+# so the default archives and wasm profiles are unchanged.
+lean_sphincs = { git = "https://github.com/leanEthereum/leanVM.git", rev = "22bd46aead59bfc675d197624bd05dc44e4f3200", optional = true }
+lean_xmss = { git = "https://github.com/leanEthereum/leanVM.git", rev = "22bd46aead59bfc675d197624bd05dc44e4f3200", optional = true }
+lean_vm = { git = "https://github.com/leanEthereum/leanVM.git", rev = "22bd46aead59bfc675d197624bd05dc44e4f3200", optional = true }
+# lean_sphincs/lean_xmss key generation reads OS entropy. The upstream facade
+# uses getrandom 0.3; keep it aliased because `full` still depends on 0.2/0.4.
+getrandom03 = { version = "0.3", package = "getrandom", optional = true }
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 getrandom = { version = "0.2", features = ["js"], optional = true }
 
@@ -222,6 +232,17 @@ plonky3 = [
 plonky3-verify-only = ["plonky3"]
 # Browser/Worker adapter for the experimental Plonky3 profile.
 plonky3-web = ["plonky3", "dep:wasm-bindgen"]
+# leanSPHINCS stateless signatures (opt-in; native only in this release).
+lean-sphincs = ["dep:lean_sphincs", "dep:getrandom03"]
+# leanXMSS stateful signatures. The Rust facade only wraps the expanded key;
+# durable leaf reservation lives in the Nim high-level layer.
+lean-xmss = ["dep:lean_xmss", "dep:getrandom03"]
+# leanVM recursive aggregation. Pulls the upstream stable prover dependency
+# graph; not part of `full`.
+lean-vm = ["lean-sphincs", "lean-xmss", "dep:lean_vm"]
+# Reserved for a verifier-only distribution. It currently keeps the same
+# dependency graph as `lean-vm`; the Cargo/Nim surface is identical.
+lean-vm-verify-only = ["lean-vm"]
 
 [[example]]
 name = "bulletproofs_r1cs_web"

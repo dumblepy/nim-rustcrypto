@@ -120,3 +120,8 @@ nimble test -y
 
 echo "==> Nim exec smoke (native, ci/rustcrypto_exec_smoke.nim)"
 nim r --hints:off --warnings:off --path:src ci/rustcrypto_exec_smoke.nim
+
+if [[ "${RUSTCRYPTO_LEAN:-0}" == "1" ]]; then
+  echo "==> Opt-in lean PQ surface (ci/test_lean.sh)"
+  bash "$repo_root/ci/test_lean.sh"
+fi
