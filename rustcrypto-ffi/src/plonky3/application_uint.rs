@@ -511,7 +511,7 @@ mod tests {
     use p3_matrix::dense::RowMajorMatrix;
 
     use super::*;
-    use crate::plonky3::profile::PADDED_TRACE_ROWS;
+    use crate::plonky3::profile::MIN_TRACE_ROWS;
 
     const fn operand_width(n: usize) -> usize {
         n * (1 + LIMB_BITS)
@@ -854,7 +854,7 @@ mod tests {
     fn p_boundary_proof_uses_full_width_public_limbs() {
         let p_minus_one = decode_limbs::<4>(&(Val::ORDER_U64 - 1).to_le_bytes()).unwrap();
         let (row, public) = arithmetic_row(p_minus_one, [1, 0, 0, 0], [0; 4]);
-        let matrix = trace(&row, PADDED_TRACE_ROWS);
+        let matrix = trace(&row, MIN_TRACE_ROWS);
         let cfg = crate::plonky3::config::config_with_seed(18);
         let air = ArithmeticAir::<4>;
         let proof = p3_uni_stark::prove(&cfg, &air, matrix, &public).unwrap();

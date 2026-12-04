@@ -61,8 +61,9 @@ groth16 groth16_prover plonk_bn254 plonky2 halo2_kzg halo2_ipa
 ### Plonky3 の配布境界
 
 - `plonky3` は汎用 AIR framework の optional feature であり、固定 AIR
-  registry / 9 AIR / example AIR を含まない。固定 v1 `0x50330001` / 1 は
-  opt-in の `plonky3-legacy` にのみ含める。
+  registry / 9 AIR / example AIR を含まない。固定 v1 `0x50330001` / 1 は独立
+  `examples/plonky3-legacy-air` package が所有する。library に
+  `plonky3-legacy` feature はない。
 - `plonky3` の通常 bundle は汎用 engine / application / descriptor / codec /
   gadget だけを含み、標準 release artifact に固定 AIR や example registry を
   混入させない。
@@ -71,12 +72,24 @@ groth16 groth16_prover plonk_bn254 plonky2 halo2_kzg halo2_ipa
   通常の library distribution でもない。生成は
   `ci/build_plonky3_example_bundle.sh <target> [prover|verify-only]` を使う。
   これは既存の `ci/build_plonky3_application_bundle.sh` を呼ぶ wrapper である。
-- `plonky3-legacy` の固定 v1 bundle は regression / compatibility 用の
-  opt-in であり、consumer が明示した場合だけ生成・リンクする。
+- `librust_crypto_ffi_plonky3_fresh_consumer.a` は
+  `examples/plonky3-fresh-consumer` の consumer-owned C ABI であり、標準
+  bundle ではない。生成は
+  `ci/build_plonky3_fresh_consumer_bundle.sh <target> [prover|verify-only]` を
+  使う。
+- 固定 v1 legacy bundle は regression / compatibility 用であり、legacy package
+  を明示した場合だけ生成・リンクする。標準 `archives.json` に legacy entry を
+  置かない。
 - 新しい AIR の追加・変更は、標準 bundle の再配布や library の固定 ID 追加を
   要求しない。consumer は自分の AIR と C ABI を別 crate でビルドする。
 - 詳細は
-  [ADR-0108](adr/ADR-0108-plonky3-air-framework-boundary.md) を参照する。
+  [ADR-0108](adr/ADR-0108-plonky3-air-framework-boundary.md) と
+  [ADR-0109](adr/ADR-0109-plonky3-air-framework-ownership.md) を参照する。
+
+標準 release に固定 AIR / example archive が混入していないことは、
+`ci/test_plonky3_framework_boundary.sh` が `PLONKY3_RELEASE_DIST` の全
+`<target>/release/manifest.json` を検査する。release workflow は archive
+staging 前にこの gate を実行し、tag commit の external Git consumer も検証する。
 
 leanEthereum の post-quantum 方式 `lean_sphincs` / `lean_xmss` / `lean_vm`
 も optional であり、標準 bundle には含めない。`full,lean-sphincs,lean-xmss,lean-vm`
@@ -440,6 +453,31 @@ ELF / wasm では循環参照を解消するため
 `-Wl,--start-group ... -Wl,--end-group` を使う。macOS では
 `-Wl,-dead_strip` を付け、依存順と逆順の 2 パスでリンクする。旧集約 archive を
 併せてリンクしてはならない。
+
+### 3.6 Plonky3 framework boundary release gate
+
+Plonky3 を含む release では、標準 archive の生成前後に次を実行する。
+
+```sh
+# library package / feature graph / static v1 identity / standard archives
+bash ci/test_plonky3_framework_boundary.sh <out>
+
+# 生成済みの標準 release manifest を全 target で検査
+PLONKY3_RELEASE_DIST=rustcrypto-ffi/dist \
+  bash ci/test_plonky3_framework_boundary.sh <out-release>
+
+# 公開済み commit を Git 依存として解決する out-of-tree consumer
+bash ci/test_plonky3_external_git_consumer.sh <full-sha> <out-git>
+
+# fresh AIR の real WASM と verify-only artifact
+bash ci/test_plonky3_fresh_consumer_web.sh <out-wasm>
+```
+
+`plonky3_legacy` / `plonky3_app` / `plonky3_fresh_consumer` archive と
+`rustcrypto_plonky3_*` / `rustcrypto_plonky3_app_*` / `rustcrypto_fresh_air_*`
+symbol が標準 release manifest に現れた場合、gate は fail-closed で停止する。
+実行結果、対象 SHA、SKIP 理由は [ADR-0109](adr/ADR-0109-plonky3-air-framework-ownership.md)
+に記録する。
 
 ## 4. Halo2 IPA の canonical envelope
 

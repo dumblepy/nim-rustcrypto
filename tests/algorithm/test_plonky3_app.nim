@@ -12,9 +12,10 @@
 import std/os
 import unittest
 
-import ./utils
-import rustcrypto/algorithm/plonky3_app
-import rustcrypto/algorithm/plonky3_app_example
+import "./utils"
+import "../../examples/plonky3-external-air/nim/plonky3_app_example"
+import "rustcrypto/algorithm/plonky3_app"
+import "rustcrypto/algorithm/plonky3_app_compat"
 
 const
   DescriptorDigestLen = 32
@@ -92,6 +93,11 @@ suite "application profile constants":
     check Plonky3AppMaxWitnessLen == 65_536
     check AppPlonky3Stark.publicHeaderLen == 62
     check AppPlonky3Stark.maxProofLen == 1_048_576
+    check Plonky3ExampleBackend.abiMatchesRust()
+    check Plonky3ExampleBackend.supportsSponge
+    check Plonky3ExampleBackend.supportsMerkle
+    when Plonky3AppProverEnabled:
+      check Plonky3ExampleBackend.supportsProve
 
   test "fixed example constants live in the example adapter":
     check Plonky3AppAirDepositLike == 3'u32
@@ -479,6 +485,15 @@ suite "fixture-backed verification":
       let public = bytesFromString(readFile(fixtureDir / "deposit.public"))
       check public.len == DepositPublicLen
       check Plonky3DepositLike.verify(proof, public)
+      check Plonky3ExampleBackend.verify(
+        Plonky3AppAirDepositLike, Plonky3AppAirRevision, proof, public
+      )
+      check Plonky3ExampleBackend.validateProof(
+        Plonky3AppAirDepositLike, Plonky3AppAirRevision, proof
+      )
+      check Plonky3ExampleBackend.validatePublicValues(
+        Plonky3AppAirDepositLike, Plonky3AppAirRevision, public
+      )
       check Plonky3DepositLike.validateProof(proof)
       check Plonky3DepositLike.validatePublicValues(public)
       check rejected(proc(): bool =

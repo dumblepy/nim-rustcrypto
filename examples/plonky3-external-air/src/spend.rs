@@ -18,7 +18,7 @@ use {
         application::ProverAir,
         application_hash::sponge,
         application_uint::{decode_limbs, fill_all_zero, fill_checked_add, fill_range_bits},
-        profile::{MERKLE_DEPTH, decode_field_elem},
+        profile::decode_field_elem,
         error::P3Error,
     },
 };
@@ -26,7 +26,7 @@ use {
 #[cfg(not(feature = "verify-only"))]
 use crate::merkle_pair::MembershipPath;
 use crate::merkle_pair::MerklePairLayout;
-use crate::{DEPENDENCY_DIGEST, SOURCE_DIGEST};
+use crate::{DEPENDENCY_DIGEST, MERKLE_DEPTH, SOURCE_DIGEST};
 
 pub const COMMIT_DOMAIN: u32 = 0x1010;
 pub const TAG_DOMAIN: u32 = 0x1011;

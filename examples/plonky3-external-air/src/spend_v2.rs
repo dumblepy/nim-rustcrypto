@@ -29,7 +29,6 @@ use rust_crypto_ffi::plonky3::{
     application_uint::{assert_all_zero, assert_range_16},
     config::Val,
     descriptor::{AirDescriptor, AirLimits, AirShape, SchemaField, ValueEncoding},
-    profile::MERKLE_DEPTH,
 };
 #[cfg(not(feature = "verify-only"))]
 use {
@@ -45,7 +44,7 @@ use {
 };
 
 use crate::merkle_pair::MembershipPath;
-use crate::{DEPENDENCY_DIGEST, SOURCE_DIGEST};
+use crate::{DEPENDENCY_DIGEST, MERKLE_DEPTH, SOURCE_DIGEST};
 
 pub const AIR_ID: u32 = 4;
 pub const AIR_REVISION: u32 = 2;

@@ -24,45 +24,36 @@
 ##
 ## The type-first surface distinguishes `Plonky3Proof`, `Plonky3PublicInputs`
 ## and `Plonky3Digest` and provides generic `prove`, `verify`, `validateProof`
-## and `validatePublicValues` entry points. Constructing or validating a value
-## never performs cryptographic verification, and the byte-buffer overloads
-## remain available for low-level callers.
+## and `validatePublicValues` entry points through `Plonky3Backend[P]`.
+## Constructing or validating a value never performs cryptographic
+## verification, and the byte-buffer overloads remain available for low-level
+## callers.
 ##
-## Linking the application archive is opt-in: consumers must build the
-## application bundle and compile with `-d:rustcryptoPlonky3App` (and the
-## matching `-d:rustCryptoProfile=...`). Importing this module alone does not
-## pull any consumer AIR into an unrelated link closure.
+## The C ABI prefix and archive are selected by the consumer through a
+## compile-time provider type. Importing this module alone does not pull any
+## consumer AIR, fixed symbol prefix or archive into an unrelated link closure.
+## The required and optional provider hooks are documented in
+## `plonky3_app_provider`.
 ##
-## The fixed DepositLike/SpendLike example adapter lives in
-## `plonky3_app_example`; it is not part of the normal `rustcrypto` export.
+## The fixed DepositLike/SpendLike example adapter lives outside the library
+## package in `examples/plonky3-external-air/nim/plonky3_app_example.nim`.
+## `AppPlonky3Stark` and the `rustcrypto_plonky3_app_*` compatibility provider
+## are available only from the explicit `plonky3_app_compat` module.
 
-import ./ffi/types
-import ./ffi/plonky3_app
+import std/strutils
+
 import ./common
+import ./ffi/types
+import ./plonky3_app_provider
+
+export plonky3_app_provider
 
 const
-  ## Normative application profile identity.
-  ##
-  ## This is a deliberate identity cutover: the current profile is
-  ## `0x5033_0003` revision 1, replacing the retired `0x5033_0002` revision 1,
-  ## `0x5033_0002` revision 2 and `0x5033_0003` revision 3. Old proofs, public
-  ## values and fixtures are rejected; no fallback or migration is provided.
-  Plonky3AppProfileId* = 0x5033_0003'u32
-  Plonky3AppProfileRevision* = 1'u32
-  ## `RCP3PUB2`/`RCP3PRF2` application header length in bytes.
-  Plonky3AppHeaderLen* = 62
-  ## Maximum proof envelope length (header included).
-  Plonky3AppMaxProofLen* = 1_048_576
-
   ## Envelope magics.
   Plonky3AppPublicMagic* = "RCP3PUB2"
   Plonky3AppProofMagic* = "RCP3PRF2"
 
   ## Canonical transport sizes.
-  Plonky3AppDigestLen* = 32
-  Plonky3AppMaxPublicFields* = 128
-  Plonky3AppMaxPublicEnvelopeLen* =
-    Plonky3AppHeaderLen + Plonky3AppMaxPublicFields * 8
   Plonky3AppSpongeDigestLen* = 32
   Plonky3AppSpongeMaxMessageLen* = 65_536
   Plonky3AppMerkleDigestLen* = 32
@@ -75,16 +66,21 @@ const
   Plonky3GoldilocksModulus = 0xFFFF_FFFF_0000_0001'u64
 
   ## The prover entry point is absent from verify-only bundles. Consumers of a
-  ## verify-only archive select `-d:rustCryptoProfile=plonky3-app-verify-only`;
-  ## the proving API is then not compiled, so it cannot accidentally reference
-  ## the missing symbol.
+  ## verify-only archive select a profile whose name ends in `-verify-only`
+  ## (for example `plonky3-app-verify-only` or
+  ## `plonky3-fresh-consumer-verify-only`); the proving API is then not
+  ## compiled, so it cannot accidentally reference a missing symbol.
   plonky3AppBuildProfile {.strdefine: "rustCryptoProfile".} = "plonky3-app"
   Plonky3AppProverEnabled* =
-    plonky3AppBuildProfile != "plonky3-app-verify-only"
+    not plonky3AppBuildProfile.endsWith("-verify-only")
 
 type
-  ## Namespace marker for the application profile.
-  AppPlonky3Stark* = object
+  ## A generic backend instantiated with a consumer-owned compile-time
+  ## provider type.
+  ##
+  ## `P` is a namespace for the hooks documented in `plonky3_app_provider`.
+  ## The type carries no runtime state.
+  Plonky3Backend*[P] = object
   ## A canonical `RCP3PRF2` application proof envelope.
   ##
   ## The distinct type prevents a proof from being passed where public inputs
@@ -175,17 +171,31 @@ proc checkCanonicalEnvelope(
       ValueError, operation & ": envelope body length does not match the header"
     )
 
-proc checkProofInput(proof: openArray[byte]; operation: string) =
+proc checkProofInput(
+    proof: openArray[byte]; maxProofLen: int; operation: string
+  ) =
   if proof.len == 0:
     raise newException(ValueError, operation & ": empty proof")
-  if proof.len > Plonky3AppMaxProofLen:
+  if proof.len > maxProofLen:
     raise newException(ValueError, operation & ": proof too large")
 
-proc checkPublicInput(expectedValues: openArray[byte]; operation: string) =
+proc checkProofInput(proof: openArray[byte]; operation: string) =
+  checkProofInput(proof, Plonky3AppMaxProofLen, operation)
+
+proc checkPublicInput(
+    expectedValues: openArray[byte];
+    maxEnvelopeLen: int;
+    operation: string;
+  ) =
   if expectedValues.len == 0:
     raise newException(ValueError, operation & ": empty expected values")
-  if expectedValues.len > Plonky3AppMaxPublicEnvelopeLen:
+  if expectedValues.len > maxEnvelopeLen:
     raise newException(ValueError, operation & ": expected values too large")
+
+proc checkPublicInput(expectedValues: openArray[byte]; operation: string) =
+  checkPublicInput(
+    expectedValues, Plonky3AppMaxPublicEnvelopeLen, operation
+  )
 
 proc checkWitnessInput(witness: openArray[byte]; operation: string) =
   ## Generic witness bound only. The concrete AIR's exact witness schema is a
@@ -256,52 +266,68 @@ proc checkPublicForAir(
         $revision,
     )
 
-proc publicHeaderLen*(T: type AppPlonky3Stark): int =
+proc publicHeaderLen*[P](T: type Plonky3Backend[P]): int =
   ## Length of the canonical `RCP3PUB2`/`RCP3PRF2` header.
   Plonky3AppHeaderLen
 
-proc maxProofLen*(T: type AppPlonky3Stark): int =
-  ## Maximum proof envelope length accepted by the application registry.
-  int(plonky3AppMaxProofLenRaw())
+proc profileId*[P](T: type Plonky3Backend[P]): uint32 =
+  ## Profile id reported by the linked consumer archive. Used to detect a
+  ## stale Nim/provider ABI without trusting a duplicated constant.
+  mixin providerProfileId
+  providerProfileId(P)
 
-proc profileId*(T: type AppPlonky3Stark): uint32 =
-  ## Profile id reported by the linked Rust archive. Used to detect a stale
-  ## Nim/Rust ABI without trusting a duplicated compile-time constant.
-  plonky3AppProfileIdRaw()
+proc profileRevision*[P](T: type Plonky3Backend[P]): uint32 =
+  ## Profile revision reported by the linked consumer archive.
+  mixin providerProfileRevision
+  providerProfileRevision(P)
 
-proc profileRevision*(T: type AppPlonky3Stark): uint32 =
-  ## Profile revision reported by the linked Rust archive.
-  plonky3AppProfileRevisionRaw()
+proc headerLen*[P](T: type Plonky3Backend[P]): int =
+  ## Canonical envelope header length reported by the linked archive.
+  ##
+  ## The value is validated against the normative 62-byte header before it is
+  ## converted from `csize_t`.
+  providerInfo(P, "Plonky3Backend.headerLen").headerLen
 
-proc headerLen*(T: type AppPlonky3Stark): int =
-  ## Canonical envelope header length reported by the linked Rust archive.
-  int(plonky3AppHeaderLenRaw())
+proc digestLen*[P](T: type Plonky3Backend[P]): int =
+  ## Goldilocks digest length in bytes reported by the linked archive.
+  ##
+  ## The value is validated against the normative 32-byte digest before it is
+  ## converted from `csize_t`.
+  providerInfo(P, "Plonky3Backend.digestLen").digestLen
 
-proc digestLen*(T: type AppPlonky3Stark): int =
-  ## Goldilocks digest length in bytes reported by the linked Rust archive.
-  int(plonky3AppDigestLenRaw())
+proc maxPublicFields*[P](T: type Plonky3Backend[P]): int =
+  ## Maximum descriptor public-field count reported by the linked archive.
+  ##
+  ## A consumer-specific public-field capability is not modeled in this
+  ## version; the global 128-field contract must match exactly.
+  providerInfo(P, "Plonky3Backend.maxPublicFields").maxPublicFields
 
-proc maxPublicFields*(T: type AppPlonky3Stark): int =
-  ## Maximum descriptor public-field count reported by the linked Rust archive.
-  int(plonky3AppMaxPublicFieldsRaw())
+proc maxProofLen*[P](T: type Plonky3Backend[P]): int =
+  ## Maximum proof envelope length accepted by the linked provider.
+  ##
+  ## The value may be smaller than the 1 MiB global cap, but zero, a
+  ## header-only value and a value above the global cap are rejected instead of
+  ## being clamped.
+  providerInfo(P, "Plonky3Backend.maxProofLen").maxProofLen
 
-proc abiMatchesRust*(T: type AppPlonky3Stark): bool =
-  ## True when the Nim constants and the linked Rust archive agree. This is a
-  ## structural ABI/schema check, not proof verification.
-  T.profileId == Plonky3AppProfileId and
-    T.profileRevision == Plonky3AppProfileRevision and
-    T.headerLen == Plonky3AppHeaderLen and
-    T.digestLen == Plonky3AppDigestLen and
-    T.maxPublicFields == Plonky3AppMaxPublicFields and
-    T.maxProofLen == Plonky3AppMaxProofLen
+proc abiMatchesRust*[P](T: type Plonky3Backend[P]): bool =
+  ## True when the Nim constants and the linked provider agree.
+  ##
+  ## This is a structural ABI/schema check, not proof verification. Invalid
+  ## provider metadata is reported as `false` rather than propagated.
+  try:
+    discard providerInfo(P, "Plonky3Backend.abiMatchesRust")
+    true
+  except ValueError:
+    false
 
-proc verify*(
-    T: type AppPlonky3Stark;
+proc verify*[P](
+    T: type Plonky3Backend[P];
     airId, revision: uint32;
     proof, expectedValues: openArray[byte];
   ): bool =
   ## Verifies a proof envelope against independently constructed expected
-  ## public values.
+  ## public values through the consumer-owned provider ABI.
   ##
   ## `airId` and `revision` are the caller's trusted statement identity and
   ## are forwarded to the linked registry unchanged. Returns `false` only when
@@ -309,9 +335,17 @@ proc verify*(
   ## empty or oversized inputs, malformed envelopes and non-canonical public
   ## values surface as `ValueError`. Callers must treat an exception as a
   ## rejection.
-  checkProofInput(proof, "AppPlonky3Stark.verify")
-  checkPublicInput(expectedValues, "AppPlonky3Stark.verify")
-  let status = plonky3AppVerifyRaw(
+  const operation = "Plonky3Backend.verify"
+  let info = providerInfo(P, operation)
+  checkProofInput(proof, info.maxProofLen, operation)
+  checkPublicInput(
+    expectedValues,
+    info.headerLen + info.maxPublicFields * 8,
+    operation,
+  )
+  mixin providerVerify
+  let status = providerVerify(
+    P,
     airId,
     revision,
     bytesPtr(proof),
@@ -325,10 +359,10 @@ proc verify*(
   of RustCryptoErrVerificationFailed:
     result = false
   else:
-    raiseRustCryptoStatus(status, "rustcrypto_plonky3_app_verify")
+    raiseRustCryptoStatus(status, operation)
 
-proc verify*(
-    T: type AppPlonky3Stark;
+proc verify*[P](
+    T: type Plonky3Backend[P];
     airId, revision: uint32;
     proof: Plonky3Proof;
     expectedValues: Plonky3PublicInputs;
@@ -338,13 +372,24 @@ proc verify*(
   ## Delegates to the byte-buffer entry point, which re-checks lengths and the
   ## cryptographic statement. The distinct types only make the caller's intent
   ## explicit: they are not verification and do not make either value trusted.
-  AppPlonky3Stark.verify(
+  Plonky3Backend[P].verify(
     airId, revision, proof.asBytes, expectedValues.asBytes
   )
 
+proc supportsProve*[P](T: type Plonky3Backend[P]): bool =
+  ## Compile-time capability check for the optional prover hook.
+  when Plonky3AppProverEnabled:
+    mixin providerHasProve
+    when compiles(providerHasProve(P)):
+      providerHasProve(P)
+    else:
+      false
+  else:
+    false
+
 when Plonky3AppProverEnabled:
-  proc prove*(
-      T: type AppPlonky3Stark;
+  proc prove*[P](
+      T: type Plonky3Backend[P];
       airId, revision: uint32;
       witness, expectedValues: openArray[byte];
     ): Plonky3Proof =
@@ -357,46 +402,54 @@ when Plonky3AppProverEnabled:
     ## prover never derives the expected values from the witness.
     ##
     ## The output buffer is caller-owned. Only an `OUTPUT_TOO_SHORT` status
-    ## grows the buffer, up to `Plonky3AppMaxProofLen`; every other status is
-    ## raised with `raiseRustCryptoStatus`.
-    const operation = "AppPlonky3Stark.prove"
+    ## grows the buffer, up to the provider's declared proof cap; every other
+    ## status is raised with `raiseRustCryptoStatus`.
+    const operation = "Plonky3Backend.prove"
+    let info = providerInfo(P, operation)
     checkWitnessInput(witness, operation)
     checkPublicForAir(expectedValues, airId, revision, operation)
-    var capacity = min(4096, Plonky3AppMaxProofLen)
-    while capacity > 0:
-      var buffer = newSeq[byte](capacity)
-      var written: csize_t
-      let status = plonky3AppProveRaw(
-        airId,
-        revision,
-        bytesPtr(witness),
-        csize_t(witness.len),
-        bytesPtr(expectedValues),
-        csize_t(expectedValues.len),
-        cast[ptr uint8](addr buffer[0]),
-        csize_t(capacity),
-        addr written,
-      )
-      if status == RustCryptoOk:
-        if written == 0 or written > csize_t(capacity):
-          raise newException(
-            ValueError, operation & ": invalid proof length"
+    mixin providerHasProve, providerProve
+    when compiles(providerHasProve(P)):
+      when providerHasProve(P):
+        var capacity = min(4096, info.maxProofLen)
+        while capacity > 0:
+          var buffer = newSeq[byte](capacity)
+          var written: csize_t
+          let status = providerProve(
+            P,
+            airId,
+            revision,
+            bytesPtr(witness),
+            csize_t(witness.len),
+            bytesPtr(expectedValues),
+            csize_t(expectedValues.len),
+            cast[ptr uint8](addr buffer[0]),
+            csize_t(capacity),
+            addr written,
           )
-        buffer.setLen(int(written))
-        return proof(buffer)
-      if status != RustCryptoErrOutputTooShort:
-        raiseRustCryptoStatus(status, "rustcrypto_plonky3_app_prove")
-      if capacity >= Plonky3AppMaxProofLen:
-        break
-      capacity = min(capacity * 2, Plonky3AppMaxProofLen)
-    raise newException(
-      ValueError,
-      operation & ": proof does not fit in " & $Plonky3AppMaxProofLen &
-        " bytes",
-    )
+          if status == RustCryptoOk:
+            if written == 0 or written > csize_t(capacity):
+              raise newException(
+                ValueError, operation & ": invalid proof length"
+              )
+            buffer.setLen(int(written))
+            return proof(buffer)
+          if status != RustCryptoErrOutputTooShort:
+            raiseRustCryptoStatus(status, operation)
+          if capacity >= info.maxProofLen:
+            break
+          capacity = min(capacity * 2, info.maxProofLen)
+        raise newException(
+          ValueError,
+          operation & ": proof does not fit in " & $info.maxProofLen & " bytes",
+        )
+      else:
+        {.error: "Plonky3Backend.prove: provider does not enable providerProve".}
+    else:
+      {.error: "Plonky3Backend.prove: provider does not define providerProve".}
 
-proc validateProof*(
-    T: type AppPlonky3Stark;
+proc validateProof*[P](
+    T: type Plonky3Backend[P];
     airId, revision: uint32;
     proof: openArray[byte];
   ): bool =
@@ -405,60 +458,73 @@ proc validateProof*(
   ## This is not cryptographic verification and must never be treated as a
   ## successful proof. An unregistered AIR pair returns `false` because Rust
   ## rejects it; Nim does not pre-filter by a fixed AIR table.
-  if proof.len == 0 or proof.len > Plonky3AppMaxProofLen:
+  const operation = "Plonky3Backend.validateProof"
+  let info = providerInfo(P, operation)
+  if proof.len == 0 or proof.len > info.maxProofLen:
     return false
-  plonky3AppProofValidateRaw(
-    airId, revision, bytesPtr(proof), csize_t(proof.len)
+  mixin providerProofValidate
+  providerProofValidate(
+    P, airId, revision, bytesPtr(proof), csize_t(proof.len)
   ) == RustCryptoOk
 
-proc validateProof*(
-    T: type AppPlonky3Stark;
+proc validateProof*[P](
+    T: type Plonky3Backend[P];
     airId, revision: uint32;
     proof: Plonky3Proof;
   ): bool =
   ## Typed structural proof validation. This is not verification.
-  AppPlonky3Stark.validateProof(airId, revision, proof.asBytes)
+  Plonky3Backend[P].validateProof(airId, revision, proof.asBytes)
 
-proc validatePublicValues*(
-    T: type AppPlonky3Stark;
+proc validatePublicValues*[P](
+    T: type Plonky3Backend[P];
     airId, revision: uint32;
     expectedValues: openArray[byte];
   ): bool =
   ## Structural public-value envelope validation delegated to the linked
   ## registry. This is not cryptographic verification. An unregistered AIR pair
   ## returns `false`; Nim does not pre-filter by a fixed AIR table.
+  const operation = "Plonky3Backend.validatePublicValues"
+  let info = providerInfo(P, operation)
   if expectedValues.len == 0 or
-      expectedValues.len > Plonky3AppMaxPublicEnvelopeLen:
+      expectedValues.len > info.headerLen + info.maxPublicFields * 8:
     return false
-  plonky3AppPublicValuesValidateRaw(
+  mixin providerPublicValuesValidate
+  providerPublicValuesValidate(
+    P,
     airId,
     revision,
     bytesPtr(expectedValues),
     csize_t(expectedValues.len),
   ) == RustCryptoOk
 
-proc validatePublicValues*(
-    T: type AppPlonky3Stark;
+proc validatePublicValues*[P](
+    T: type Plonky3Backend[P];
     airId, revision: uint32;
     expectedValues: Plonky3PublicInputs;
   ): bool =
   ## Typed structural public-value validation. This is not verification.
-  AppPlonky3Stark.validatePublicValues(
+  Plonky3Backend[P].validatePublicValues(
     airId, revision, expectedValues.asBytes
   )
 
-proc inspect*(T: type AppPlonky3Stark; airId, revision: uint32): seq[byte] =
+proc inspect*[P](
+    T: type Plonky3Backend[P]; airId, revision: uint32
+  ): seq[byte] =
   ## Returns the canonical descriptor manifest for an AIR registered by the
   ## linked consumer archive.
   ##
   ## The raw entry point reports `RustCryptoErrOutputTooShort` without a
   ## length query, so the buffer grows up to a bounded 64 KiB. Unregistered AIR
   ## pairs are rejected by Rust and surface as `ValueError`.
+  const operation = "Plonky3Backend.inspect"
+  discard providerInfo(P, operation)
   var capacity = 4096
+  mixin providerInspect
   while capacity <= 65_536:
     var buffer = newSeq[byte](capacity)
     var written: csize_t
-    let status = plonky3AppInspectRaw(
+    let status = providerInspect(
+      P,
       airId,
       revision,
       cast[ptr uint8](addr buffer[0]),
@@ -468,19 +534,19 @@ proc inspect*(T: type AppPlonky3Stark; airId, revision: uint32): seq[byte] =
     if status == RustCryptoOk:
       if written == 0 or written > csize_t(capacity):
         raise newException(
-          ValueError, "AppPlonky3Stark.inspect: invalid descriptor length"
+          ValueError, operation & ": invalid descriptor length"
         )
       buffer.setLen(int(written))
       return buffer
     if status != RustCryptoErrOutputTooShort:
-      raiseRustCryptoStatus(status, "rustcrypto_plonky3_app_inspect")
+      raiseRustCryptoStatus(status, operation)
     capacity *= 2
   raise newException(
-    ValueError, "AppPlonky3Stark.inspect: descriptor manifest exceeds 64 KiB"
+    ValueError, operation & ": descriptor manifest exceeds 64 KiB"
   )
 
-proc encodePublicValues*(
-    T: type AppPlonky3Stark;
+proc encodePublicValues*[P](
+    T: type Plonky3Backend[P];
     airId, revision: uint32;
     descriptorDigest: openArray[byte];
     fields: openArray[uint64];
@@ -496,18 +562,18 @@ proc encodePublicValues*(
   if descriptorDigest.len != Plonky3AppDigestLen:
     raise newException(
       ValueError,
-      "AppPlonky3Stark.encodePublicValues: descriptor digest must be " &
+      "Plonky3Backend.encodePublicValues: descriptor digest must be " &
         $Plonky3AppDigestLen & " bytes, got " & $descriptorDigest.len,
     )
   if fields.len == 0 or fields.len > Plonky3AppMaxPublicFields:
     raise newException(
       ValueError,
-      "AppPlonky3Stark.encodePublicValues: expected 1.." &
+      "Plonky3Backend.encodePublicValues: expected 1.." &
         $Plonky3AppMaxPublicFields & " fields, got " & $fields.len,
     )
   for field in fields:
     requireCanonicalField(
-      field, "AppPlonky3Stark.encodePublicValues"
+      field, "Plonky3Backend.encodePublicValues"
     )
   result = newSeqOfCap[byte](publicEnvelopeLen(fields.len))
   result.add Plonky3AppPublicMagic.toOpenArrayByte(0, 7)
@@ -523,8 +589,16 @@ proc encodePublicValues*(
     for index in 0 ..< 8:
       result.add byte((field shr (index * 8)) and 0xFF'u64)
 
-proc sponge*(
-    T: type AppPlonky3Stark;
+proc supportsSponge*[P](T: type Plonky3Backend[P]): bool =
+  ## Compile-time capability check for the optional sponge hook.
+  mixin providerHasSponge
+  when compiles(providerHasSponge(P)):
+    providerHasSponge(P)
+  else:
+    false
+
+proc sponge*[P](
+    T: type Plonky3Backend[P];
     domain: uint32;
     message: openArray[byte];
   ): seq[byte] =
@@ -532,65 +606,88 @@ proc sponge*(
   ## little-endian Goldilocks elements.
   ##
   ## `message` must be a whole number of 8-byte field elements and at most
-  ## 64 KiB. Non-canonical elements raise `ValueError`.
+  ## 64 KiB. Non-canonical elements raise `ValueError`. The provider must opt
+  ## in by defining `providerSponge`.
+  const operation = "Plonky3Backend.sponge"
+  discard providerInfo(P, operation)
   if message.len mod 8 != 0:
     raise newException(
-      ValueError,
-      "AppPlonky3Stark.sponge: message length must be a multiple of 8",
+      ValueError, operation & ": message length must be a multiple of 8"
     )
   if message.len > Plonky3AppSpongeMaxMessageLen:
     raise newException(
       ValueError,
-      "AppPlonky3Stark.sponge: message exceeds " &
+      operation & ": message exceeds " &
         $Plonky3AppSpongeMaxMessageLen & " bytes",
     )
   var offset = 0
   while offset < message.len:
-    requireCanonicalField(
-      readLeU64(message, offset), "AppPlonky3Stark.sponge"
-    )
+    requireCanonicalField(readLeU64(message, offset), operation)
     offset += 8
-  result = newSeq[byte](Plonky3AppSpongeDigestLen)
-  var written: csize_t
-  let status = plonky3AppSpongeRaw(
-    domain,
-    bytesPtr(message),
-    csize_t(message.len),
-    cast[ptr uint8](addr result[0]),
-    csize_t(result.len),
-    addr written,
-  )
-  if status != RustCryptoOk:
-    raiseRustCryptoStatus(status, "rustcrypto_plonky3_app_sponge")
-  if written != csize_t(Plonky3AppSpongeDigestLen):
-    raise newException(
-      ValueError, "AppPlonky3Stark.sponge: invalid digest length"
-    )
+  mixin providerHasSponge, providerSponge
+  when compiles(providerHasSponge(P)):
+    when providerHasSponge(P):
+      result = newSeq[byte](Plonky3AppSpongeDigestLen)
+      var written: csize_t
+      let status = providerSponge(
+        P,
+        domain,
+        bytesPtr(message),
+        csize_t(message.len),
+        cast[ptr uint8](addr result[0]),
+        csize_t(result.len),
+        addr written,
+      )
+      if status != RustCryptoOk:
+        raiseRustCryptoStatus(status, operation)
+      if written != csize_t(Plonky3AppSpongeDigestLen):
+        raise newException(ValueError, operation & ": invalid digest length")
+    else:
+      {.error: "Plonky3Backend.sponge: provider does not enable providerSponge".}
+  else:
+    {.error: "Plonky3Backend.sponge: provider does not define providerSponge".}
 
-proc merkle*(
-    T: type AppPlonky3Stark;
+proc supportsMerkle*[P](T: type Plonky3Backend[P]): bool =
+  ## Compile-time capability check for the optional Merkle hook.
+  mixin providerHasMerkle
+  when compiles(providerHasMerkle(P)):
+    providerHasMerkle(P)
+  else:
+    false
+
+proc merkle*[P](
+    T: type Plonky3Backend[P];
     left, right: openArray[byte];
   ): seq[byte] =
   ## Ordered binary Merkle compression over two 32-byte canonical digests.
   ##
   ## Both inputs must be exactly 32 bytes and every limb must be a canonical
-  ## Goldilocks element.
-  requireCanonicalDigest(left, "AppPlonky3Stark.merkle: left digest")
-  requireCanonicalDigest(right, "AppPlonky3Stark.merkle: right digest")
-  result = newSeq[byte](Plonky3AppMerkleDigestLen)
-  var written: csize_t
-  let status = plonky3AppMerkleRaw(
-    bytesPtr(left),
-    csize_t(left.len),
-    bytesPtr(right),
-    csize_t(right.len),
-    cast[ptr uint8](addr result[0]),
-    csize_t(result.len),
-    addr written,
-  )
-  if status != RustCryptoOk:
-    raiseRustCryptoStatus(status, "rustcrypto_plonky3_app_merkle")
-  if written != csize_t(Plonky3AppMerkleDigestLen):
-    raise newException(
-      ValueError, "AppPlonky3Stark.merkle: invalid digest length"
-    )
+  ## Goldilocks element. The provider must opt in by defining
+  ## `providerMerkle`.
+  const operation = "Plonky3Backend.merkle"
+  discard providerInfo(P, operation)
+  requireCanonicalDigest(left, operation & ": left digest")
+  requireCanonicalDigest(right, operation & ": right digest")
+  mixin providerHasMerkle, providerMerkle
+  when compiles(providerHasMerkle(P)):
+    when providerHasMerkle(P):
+      result = newSeq[byte](Plonky3AppMerkleDigestLen)
+      var written: csize_t
+      let status = providerMerkle(
+        P,
+        bytesPtr(left),
+        csize_t(left.len),
+        bytesPtr(right),
+        csize_t(right.len),
+        cast[ptr uint8](addr result[0]),
+        csize_t(result.len),
+        addr written,
+      )
+      if status != RustCryptoOk:
+        raiseRustCryptoStatus(status, operation)
+      if written != csize_t(Plonky3AppMerkleDigestLen):
+        raise newException(ValueError, operation & ": invalid digest length")
+    else:
+      {.error: "Plonky3Backend.merkle: provider does not enable providerMerkle".}
+  else:
+    {.error: "Plonky3Backend.merkle: provider does not define providerMerkle".}

@@ -9,7 +9,7 @@
 import std/[os, strutils]
 
 when defined(rustCryptoPlonky3Archive):
-  {.error: "-d:rustCryptoPlonky3Archive is removed. Build the plonky3 legacy bundle and import rustcrypto/algorithm/plonky3 with -d:rustcryptoPlonky3Legacy (or use the generic application API).".}
+  {.error: "-d:rustCryptoPlonky3Archive is removed. The fixed v1 Plonky3 adapter now lives in examples/plonky3-legacy-air; use the generic application API for new consumers.".}
 when defined(rustCryptoBulletproofsArchive):
   {.error: "-d:rustCryptoBulletproofsArchive is removed. Build the bulletproofs_r1cs archive bundle and import rustcrypto/algorithm/bulletproofs_r1cs normally.".}
 

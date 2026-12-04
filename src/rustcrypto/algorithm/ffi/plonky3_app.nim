@@ -14,26 +14,10 @@ import ./link
 when defined(rustcryptoPlonky3App):
   linkRustCryptoArchive("plonky3_app")
 
-const
-  ## Normative application profile identity.
-  ##
-  ## This is a deliberately non-backward-compatible identity cutover: the
-  ## current profile is `0x5033_0003` revision 1. The retired identities
-  ## `0x5033_0002` revision 1, `0x5033_0002` revision 2 and `0x5033_0003`
-  ## revision 3 are not accepted. Old proofs, public-value envelopes and
-  ## fixtures are rejected; there is no fallback, migration or multi-profile
-  ## registry.
-  ##
-  ## AIR identifiers and revisions are owned by the consumer registry; this
-  ## module deliberately defines none. The raw entry points accept arbitrary
-  ## `airId`/`revision` pairs and forward them to Rust, which rejects pairs that
-  ## the linked archive does not register.
-  Plonky3AppProfileId* = 0x5033_0003'u32
-  Plonky3AppProfileRevision* = 1'u32
-  ## `RCP3PUB2`/`RCP3PRF2` header length in bytes.
-  Plonky3AppHeaderLen* = 62
-  ## Maximum proof envelope length (header included).
-  Plonky3AppMaxProofLen* = 1_048_576
+## AIR identifiers and revisions are owned by the consumer registry; this
+## module deliberately defines none. The raw entry points accept arbitrary
+## `airId`/`revision` pairs and forward them to Rust, which rejects pairs that
+## the linked archive does not register.
 
 proc plonky3AppInspectRaw*(
     airId: uint32;

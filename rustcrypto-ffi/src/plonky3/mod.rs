@@ -1,66 +1,43 @@
-//! Plonky3 transparent STARK profile (Phase 0 selected configuration).
+//! Plonky3 transparent STARK profile and generic AIR framework.
 //!
 //! This module is gated behind the `plonky3` Cargo feature. It exposes a
-//! deliberately small, fixed profile: Goldilocks base field, quintic binomial
-//! extension challenge field, Poseidon2 width 12, and the Plonky3 hiding FRI
-//! PCS.
+//! deliberately small, fixed crypto profile: Goldilocks base field, quintic
+//! binomial extension challenge field, Poseidon2 width 12, and the Plonky3
+//! hiding FRI PCS.
 //!
-//! The normal build contains the generic AIR framework: the typed engine,
-//! descriptor application frontend, bounded body codec, reusable gadgets and
-//! the profile constants. The fixed v1 AIR registry, legacy envelopes, legacy
-//! C ABI and fixtures are opt-in behind `plonky3-legacy` so library consumers
-//! do not compile or link sample statements.
+//! The normal build contains only the generic AIR framework: the typed
+//! engine, descriptor application frontend, bounded body codec, reusable
+//! gadgets, the shared Poseidon2 constraint core and the profile constants.
+//! Fixed v1 AIRs, their registry, envelopes, fixtures and C ABI are owned by
+//! the independent `examples/plonky3-legacy-air` package and are not
+//! compiled or published here.
 //!
 //! The profile is **experimental**. It has not been independently audited and
 //! must not be enabled for mainnet asset custody.
 
-#[cfg(feature = "plonky3-legacy")]
-pub mod air;
 pub mod application;
 pub mod application_ffi;
 pub mod application_hash;
 pub mod application_merkle;
 pub mod application_uint;
-#[cfg(feature = "plonky3-legacy")]
-pub mod chain;
 pub mod codec;
-#[cfg(feature = "plonky3-legacy")]
-#[cfg(test)]
-mod codec_fuzz_tests;
-#[cfg(feature = "plonky3-legacy")]
-pub mod composite;
 pub mod config;
-#[cfg(feature = "plonky3-legacy")]
-#[cfg(test)]
-mod constraint_tests;
 pub mod descriptor;
-#[cfg(feature = "plonky3-legacy")]
-#[cfg(test)]
-mod e2e_tests;
 pub mod engine;
 pub mod error;
-#[cfg(feature = "plonky3-legacy")]
-pub mod ffi;
-#[cfg(feature = "plonky3-legacy")]
-#[doc(hidden)]
-pub mod fixtures;
-#[cfg(feature = "plonky3-legacy")]
-pub mod gadget;
 pub mod hash;
-#[cfg(feature = "plonky3-legacy")]
-pub mod legacy_codec;
-#[cfg(feature = "plonky3-legacy")]
-pub mod merkle;
-#[cfg(feature = "plonky3-legacy")]
-pub mod merkle1;
+pub mod poseidon2_constraints;
 pub mod profile;
-#[cfg(feature = "plonky3-legacy")]
-pub mod registry;
 pub mod security;
-#[cfg(feature = "plonky3-legacy")]
-pub mod uint;
-#[cfg(feature = "plonky3-legacy")]
-#[cfg(test)]
-mod upstream_refactor_tests;
 
-pub use profile::*;
+// Explicit generic re-exports. Fixed v1 identities, AIR IDs, wire magics and
+// domains are intentionally absent from the library surface.
+pub use profile::{
+    CAPACITY, CHALLENGE_DEGREE, CHALLENGE_FIELD_BITS, DIGEST_BYTES, DIGEST_ELEMS, EXTERNAL_ROUNDS,
+    FIELD_BITS, FRI_BATCH_PROOF_OF_WORK_BITS, FRI_COMMIT_PROOF_OF_WORK_BITS, FRI_LOG_BLOWUP,
+    FRI_LOG_FINAL_POLY_LEN, FRI_MAX_LOG_ARITY, FRI_NUM_QUERIES, FRI_QUERY_PROOF_OF_WORK_BITS,
+    HASH_COLS, HASH_STATES, HIDING_RANDOM_CODEWORDS, HIDING_SALT_ELEMS, INTERNAL_ROUNDS,
+    MAX_PROOF_BYTES, MAX_TRACE_ROWS, MAX_WITNESS_BYTES, MIN_TRACE_ROWS, MMCS_CAP_HEIGHT,
+    OOD_PROOF_OF_WORK_BITS, RATE, STATE_WIDTH, TOTAL_ROUNDS, decode_digest, decode_field_elem,
+    encode_digest, encode_field_elem,
+};

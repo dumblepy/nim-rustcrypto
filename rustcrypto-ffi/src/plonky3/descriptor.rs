@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 
 use super::config::Val;
 use super::profile::{
-    DIGEST_ELEMS, MAX_PROOF_BYTES, MAX_TRACE_ROWS, MAX_WITNESS_BYTES, PADDED_TRACE_ROWS,
+    DIGEST_ELEMS, MAX_PROOF_BYTES, MAX_TRACE_ROWS, MAX_WITNESS_BYTES, MIN_TRACE_ROWS,
     decode_field_elem, encode_field_elem,
 };
 
@@ -209,7 +209,7 @@ impl AirDescriptor {
 
         let shape = &self.shape;
         let rows = shape.trace_rows;
-        if !(PADDED_TRACE_ROWS as u32..=MAX_TRACE_ROWS as u32).contains(&rows)
+        if !(MIN_TRACE_ROWS as u32..=MAX_TRACE_ROWS as u32).contains(&rows)
             || !rows.is_power_of_two()
             || shape.committed_degree_bits != rows.trailing_zeros() + 1
             || shape.trace_width == 0

@@ -16,6 +16,8 @@ cutover** であり、旧 application r1（`0x5033_0002` / 1）の復活では�
 旧 v1 profile（`0x5033_0001`、`RCP3PRF1`/`RCP3PUB1`、26-byte header、9 AIR）は別物であり、
 本 profile の proof/public を旧 envelope として解釈してはならない（MUST NOT）。
 決定の経緯は [ADR-0107](../adr/ADR-0107-plonky3-application-profile-r1-cutover.md)、
+最終所有権と release gate は
+[ADR-0109](../adr/ADR-0109-plonky3-air-framework-ownership.md)、
 実装の制約被覆と未検証項目は
 [plonky3-application-coverage](plonky3-application-coverage.md)、
 実装状況は [ADR-0101](../adr/ADR-0101-plonky3-application.md) を参照する。
@@ -27,8 +29,11 @@ cutover** であり、旧 application r1（`0x5033_0002` / 1）の復活では�
 > Nim marker、`librust_crypto_ffi_plonky3_app.a` を含む example archive は
 > **example / consumer 所有**であり、通常の library 配布物ではない。
 > 通常の `plonky3` feature は汎用 AIR framework であり、固定 v1
-> `0x5033_0001` / 1 は opt-in の `plonky3-legacy` にのみ含める。
+> `0x5033_0001` / 1 は library の feature ではなく、独立した
+> `examples/plonky3-legacy-air` package が所有する。
 > application profile `0x5033_0003` / 1 は現行のまま変更しない。
+> 最終所有権は [ADR-0109](../adr/ADR-0109-plonky3-air-framework-ownership.md) を
+> 参照する。
 
 ## 0. Feature と責務境界
 
@@ -36,16 +41,19 @@ cutover** であり、旧 application r1（`0x5033_0002` / 1）の復活では�
 |---|---|---|
 | `plonky3` | 汎用 AIR framework。engine / application / descriptor / codec / profile r1 / gadget / generic FFI。固定 AIR registry を持たない | 通常の library build |
 | `plonky3-verify-only` | 汎用 verifier-only。prove symbol / witness decoder / prover RNG を含めない | 用途別 build |
-| `plonky3-legacy` | 固定 v1 `0x5033_0001` / 1、9 AIR、legacy wire の opt-in。regression / compatibility 専用 | 通常は含めない |
+| `examples/plonky3-legacy-air` | 固定 v1 `0x5033_0001` / 1、9 AIR、legacy wire の独立 compatibility package（`publish = false`） | **含めない**。legacy 専用 bundle |
 | `plonky3-web` | 汎用 browser / Worker adapter | 用途別 build |
-| example / consumer bundle | `examples/plonky3-external-air` の完成 AIR registry と C ABI を含む `librust_crypto_ffi_plonky3_app.a` | **含めない**。example / consumer が明示的に生成 |
+| example / consumer bundle | `examples/plonky3-external-air` の完成 AIR registry と C ABI を含む `librust_crypto_ffi_plonky3_app.a`、fresh consumer の `librust_crypto_ffi_plonky3_fresh_consumer.a` | **含めない**。example / consumer が明示的に生成 |
 
+- `rustcrypto-ffi` に `plonky3-legacy` feature は存在しない。固定 v1 の C ABI /
+  registry / fixture は library package に含まれない。
 - 新しい AIR の追加・変更は、library のソース変更、固定 ID 追加、Nim の case
   分岐追加、example bundle の再配布を要求しない。consumer は自分の AIR ID /
   revision / schema / registry / C ABI を所有する。
 - 独立 consumer（別 AIR ID / revision / schema）の native / WASM / Nim
-  verify-only 検証は、本仕様の対象外であり、ADR-0108 の Phase B で追跡する。
-  本仕様はその検証が完了したことを主張しない。
+  verify-only 検証は ADR-0108 Phase B で実装し、F4 で公開 Git 依存と real WASM の
+  release gate を追加した。結果は [ADR-0109](../adr/ADR-0109-plonky3-air-framework-ownership.md)
+  の Verification status に記録する。
 
 ---
 
@@ -82,7 +90,7 @@ cutover** であり、旧 application r1（`0x5033_0002` / 1）の復活では�
 
 | 区分 | profile id | revision | 状態 |
 |---|---|---:|---|
-| 固定 legacy `Plonky3Stark` | `0x5033_0001` | 1 | `plonky3-legacy` の opt-in でのみ提供。9 AIR と wire は不変。通常の `plonky3` には含めない |
+| 固定 legacy `Plonky3Stark` | `0x5033_0001` | 1 | 独立 `examples/plonky3-legacy-air` package のみが提供。9 AIR と wire は不変。library の通常 `plonky3` には含めない |
 | 旧 application r1 | `0x5033_0002` | 1 | **retired**。fail-closed で拒否 |
 | 旧 application r2 | `0x5033_0002` | 2 | **retired**。fail-closed で拒否 |
 | 旧実験版 application r3 | `0x5033_0003` | 3 | **retired**。fail-closed で拒否 |
@@ -95,7 +103,8 @@ cutover** であり、旧 application r1（`0x5033_0002` / 1）の復活では�
   新設しない（MUST NOT）。
 - 固定 legacy `0x5033_0001` / revision 1 は application profile の廃止対象では
   ない。本 cutover で変更しない。ただし Branch 107 の framework boundary に
-  より、通常の `plonky3` ではなく `plonky3-legacy` の opt-in 経路に置く。
+  より、library の `plonky3` からは外し、独立した
+  `examples/plonky3-legacy-air` package が所有する。
 - example AIR の revision 1 / 2 は profile revision と独立であり、両方を維持する
   （§5.4）。これらは example / consumer 所有の固定 AIR であり、library の標準
   registry ではない。
@@ -547,9 +556,10 @@ pub unsafe extern "C" fn app_verify(
   field は `INVALID_FIELD_ELEMENT` を返す（WASM の `InvalidFieldElement` と一致）。
 - `merkle` は left/right 各 32 bytes の canonical Digest4。非 canonical は
   `INVALID_FIELD_ELEMENT`。
-- legacy の `rustcrypto-ffi/src/plonky3/ffi.rs` も同じ status code を使うが、
-  入力と出力の overlap 検査および `written` との overlap 検査は application
-  helper 側だけにある。legacy symbol と application symbol を混同しない。
+- 固定 v1 legacy の C ABI は `examples/plonky3-legacy-air/src/ffi.rs` が所有する。
+  同じ status code を使うが、入力と出力の overlap 検査および `written` との
+  overlap 検査は application helper 側だけにある。legacy symbol と application
+  symbol を混同しない。library package に legacy `ffi.rs` は存在しない。
 
 ### 6.2 Status code
 
@@ -570,7 +580,8 @@ pub unsafe extern "C" fn app_verify(
 
 `P3Error` の対応は `error.rs` に分離されている。`InvalidWitness` と
 `ProofEncoding` はどちらも 22 に写像される。固定 v1 の `registry.rs` と
-legacy envelope は `plonky3-legacy` の opt-in でのみコンパイルされる。
+legacy envelope は独立 `examples/plonky3-legacy-air` package にのみ存在し、
+library ではコンパイルされない。
 
 ### 6.3 Verify-only build
 
@@ -583,8 +594,10 @@ entropy 取得コードを compile しない。CI は `nm` で
 ## 7. Archive / release layout（example / consumer bundle）
 
 > 本節の archive は **example / consumer bundle** であり、通常の library
-> release artifact ではない。固定 v1 archive は `plonky3-legacy` の明示時だけ、
-> application archive は example / consumer の明示時だけ生成する。
+> release artifact ではない。固定 v1 archive は
+> `examples/plonky3-legacy-air` の明示時だけ、application archive は
+> example / consumer の明示時だけ生成する。標準
+> `rustcrypto-ffi/tools/archives.json` に `plonky3` legacy entry は置かない。
 
 - 生成（推奨 wrapper）:
   `ci/build_plonky3_example_bundle.sh <target> [prover|verify-only]`
@@ -692,7 +705,7 @@ cargo run --manifest-path examples/plonky3-external-air/Cargo.toml --example fix
 
 ```toml
 [dependencies]
-rustcrypto-ffi = { git = "https://github.com/itsumura-h/nim-rustcrypto.git", rev = "<release-commit>", default-features = false, features = ["plonky3"] }
+rustcrypto-ffi = { git = "https://github.com/dumblepy/nim-rustcrypto.git", rev = "<full-release-commit-sha>", default-features = false, features = ["plonky3"] }
 ```
 
 - consumer の committed `Cargo.lock` が release commit を固定する。ライブラリ
@@ -701,10 +714,13 @@ rustcrypto-ffi = { git = "https://github.com/itsumura-h/nim-rustcrypto.git", rev
   browser/Worker adapter は `plonky3-web` を要求する。`minimal` は共有
   SHA-256/status 面との併用に使う。
 - 通常の `plonky3` は固定 AIR registry を含まない。固定 v1 を直接使う consumer
-  だけが `plonky3-legacy` を追加する。新しい consumer は自分の AIR を実装し、
-  この feature に依存しない。
+  は `examples/plonky3-legacy-air` を明示的に利用する。新しい consumer は
+  自分の AIR を実装し、legacy package に依存しない。
 - build/test は `--locked` で実行する。offline 検証は事前 fetch 済みの Cargo
   cache を使い、未取得依存を暗黙にネットワーク取得しない。
+- path source、`[patch]`、`[replace]`、vendor、submodule は外部 Git consumer
+  gate で拒否する。公開されていないローカル commit は
+  `ci/test_plonky3_fresh_air_consumer.sh` で検証し、Git gate の代用にしない。
 - native と WASM の各 manifest/lock（または単一 workspace lock）で、同一の
   Git source/SHA と p3 依存が解決されることを検査する。
 
@@ -730,16 +746,50 @@ rustcrypto-ffi = { git = "https://github.com/itsumura-h/nim-rustcrypto.git", rev
 - `examples/plonky3-external-air` は consumer 実装の参照例であり、consumer 固有
   実装を upstream へ移植する対象ではない。
 
-### 11.3 独立 consumer の受入（検証済み）
+### 11.3 独立 consumer の受入
 
 - 既存 example と異なる AIR ID / revision / public schema を持つ小規模 AIR
   （test 専用 `0x7000_0001` / revision 7）を、library の `src/` を変更せず
   consumer crate に実装した。
-- 同じ `ApprovedAir` / `ProverAir` 経路で Rust native、WASM check、
-  consumer-owned C ABI/bundle、Nim verify-only を動作させ、unknown AIR、
-  別 revision、改変 proof、wrong public を拒否することを確認した。
-- prove build と verify-only build を分け、後者に prove export がないことを
-  確認した（`ci/build_plonky3_fresh_consumer_bundle.sh`）。
-- 検証は `ci/test_plonky3_fresh_air_consumer.sh` で実行し、ADR-0108 の
-  Verification status に記録した。Nim は manifest resolver 経由で consumer
-  archive をリンクし、`--passL` を使用しない。
+- 同じ `ApprovedAir` / `ProverAir` 経路で Rust native、consumer-owned
+  C ABI/bundle、Nim verify-only を動作させ、unknown AIR、別 revision、
+  改変 proof、wrong public を拒否することを確認した。
+- `ci/test_plonky3_fresh_consumer_web.sh` は headless Chromium で real WASM
+  proof を生成し、native Rust / Nim verify-only / WASM verifier の相互運用、
+  wrong public / wrong AIR / wrong revision / digest mismatch / tamper /
+  entropy failure を検査する。
+- `ci/test_plonky3_external_git_consumer.sh <full-sha>` は公開 Git commit を
+  `--locked` / `--locked --offline` で out-of-tree consumer に解決し、native /
+  verify-only / Nim verify-only を検査する。ローカル未公開 commit の代用には
+  しない。
+- prove build と verify-only build を分け、後者に prove export、witness
+  decoder、prover entropy import がないことを native / wasm artifact で監査する。
+- Nim は manifest resolver 経由で consumer archive をリンクし、`--passL` を
+  使用しない。provider cap は global cap 以下を必須とし、identity は exact
+  equality で照合する。
+- 実行結果と未確定項目は [ADR-0109](../adr/ADR-0109-plonky3-air-framework-ownership.md)
+  の Verification status に記録する。実行していない test を成功扱いしない。
+
+### 11.4 Release gate commands
+
+```sh
+# library package / dependency / standard archive boundary
+bash ci/test_plonky3_framework_boundary.sh <out>
+
+# out-of-tree consumer at a published full commit SHA
+bash ci/test_plonky3_external_git_consumer.sh <full-sha> <out>
+
+# real WASM execution (headless Chromium) and verify-only artifact audit
+bash ci/test_plonky3_fresh_consumer_web.sh <out>
+
+# independent legacy package regression (fixed v1 native / WASI / web / Nim)
+bash ci/test_plonky3.sh <out>
+
+# application / example / fresh consumer aggregate
+bash ci/test_plonky3_application.sh <out>
+```
+
+結果、対象 SHA、SKIP 理由は release notes と ADR-0109 に記録する。特に
+`ci/test_plonky3_external_git_consumer.sh` は公開 commit を要求し、
+`ci/test_plonky3_fresh_consumer_web.sh` は wasm-bindgen 0.2.129 と Playwright
+Chromium を要求する。

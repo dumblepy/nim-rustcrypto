@@ -12,7 +12,9 @@ use p3_field::PrimeCharacteristicRing;
 use rust_crypto_ffi::plonky3::application_merkle::{
     self as core, MerklePathLayout, MerkleSchedule,
 };
-use rust_crypto_ffi::plonky3::{application_hash::Digest, config::Val, profile::MERKLE_DEPTH};
+use rust_crypto_ffi::plonky3::{application_hash::Digest, config::Val};
+
+use crate::MERKLE_DEPTH;
 
 #[derive(Clone, Copy)]
 pub struct MembershipPath {

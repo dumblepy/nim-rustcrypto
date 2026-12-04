@@ -269,14 +269,6 @@
       "systemLinkFlags": ["-lm"]
     },
     {
-      "id": "plonky3",
-      "title": "Plonky3 transparent STARK (optional)",
-      "files": ["src/plonky3/ffi.rs"],
-      "optional": true,
-      "forbiddenSymbolPrefixes": ["rustcrypto_groth16_bn254_prove", "rustcrypto_halo2_ipa_"],
-      "systemLinkFlags": ["-lm"]
-    },
-    {
       "id": "bulletproofs_r1cs",
       "title": "Bulletproofs R1CS (optional)",
       "files": ["src/bulletproofs_r1cs_ffi.rs"],

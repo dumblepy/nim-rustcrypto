@@ -18,6 +18,7 @@ import std/os
 import fresh_air_consumer
 import rustcrypto/algorithm/common
 import rustcrypto/algorithm/ffi/types
+import rustcrypto/algorithm/plonky3_app
 
 proc readBytes(path: string): seq[byte] =
   let data = readFile(path)
@@ -79,17 +80,17 @@ checkEnvelopeHeader(proofBytes, FreshAirProofMagic, "fresh.proof")
 echo "PASS fresh-header"
 
 # Introspection must match the compile-time profile and descriptor limits.
-doAssert FreshAirConsumer.profileId() == FreshAirProfileId
-doAssert FreshAirConsumer.profileRevision() == FreshAirProfileRevision
-doAssert FreshAirConsumer.headerLen() == FreshAirHeaderLen
-doAssert FreshAirConsumer.digestLen() == FreshAirDigestLen
-doAssert FreshAirConsumer.maxPublicFields() == FreshAirMaxPublicFields
-doAssert FreshAirConsumer.maxProofLen() == 1 shl 19
-doAssert FreshAirConsumer.abiMatchesRust()
+doAssert FreshAirBackend.profileId() == FreshAirProfileId
+doAssert FreshAirBackend.profileRevision() == FreshAirProfileRevision
+doAssert FreshAirBackend.headerLen() == FreshAirHeaderLen
+doAssert FreshAirBackend.digestLen() == FreshAirDigestLen
+doAssert FreshAirBackend.maxPublicFields() == FreshAirMaxPublicFields
+doAssert FreshAirBackend.maxProofLen() == 1 shl 19
+doAssert FreshAirBackend.abiMatchesRust()
 echo "PASS fresh-profile-introspection"
 
 # Descriptor manifest round-trips through the consumer archive.
-let descriptor = FreshAirConsumer.inspect()
+let descriptor = FreshAirBackend.inspect(FreshAirId, FreshAirRevision)
 doAssert descriptor.len > 24
 doAssert descriptor[0 ..< 8] == bytesOf("RCP3AIR2")
 doAssert readLeU32(descriptor, 8) == FreshAirProfileId
@@ -98,10 +99,15 @@ doAssert readLeU32(descriptor, 16) == FreshAirId
 doAssert readLeU32(descriptor, 20) == FreshAirRevision
 echo "PASS fresh-inspect"
 
-# Positive cryptographic verification and structural validation.
-doAssert FreshAirConsumer.validatePublicValues(publicBytes)
-doAssert FreshAirConsumer.validateProof(proofBytes)
-doAssert FreshAirConsumer.verify(proofBytes, publicBytes)
+# Positive cryptographic verification and structural validation through the
+# generic provider backend.
+doAssert FreshAirBackend.validatePublicValues(
+  FreshAirId, FreshAirRevision, publicBytes
+)
+doAssert FreshAirBackend.validateProof(FreshAirId, FreshAirRevision, proofBytes)
+doAssert FreshAirBackend.verify(
+  FreshAirId, FreshAirRevision, proofBytes, publicBytes
+)
 echo "PASS fresh-verify"
 
 # One-byte proof-body tampering must be rejected.
@@ -109,15 +115,31 @@ var tamperedProof = proofBytes
 let proofIndex = FreshAirHeaderLen + (tamperedProof.len - FreshAirHeaderLen) div 2
 tamperedProof[proofIndex] = tamperedProof[proofIndex] xor 1'u8
 doAssert rejected(proc(): bool =
-  FreshAirConsumer.verify(tamperedProof, publicBytes)
+  FreshAirBackend.verify(FreshAirId, FreshAirRevision, tamperedProof, publicBytes)
 )
 echo "PASS fresh-tamper"
+
+# Truncated and trailing bytes must be rejected.
+var truncatedProof = proofBytes[0 ..< proofBytes.len - 1]
+doAssert rejected(proc(): bool =
+  FreshAirBackend.verify(
+    FreshAirId, FreshAirRevision, truncatedProof, publicBytes
+  )
+)
+var trailingProof = proofBytes
+trailingProof.add 0'u8
+doAssert rejected(proc(): bool =
+  FreshAirBackend.verify(
+    FreshAirId, FreshAirRevision, trailingProof, publicBytes
+  )
+)
+echo "PASS fresh-truncated-trailing"
 
 # Wrong independently constructed public values must be rejected.
 var wrongPublic = publicBytes
 wrongPublic[FreshAirHeaderLen] = wrongPublic[FreshAirHeaderLen] xor 1'u8
 doAssert rejected(proc(): bool =
-  FreshAirConsumer.verify(proofBytes, wrongPublic)
+  FreshAirBackend.verify(FreshAirId, FreshAirRevision, proofBytes, wrongPublic)
 )
 echo "PASS fresh-wrong-public"
 
@@ -141,8 +163,10 @@ let wrongRevisionStatus = freshAirVerifyRaw(
   csize_t(publicBytes.len),
 )
 doAssert wrongRevisionStatus == RustCryptoErrInvalidParameter
-doAssert not FreshAirConsumer.validateProof(0x7000_0002'u32, FreshAirRevision, proofBytes)
-doAssert not FreshAirConsumer.validatePublicValues(
+doAssert not FreshAirBackend.validateProof(
+  0x7000_0002'u32, FreshAirRevision, proofBytes
+)
+doAssert not FreshAirBackend.validatePublicValues(
   FreshAirId, FreshAirRevision + 1, publicBytes
 )
 echo "PASS fresh-unknown-air"

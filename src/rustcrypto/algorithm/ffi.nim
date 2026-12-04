@@ -29,10 +29,6 @@ import ./ffi/password_hash
 import ./ffi/pbkdf2
 import ./ffi/plonk_bn254
 import ./ffi/plonky2
-# Fixed v1 Plonky3 raw ABI is legacy-only; generic application users import
-# the application-specific raw module they link.
-when defined(rustcryptoPlonky3Legacy):
-  import ./ffi/plonky3
 import ./ffi/poseidon
 import ./ffi/poseidon2
 import ./ffi/rsa
@@ -71,8 +67,6 @@ export password_hash
 export pbkdf2
 export plonk_bn254
 export plonky2
-when defined(rustcryptoPlonky3Legacy):
-  export plonky3
 export poseidon
 export poseidon2
 export rsa

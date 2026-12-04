@@ -105,7 +105,7 @@ where
     let rows = limits.trace_rows;
     let degree_bits = limits.degree_bits;
     if !rows.is_power_of_two()
-        || !(PADDED_TRACE_ROWS..=MAX_TRACE_ROWS).contains(&rows)
+        || !(MIN_TRACE_ROWS..=MAX_TRACE_ROWS).contains(&rows)
         || degree_bits != rows.ilog2() as usize + 1
         || layout.main_width != limits.trace_width
         || layout.num_public_values != limits.public_count
@@ -255,7 +255,7 @@ where
         || trace.width != width
         || trace.values.len() != trace_size
         || !rows.is_power_of_two()
-        || !(PADDED_TRACE_ROWS..=MAX_TRACE_ROWS).contains(&rows)
+        || !(MIN_TRACE_ROWS..=MAX_TRACE_ROWS).contains(&rows)
         || !check_all_constraints(air, &trace, public, Some(1)).is_ok()
     {
         trace.values.fill(Val::default());
@@ -283,266 +283,79 @@ where
     p3_uni_stark::verify(cfg, air, &proof, public).map_err(|_| P3Error::VerificationFailed)
 }
 
-#[cfg(all(test, feature = "plonky3-legacy"))]
+#[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plonky3::air::Poseidon2PreimageAir;
-    use crate::plonky3::codec;
-    use crate::plonky3::profile::{
-        AIR_POSEIDON2_PREIMAGE, AIR_U64_ADD, CHALLENGE_FIELD_BITS, COMMITTED_DEGREE_BITS,
-        DIGEST_ELEMS, DOMAIN_PREIMAGE, HASH_COLS, MAX_PROOF_BYTES, PADDED_TRACE_ROWS,
-        PROFILE_REVISION, RATE,
-    };
-    use crate::plonky3::registry::{self, P3Error, PREIMAGE_SPEC};
+    use p3_air::{AirBuilder, WindowAccess};
 
-    fn preimage_limits<'a>(
-        next: &'a [usize],
-        constraint_count_bound: usize,
-        min_security_bits: usize,
-    ) -> RegistrationLimits<'a> {
-        RegistrationLimits {
-            trace_rows: PADDED_TRACE_ROWS,
-            degree_bits: COMMITTED_DEGREE_BITS,
-            trace_width: HASH_COLS,
-            public_count: DIGEST_ELEMS,
-            max_constraint_degree: 7,
-            constraint_count_bound,
-            quotient_chunks: 16,
-            next_row_columns: next,
-            periodic_columns: 0,
-            max_decode_alloc_bytes: MAX_PROOF_BYTES,
-            modulus_bits: CHALLENGE_FIELD_BITS,
-            collision_resistance: min_security_bits,
-            min_security_bits,
+    struct SquareAir;
+
+    impl BaseAir<Val> for SquareAir {
+        fn width(&self) -> usize {
+            1
+        }
+
+        fn num_public_values(&self) -> usize {
+            1
+        }
+
+        fn main_next_row_columns(&self) -> Vec<usize> {
+            Vec::new()
         }
     }
 
-    fn preimage_registration() -> Registration {
-        let air = Poseidon2PreimageAir;
-        let next = <Poseidon2PreimageAir as BaseAir<Val>>::main_next_row_columns(&air);
-        register(&air, preimage_limits(&next, 1024, 128))
-            .expect("the pinned preimage AIR is a valid registration")
+    impl<AB: AirBuilder<F = Val>> Air<AB> for SquareAir {
+        fn eval(&self, builder: &mut AB) {
+            let root = builder.main().current_slice()[0];
+            builder.assert_eq(root * root, builder.public_values()[0]);
+        }
+    }
+
+    fn limits(next: &[usize]) -> RegistrationLimits<'_> {
+        RegistrationLimits {
+            trace_rows: MIN_TRACE_ROWS,
+            degree_bits: (MIN_TRACE_ROWS.trailing_zeros() as usize) + 1,
+            trace_width: 1,
+            public_count: 1,
+            max_constraint_degree: 2,
+            constraint_count_bound: 1,
+            quotient_chunks: 4,
+            next_row_columns: next,
+            periodic_columns: 0,
+            max_decode_alloc_bytes: MAX_PROOF_BYTES,
+            modulus_bits: CHALLENGE_FIELD_BITS - 1,
+            collision_resistance: 127,
+            min_security_bits: 127,
+        }
     }
 
     #[test]
-    fn preimage_registration_is_stable_and_matches_profile() {
-        let first = preimage_registration();
-        let second = preimage_registration();
-
-        assert_eq!(first.main_width, 372);
-        assert_eq!(first.main_width, HASH_COLS);
-        assert_eq!(first.constraint_count, 368);
-        assert_eq!(first.max_constraint_degree, 7);
-        assert_eq!(first.quotient_chunks, 16);
+    fn generic_square_air_registers_stably() {
+        let air = SquareAir;
+        let next = <SquareAir as BaseAir<Val>>::main_next_row_columns(&air);
+        let first = register(&air, limits(&next)).expect("valid generic AIR");
+        let second = register(&air, limits(&next)).expect("stable registration");
+        assert_eq!(first.constraint_count, 1);
+        assert_eq!(first.max_constraint_degree, 2);
+        assert_eq!(first.quotient_chunks, 4);
+        assert_eq!(first.main_width, 1);
         assert!(!first.trace_next);
-        assert!(first.next_row_columns.is_empty());
-        assert_eq!(first.proof_shape.trace_width, HASH_COLS);
-        assert_eq!(first.proof_shape.degree_bits, COMMITTED_DEGREE_BITS);
-        assert_eq!(first.proof_shape.quotient_chunks, 16);
-        assert!(first.security_bits >= 128);
-
-        // Repeated registration produces identical trusted metadata.
-        assert_eq!(second.constraint_count, first.constraint_count);
-        assert_eq!(second.max_constraint_degree, first.max_constraint_degree);
-        assert_eq!(second.quotient_chunks, first.quotient_chunks);
+        assert_eq!(first.proof_shape.trace_width, 1);
+        assert_eq!(first.proof_shape.quotient_chunks, 4);
+        assert!(first.security_bits >= 127);
         assert_eq!(second.security_bits, first.security_bits);
-        assert_eq!(
-            second.proof_shape.trace_width,
-            first.proof_shape.trace_width
-        );
-        assert_eq!(
-            second.proof_shape.degree_bits,
-            first.proof_shape.degree_bits
-        );
-        assert_eq!(second.next_row_columns, first.next_row_columns);
     }
 
     #[test]
     fn registration_rejects_a_shape_that_does_not_match_the_air() {
-        let air = Poseidon2PreimageAir;
-        let next = <Poseidon2PreimageAir as BaseAir<Val>>::main_next_row_columns(&air);
-        let mut limits = preimage_limits(&next, 1024, 128);
-        limits.trace_width -= 1;
-        assert_eq!(
-            register(&air, limits).err(),
-            Some(P3Error::InvalidParameter)
-        );
+        let air = SquareAir;
+        let next = <SquareAir as BaseAir<Val>>::main_next_row_columns(&air);
+        let mut bad = limits(&next);
+        bad.trace_width = 2;
+        assert_eq!(register(&air, bad).err(), Some(P3Error::InvalidParameter));
 
-        let mut limits = preimage_limits(&next, 1024, 128);
-        limits.quotient_chunks = 8;
-        assert_eq!(
-            register(&air, limits).err(),
-            Some(P3Error::InvalidParameter)
-        );
-
-        let mut limits = preimage_limits(&next, 1024, 128);
-        limits.max_constraint_degree = 6;
-        assert_eq!(
-            register(&air, limits).err(),
-            Some(P3Error::InvalidParameter)
-        );
-    }
-
-    #[cfg(not(feature = "plonky3-verify-only"))]
-    #[test]
-    fn prove_body_rejects_tampered_trace_before_proving() {
-        use crate::plonky3::config::config_with_seed;
-        use crate::plonky3::hash;
-
-        let preimage: [Val; RATE] = core::array::from_fn(|index| Val::new(index as u64 + 1));
-        let public = hash::compress(DOMAIN_PREIMAGE, &preimage);
-        let mut trace = crate::plonky3::air::preimage_trace(&preimage, PADDED_TRACE_ROWS);
-        trace.values[0] += Val::new(1);
-
-        let cfg = config_with_seed(17);
-        let error = prove_body(&cfg, &Poseidon2PreimageAir, trace, &public, MAX_PROOF_BYTES)
-            .expect_err("a tampered trace must be rejected before proving");
-        assert_eq!(error, P3Error::InvalidWitness);
-
-        // A trace with the wrong width is rejected for the same reason.
-        let mut trace = crate::plonky3::air::preimage_trace(&preimage, PADDED_TRACE_ROWS);
-        trace.width -= 1;
-        let error = prove_body(&cfg, &Poseidon2PreimageAir, trace, &public, MAX_PROOF_BYTES)
-            .expect_err("a wrong-width trace must be rejected before proving");
-        assert_eq!(error, P3Error::InvalidWitness);
-    }
-
-    #[cfg(not(feature = "plonky3-verify-only"))]
-    mod application_frontend {
-        use super::*;
-        use crate::plonky3::application::{self, ApprovedAir};
-        use crate::plonky3::descriptor::{
-            APPLICATION_HEADER_BYTES, APPLICATION_PROFILE_ID, APPLICATION_PROFILE_REVISION,
-            AirDescriptor, AirLimits, AirShape, SchemaField, ValueEncoding,
-        };
-        use p3_air::{AirBuilder, WindowAccess};
-
-        static DESCRIPTOR: AirDescriptor = AirDescriptor {
-            air_id: 91,
-            air_revision: 1,
-            source_digest: [1; 32],
-            layout_digest: [2; 32],
-            dependency_digest: [3; 32],
-            context_digest: [4; 32],
-            public_schema: &[SchemaField {
-                name: "square",
-                encoding: ValueEncoding::Field,
-            }],
-            witness_schema: &[SchemaField {
-                name: "root",
-                encoding: ValueEncoding::Field,
-            }],
-            shape: AirShape {
-                trace_rows: PADDED_TRACE_ROWS as u32,
-                committed_degree_bits: COMMITTED_DEGREE_BITS as u32,
-                trace_width: 1,
-                public_count: 1,
-                max_constraint_degree: 2,
-                constraint_count_bound: 1,
-                quotient_chunks: 4,
-                next_row_columns: &[],
-            },
-            limits: AirLimits {
-                witness_bytes: 8,
-                public_bytes: (APPLICATION_HEADER_BYTES + 8) as u32,
-                max_proof_bytes: MAX_PROOF_BYTES as u32,
-                max_decode_alloc_bytes: MAX_PROOF_BYTES as u64,
-            },
-        };
-
-        struct SquareAir;
-
-        impl BaseAir<Val> for SquareAir {
-            fn width(&self) -> usize {
-                1
-            }
-            fn num_public_values(&self) -> usize {
-                1
-            }
-        }
-
-        impl<AB: AirBuilder<F = Val>> Air<AB> for SquareAir {
-            fn eval(&self, builder: &mut AB) {
-                let root = builder.main().current_slice()[0];
-                let expected = builder.public_values()[0];
-                builder.assert_eq(root * root, expected);
-            }
-        }
-
-        struct Square;
-
-        impl ApprovedAir for Square {
-            type Air = SquareAir;
-            fn descriptor() -> &'static AirDescriptor {
-                &DESCRIPTOR
-            }
-            fn air() -> SquareAir {
-                SquareAir
-            }
-        }
-
-        fn envelope(body: &[u8]) -> Vec<u8> {
-            let digest = DESCRIPTOR.digest().expect("valid descriptor");
-            let mut bytes = Vec::with_capacity(APPLICATION_HEADER_BYTES + body.len());
-            bytes.extend_from_slice(b"RCP3PRF2");
-            bytes.extend_from_slice(&2u16.to_le_bytes());
-            for value in [
-                APPLICATION_PROFILE_ID,
-                APPLICATION_PROFILE_REVISION,
-                DESCRIPTOR.air_id,
-                DESCRIPTOR.air_revision,
-            ] {
-                bytes.extend_from_slice(&value.to_le_bytes());
-            }
-            bytes.extend_from_slice(&digest);
-            bytes.extend_from_slice(&(body.len() as u32).to_le_bytes());
-            bytes.extend_from_slice(body);
-            bytes
-        }
-
-        pub(super) fn rejects_foreign_body(body: &[u8]) {
-            let envelope = envelope(body);
-            assert!(
-                application::validate_proof::<Square>(&envelope).is_err(),
-                "the application frontend must reject a body with a foreign shape"
-            );
-        }
-    }
-
-    #[cfg(not(feature = "plonky3-verify-only"))]
-    #[test]
-    fn registry_and_application_frontends_reject_mismatched_body_shapes() {
-        use crate::plonky3::hash;
-
-        let preimage: [Val; RATE] = core::array::from_fn(|index| Val::new(index as u64 + 1));
-        let public_values = hash::compress(DOMAIN_PREIMAGE, &preimage);
-        let public = crate::plonky3::legacy_codec::encode_public(PREIMAGE_SPEC, &public_values)
-            .expect("canonical preimage public envelope");
-        let witness = codec::encode_field_bytes(&preimage);
-        let proof = registry::prove_with_seed(
-            AIR_POSEIDON2_PREIMAGE,
-            PROFILE_REVISION,
-            &witness,
-            &public,
-            17,
-        )
-        .expect("the honest preimage proves through the shared engine");
-        assert_eq!(
-            registry::verify_proof(AIR_POSEIDON2_PREIMAGE, PROFILE_REVISION, &proof, &public),
-            Ok(())
-        );
-
-        // Registry: relabelling the AIR makes the body shape disagree with the
-        // preimage registration, which the shared decoder rejects.
-        let mut relabelled = proof.clone();
-        relabelled[14..18].copy_from_slice(&AIR_U64_ADD.to_le_bytes());
-        assert!(
-            registry::verify_proof(AIR_U64_ADD, PROFILE_REVISION, &relabelled, &public).is_err()
-        );
-
-        // Application: the same preimage body does not match the 1-column
-        // application registration, so structural validation must reject it.
-        let body = &proof[26..];
-        application_frontend::rejects_foreign_body(body);
+        let mut bad = limits(&next);
+        bad.quotient_chunks = 8;
+        assert_eq!(register(&air, bad).err(), Some(P3Error::InvalidParameter));
     }
 }

@@ -1,0 +1,28 @@
+[package]
+name = "plonky3-fresh-consumer-wasm"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Test-only browser adapter for examples/plonky3-fresh-consumer. The AIR,
+# descriptor, witness schema and expected public values remain consumer-owned.
+# This crate is not a library distribution and is never part of the standard
+# rustcrypto-ffi release bundle.
+[dependencies]
+plonky3-fresh-consumer = { version = "0.1.0", path = "../plonky3-fresh-consumer", default-features = false, features = ["web"] }
+rustcrypto-ffi = { version = "0.3.0", path = "../../rustcrypto-ffi", default-features = false, features = ["plonky3-web"] }
+wasm-bindgen = "=0.2.129"
+zeroize = "1.8"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+panic = "abort"
+lto = true
+
+[features]
+default = []
+# Compile the verifier-only artifact. The consumer's ProverAir implementation
+# and the adapter's prove export are both removed.
+verify-only = ["plonky3-fresh-consumer/verify-only"]

@@ -24,12 +24,7 @@
 //! the schedule and bind inputs and outputs across rows themselves.
 
 use p3_air::AirBuilder;
-use p3_field::{Algebra, Field, PrimeCharacteristicRing, PrimeField64};
-use p3_goldilocks::{
-    GOLDILOCKS_POSEIDON2_RC_12_EXTERNAL_FINAL, GOLDILOCKS_POSEIDON2_RC_12_EXTERNAL_INITIAL,
-    GOLDILOCKS_POSEIDON2_RC_12_INTERNAL, GenericPoseidon2LinearLayersGoldilocks, Goldilocks,
-};
-use p3_poseidon2::GenericPoseidon2LinearLayers;
+use p3_field::{PrimeCharacteristicRing, PrimeField64};
 use p3_symmetric::{CryptographicHasher, Increment, Pad10Sponge};
 
 use super::config::Val;
@@ -38,115 +33,7 @@ use super::profile::{
     DIGEST_BYTES, DIGEST_ELEMS, HASH_COLS, RATE, STATE_WIDTH, decode_field_elem, encode_digest,
 };
 
-/// Reusable Poseidon2 constraint core.
-///
-/// The generic application sponge must not depend on the fixed v1 `air` module,
-/// which is compiled only with `plonky3-legacy`. This is the same round
-/// function and hash-core constraint layout used by the legacy preimage AIR;
-/// keep the two copies in sync until the fixed AIR moves to an example crate.
-mod poseidon2_core {
-    use super::super::profile::{HASH_STATES, INTERNAL_ROUNDS, TOTAL_ROUNDS};
-    use super::{
-        AirBuilder, Algebra, Field, GOLDILOCKS_POSEIDON2_RC_12_EXTERNAL_FINAL,
-        GOLDILOCKS_POSEIDON2_RC_12_EXTERNAL_INITIAL, GOLDILOCKS_POSEIDON2_RC_12_INTERNAL,
-        GenericPoseidon2LinearLayers, GenericPoseidon2LinearLayersGoldilocks, Goldilocks,
-        PrimeCharacteristicRing, PrimeField64, STATE_WIDTH, Val,
-    };
-
-    fn rc_external<F: PrimeCharacteristicRing>(
-        values: &[Goldilocks; STATE_WIDTH],
-    ) -> [F; STATE_WIDTH] {
-        core::array::from_fn(|i| F::from_u64(values[i].as_canonical_u64()))
-    }
-
-    fn sbox7<E: Algebra<F> + Clone, F: PrimeCharacteristicRing>(value: &mut E) {
-        *value = value.exp_u64(7);
-    }
-
-    fn external_linear<E: PrimeCharacteristicRing>(state: &mut [E; STATE_WIDTH]) {
-        GenericPoseidon2LinearLayersGoldilocks::external_linear_layer(state);
-    }
-
-    fn internal_linear<E: PrimeCharacteristicRing>(state: &mut [E; STATE_WIDTH]) {
-        GenericPoseidon2LinearLayersGoldilocks::internal_linear_layer(state);
-    }
-
-    fn external_round<E: Algebra<F> + Clone, F: PrimeCharacteristicRing>(
-        state: &mut [E; STATE_WIDTH],
-        rc: &[F; STATE_WIDTH],
-    ) {
-        for i in 0..STATE_WIDTH {
-            state[i] = state[i].clone() + rc[i].clone();
-            sbox7(&mut state[i]);
-        }
-        external_linear(state);
-    }
-
-    fn internal_round<E: Algebra<F> + Clone, F: PrimeCharacteristicRing>(
-        state: &mut [E; STATE_WIDTH],
-        rc: F,
-    ) {
-        state[0] = state[0].clone() + rc;
-        sbox7(&mut state[0]);
-        internal_linear(state);
-    }
-
-    pub(super) fn apply_round<F>(state: &mut [F; STATE_WIDTH], round: usize)
-    where
-        F: Algebra<F> + Clone,
-    {
-        if round == 0 {
-            external_linear(state);
-        }
-        if round < 4 {
-            external_round(
-                state,
-                &rc_external::<F>(&GOLDILOCKS_POSEIDON2_RC_12_EXTERNAL_INITIAL[round]),
-            );
-        } else if round < 4 + INTERNAL_ROUNDS {
-            internal_round(
-                state,
-                F::from_u64(GOLDILOCKS_POSEIDON2_RC_12_INTERNAL[round - 4].as_canonical_u64()),
-            );
-        } else {
-            external_round(
-                state,
-                &rc_external::<F>(
-                    &GOLDILOCKS_POSEIDON2_RC_12_EXTERNAL_FINAL[round - 4 - INTERNAL_ROUNDS],
-                ),
-            );
-        }
-    }
-
-    pub(super) fn permutation_states(
-        input: &[Val; STATE_WIDTH],
-    ) -> [[Val; STATE_WIDTH]; HASH_STATES] {
-        let mut out = [[Val::new(0); STATE_WIDTH]; HASH_STATES];
-        out[0] = *input;
-        for r in 0..TOTAL_ROUNDS {
-            let mut state = out[r];
-            apply_round(&mut state, r);
-            out[r + 1] = state;
-        }
-        out
-    }
-
-    pub(super) fn eval_hash_core<AB: AirBuilder>(builder: &mut AB, local: &[AB::Var])
-    where
-        AB::F: Field,
-    {
-        for r in 0..TOTAL_ROUNDS {
-            let mut state: [AB::Expr; STATE_WIDTH] =
-                core::array::from_fn(|i| local[r * STATE_WIDTH + i].into());
-            apply_round::<AB::Expr>(&mut state, r);
-            for i in 0..STATE_WIDTH {
-                builder.assert_eq(state[i].clone(), local[(r + 1) * STATE_WIDTH + i]);
-            }
-        }
-    }
-}
-
-use poseidon2_core::{eval_hash_core, permutation_states};
+use super::poseidon2_constraints::{eval_hash_core, permutation_states};
 
 /// Maximum accepted sponge message in Goldilocks elements (64 KiB in the
 /// canonical byte transport). An AIR descriptor can impose a smaller limit.
@@ -1198,7 +1085,7 @@ mod tests {
                 let mut state: [Val; STATE_WIDTH] = cols[r * STATE_WIDTH..(r + 1) * STATE_WIDTH]
                     .try_into()
                     .unwrap();
-                super::poseidon2_core::apply_round(&mut state, r);
+                crate::plonky3::poseidon2_constraints::apply_round(&mut state, r);
                 cols[(r + 1) * STATE_WIDTH..(r + 2) * STATE_WIDTH].copy_from_slice(&state);
             }
             previous = Some(cols[HASH_COLS - STATE_WIDTH..].try_into().unwrap());
@@ -1295,7 +1182,7 @@ mod tests {
         let row = make_row(layout, &input);
         let expected = SPONGE_KATS[1].1.map(Val::new);
         let trace = RowMajorMatrix::new(
-            row.repeat(super::super::profile::PADDED_TRACE_ROWS),
+            row.repeat(super::super::profile::MIN_TRACE_ROWS),
             air.width(),
         );
         let config = super::super::config::config_with_seed(101);
@@ -1318,7 +1205,7 @@ mod tests {
         row[input.len() + RATE + 3] += Val::ONE;
         let wrong_digest = recompute_from(layout, &mut row[input.len()..], &input, 0, 0);
         let trace = RowMajorMatrix::new(
-            row.repeat(super::super::profile::PADDED_TRACE_ROWS),
+            row.repeat(super::super::profile::MIN_TRACE_ROWS),
             air.width(),
         );
         let config = super::super::config::config_with_seed(102);

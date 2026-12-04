@@ -27,7 +27,8 @@ use super::application_hash::{MAX_MESSAGE_FIELDS, merkle_compress_bytes, sponge_
 use crate::{
     RUSTCRYPTO_ERR_INVALID_FIELD_ELEMENT, RUSTCRYPTO_ERR_INVALID_LENGTH,
     RUSTCRYPTO_ERR_INVALID_PARAMETER, RUSTCRYPTO_ERR_NULL_INPUT_WITH_DATA,
-    RUSTCRYPTO_ERR_NULL_OUTPUT, RUSTCRYPTO_ERR_OUTPUT_TOO_SHORT, RUSTCRYPTO_ERR_PANIC, RUSTCRYPTO_OK,
+    RUSTCRYPTO_ERR_NULL_OUTPUT, RUSTCRYPTO_ERR_OUTPUT_TOO_SHORT, RUSTCRYPTO_ERR_PANIC,
+    RUSTCRYPTO_OK,
 };
 
 pub fn guard<F: FnOnce() -> c_int>(f: F) -> c_int {
@@ -227,7 +228,10 @@ pub unsafe fn validate_proof_entry<A: ApprovedAir>(proof: *const u8, proof_len: 
 
 /// Structural public-value validation. This never reports cryptographic
 /// success.
-pub unsafe fn validate_public_entry<A: ApprovedAir>(expected: *const u8, expected_len: usize) -> c_int {
+pub unsafe fn validate_public_entry<A: ApprovedAir>(
+    expected: *const u8,
+    expected_len: usize,
+) -> c_int {
     guard(|| {
         let descriptor = A::descriptor();
         let expected = match unsafe {
@@ -533,15 +537,11 @@ pub unsafe fn merkle_entry(
         if require_written(written).is_err() {
             return RUSTCRYPTO_ERR_NULL_OUTPUT;
         }
-        let left = match unsafe {
-            input(left, left_len, 32, output, capacity, written)
-        } {
+        let left = match unsafe { input(left, left_len, 32, output, capacity, written) } {
             Ok(value) => value,
             Err(code) => return code,
         };
-        let right = match unsafe {
-            input(right, right_len, 32, output, capacity, written)
-        } {
+        let right = match unsafe { input(right, right_len, 32, output, capacity, written) } {
             Ok(value) => value,
             Err(code) => return code,
         };
@@ -691,15 +691,8 @@ mod tests {
 
     // The `prove` arm resolves only when the prover helper is compiled in.
     #[cfg(not(feature = "plonky3-verify-only"))]
-    const _: unsafe fn(
-        *const u8,
-        usize,
-        *const u8,
-        usize,
-        *mut u8,
-        usize,
-        *mut usize,
-    ) -> c_int = crate::plonky3::application_ffi::prove_entry::<Square>;
+    const _: unsafe fn(*const u8, usize, *const u8, usize, *mut u8, usize, *mut usize) -> c_int =
+        crate::plonky3::application_ffi::prove_entry::<Square>;
 
     #[test]
     fn macro_routes_known_pairs_and_rejects_unknown_pairs() {
@@ -734,16 +727,16 @@ mod tests {
         assert_eq!(written, 0);
         // An unknown pair with a null `written` must not dereference it.
         assert_eq!(
-            test_dispatch!(0, 1, inspect(core::ptr::null_mut(), 0, core::ptr::null_mut())),
+            test_dispatch!(
+                0,
+                1,
+                inspect(core::ptr::null_mut(), 0, core::ptr::null_mut())
+            ),
             RUSTCRYPTO_ERR_INVALID_PARAMETER
         );
 
         assert_eq!(
-            test_dispatch!(
-                91,
-                1,
-                verify(core::ptr::null(), 1, core::ptr::null(), 0)
-            ),
+            test_dispatch!(91, 1, verify(core::ptr::null(), 1, core::ptr::null(), 0)),
             RUSTCRYPTO_ERR_NULL_INPUT_WITH_DATA
         );
         assert_eq!(
@@ -868,7 +861,12 @@ mod tests {
         // `written` points inside the output range.
         assert_eq!(
             unsafe {
-                write_output(&[1, 2, 3], buffer_ptr, buffer.len(), buffer_ptr.add(32).cast())
+                write_output(
+                    &[1, 2, 3],
+                    buffer_ptr,
+                    buffer.len(),
+                    buffer_ptr.add(32).cast(),
+                )
             },
             Err(RUSTCRYPTO_ERR_INVALID_PARAMETER)
         );
@@ -890,21 +888,13 @@ mod tests {
                     0,
                     core::ptr::null(),
                 )
-            }.is_err()
+            }
+            .is_err()
         );
         // An input that aliases the `written` out-parameter is rejected before
         // the helper writes zero to it.
         assert_eq!(
-            unsafe {
-                input(
-                    ptr,
-                    8,
-                    1024,
-                    core::ptr::null_mut(),
-                    0,
-                    ptr.cast::<usize>(),
-                )
-            },
+            unsafe { input(ptr, 8, 1024, core::ptr::null_mut(), 0, ptr.cast::<usize>(),) },
             Err(RUSTCRYPTO_ERR_INVALID_PARAMETER)
         );
     }

@@ -56,13 +56,15 @@ fn dependency_digest_is_not_a_lockfile_only_hash() {
 fn shared_air_sources_are_present_and_hashed() {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     for relative in [
-        "air.rs",
         "hash.rs",
+        "poseidon2_constraints.rs",
         "profile.rs",
         "descriptor.rs",
         "application_hash.rs",
-        "gadget.rs",
-        "uint.rs",
+        "application_merkle.rs",
+        "application_uint.rs",
+        "codec.rs",
+        "engine.rs",
     ] {
         let path = manifest
             .join("../../rustcrypto-ffi/src/plonky3")

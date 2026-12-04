@@ -21,6 +21,10 @@ pub mod spend_v2;
 
 const ROWS: u32 = 128;
 
+/// Consumer-owned binary Merkle statement depth. The library exposes a
+/// depth-parameterized core; it does not impose this example's shape.
+pub const MERKLE_DEPTH: usize = 32;
+
 static SQUARE_DESCRIPTOR: AirDescriptor = AirDescriptor {
     air_id: 1,
     air_revision: 1,

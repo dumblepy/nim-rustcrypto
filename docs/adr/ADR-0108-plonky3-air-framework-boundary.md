@@ -224,9 +224,9 @@ Branch 107 の実装順序を、本 ADR の境界に合わせて維持する。�
 
 | Phase | 内容 | 完了条件 | 状態 |
 |---|---|---|---|
-| A | ADR 更新、consumer 利用調査、`P3Error` 抽出、body codec 分離 | generic engine が固定 registry を import しない。既存テストを維持 | **完了**。`error.rs` / `legacy_codec.rs` を追加。generic 63 / verify-only 60 / legacy 149 / legacy verify-only 115 tests pass。通常 build の dep-info に `registry` 等が入らないことを確認 |
-| B | Nim の固定 ID / schema 排除、trusted backend API、external consumer test | 別 ID / revision / schema の AIR が Nim で動作する | **完了**。generic `plonky3_app` と example `plonky3_app_example` を分離。任意 ID 0x70000001/7 の Rust native/WASM consumer と Nim 構造検証・consumer C ABI 検証を追加 |
-| C | 固定 AIR と fixture を example へ分離、legacy codec / FFI / marker 整理 | library の通常ビルドに固定 AIR がなく、回帰を維持 | **完了（feature gate）**。`plonky3-legacy` で固定 v1 を隔離し、通常 `plonky3` から除外。legacy 149 / verify-only 115 の回帰を維持。物理的な legacy example crate 抽出は任意の後続作業 |
+| A | ADR 更新、consumer 利用調査、`P3Error` 抽出、body codec 分離 | generic engine が固定 registry を import しない。既存テストを維持 | **完了**。`error.rs` / `legacy_codec.rs` を追加。その後 F1/F2 で legacy を独立 package へ移動し、generic 64 / verify-only 61 / legacy 86 / legacy verify-only 53 tests pass |
+| B | Nim の固定 ID / schema 排除、trusted backend API、external consumer test | 別 ID / revision / schema の AIR が Nim で動作する | **完了**。F3 で compile-time provider `Plonky3Backend[P]` を導入。example adapter を `examples/plonky3-external-air/nim` へ移動し、任意 ID 0x70000001/7 の fresh consumer が generic verify/validate/inspect を再利用 |
+| C | 固定 AIR と fixture を example へ分離、legacy codec / FFI / marker 整理 | library の通常ビルドに固定 AIR がなく、回帰を維持 | **完了（物理分離）**。`examples/plonky3-legacy-air` が固定 v1 AIR / registry / envelope / FFI / fixture / examples を所有。library から `plonky3-legacy` feature と legacy source を削除。legacy 86 / verify-only 53 の回帰を維持 |
 | D | Merkle gadget の core / policy 分離、重複 helper 整理 | 新旧 consumer の制約テストに合格し、変更された AIR digest を管理 | **完了**。外部利用がないことを確認し、`application_merkle` を単一路径 core / depth schedule に整理。2 path・共有 root・dummy の policy は `examples/plonky3-external-air/src/merkle_pair.rs` へ移した。列配置は維持し、example AIR の回帰を確認 |
 | E | bundle / CI / release docs と標準 export の整理 | 標準配布に sample registry がなく、全 target と symbol を検証 | **完了**。標準 `plonky3` から fixed registry を除外。example/consumer bundle wrapper と docs を追加。linux/wasm bundle、symbol、tamper、fresh consumer を検証 |
 
@@ -286,8 +286,8 @@ Branch 107 の実装順序を、本 ADR の境界に合わせて維持する。�
 |---|---|
 | 通常 `plonky3` library | 64 passed（fixed AIR / legacy module は dep-info に含まれない） |
 | 通常 `plonky3` verify-only | 61 passed |
-| `plonky3-legacy` library | 150 passed（legacy 9 AIR 回帰） |
-| `plonky3-legacy` verify-only | 116 passed |
+| `examples/plonky3-legacy-air` library | 86 passed（legacy 9 AIR 回帰） |
+| `examples/plonky3-legacy-air` verify-only | 53 passed |
 | `ci/test_plonky3.sh`（fixed v1 bundle / wasm / Nim / WASI / web smoke） | PASS |
 | `ci/test_plonky3_application.sh`（example bundle / Nim / web / PocketIC / minimal deps / tamper / fresh consumer） | PASS |
 | 独立 fresh consumer（Rust native / verify-only / wasm） | PASS（AIR `0x70000001/7`、別 schema） |
@@ -303,17 +303,39 @@ Branch 107 の実装順序を、本 ADR の境界に合わせて維持する。�
 cd rustcrypto-ffi
 cargo test --locked --release --no-default-features --features plonky3,minimal --lib
 cargo test --locked --release --no-default-features --features plonky3,minimal,plonky3-verify-only --lib
-cargo test --locked --release --no-default-features --features plonky3-legacy,minimal --lib
-cargo test --locked --release --no-default-features --features plonky3-legacy,minimal,plonky3-verify-only --lib
 cd ..
+cargo test --locked --release --manifest-path examples/plonky3-legacy-air/Cargo.toml --no-default-features --lib
+cargo test --locked --release --manifest-path examples/plonky3-legacy-air/Cargo.toml --no-default-features --features verify-only --lib
 
 PLONKY3_RUN_BENCHMARKS=0 bash ci/test_plonky3.sh
 bash ci/test_plonky3_application.sh
 bash ci/test_plonky3_fresh_air_consumer.sh
+bash ci/test_plonky3_framework_boundary.sh
 ```
 
 独立 consumer の Nim 検証は consumer-owned C ABI/archive を使うため、library の
 `src/` 変更も `--passL` も要求しない。Merkle core/policy 分離は、外部利用が
 ないことを確認した上で、既存の列配置を維持したまま実施した。AIR revision と
 application profile identity は変更していない。
+
+## Addendum — 最終所有権（ADR 0109）
+
+2026-12-04 の F1–F4 で、本 ADR の「feature gate による隔離」から
+「crate / package の所有権による分離」へ進めた。最終判断は
+[ADR 0109](ADR-0109-plonky3-air-framework-ownership.md) を正本とする。
+
+- 固定 v1 legacy は `examples/plonky3-legacy-air` が所有し、library の
+  `plonky3-legacy` feature は削除した。本 ADR D4 の `plonky3-legacy` 行は
+  履歴であり、現行の feature 契約ではない。D6 の
+  `librust_crypto_ffi_plonky3.a` は feature 時代の名称であり、現行の独立
+  legacy config は `plonky3_legacy` archive を使う。
+- library package / 標準 release に固定 AIR、legacy registry、example archive を
+  含めないことを `ci/test_plonky3_framework_boundary.sh` が fail-closed で監査する。
+- 外部 consumer は公開 Git commit と committed `Cargo.lock` で検証し、real WASM は
+  headless Chromium で prove/verify を実行する。
+- Nim は compile-time provider と capability cap を使い、AIR identity と
+  archive selection を consumer が所有する。
+
+本追記は D1–D9 の設計判断を置き換えず、F4 の release gate と所有権の最終形を
+追加する。Prior history と Phase A–E の検証記録は変更しない。
 

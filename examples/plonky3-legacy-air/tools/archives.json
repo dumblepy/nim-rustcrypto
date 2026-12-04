@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "description": "Fixed v1 Plonky3 compatibility archive owned by examples/plonky3-legacy-air. This is not part of the standard rustcrypto-ffi release manifest.",
+  "commonArchive": "common",
+  "algorithms": [
+    {
+      "id": "plonky3_legacy",
+      "title": "Plonky3 fixed v1 compatibility AIRs (example package)",
+      "files": ["src/ffi.rs"],
+      "optional": true,
+      "forbiddenSymbolPrefixes": [
+        "rustcrypto_groth16_bn254_prove",
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_plonky3_app_"
+      ],
+      "systemLinkFlags": ["-lm"]
+    }
+  ]
+}

@@ -14,14 +14,16 @@
   [plonky3-constraint-coverage](plonky3-constraint-coverage.md) を参照する。本表は
   新 application AIR（DepositLike / Spend）と共通 gadget のみを扱う。
 
-> **責務境界（Branch 107 / [ADR-0108](../adr/ADR-0108-plonky3-air-framework-boundary.md)）:**
+> **責務境界（Branch 107 / [ADR-0108](../adr/ADR-0108-plonky3-air-framework-boundary.md) /
+> [ADR-0109](../adr/ADR-0109-plonky3-air-framework-ownership.md)）:**
 > 本表の DepositLike / SpendLike と、その fixture・registry・C ABI・Nim adapter
 > は **example / consumer 所有**の参照実装である。library の通常 `plonky3`
-> build は固定 AIR を含まない。固定 v1 の 9 AIR は opt-in の `plonky3-legacy`
-> にのみ含める。したがって本表の制約 coverage は「library 標準 AIR の保証」では
-> なく、example 実装と再利用 gadget の回帰記録として読む。
-> 別 AIR ID / revision / schema を持つ独立 consumer の coverage は未取得であり、
-> 本表はそれを主張しない。
+> build は固定 AIR を含まない。固定 v1 の 9 AIR は独立した
+> `examples/plonky3-legacy-air` package が所有する。したがって本表の制約
+> coverage は「library 標準 AIR の保証」ではなく、example 実装と再利用 gadget
+> の回帰記録として読む。
+> 別 AIR ID / revision / schema を持つ独立 consumer の coverage は F4 の
+> real WASM / Git consumer gate で補完し、library 標準 AIR の保証とはしない。
 
 凡例:
 
@@ -254,13 +256,20 @@
 1. Merkle の core は単体テストを持つが、2 path・共有 root・dummy の
    honest/negative は example policy `merkle_pair.rs` と Spend の合成 trace に
    依存する。core/policy の境界を変える場合は Spend の回帰を必須にする。
-2. 実 Chromium / PocketIC / benchmark の記録は coverage の対象外（[ADR-0101](../adr/ADR-0101-plonky3-application.md)）。
+2. 実 Chromium / PocketIC / benchmark の性能記録は coverage の対象外
+   （[ADR-0101](../adr/ADR-0101-plonky3-application.md)）。ただし F4 の
+   `ci/test_plonky3_fresh_consumer_web.sh` は real WASM の prove/verify と負例を
+   実行 gate として検査する。
 3. 独立 consumer（別 AIR ID / revision / schema）は
-   `ci/test_plonky3_fresh_air_consumer.sh` で native / WASM / Nim verify-only を
-   検証済みである（ADR-0108）。
+   `ci/test_plonky3_fresh_air_consumer.sh` の native / Nim verify-only と、
+   `ci/test_plonky3_fresh_consumer_web.sh` の real WASM / 負例で検証する。
+   実行結果は ADR-0109 の Verification status に記録する。
 4. `plonky3` の通常 build に固定 AIR / fixture が含まれないこと、および
-   `plonky3-legacy` の固定 v1 回帰が別 build で成立することは ADR-0108 の
-   Phase C/E で検証済みである。
+   独立 legacy package の固定 v1 回帰が別 build で成立することは
+   `ci/test_plonky3_framework_boundary.sh` と `ci/test_plonky3.sh` で検査する。
+5. 公開 Git commit からの consumer 再現性は
+   `ci/test_plonky3_external_git_consumer.sh <full-sha>` で検査する。path 依存の
+   成功を Git source の実証とみなさない。
 
 ## 6. 更新ルール
 
@@ -273,8 +282,11 @@
 - library の汎用 gadget を変更した場合は、example AIR の descriptor digest が
   変わり得る。consumer の承認済み digest と fixture を再生成し、変更を
   [application spec](plonky3-application-spec.md) §5 と release docs に記録する。
+- 固定 v1 の coverage / fixture を変更した場合は、library ではなく
+  `examples/plonky3-legacy-air` の test と bundle を更新する。標準
+  `rustcrypto-ffi/tools/archives.json` に legacy entry を戻さない。
 - 本表の coverage は example / consumer の証跡であり、library 標準配布物の
-  security 保証ではない。ADR-0108 の境界と矛盾する記述を追加しない。
+  security 保証ではない。ADR-0108 / ADR-0109 の境界と矛盾する記述を追加しない。
 
 ---
 

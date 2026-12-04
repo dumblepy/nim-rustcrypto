@@ -50,13 +50,18 @@ the parallel verification path. See [Halo2 KZG docs](docs/halo2-kzg.md) for the 
 runtimes, the vendored `halo2-axiom` feature patch, and security notes.
 
 The **Plonky3** profile is an optional Cargo feature (`plonky3`, or
-`plonky3-verify-only`). The normal `plonky3` feature provides the generic AIR
-framework; the fixed v1 registry/9 AIR/legacy wire is opt-in via
-`plonky3-legacy`. Its library builds on native, `wasm32-unknown-unknown` and
-`wasm32-wasip1`; runtime Browser/ICP measurements are not yet performed. It is
-experimental and not enabled for mainnet asset custody. See
-[Plonky3 docs](docs/plonky3.md), [ADR-0091](docs/adr/ADR-0091-plonky3.md), and
-[ADR-0108](docs/adr/ADR-0108-plonky3-air-framework-boundary.md).
+`plonky3-verify-only`). The normal `plonky3` feature provides only the generic
+AIR framework; fixed v1 AIRs, legacy wire and the legacy registry live in the
+independent `examples/plonky3-legacy-air` package and are never part of the
+library package or standard release. Example/consumer archives
+(`plonky3_app`, `plonky3_fresh_consumer`) are built explicitly with their own
+scripts. The generic Nim API uses a compile-time FFI provider selected by the
+consumer. Its library builds on native, `wasm32-unknown-unknown` and
+`wasm32-wasip1`; the fresh consumer has a real headless-Chromium WASM gate. It
+is experimental and not enabled for mainnet asset custody. See
+[Plonky3 docs](docs/plonky3.md), [ADR-0091](docs/adr/ADR-0091-plonky3.md),
+[ADR-0108](docs/adr/ADR-0108-plonky3-air-framework-boundary.md), and
+[ADR-0109](docs/adr/ADR-0109-plonky3-air-framework-ownership.md).
 
 The **leanSPHINCS / leanXMSS / leanVM** post-quantum surface is opt-in
 (`lean-sphincs`, `lean-xmss`, `lean-vm` Cargo features; `-d:rustcryptoLean` for
@@ -155,7 +160,7 @@ per-protocol guides. Per-primitive and per-protocol guides (English):
 - [Plonky2 / Goldilocks / FRI verifier](docs/plonky2.md)
 - [Halo2 KZG / BN254 verifier (PSE/Axiom SHPLONK profile)](docs/halo2-kzg.md)
 - [Halo2 IPA / BN254 (transparent, no trusted setup; circuits, Poseidon gates, wasm/Browser/ICP, params, benchmarks)](docs/halo2-ipa.md)
-- [Plonky3 generic AIR framework / application profile / fixed v1 legacy (experimental; Goldilocks, Poseidon2, Merkle/u128 AIRs, native benchmarks)](docs/plonky3.md) — [ADR-0108](docs/adr/ADR-0108-plonky3-air-framework-boundary.md)
+- [Plonky3 generic AIR framework / application profile / independent fixed v1 legacy package (experimental; Goldilocks, Poseidon2, Merkle/u128 AIRs, native benchmarks, real WASM gate)](docs/plonky3.md) — [ADR-0108](docs/adr/ADR-0108-plonky3-air-framework-boundary.md), [ADR-0109](docs/adr/ADR-0109-plonky3-air-framework-ownership.md)
 - [ZKP verifier dependencies, licenses, and target matrix](docs/zkp-dependencies.md)
 - [Bulletproofs R1CS / Ristretto255 single experimental profile (u128 composite circuits)](docs/bulletproofs-r1cs.md) — [ADR](docs/adr/ADR-0095-bulletproofs-r1cs.md), [benchmarks](docs/engineering/benchmarks-bulletproofs-r1cs.md)
 

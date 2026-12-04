@@ -71,7 +71,7 @@ fn params(width: usize) -> StarkSecurityParams {
 /// parameter-sweep example; the registered profile does not accept these
 /// settings.
 pub fn proven_security_bits_with(width: usize, settings: FriSettings) -> usize {
-    let degree_bits = (PADDED_TRACE_ROWS.trailing_zeros() as usize) + 1;
+    let degree_bits = (MIN_TRACE_ROWS.trailing_zeros() as usize) + 1;
     ProvenSecurity::compute_from_proof(degree_bits, &params_with(width, settings)).security_bits()
 }
 
@@ -79,51 +79,19 @@ pub fn proven_security_bits_with(width: usize, settings: FriSettings) -> usize {
 /// degree. The proof's `degree_bits` includes the hiding height doubling:
 /// a 128-row base trace is committed at degree 8.
 pub fn proven_security_bits(width: usize) -> usize {
-    let degree_bits = (PADDED_TRACE_ROWS.trailing_zeros() as usize) + 1;
+    let degree_bits = (MIN_TRACE_ROWS.trailing_zeros() as usize) + 1;
     ProvenSecurity::compute_from_proof(degree_bits, &params(width)).security_bits()
 }
 
 /// Conjectured security bits, reported for comparison only.
 pub fn conjectured_security_bits(width: usize) -> usize {
-    let degree_bits = (PADDED_TRACE_ROWS.trailing_zeros() as usize) + 1;
+    let degree_bits = (MIN_TRACE_ROWS.trailing_zeros() as usize) + 1;
     ConjecturedSecurity::compute_from_params(&params(width), degree_bits).security_bits
 }
 
-#[cfg(all(test, feature = "plonky3-legacy"))]
+#[cfg(test)]
 mod tests {
-    use super::super::registry::{
-        CHAIN_SPEC, COMPOSITE_SPEC, MERKLE1_SPEC, MERKLE2_SPEC, PREIMAGE_SPEC, U64_SPEC,
-        U64_SUB_SPEC, U80_SPEC, U128_SPEC,
-    };
     use super::*;
-
-    #[test]
-    fn every_registered_air_reaches_128_bits() {
-        for spec in [
-            PREIMAGE_SPEC,
-            MERKLE1_SPEC,
-            MERKLE2_SPEC,
-            U128_SPEC,
-            COMPOSITE_SPEC,
-            U64_SPEC,
-            U80_SPEC,
-            CHAIN_SPEC,
-            U64_SUB_SPEC,
-        ] {
-            let proven = proven_security_bits(spec.width);
-            let conjectured = conjectured_security_bits(spec.width);
-            println!(
-                "air {} width {} proven {} conjectured {}",
-                spec.id, spec.width, proven, conjectured
-            );
-            assert!(
-                proven >= 128,
-                "AIR {} has only {} proven bits",
-                spec.id,
-                proven
-            );
-        }
-    }
 
     #[test]
     fn field_size_alone_is_not_the_claim() {

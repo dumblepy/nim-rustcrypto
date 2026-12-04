@@ -66,6 +66,21 @@ write_env_value() {
 } > "$out_dir/environment.txt"
 
 # ---------------------------------------------------------------------------
+# Framework boundary gate
+# ---------------------------------------------------------------------------
+echo "==> Plonky3 framework boundary audit"
+if bash "$repo_root/ci/test_plonky3_framework_boundary.sh" \
+  "$out_dir/framework-boundary" >"$out_dir/framework-boundary.log" 2>&1; then
+  cp "$out_dir/framework-boundary/framework-boundary-report.txt" \
+    "$out_dir/framework-boundary-report.txt"
+  report_line "PASS framework-boundary"
+else
+  cat "$out_dir/framework-boundary.log" >&2
+  report_line "FAIL framework-boundary"
+  exit 1
+fi
+
+# ---------------------------------------------------------------------------
 # Rust library and external application crate
 # ---------------------------------------------------------------------------
 echo "==> Rust library tests (plonky3)"
@@ -159,9 +174,9 @@ else:
 PY
 }
 
-echo "==> Build prover application bundle"
+echo "==> Build prover application bundle (example wrapper)"
 prover_bundle="$(
-  bash "$repo_root/ci/build_plonky3_application_bundle.sh" linux-x86_64 prover \
+  bash "$repo_root/ci/build_plonky3_example_bundle.sh" linux-x86_64 prover \
     | tail -n 1
 )"
 test -s "$prover_bundle/manifest.json"
@@ -182,9 +197,9 @@ for sym in rustcrypto_plonky3_app_profile_id \
 done
 report_line "PASS bundle-prover"
 
-echo "==> Build verify-only application bundle"
+echo "==> Build verify-only application bundle (example wrapper)"
 verify_bundle="$(
-  bash "$repo_root/ci/build_plonky3_application_bundle.sh" linux-x86_64 verify-only \
+  bash "$repo_root/ci/build_plonky3_example_bundle.sh" linux-x86_64 verify-only \
     | tail -n 1
 )"
 test -s "$verify_bundle/manifest.json"
@@ -246,6 +261,24 @@ else
   report_line "SKIP nim-application-typed (test file missing)"
 fi
 
+# Generic provider / cap contract. This test uses synthetic providers and does
+# not need a second Rust archive, so it stays a separate compile/run target.
+nim_provider_test="$repo_root/tests/algorithm/test_plonky3_app_provider.nim"
+if [[ -f "$nim_provider_test" ]]; then
+  echo "==> Nim generic provider / cap contract"
+  (
+    cd "$repo_root"
+    nim c -r --hints:off --warnings:off --path:src \
+      -o:"$out_dir/test_plonky3_app_provider" \
+      tests/algorithm/test_plonky3_app_provider.nim
+  ) 2>&1 | tee "$out_dir/nim-provider-test.txt"
+  report_line "PASS nim-application-provider"
+else
+  echo "SKIP: tests/algorithm/test_plonky3_app_provider.nim is not present." \
+    | tee "$out_dir/nim-provider-test.txt"
+  report_line "SKIP nim-application-provider (test file missing)"
+fi
+
 # ---------------------------------------------------------------------------
 # Optional real Worker smoke
 # ---------------------------------------------------------------------------
@@ -303,6 +336,50 @@ bash "$repo_root/ci/test_plonky3_fresh_air_consumer.sh" \
 cp "$out_dir/fresh-air-consumer/fresh-air-consumer-report.txt" \
   "$out_dir/fresh-air-consumer-report.txt"
 report_line "PASS fresh-air-consumer"
+
+# ---------------------------------------------------------------------------
+# Real WASM execution for the independent fresh AIR
+# ---------------------------------------------------------------------------
+echo "==> Fresh AIR real WASM (headless Chromium)"
+if bash "$repo_root/ci/test_plonky3_fresh_consumer_web.sh" \
+  "$out_dir/fresh-consumer-web" > "$out_dir/fresh-consumer-web.log" 2>&1; then
+  if grep -q '^SKIP:' "$out_dir/fresh-consumer-web.log"; then
+    skip_reason="$(grep -m 1 '^SKIP:' "$out_dir/fresh-consumer-web.log")"
+    cat "$out_dir/fresh-consumer-web.log" | tee -a "$report"
+    report_line "SKIP fresh-consumer-wasm ($skip_reason)"
+  else
+    cp "$out_dir/fresh-consumer-web/fresh-consumer-web-report.txt" \
+      "$out_dir/fresh-consumer-web-report.txt"
+    report_line "PASS fresh-consumer-wasm"
+  fi
+else
+  cat "$out_dir/fresh-consumer-web.log" >&2
+  report_line "FAIL fresh-consumer-wasm"
+  exit 1
+fi
+
+# ---------------------------------------------------------------------------
+# External Git dependency consumer (published commit only)
+# ---------------------------------------------------------------------------
+git_consumer_sha="${PLONKY3_EXTERNAL_GIT_SHA:-${PLONKY3_GIT_CONSUMER_SHA:-}}"
+if [[ -n "$git_consumer_sha" ]]; then
+  echo "==> External Git consumer ($git_consumer_sha)"
+  if bash "$repo_root/ci/test_plonky3_external_git_consumer.sh" \
+    "$git_consumer_sha" "$out_dir/external-git-consumer" \
+    > "$out_dir/external-git-consumer.log" 2>&1; then
+    cp "$out_dir/external-git-consumer/git-consumer-report.txt" \
+      "$out_dir/external-git-consumer-report.txt"
+    report_line "PASS external-git-consumer"
+  else
+    cat "$out_dir/external-git-consumer.log" >&2
+    report_line "FAIL external-git-consumer"
+    exit 1
+  fi
+else
+  echo "SKIP: external Git consumer requires a published full SHA; set PLONKY3_EXTERNAL_GIT_SHA. Local uncommitted work is covered by ci/test_plonky3_fresh_air_consumer.sh and ci/test_plonky3_fresh_consumer_web.sh." \
+    | tee "$out_dir/external-git-consumer.log"
+  report_line "SKIP external-git-consumer (PLONKY3_EXTERNAL_GIT_SHA not set; path-based fresh consumer tests used)"
+fi
 
 echo "plonky3 application CI passed; reports in $out_dir"
 report_line "DONE"

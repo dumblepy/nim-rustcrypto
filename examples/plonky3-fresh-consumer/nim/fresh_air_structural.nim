@@ -2,23 +2,30 @@
 ##
 ## This file is compiled with `nim c --compileOnly` by
 ## `ci/test_plonky3_fresh_air_consumer.sh`. It never links a Rust archive and
-## never performs cryptographic proof verification. It only exercises the
-## generic application profile/types in `rustcrypto/algorithm/plonky3_app`:
+## never performs cryptographic proof verification. It exercises the generic
+## application profile/types in `rustcrypto/algorithm/plonky3_app`:
 ##
 ##   * build a canonical RCP3PUB2 envelope for test-only AIR 0x70000001/7;
 ##   * accept it through the generic `publicInputs` structural constructor;
 ##   * verify the profile/wire identity bytes;
 ##   * reject the retired profile identities.
 ##
-## A runnable Nim verifier for this AIR would need a consumer-specific Rust
-## crate exporting the `rustcrypto_plonky3_app_*` C ABI plus a matching archive;
-## that is intentionally out of scope for this compile-only check.
+## A runnable Nim verifier for this AIR lives in `fresh_air_verification.nim`;
+## it reuses the same library helpers through the consumer provider.
 
 import rustcrypto/algorithm/plonky3_app
 
 const
   FreshAirId = 0x7000_0001'u32
   FreshAirRevision = 7'u32
+
+type
+  ## This structural check only calls provider-independent envelope helpers.
+  ## No provider hooks or archive are referenced.
+  StructuralProvider = object
+
+type
+  StructuralBackend = Plonky3Backend[StructuralProvider]
 
 proc freshDigest(): array[Plonky3AppDigestLen, byte] =
   ## Four canonical Goldilocks limbs. Only the low byte of each limb is set.
@@ -35,7 +42,7 @@ proc readU32Le(bytes: openArray[byte]; offset: int): uint32 =
 
 static:
   let digest = freshDigest()
-  let envelope = AppPlonky3Stark.encodePublicValues(
+  let envelope = StructuralBackend.encodePublicValues(
     FreshAirId,
     FreshAirRevision,
     digest,

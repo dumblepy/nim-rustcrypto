@@ -10,10 +10,11 @@
 
 import unittest
 
-import ./utils
-import rustcrypto/algorithm/ffi/types
-import rustcrypto/algorithm/plonky3_app
-import rustcrypto/algorithm/plonky3_app_example
+import "./utils"
+import "../../examples/plonky3-external-air/nim/plonky3_app_example"
+import "rustcrypto/algorithm/ffi/types"
+import "rustcrypto/algorithm/plonky3_app"
+import "rustcrypto/algorithm/plonky3_app_compat"
 
 const
   DescriptorDigestLen = 32

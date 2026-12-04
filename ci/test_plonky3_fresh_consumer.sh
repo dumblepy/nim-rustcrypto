@@ -140,7 +140,7 @@ cat >"$consumer_dir/consumer.nim" <<'NIM'
 import std/os
 
 import rustcrypto/algorithm/plonky3_app
-import rustcrypto/algorithm/plonky3_app_example
+import plonky3_app_example
 import rustcrypto/algorithm/sha256
 
 const
@@ -211,8 +211,8 @@ echo "PASS deposit-inspect"
 
 # Deterministic application sponge over 16 zero bytes (two field elements).
 let zeros = newSeq[byte](16)
-let spongeA = AppPlonky3Stark.sponge(42'u32, zeros)
-let spongeB = AppPlonky3Stark.sponge(42'u32, zeros)
+let spongeA = Plonky3ExampleBackend.sponge(42'u32, zeros)
+let spongeB = Plonky3ExampleBackend.sponge(42'u32, zeros)
 doAssert spongeA.len == 32
 doAssert spongeA == spongeB
 echo "PASS sponge"
@@ -236,6 +236,7 @@ nim_args=(
   --hints:off
   --warnings:off
   --path:"$repo_root/src"
+  --path:"$repo_root/examples/plonky3-external-air/nim"
   -d:rustcryptoPlonky3App
   -d:rustCryptoProfile=plonky3-app
   --nimcache:"$out_dir/nimcache"
@@ -278,6 +279,7 @@ if ! (
   cd "$consumer_dir"
   nim c --listCmd --hint:exec:on \
     --path:"$repo_root/src" \
+    --path:"$repo_root/examples/plonky3-external-air/nim" \
     -d:rustcryptoPlonky3App \
     -d:rustCryptoProfile=plonky3-app \
     --nimcache:"$out_dir/nimcache" \
