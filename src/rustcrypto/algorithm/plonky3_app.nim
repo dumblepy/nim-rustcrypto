@@ -1,8 +1,16 @@
 ## Typed adapter for the external Plonky3 application AIR registry.
 ##
-## This is the high-level, type-first API for the fixed application profile
-## (`0x5033_0002`, revision 2). It covers the two approved example AIRs:
-## `DepositLike` (AIR 3, revision 1) and `SpendLike` (AIR 4, revision 1).
+## This is the high-level, type-first API for the current external application
+## profile (`0x5033_0003`, revision 1). It covers the two approved example AIRs:
+## `DepositLike` (AIR 3, revision 1) and `SpendLike` (AIR 4, revision 1), plus
+## their AIR revision 2 variants.
+##
+## Profile identity cutover: the current identity `0x5033_0003` revision 1
+## replaces the retired `0x5033_0002` revision 1, `0x5033_0002` revision 2 and
+## `0x5033_0003` revision 3 identities. Old proofs, public-value envelopes and
+## fixtures are incompatible and are rejected; no fallback or migration is
+## provided. The AIR revision is independent of the profile revision, so AIR
+## revisions 1 and 2 remain supported.
 ##
 ## Proofs and public-value envelopes are canonical byte strings with the
 ## `RCP3PRF2` and `RCP3PUB2` magics and a 62-byte application header. The
@@ -30,17 +38,27 @@ import ./common
 
 const
   ## Normative application profile identity.
-  Plonky3AppProfileId* = 0x5033_0002'u32
-  Plonky3AppProfileRevision* = 2'u32
+  ##
+  ## This is a deliberate identity cutover: the current profile is
+  ## `0x5033_0003` revision 1, replacing the retired `0x5033_0002` revision 1,
+  ## `0x5033_0002` revision 2 and `0x5033_0003` revision 3. Old proofs, public
+  ## values and fixtures are rejected; no fallback or migration is provided.
+  ##
+  ## The AIR revision below is independent of the profile revision.
+  Plonky3AppProfileId* = 0x5033_0003'u32
+  Plonky3AppProfileRevision* = 1'u32
   ## `RCP3PUB2`/`RCP3PRF2` application header length in bytes.
   Plonky3AppHeaderLen* = 62
   ## Maximum proof envelope length (header included).
   Plonky3AppMaxProofLen* = 1_048_576
 
-  ## Approved AIR identifiers. Both use revision 1.
+  ## Approved AIR identifiers. The AIR revision is independent of the profile
+  ## revision; both AIR revision 1 and 2 are supported.
   Plonky3AppAirDepositLike* = 3'u32
   Plonky3AppAirSpendLike* = 4'u32
+  ## AIR revision 1 (also see `Plonky3AppRevisionV2`); not the profile revision.
   Plonky3AppAirRevision* = 1'u32
+  ## AIR revision 2 (also see `Plonky3AppAirRevision`); not the profile revision.
   Plonky3AppRevisionV2* = 2'u32
 
   ## Envelope magics.
@@ -181,8 +199,13 @@ proc checkCanonicalEnvelope(
     data: openArray[byte]; magic: string; operation: string
   ) =
   ## Checks the parts of the 62-byte application header that do not depend on
-  ## the selected AIR: magic, version, profile, known AIR/revision and the
-  ## declared body length. This is structural validation only.
+  ## the selected AIR: magic, version, profile identity and known
+  ## AIR/revision, then the declared body length. This is structural validation
+  ## only.
+  ##
+  ## The profile id/revision are compared at envelope offsets 10/14 before any
+  ## AIR or body check. Only `0x5033_0003` revision 1 is accepted; retired
+  ## identities fail closed with `ValueError`.
   if data.len < Plonky3AppHeaderLen:
     raise newException(
       ValueError,

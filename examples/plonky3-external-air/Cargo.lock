@@ -2365,7 +2365,7 @@ dependencies = [
 
 [[package]]
 name = "rustcrypto-ffi"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "aes-gcm",
  "aes-gcm-siv",

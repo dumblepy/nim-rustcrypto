@@ -490,9 +490,11 @@ mod tests {
 
     use super::*;
 
-    // Profile-revision-2 KATs. These are the domain-42 digests of the upstream
-    // `Pad10Sponge` construction with `Increment::new(43)`; changing any value
-    // means the profile hash changed and the revision must be revisited.
+    // Application-profile revision 1 KATs after the non-compatible identity
+    // cutover. The Pad10Sponge construction is unchanged. These are the
+    // domain-42 digests of the upstream `Pad10Sponge` construction with
+    // `Increment::new(43)`; changing any value means the profile hash changed
+    // and the identity must be revisited.
     const SPONGE_KATS: [(usize, [u64; 4]); 7] = [
         (
             0,

@@ -88,7 +88,7 @@ src/rustcrypto/vendor/rustcrypto-ffi/linux-x86_64/release/
   librust_crypto_ffi_sha256.a
   ...
 
-$XDG_CACHE_HOME/rustcrypto/ffi/v0.2.2/linux-x86_64/release/
+$XDG_CACHE_HOME/rustcrypto/ffi/v0.3.0/linux-x86_64/release/
   manifest.json
   librust_crypto_ffi_common.a
   ...
@@ -591,14 +591,14 @@ Linux x86_64 の bundle を staging する。
 
 ```sh
 cd /application
-bash ci/stage_rustcrypto_ffi_release.sh rustcrypto-ffi/dist linux-x86_64 0.2.2
+bash ci/stage_rustcrypto_ffi_release.sh rustcrypto-ffi/dist linux-x86_64 0.3.0
 ```
 
 成功すると `rustcrypto-ffi/dist/` に次の 2 ファイルができる。
 
 ```text
-rustcrypto-ffi-v0.2.2-linux-x86_64.tar.gz
-rustcrypto-ffi-v0.2.2-linux-x86_64.tar.gz.sha256
+rustcrypto-ffi-v0.3.0-linux-x86_64.tar.gz
+rustcrypto-ffi-v0.3.0-linux-x86_64.tar.gz.sha256
 ```
 
 sidecar は `<SHA-256><空白 2 つ><basename>` という `sha256sum` の既定形式
@@ -607,17 +607,17 @@ sidecar は `<SHA-256><空白 2 つ><basename>` という `sha256sum` の既定�
 
 ```sh
 cd rustcrypto-ffi/dist
-sha256sum -c rustcrypto-ffi-v0.2.2-linux-x86_64.tar.gz.sha256      # Linux
-shasum -a 256 -c rustcrypto-ffi-v0.2.2-linux-x86_64.tar.gz.sha256  # macOS
+sha256sum -c rustcrypto-ffi-v0.3.0-linux-x86_64.tar.gz.sha256      # Linux
+shasum -a 256 -c rustcrypto-ffi-v0.3.0-linux-x86_64.tar.gz.sha256  # macOS
 ```
 
 展開して bundle 契約を再検証する。
 
 ```sh
 work="$(mktemp -d /tmp/opencode/rustcrypto-stage.XXXXXX)"
-tar -xzf rustcrypto-ffi/dist/rustcrypto-ffi-v0.2.2-linux-x86_64.tar.gz -C "$work"
+tar -xzf rustcrypto-ffi/dist/rustcrypto-ffi-v0.3.0-linux-x86_64.tar.gz -C "$work"
 bash ci/validate_rustcrypto_ffi_bundle.sh \
-  "$work/linux-x86_64/release" linux-x86_64 0.2.2 release
+  "$work/linux-x86_64/release" linux-x86_64 0.3.0 release
 ```
 
 一覧・展開・validator の検査だけを独立に実行する場合は
@@ -626,8 +626,8 @@ bash ci/validate_rustcrypto_ffi_bundle.sh \
 
 ```sh
 bash ci/check_release_archive_listing.sh \
-  rustcrypto-ffi/dist/rustcrypto-ffi-v0.2.2-linux-x86_64.tar.gz \
-  linux-x86_64 rustcrypto-ffi/dist/linux-x86_64/release 0.2.2 release
+  rustcrypto-ffi/dist/rustcrypto-ffi-v0.3.0-linux-x86_64.tar.gz \
+  linux-x86_64 rustcrypto-ffi/dist/linux-x86_64/release 0.3.0 release
 ```
 
 ### 7.4 4 target の実 staging
@@ -640,7 +640,7 @@ target をビルドできるホストで `build_archives.py` により生成済�
 ```sh
 cd /application
 for target in linux-x86_64 wasm32-unknown-unknown wasm32-wasip1; do
-  bash ci/stage_rustcrypto_ffi_release.sh rustcrypto-ffi/dist "$target" 0.2.2
+  bash ci/stage_rustcrypto_ffi_release.sh rustcrypto-ffi/dist "$target" 0.3.0
 done
 ```
 
@@ -648,7 +648,7 @@ macOS arm64 では macOS ホストで同じスクリプトを実行する。
 
 ```sh
 cd /application
-bash ci/stage_rustcrypto_ffi_release.sh rustcrypto-ffi/dist macos-arm64 0.2.2
+bash ci/stage_rustcrypto_ffi_release.sh rustcrypto-ffi/dist macos-arm64 0.3.0
 ```
 
 `.github/workflows/release.yml` の Linux Stage release archives と macOS

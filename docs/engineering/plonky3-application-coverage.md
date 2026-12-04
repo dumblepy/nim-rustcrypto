@@ -1,7 +1,11 @@
-# Plonky3 application AIR 制約カバレッジ（profile `0x50330002`）
+# Plonky3 application AIR 制約カバレッジ（profile `0x50330003` revision 1）
 
-- 日付: 2026-12-02
-- 対象 profile: `0x5033_0002` revision 2（[application spec](plonky3-application-spec.md)）
+- 日付: 2026-12-04
+- 対象 profile: `0x5033_0003` revision 1（[application spec](plonky3-application-spec.md)）
+- 旧 application identity（`0x5033_0002` / 1、`0x5033_0002` / 2、
+  `0x5033_0003` / 3）は retired であり、body decode 前に拒否する。本表の
+  制約・shape は現行 identity に適用される。以下のテスト関数・測定・fixture の
+  記述には cutover 前の作業時点（旧 `0x5033_0002` / 2）の履歴を含む。
 - 対象コード: `rustcrypto-ffi/src/plonky3/{application,engine,application_ffi,application_hash,application_merkle,application_uint,codec,descriptor}.rs`、`examples/plonky3-external-air/src/{lib,deposit,spend,ffi}.rs`
 - 位置づけ: **experimental 実装の内部記録**。監査済み・本番保証の資料ではない。
 - 本表はソースとテスト関数の記載に基づく。全テストを再実行して結果を取得した
@@ -250,9 +254,9 @@
 
 ---
 
-## 6. Revision 2 compact AIR の被覆
+## 6. AIR revision 2 compact AIR の被覆
 
-revision 1 と同じ public/witness schema・hash/domain・関係式を、幅を削減した
+AIR revision 1 と同じ public/witness schema・hash/domain・関係式を、幅を削減した
 layout（DepositV2 width 488、SpendV2 width 570）で実装する。descriptor の
 `air_revision=2` と digest で v1 と区別する。
 

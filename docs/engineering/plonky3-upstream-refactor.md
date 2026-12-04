@@ -195,7 +195,8 @@ index 照会とネットワーク取得も失敗）、B1 スパイクをビル�
 ### 5.1 Sponge の吸収・padding（上流 `Pad10Sponge` へ置換済み）
 
 `application_hash.rs` は上流 `p3_symmetric::Pad10Sponge` をネイティブ経路に
-採用した。application profile revision 2 の statement は次のとおり。
+採用した。現行 application profile（`0x5033_0003` / revision 1）の
+statement は次のとおり。
 
 ```text
 initial state = 0
@@ -219,8 +220,9 @@ digest = state[0..4]
   倍数のときは終端ブロックを追加せず容量パディングで区別する。
 - 外部 AIR のメッセージ長 7/9/13/25 と Merkle 8 ではブロック数・幅が
   従来と同じであることをテストで確認している。KAT と fixture は
-  revision 2 として再生成した。
-- 旧 revision 1 の proof / public / Merkle root / fixture は受理しない。
+  Pad10Sponge 実装に合わせて再生成した。
+- 旧 application identity（`0x5033_0002` / 1、`0x5033_0002` / 2、
+  `0x5033_0003` / 3）の proof / public / Merkle root / fixture は受理しない。
 
 ### 5.2 AIR レイアウト
 
@@ -351,7 +353,7 @@ cargo test --locked --release --no-default-features --features plonky3,minimal
 | `p3-poseidon2` 直接依存と線形層委譲 | 実装済み・検証済み | 上流更新時に version/SHA/KAT を再照合する。 |
 | `p3-poseidon2-air` 採用 | 不採用（B2） | 上流が保守された公開 AIR API を出した場合だけ再評価する。 |
 | 単一 bounded codec | 実装済み・検証済み | `codec_v2.rs` を削除し、bincode read path を撤去。codec 16 tests passed。 |
-| 上流 `Pad10Sponge` | 実装済み・検証済み | application profile revision 2。ネイティブは `Pad10Sponge::hash_iter`、AIR は sentinel/容量パディング/連結を拘束。 |
+| 上流 `Pad10Sponge` | 実装済み・検証済み | 現行 application profile `0x5033_0003` / revision 1。ネイティブは `Pad10Sponge::hash_iter`、AIR は sentinel/容量パディング/連結を拘束。 |
 | 単一 typed engine | 実装済み・検証済み | `engine.rs` の `register` / `prove_body` / `verify_body` を legacy registry と application が共用。本番 `p3_uni_stark::prove/verify` は engine の1箇所。 |
 | 整数helper統合 | 実装済み・検証済み | `application_uint.rs` に limb/range/carry/nonzero/canonical helper を集約し `limb.rs` を削除。borrow/u128 statement のみローカル。 |
 | FFI status 分離 | 実装済み・検証済み | 3 status を追加し `InvalidWitness` の写像を撤去。Rust/Nim 定数を更新。 |

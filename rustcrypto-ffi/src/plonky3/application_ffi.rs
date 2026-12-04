@@ -560,7 +560,10 @@ pub unsafe fn merkle_entry(
 mod tests {
     use super::*;
     use crate::plonky3::config::Val;
-    use crate::plonky3::descriptor::{AirDescriptor, AirLimits, AirShape, SchemaField, ValueEncoding};
+    use crate::plonky3::descriptor::{
+        APPLICATION_PROFILE_ID, APPLICATION_PROFILE_REVISION, AirDescriptor, AirLimits, AirShape,
+        SchemaField, ValueEncoding,
+    };
     use p3_air::{Air, AirBuilder, BaseAir, WindowAccess};
 
     const ROWS: u32 = 128;
@@ -830,6 +833,16 @@ mod tests {
         );
         assert!(written > 0);
         assert_eq!(&buffer[..8], b"RCP3AIR2");
+        // `inspect_entry` exports the descriptor manifest, whose profile
+        // identity must match the current application constants.
+        assert_eq!(
+            u32::from_le_bytes(buffer[8..12].try_into().unwrap()),
+            APPLICATION_PROFILE_ID
+        );
+        assert_eq!(
+            u32::from_le_bytes(buffer[12..16].try_into().unwrap()),
+            APPLICATION_PROFILE_REVISION
+        );
     }
 
     #[test]

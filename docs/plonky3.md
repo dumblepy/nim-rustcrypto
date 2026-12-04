@@ -299,8 +299,8 @@ feature/依存は [plonky3-application-dependencies](engineering/plonky3-applica
 
 | 項目 | 値 |
 |---|---|
-| profile id / revision | `0x50330002` / `2`（Issue 103 で revision 1 から更新） |
-| envelope | `RCP3PRF2` / `RCP3PUB2`、version 2、62-byte header |
+| profile id / revision | `0x50330003` / `1`（非互換 cutover。旧 `0x50330002` / 1・/2、`0x50330003` / 3 は retired） |
+| envelope | `RCP3PRF2` / `RCP3PUB2`、version 2、62-byte header。profile id は offset 10、revision は 14 |
 | descriptor manifest | `RCP3AIR2`、SHA-256 を transcript に束縛 |
 | public | AIR ごとの exact count（4/8 固定ではない）。最大 128 fields |
 | 登録 AIR | DepositLike `3/1`（public 17、witness 48 B、width 1,518）、Spend `4/1`（public 27、witness 2,210 B、width 1,684） |
@@ -310,6 +310,14 @@ feature/依存は [plonky3-application-dependencies](engineering/plonky3-applica
 registry も互換でない。同じ proof/public を相互に読み替えない。§7 の
 「実ブラウザ Worker と PocketIC はスコープ外」は旧 v1（Branch 91）時点の記述で
 あり、本節の application harness の状況とは別である。
+
+cutover 注意: 現行 `0x50330003` / revision 1 は Pad10Sponge ベース実装に対する
+識別子の cutover であり、旧 application r1 の復活ではない。旧
+`0x50330002` / 1、`0x50330002` / 2、`0x50330003` / 3 の proof/public は body
+decode 前に拒否し、互換 fallback・migration・multi-profile registry を持たない。
+固定 legacy `0x50330001` / 1 は変更しない。example AIR の revision 1/2 は
+profile revision と独立して維持する。詳細は
+[ADR-0107](adr/ADR-0107-plonky3-application-profile-r1-cutover.md) を参照する。
 
 ### 8.1 配布
 
@@ -401,7 +409,8 @@ multi-target の評価、実 Chromium と PocketIC の記録、Wallet 実 6 AIR 
 ## 9. Upstream First リファクタリング（Issue 103）
 
 Branch 103 の設計判断を追記する。固定 v1 profile は維持し、application
-profile は revision 2 へ更新した。詳細は
+profile の Pad10Sponge 化を行った（現行 identity は §9.4 のとおり）。
+詳細は
 [ADR-0103](adr/ADR-0103-plonky3-upstream-first.md) と
 [engineering/plonky3-upstream-refactor.md](engineering/plonky3-upstream-refactor.md)
 を参照する。§1–§8 の profile パラメータ、AIR の意味、wire の説明は
@@ -460,15 +469,19 @@ Branch 103 は後方互換性を設計制約にしない。
 - 旧 `Plonky3Stark` / `AppPlonky3Stark` の互換 wrapper を新設しない。
   raw FFI は低水準用途に限定し、通常のアプリコードは typed API を使う。
 
-### 9.4 Application profile revision 2（sponge / engine / 整数helper）
+### 9.4 Application profile 現行 identity（sponge / engine / 整数helper）
 
 - application sponge は独自の加算吸収・終端マーカーを廃止し、上流
   `p3_symmetric::Pad10Sponge` に置換した。domain 分離は容量 IV ではなく、
   domain ごとに異なる `Increment` derangement で行う。Merkle は
   `p − 1` を使う。AIR は overwrite 吸収、sentinel、容量パディング、
-  全ラウンド、ブロック連結、最終 digest を拘束する。
-- `APPLICATION_PROFILE_ID` は `0x5033_0002` のまま、revision を `2` に
-  更新した。旧 revision 1 の application proof/public/fixture は受理しない。
+  全ラウンド、ブロック連結、最終 digest を拘束する。この Pad10Sponge 実装は
+  現行 identity の下で維持する。
+- `APPLICATION_PROFILE_ID` は `0x5033_0003`、revision は `1` である
+  （Branch 107 の非互換 cutover）。旧 application identity
+  （`0x50330002` / 1、`0x50330002` / 2、`0x50330003` / 3）の
+  proof/public/fixture は body decode 前に拒否する。新 `0x50330003` / 1 は
+  旧 r1 の復活ではなく、Pad10Sponge ベース実装の識別子 cutover である。
 - `engine.rs` に registration / shape / constraint / security /
   `prove_body` / `verify_body` の単一 typed core を置き、固定 v1 registry と
   application engine の双方が利用する。本番コードの
@@ -479,6 +492,9 @@ Branch 103 は後方互換性を設計制約にしない。
 
 ### 9.5 状態と検証範囲
 
+- 現行 application identity は `0x50330003` / revision 1。旧 identity は
+  retired であり、旧 proof/public は fail-closed で拒否する。固定 legacy
+  `0x50330001` / 1 と example AIR revision 1/2 は維持する。
 - 本節の変更後も **experimental / 未監査 / production blocked** である。
   mainnet 資産用途、full-ZK、総合 128-bit、独立監査済みという主張を行わない。
 - 固定 v1 の proven report は commitment collision cap として 128-bit を返すが、
@@ -497,3 +513,7 @@ Branch 103 は後方互換性を設計制約にしない。
 - 変更前 artifact が残っていないため WASM サイズの厳密 A/B は未実施である。
   独立監査、full-ZK、総合 128-bit union bound、Wallet 実台帳 E2E も未実施で
   あり、実行していない検証を成功扱いしない。
+- 上記のテスト件数・CI 結果は Branch 103 時点の履歴であり、Branch 107 の
+  identity cutover 後に再実行した結果ではない。cutover 後の release gate は
+  [application release](engineering/plonky3-application-release.md) §4 と
+  [ADR-0107](adr/ADR-0107-plonky3-application-profile-r1-cutover.md) に従う。

@@ -29,6 +29,12 @@ proc u32At(data: openArray[byte]; offset: int): uint32 =
     (uint32(data[offset + 2]) shl 16) or
     (uint32(data[offset + 3]) shl 24)
 
+proc setU32At(data: var seq[byte]; offset: int; value: uint32) =
+  data[offset] = byte(value and 0xFF'u32)
+  data[offset + 1] = byte((value shr 8) and 0xFF'u32)
+  data[offset + 2] = byte((value shr 16) and 0xFF'u32)
+  data[offset + 3] = byte((value shr 24) and 0xFF'u32)
+
 proc rejected(verify: proc(): bool): bool =
   ## Parser helpers are used to treat `ValueError` as a rejection while
   ## still asserting that no exception escapes as success.
@@ -39,13 +45,14 @@ proc rejected(verify: proc(): bool): bool =
 
 suite "application profile constants":
   test "normative profile and AIR constants":
-    check Plonky3AppProfileId == 0x5033_0002'u32
-    check Plonky3AppProfileRevision == 2'u32
+    check Plonky3AppProfileId == 0x5033_0003'u32
+    check Plonky3AppProfileRevision == 1'u32
     check Plonky3AppHeaderLen == 62
     check Plonky3AppMaxProofLen == 1_048_576
     check Plonky3AppAirDepositLike == 3'u32
     check Plonky3AppAirSpendLike == 4'u32
     check Plonky3AppAirRevision == 1'u32
+    check Plonky3AppRevisionV2 == 2'u32
     check Plonky3AppPublicMagic == "RCP3PUB2"
     check Plonky3AppProofMagic == "RCP3PRF2"
     check Plonky3AppMaxPublicFields == 128
@@ -55,6 +62,48 @@ suite "application profile constants":
     check Plonky3SpendLikePublicFieldCount == 27
     check AppPlonky3Stark.publicHeaderLen == 62
     check AppPlonky3Stark.maxProofLen == 1_048_576
+
+  test "retired application profile identities are rejected":
+    let canonical = Plonky3DepositLike.encodePublicValues(
+      descriptorDigest, newSeq[uint64](17)
+    )
+    # The unmodified envelope keeps the canonical current shape and passes
+    # structural construction.
+    check publicInputs(canonical).asBytes == canonical
+
+    const retiredIdentities = [
+      (0x5033_0002'u32, 1'u32),
+      (0x5033_0002'u32, 2'u32),
+      (0x5033_0003'u32, 3'u32),
+    ]
+    for retired in retiredIdentities:
+      var mutated = canonical
+      setU32At(mutated, 10, retired[0])
+      setU32At(mutated, 14, retired[1])
+      # Rust rejects the retired identity; a ValueError is also a rejection.
+      check rejected(proc(): bool =
+        Plonky3DepositLike.validatePublicValues(mutated)
+      )
+      # The Nim structural constructor must fail closed before any FFI call.
+      check rejected(proc(): bool =
+        discard publicInputs(mutated)
+        true
+      )
+
+    # Changing only the profile id or only the profile revision must also be
+    # rejected; the AIR revision remains independent.
+    var idOnly = canonical
+    setU32At(idOnly, 10, 0x5033_0002'u32)
+    check rejected(proc(): bool =
+      discard publicInputs(idOnly)
+      true
+    )
+    var revisionOnly = canonical
+    setU32At(revisionOnly, 14, 2'u32)
+    check rejected(proc(): bool =
+      discard publicInputs(revisionOnly)
+      true
+    )
 
 suite "unknown AIR, revision and non-canonical inputs":
   test "unknown AIR and revision raise before any proof":

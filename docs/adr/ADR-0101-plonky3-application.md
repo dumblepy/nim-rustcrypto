@@ -236,4 +236,19 @@ Goldilocks の素数を `p = 2^64 − 2^32 + 1` とすると、現在の digest 
 - V1–V5 の最適化は任意の改善項目。目標緩和や別 profile の採用は Wallet 側
   承認と独立レビューを要する。
 
+## 追補（2026-12-04）— application identity の cutover
+
+> **本追補は履歴を書き換えない。** 本文および「実装状況（追補）」に現れる
+> application profile の旧値（`0x5033_0002` / revision 1 または revision 2、
+> `0x5033_0003` / revision 3）は、それぞれの時点の**歴史的記録**である。
+> これらは現行の受理対象ではない。
+
+- 現行 application identity は **`0x5033_0003` / revision 1** である。
+- 旧 application identity（`0x5033_0002` / 1、`0x5033_0002` / 2、
+  `0x5033_0003` / 3）は retired であり、body decode 前に fail-closed で
+  拒否する。互換 fallback、migration、multi-profile registry を持たない。
+- 固定 legacy `0x5033_0001` / revision 1 は変更しない。
+- 決定・consumer 契約・release gate の詳細は
+  [ADR-0107](ADR-0107-plonky3-application-profile-r1-cutover.md) を参照する。
+
 
