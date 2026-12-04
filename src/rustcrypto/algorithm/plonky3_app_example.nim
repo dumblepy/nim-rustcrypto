@@ -1,0 +1,527 @@
+## Fixed example adapter for the bundled DepositLike/SpendLike application AIRs.
+##
+## This module is deliberately example-only. It pins the AIR ids, revisions,
+## public field counts and canonical witness lengths of the sample bundle in
+## `examples/plonky3-external-air`. It is not imported or exported by
+## `src/rustcrypto.nim`, so the normal library surface stays consumer-driven.
+##
+## The generic `plonky3_app` module validates the shared profile header and
+## forwards arbitrary AIR identities to the linked registry. The per-AIR
+## overloads below add the fixed example schema checks before delegating.
+##
+## This profile is experimental and has not been independently audited.
+
+import ./plonky3_app
+
+const
+  ## Fixed example AIR identifiers. The AIR revision is independent of the
+  ## profile revision; both AIR revision 1 and 2 are supported.
+  Plonky3AppAirDepositLike* = 3'u32
+  Plonky3AppAirSpendLike* = 4'u32
+  ## AIR revision 1 (also see `Plonky3AppRevisionV2`); not the profile revision.
+  Plonky3AppAirRevision* = 1'u32
+  ## AIR revision 2 (also see `Plonky3AppAirRevision`); not the profile revision.
+  Plonky3AppRevisionV2* = 2'u32
+
+  ## Exact public field counts from the example Rust descriptors.
+  ##
+  ## DepositLike: 1 context + 8 amount limbs + 4 commitment + 4 receipt = 17.
+  ## `examples/plonky3-external-air/src/deposit.rs` pins `PUBLIC_COUNT` to 17.
+  Plonky3DepositLikePublicFieldCount* = 17
+  ## SpendLike: 1 context + 4 root + 4 tag_0 + 4 tag_1 + 4 output_0 +
+  ## 4 output_1 + 4 fee limbs + 1 recipient + 1 expiry = 27.
+  ## `examples/plonky3-external-air/src/spend.rs` pins `PUBLIC_COUNT` to 27.
+  Plonky3SpendLikePublicFieldCount* = 27
+
+  ## Exact canonical witness lengths from the same Rust descriptors.
+  ## DepositLike: key + nonce + amount, each as eight LE u16 limbs.
+  Plonky3DepositLikeWitnessLen* = 3 * 8 * 2
+  ## SpendLike: four 24-byte notes, two flags, and two depth-32 paths.
+  Plonky3SpendLikeWitnessLen* = 4 * 24 + 2 + 2 * (32 * 32 + 32)
+
+  ## Offsets of the only non-field public schema items.
+  DepositAmountFirst = 1
+  DepositAmountLimbs = 8
+  SpendFeeFirst = 21
+  SpendFeeLimbs = 4
+
+type
+  ## Namespace marker for the fixed DepositLike AIR (3, revision 1).
+  Plonky3DepositLike* = object
+  ## Namespace marker for the fixed SpendLike AIR (4, revision 1).
+  Plonky3SpendLike* = object
+  ## Namespace marker for the compact DepositV2 AIR (3, revision 2).
+  Plonky3DepositLikeV2* = object
+  ## Namespace marker for the compact SpendV2 AIR (4, revision 2).
+  Plonky3SpendLikeV2* = object
+
+proc publicEnvelopeLen(fieldCount: int): int =
+  Plonky3AppHeaderLen + fieldCount * 8
+
+proc checkAirRevision(airId, revision: uint32) =
+  case airId
+  of Plonky3AppAirDepositLike, Plonky3AppAirSpendLike:
+    if revision != Plonky3AppAirRevision and revision != Plonky3AppRevisionV2:
+      raise newException(
+        ValueError,
+        "AppPlonky3Stark: unsupported AIR revision " & $revision &
+          " for AIR " & $airId,
+      )
+  else:
+    raise newException(
+      ValueError, "AppPlonky3Stark: unknown AIR id " & $airId
+    )
+
+proc expectedWitnessLen(airId, revision: uint32; operation: string): int =
+  checkAirRevision(airId, revision)
+  case airId
+  of Plonky3AppAirDepositLike:
+    Plonky3DepositLikeWitnessLen
+  of Plonky3AppAirSpendLike:
+    Plonky3SpendLikeWitnessLen
+  else:
+    raise newException(
+      ValueError, operation & ": unknown AIR id " & $airId
+    )
+
+proc checkWitnessInput(
+    airId, revision: uint32; witness: openArray[byte]; operation: string
+  ) =
+  checkAirRevision(airId, revision)
+  if witness.len == 0:
+    raise newException(ValueError, operation & ": empty witness")
+  let expected = expectedWitnessLen(airId, revision, operation)
+  if witness.len != expected:
+    raise newException(
+      ValueError,
+      operation & ": expected " & $expected & " witness bytes, got " &
+        $witness.len,
+    )
+
+proc checkExactPublicLength(
+    expectedValues: openArray[byte]; fieldCount: int; operation: string
+  ) =
+  let expectedLen = publicEnvelopeLen(fieldCount)
+  if expectedValues.len != expectedLen:
+    raise newException(
+      ValueError,
+      operation & ": expected " & $expectedLen & " public bytes, got " &
+        $expectedValues.len,
+    )
+
+proc checkFieldCount(fields: openArray[uint64]; expected: int; operation: string) =
+  if fields.len != expected:
+    raise newException(
+      ValueError,
+      operation & ": expected " & $expected & " fields, got " & $fields.len,
+    )
+
+proc checkU16Limbs(
+    fields: openArray[uint64]; first, count: int; operation: string
+  ) =
+  for index in first ..< first + count:
+    if fields[index] > 0xFFFF'u64:
+      raise newException(
+        ValueError, operation & ": integer limb exceeds u16 range"
+      )
+
+proc verify*(
+    T: type Plonky3DepositLike;
+    proof, expectedValues: openArray[byte];
+  ): bool =
+  ## Verifies a DepositLike (AIR 3, revision 1) proof against the exact
+  ## 17-field public-value schema.
+  checkAirRevision(Plonky3AppAirDepositLike, Plonky3AppAirRevision)
+  checkExactPublicLength(
+    expectedValues,
+    Plonky3DepositLikePublicFieldCount,
+    "Plonky3DepositLike.verify",
+  )
+  AppPlonky3Stark.verify(
+    Plonky3AppAirDepositLike,
+    Plonky3AppAirRevision,
+    proof,
+    expectedValues,
+  )
+
+proc verify*(
+    T: type Plonky3SpendLike;
+    proof, expectedValues: openArray[byte];
+  ): bool =
+  ## Verifies a SpendLike (AIR 4, revision 1) proof against the exact
+  ## 27-field public-value schema.
+  checkAirRevision(Plonky3AppAirSpendLike, Plonky3AppAirRevision)
+  checkExactPublicLength(
+    expectedValues,
+    Plonky3SpendLikePublicFieldCount,
+    "Plonky3SpendLike.verify",
+  )
+  AppPlonky3Stark.verify(
+    Plonky3AppAirSpendLike,
+    Plonky3AppAirRevision,
+    proof,
+    expectedValues,
+  )
+
+proc verify*(
+    T: type Plonky3DepositLikeV2;
+    proof, expectedValues: openArray[byte];
+  ): bool =
+  ## Verifies a compact DepositV2 (AIR 3, revision 2) proof against the exact
+  ## 17-field public schema.
+  checkAirRevision(Plonky3AppAirDepositLike, Plonky3AppRevisionV2)
+  checkExactPublicLength(
+    expectedValues,
+    Plonky3DepositLikePublicFieldCount,
+    "Plonky3DepositLikeV2.verify",
+  )
+  AppPlonky3Stark.verify(
+    Plonky3AppAirDepositLike,
+    Plonky3AppRevisionV2,
+    proof,
+    expectedValues,
+  )
+
+proc verify*(
+    T: type Plonky3SpendLikeV2;
+    proof, expectedValues: openArray[byte];
+  ): bool =
+  ## Verifies a compact SpendV2 (AIR 4, revision 2) proof against the exact
+  ## 27-field public schema.
+  checkAirRevision(Plonky3AppAirSpendLike, Plonky3AppRevisionV2)
+  checkExactPublicLength(
+    expectedValues,
+    Plonky3SpendLikePublicFieldCount,
+    "Plonky3SpendLikeV2.verify",
+  )
+  AppPlonky3Stark.verify(
+    Plonky3AppAirSpendLike,
+    Plonky3AppRevisionV2,
+    proof,
+    expectedValues,
+  )
+
+proc verify*(
+    T: type Plonky3DepositLike;
+    proof: Plonky3Proof;
+    expectedValues: Plonky3PublicInputs;
+  ): bool =
+  ## Typed DepositLike (AIR 3, revision 1) verification overload. It keeps the
+  ## exact 17-field public schema check performed by the byte API.
+  Plonky3DepositLike.verify(proof.asBytes, expectedValues.asBytes)
+
+proc verify*(
+    T: type Plonky3SpendLike;
+    proof: Plonky3Proof;
+    expectedValues: Plonky3PublicInputs;
+  ): bool =
+  ## Typed SpendLike (AIR 4, revision 1) verification overload. It keeps the
+  ## exact 27-field public schema check performed by the byte API.
+  Plonky3SpendLike.verify(proof.asBytes, expectedValues.asBytes)
+
+proc verify*(
+    T: type Plonky3DepositLikeV2;
+    proof: Plonky3Proof;
+    expectedValues: Plonky3PublicInputs;
+  ): bool =
+  ## Typed DepositV2 (AIR 3, revision 2) verification overload.
+  Plonky3DepositLikeV2.verify(proof.asBytes, expectedValues.asBytes)
+
+proc verify*(
+    T: type Plonky3SpendLikeV2;
+    proof: Plonky3Proof;
+    expectedValues: Plonky3PublicInputs;
+  ): bool =
+  ## Typed SpendV2 (AIR 4, revision 2) verification overload.
+  Plonky3SpendLikeV2.verify(proof.asBytes, expectedValues.asBytes)
+
+when Plonky3AppProverEnabled:
+  proc prove*(
+      T: type Plonky3DepositLike;
+      witness, expectedValues: openArray[byte];
+    ): Plonky3Proof =
+    ## Proves the fixed DepositLike statement (AIR 3, revision 1).
+    ##
+    ## Enforces the 48-byte witness schema and the exact 17-field public-value
+    ## schema before delegating to the generic proving entry point.
+    const operation = "Plonky3DepositLike.prove"
+    checkWitnessInput(
+      Plonky3AppAirDepositLike,
+      Plonky3AppAirRevision,
+      witness,
+      operation,
+    )
+    checkExactPublicLength(
+      expectedValues,
+      Plonky3DepositLikePublicFieldCount,
+      operation,
+    )
+    AppPlonky3Stark.prove(
+      Plonky3AppAirDepositLike,
+      Plonky3AppAirRevision,
+      witness,
+      expectedValues,
+    )
+
+  proc prove*(
+      T: type Plonky3SpendLike;
+      witness, expectedValues: openArray[byte];
+    ): Plonky3Proof =
+    ## Proves the fixed SpendLike statement (AIR 4, revision 1).
+    ##
+    ## Enforces the 2210-byte witness schema and the exact 27-field public-value
+    ## schema before delegating to the generic proving entry point.
+    const operation = "Plonky3SpendLike.prove"
+    checkWitnessInput(
+      Plonky3AppAirSpendLike,
+      Plonky3AppAirRevision,
+      witness,
+      operation,
+    )
+    checkExactPublicLength(
+      expectedValues,
+      Plonky3SpendLikePublicFieldCount,
+      operation,
+    )
+    AppPlonky3Stark.prove(
+      Plonky3AppAirSpendLike,
+      Plonky3AppAirRevision,
+      witness,
+      expectedValues,
+    )
+
+proc validateProof*(
+    T: type Plonky3DepositLike; proof: openArray[byte]
+  ): bool =
+  ## Structural DepositLike proof-envelope validation. Not cryptographic
+  ## verification.
+  checkAirRevision(Plonky3AppAirDepositLike, Plonky3AppAirRevision)
+  AppPlonky3Stark.validateProof(
+    Plonky3AppAirDepositLike,
+    Plonky3AppAirRevision,
+    proof,
+  )
+
+proc validateProof*(T: type Plonky3SpendLike; proof: openArray[byte]): bool =
+  ## Structural SpendLike proof-envelope validation. Not cryptographic
+  ## verification.
+  checkAirRevision(Plonky3AppAirSpendLike, Plonky3AppAirRevision)
+  AppPlonky3Stark.validateProof(
+    Plonky3AppAirSpendLike,
+    Plonky3AppAirRevision,
+    proof,
+  )
+
+proc validateProof*(T: type Plonky3DepositLikeV2; proof: openArray[byte]): bool =
+  ## Structural DepositV2 proof-envelope validation. Not verification.
+  checkAirRevision(Plonky3AppAirDepositLike, Plonky3AppRevisionV2)
+  AppPlonky3Stark.validateProof(
+    Plonky3AppAirDepositLike,
+    Plonky3AppRevisionV2,
+    proof,
+  )
+
+proc validateProof*(T: type Plonky3SpendLikeV2; proof: openArray[byte]): bool =
+  ## Structural SpendV2 proof-envelope validation. Not verification.
+  checkAirRevision(Plonky3AppAirSpendLike, Plonky3AppRevisionV2)
+  AppPlonky3Stark.validateProof(
+    Plonky3AppAirSpendLike,
+    Plonky3AppRevisionV2,
+    proof,
+  )
+
+proc validateProof*(T: type Plonky3DepositLike; proof: Plonky3Proof): bool =
+  ## Typed structural DepositLike proof validation. This is not verification.
+  Plonky3DepositLike.validateProof(proof.asBytes)
+
+proc validateProof*(T: type Plonky3SpendLike; proof: Plonky3Proof): bool =
+  ## Typed structural SpendLike proof validation. This is not verification.
+  Plonky3SpendLike.validateProof(proof.asBytes)
+
+proc validateProof*(T: type Plonky3DepositLikeV2; proof: Plonky3Proof): bool =
+  ## Typed structural DepositV2 proof validation. This is not verification.
+  Plonky3DepositLikeV2.validateProof(proof.asBytes)
+
+proc validateProof*(T: type Plonky3SpendLikeV2; proof: Plonky3Proof): bool =
+  ## Typed structural SpendV2 proof validation. This is not verification.
+  Plonky3SpendLikeV2.validateProof(proof.asBytes)
+
+proc validatePublicValues*(
+    T: type Plonky3DepositLike; expectedValues: openArray[byte]
+  ): bool =
+  ## Structural DepositLike public-value validation. Not cryptographic
+  ## verification.
+  checkAirRevision(Plonky3AppAirDepositLike, Plonky3AppAirRevision)
+  if expectedValues.len !=
+      publicEnvelopeLen(Plonky3DepositLikePublicFieldCount):
+    return false
+  AppPlonky3Stark.validatePublicValues(
+    Plonky3AppAirDepositLike,
+    Plonky3AppAirRevision,
+    expectedValues,
+  )
+
+proc validatePublicValues*(
+    T: type Plonky3SpendLike; expectedValues: openArray[byte]
+  ): bool =
+  ## Structural SpendLike public-value validation. Not cryptographic
+  ## verification.
+  checkAirRevision(Plonky3AppAirSpendLike, Plonky3AppAirRevision)
+  if expectedValues.len != publicEnvelopeLen(Plonky3SpendLikePublicFieldCount):
+    return false
+  AppPlonky3Stark.validatePublicValues(
+    Plonky3AppAirSpendLike,
+    Plonky3AppAirRevision,
+    expectedValues,
+  )
+
+proc validatePublicValues*(
+    T: type Plonky3DepositLikeV2; expectedValues: openArray[byte]
+  ): bool =
+  ## Structural DepositV2 public-value validation. Not verification.
+  checkAirRevision(Plonky3AppAirDepositLike, Plonky3AppRevisionV2)
+  if expectedValues.len !=
+      publicEnvelopeLen(Plonky3DepositLikePublicFieldCount):
+    return false
+  AppPlonky3Stark.validatePublicValues(
+    Plonky3AppAirDepositLike,
+    Plonky3AppRevisionV2,
+    expectedValues,
+  )
+
+proc validatePublicValues*(
+    T: type Plonky3SpendLikeV2; expectedValues: openArray[byte]
+  ): bool =
+  ## Structural SpendV2 public-value validation. Not verification.
+  checkAirRevision(Plonky3AppAirSpendLike, Plonky3AppRevisionV2)
+  if expectedValues.len != publicEnvelopeLen(Plonky3SpendLikePublicFieldCount):
+    return false
+  AppPlonky3Stark.validatePublicValues(
+    Plonky3AppAirSpendLike,
+    Plonky3AppRevisionV2,
+    expectedValues,
+  )
+
+proc validatePublicValues*(
+    T: type Plonky3DepositLike; expectedValues: Plonky3PublicInputs
+  ): bool =
+  ## Typed structural DepositLike public-value validation. This is not
+  ## verification.
+  Plonky3DepositLike.validatePublicValues(expectedValues.asBytes)
+
+proc validatePublicValues*(
+    T: type Plonky3SpendLike; expectedValues: Plonky3PublicInputs
+  ): bool =
+  ## Typed structural SpendLike public-value validation. This is not
+  ## verification.
+  Plonky3SpendLike.validatePublicValues(expectedValues.asBytes)
+
+proc validatePublicValues*(
+    T: type Plonky3DepositLikeV2; expectedValues: Plonky3PublicInputs
+  ): bool =
+  ## Typed structural DepositV2 public-value validation. This is not
+  ## verification.
+  Plonky3DepositLikeV2.validatePublicValues(expectedValues.asBytes)
+
+proc validatePublicValues*(
+    T: type Plonky3SpendLikeV2; expectedValues: Plonky3PublicInputs
+  ): bool =
+  ## Typed structural SpendV2 public-value validation. This is not
+  ## verification.
+  Plonky3SpendLikeV2.validatePublicValues(expectedValues.asBytes)
+
+proc inspect*(T: type Plonky3DepositLike): seq[byte] =
+  ## Returns the canonical DepositLike descriptor manifest.
+  checkAirRevision(Plonky3AppAirDepositLike, Plonky3AppAirRevision)
+  AppPlonky3Stark.inspect(Plonky3AppAirDepositLike, Plonky3AppAirRevision)
+
+proc inspect*(T: type Plonky3SpendLike): seq[byte] =
+  ## Returns the canonical SpendLike descriptor manifest.
+  checkAirRevision(Plonky3AppAirSpendLike, Plonky3AppAirRevision)
+  AppPlonky3Stark.inspect(Plonky3AppAirSpendLike, Plonky3AppAirRevision)
+
+proc inspect*(T: type Plonky3DepositLikeV2): seq[byte] =
+  ## Returns the canonical DepositV2 descriptor manifest.
+  checkAirRevision(Plonky3AppAirDepositLike, Plonky3AppRevisionV2)
+  AppPlonky3Stark.inspect(Plonky3AppAirDepositLike, Plonky3AppRevisionV2)
+
+proc inspect*(T: type Plonky3SpendLikeV2): seq[byte] =
+  ## Returns the canonical SpendV2 descriptor manifest.
+  checkAirRevision(Plonky3AppAirSpendLike, Plonky3AppRevisionV2)
+  AppPlonky3Stark.inspect(Plonky3AppAirSpendLike, Plonky3AppRevisionV2)
+
+proc encodePublicValues*(
+    T: type Plonky3DepositLike;
+    descriptorDigest: openArray[byte];
+    fields: openArray[uint64];
+  ): seq[byte] =
+  ## Builds a `RCP3PUB2` envelope for the exact DepositLike 17-field schema.
+  ##
+  ## The amount field uses eight u16 limbs; each limb must fit in `u16`.
+  const operation = "Plonky3DepositLike.encodePublicValues"
+  checkAirRevision(Plonky3AppAirDepositLike, Plonky3AppAirRevision)
+  if descriptorDigest.len != Plonky3AppDigestLen:
+    raise newException(
+      ValueError,
+      operation & ": descriptor digest must be " & $Plonky3AppDigestLen &
+        " bytes, got " & $descriptorDigest.len,
+    )
+  checkFieldCount(fields, Plonky3DepositLikePublicFieldCount, operation)
+  checkU16Limbs(fields, DepositAmountFirst, DepositAmountLimbs, operation)
+  AppPlonky3Stark.encodePublicValues(
+    Plonky3AppAirDepositLike,
+    Plonky3AppAirRevision,
+    descriptorDigest,
+    fields,
+  )
+
+proc encodePublicValues*(
+    T: type Plonky3SpendLike;
+    descriptorDigest: openArray[byte];
+    fields: openArray[uint64];
+  ): seq[byte] =
+  ## Builds a `RCP3PUB2` envelope for the exact SpendLike 27-field schema.
+  ##
+  ## The fee field uses four u16 limbs; each limb must fit in `u16`.
+  const operation = "Plonky3SpendLike.encodePublicValues"
+  checkAirRevision(Plonky3AppAirSpendLike, Plonky3AppAirRevision)
+  if descriptorDigest.len != Plonky3AppDigestLen:
+    raise newException(
+      ValueError,
+      operation & ": descriptor digest must be " & $Plonky3AppDigestLen &
+        " bytes, got " & $descriptorDigest.len,
+    )
+  checkFieldCount(fields, Plonky3SpendLikePublicFieldCount, operation)
+  checkU16Limbs(fields, SpendFeeFirst, SpendFeeLimbs, operation)
+  AppPlonky3Stark.encodePublicValues(
+    Plonky3AppAirSpendLike,
+    Plonky3AppAirRevision,
+    descriptorDigest,
+    fields,
+  )
+
+proc encodePublicValues*(T: type Plonky3DepositLikeV2;
+    descriptorDigest: openArray[byte]; fields: openArray[uint64]): seq[byte] =
+  ## Builds a `RCP3PUB2` envelope for the compact DepositV2 schema.
+  const operation = "Plonky3DepositLikeV2.encodePublicValues"
+  checkAirRevision(Plonky3AppAirDepositLike, Plonky3AppRevisionV2)
+  if descriptorDigest.len != Plonky3AppDigestLen:
+    raise newException(ValueError, operation & ": descriptor digest must be " &
+      $Plonky3AppDigestLen & " bytes, got " & $descriptorDigest.len)
+  checkFieldCount(fields, Plonky3DepositLikePublicFieldCount, operation)
+  checkU16Limbs(fields, DepositAmountFirst, DepositAmountLimbs, operation)
+  AppPlonky3Stark.encodePublicValues(Plonky3AppAirDepositLike,
+    Plonky3AppRevisionV2, descriptorDigest, fields)
+
+proc encodePublicValues*(T: type Plonky3SpendLikeV2;
+    descriptorDigest: openArray[byte]; fields: openArray[uint64]): seq[byte] =
+  ## Builds a `RCP3PUB2` envelope for the compact SpendV2 schema.
+  const operation = "Plonky3SpendLikeV2.encodePublicValues"
+  checkAirRevision(Plonky3AppAirSpendLike, Plonky3AppRevisionV2)
+  if descriptorDigest.len != Plonky3AppDigestLen:
+    raise newException(ValueError, operation & ": descriptor digest must be " &
+      $Plonky3AppDigestLen & " bytes, got " & $descriptorDigest.len)
+  checkFieldCount(fields, Plonky3SpendLikePublicFieldCount, operation)
+  checkU16Limbs(fields, SpendFeeFirst, SpendFeeLimbs, operation)
+  AppPlonky3Stark.encodePublicValues(Plonky3AppAirSpendLike,
+    Plonky3AppRevisionV2, descriptorDigest, fields)

@@ -58,6 +58,26 @@ groth16 groth16_prover plonk_bn254 plonky2 halo2_kzg halo2_ipa
 リンクする。Halo2 IPA の verify-only も full とは別 profile の bundle とし、
 同一リンクに混在させない。
 
+### Plonky3 の配布境界
+
+- `plonky3` は汎用 AIR framework の optional feature であり、固定 AIR
+  registry / 9 AIR / example AIR を含まない。固定 v1 `0x50330001` / 1 は
+  opt-in の `plonky3-legacy` にのみ含める。
+- `plonky3` の通常 bundle は汎用 engine / application / descriptor / codec /
+  gadget だけを含み、標準 release artifact に固定 AIR や example registry を
+  混入させない。
+- `librust_crypto_ffi_plonky3_app.a` は `examples/plonky3-external-air` の
+  完成 AIR を含む **example / consumer bundle** であり、標準 bundle でも
+  通常の library distribution でもない。生成は
+  `ci/build_plonky3_example_bundle.sh <target> [prover|verify-only]` を使う。
+  これは既存の `ci/build_plonky3_application_bundle.sh` を呼ぶ wrapper である。
+- `plonky3-legacy` の固定 v1 bundle は regression / compatibility 用の
+  opt-in であり、consumer が明示した場合だけ生成・リンクする。
+- 新しい AIR の追加・変更は、標準 bundle の再配布や library の固定 ID 追加を
+  要求しない。consumer は自分の AIR と C ABI を別 crate でビルドする。
+- 詳細は
+  [ADR-0108](adr/ADR-0108-plonky3-air-framework-boundary.md) を参照する。
+
 leanEthereum の post-quantum 方式 `lean_sphincs` / `lean_xmss` / `lean_vm`
 も optional であり、標準 bundle には含めない。`full,lean-sphincs,lean-xmss,lean-vm`
 でビルドした別 bundle を作り、Nim 側は `-d:rustcryptoLean` または各 scheme

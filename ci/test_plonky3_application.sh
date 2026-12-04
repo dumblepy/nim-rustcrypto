@@ -297,5 +297,12 @@ bash "$repo_root/ci/test_plonky3_bundle_tamper.sh" "$out_dir/tamper" \
 cp "$out_dir/tamper/tamper-report.txt" "$out_dir/tamper-report.txt"
 report_line "PASS bundle-tamper"
 
+echo "==> Independent fresh AIR consumer (different AIR id/revision/schema)"
+bash "$repo_root/ci/test_plonky3_fresh_air_consumer.sh" \
+  "$out_dir/fresh-air-consumer" > "$out_dir/fresh-air-consumer.log" 2>&1
+cp "$out_dir/fresh-air-consumer/fresh-air-consumer-report.txt" \
+  "$out_dir/fresh-air-consumer-report.txt"
+report_line "PASS fresh-air-consumer"
+
 echo "plonky3 application CI passed; reports in $out_dir"
 report_line "DONE"

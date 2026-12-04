@@ -251,4 +251,19 @@ Goldilocks の素数を `p = 2^64 − 2^32 + 1` とすると、現在の digest 
 - 決定・consumer 契約・release gate の詳細は
   [ADR-0107](ADR-0107-plonky3-application-profile-r1-cutover.md) を参照する。
 
+## 追補（2026-12-04）— AIR framework boundary
+
+> **本追補は履歴を書き換えない。** 本文および「実装状況（追補）」の AIR、
+> fixture、example の記述は、それぞれの記述時点の記録である。
+
+- 本 ADR の profile 選定と security の非主張は維持する。
+- 本文の B/C 節に現れる完成 AIR、固定 registry、fixture、DepositLike /
+  SpendLike の証跡は、今後は **example / consumer 所有**として読む。
+  library の通常ビルドは固定 AIR を含まない。
+- 通常の `plonky3` は汎用 AIR framework であり、固定 v1 は opt-in の
+  `plonky3-legacy` に置く。application profile `0x5033_0003` / 1 は現行のまま。
+- example bundle（`librust_crypto_ffi_plonky3_app.a`）は標準配布物ではない。
+- 境界、移行、独立 consumer の要件は
+  [ADR-0108](ADR-0108-plonky3-air-framework-boundary.md) を参照する。
+
 

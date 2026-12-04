@@ -9,7 +9,8 @@
 
 use std::sync::OnceLock;
 
-use super::codec::{self, CodecError};
+use super::codec::CodecError;
+use super::legacy_codec;
 use super::profile::*;
 use super::registry::{self, P3Error, PREIMAGE_SPEC};
 use super::{ffi, fixtures};
@@ -119,7 +120,7 @@ fn proof_header_byte_flips_are_rejected_without_panic() {
         let mut bad = proof.clone();
         bad[index] ^= 1;
 
-        let decoded = codec::decode_proof(&bad, PREIMAGE_SPEC);
+        let decoded = legacy_codec::decode_proof(&bad, PREIMAGE_SPEC);
         let validated =
             registry::validate_proof_bytes(AIR_POSEIDON2_PREIMAGE, PROFILE_REVISION, &bad);
         assert!(
@@ -156,7 +157,7 @@ fn proof_payload_byte_flips_never_panic_and_never_verify() {
         let mut bad = proof.clone();
         bad[HEADER_LEN + offset] ^= 1;
 
-        match codec::decode_proof(&bad, PREIMAGE_SPEC) {
+        match legacy_codec::decode_proof(&bad, PREIMAGE_SPEC) {
             Ok(_) => {
                 decoded_ok += 1;
                 let verified =
@@ -186,7 +187,7 @@ fn public_envelope_byte_flips_never_panic() {
     for index in 0..public.len() {
         let mut bad = public.clone();
         bad[index] ^= 1;
-        let decoded = codec::decode_public(PREIMAGE_SPEC, &bad);
+        let decoded = legacy_codec::decode_public(PREIMAGE_SPEC, &bad);
         let validated =
             registry::validate_public_bytes(AIR_POSEIDON2_PREIMAGE, PROFILE_REVISION, &bad);
 
@@ -226,7 +227,7 @@ fn truncated_prefixes_and_trailing_bytes_are_rejected_without_panic() {
     for len in 0..limit {
         let prefix = &proof[..len];
         assert!(
-            codec::decode_proof(prefix, PREIMAGE_SPEC).is_err(),
+            legacy_codec::decode_proof(prefix, PREIMAGE_SPEC).is_err(),
             "truncated prefix of {len} bytes decoded"
         );
         assert!(
@@ -244,7 +245,7 @@ fn truncated_prefixes_and_trailing_bytes_are_rejected_without_panic() {
         let mut bad = proof.clone();
         bad.resize(bad.len() + extra, 0xAA);
         expect_codec_err(
-            codec::decode_proof(&bad, PREIMAGE_SPEC),
+            legacy_codec::decode_proof(&bad, PREIMAGE_SPEC),
             CodecError::TrailingBytes,
             &format!("{extra} trailing bytes"),
         );
@@ -271,7 +272,7 @@ fn huge_declared_lengths_are_rejected_before_allocation() {
         let mut bad = proof.clone();
         set_header_u32(&mut bad, 22, declared);
         expect_codec_err(
-            codec::decode_proof(&bad, PREIMAGE_SPEC),
+            legacy_codec::decode_proof(&bad, PREIMAGE_SPEC),
             CodecError::LengthTooLarge,
             &format!("declared length {declared}"),
         );
@@ -284,7 +285,7 @@ fn huge_declared_lengths_are_rejected_before_allocation() {
     let mut bad = proof.clone();
     set_header_u32(&mut bad, 22, MAX_PROOF_BYTES as u32);
     expect_codec_err(
-        codec::decode_proof(&bad, PREIMAGE_SPEC),
+        legacy_codec::decode_proof(&bad, PREIMAGE_SPEC),
         CodecError::TooShort,
         "declared length at cap",
     );
@@ -293,7 +294,7 @@ fn huge_declared_lengths_are_rejected_before_allocation() {
     let mut bad = proof.clone();
     set_header_u32(&mut bad, 22, 0);
     expect_codec_err(
-        codec::decode_proof(&bad, PREIMAGE_SPEC),
+        legacy_codec::decode_proof(&bad, PREIMAGE_SPEC),
         CodecError::TrailingBytes,
         "declared length zero",
     );
@@ -303,7 +304,7 @@ fn huge_declared_lengths_are_rejected_before_allocation() {
     let declared = (proof.len() - HEADER_LEN + 100) as u32;
     set_header_u32(&mut bad, 22, declared);
     expect_codec_err(
-        codec::decode_proof(&bad, PREIMAGE_SPEC),
+        legacy_codec::decode_proof(&bad, PREIMAGE_SPEC),
         CodecError::TooShort,
         "declared length above buffer",
     );
@@ -324,7 +325,7 @@ fn non_canonical_public_field_encodings_are_rejected() {
             bad[start..start + 8].copy_from_slice(&raw.to_le_bytes());
             let context = format!("raw {raw:#x} in public slot {slot}");
             expect_codec_err(
-                codec::decode_public(PREIMAGE_SPEC, &bad),
+                legacy_codec::decode_public(PREIMAGE_SPEC, &bad),
                 CodecError::BadFieldElement,
                 &context,
             );
@@ -339,7 +340,7 @@ fn non_canonical_public_field_encodings_are_rejected() {
     // p - 1 is canonical and must be accepted.
     let mut good = public.clone();
     good[HEADER_LEN..HEADER_LEN + 8].copy_from_slice(&(modulus - 1).to_le_bytes());
-    let values = codec::decode_public(PREIMAGE_SPEC, &good).expect("p - 1 is canonical");
+    let values = legacy_codec::decode_public(PREIMAGE_SPEC, &good).expect("p - 1 is canonical");
     assert_eq!(values.len(), PREIMAGE_SPEC.public_values);
     registry::validate_public_bytes(AIR_POSEIDON2_PREIMAGE, PROFILE_REVISION, &good)
         .expect("p - 1 must validate");
@@ -355,7 +356,7 @@ fn cross_profile_air_and_revision_headers_are_rejected() {
         let mut bad = proof.clone();
         set_header_u32(&mut bad, 10, profile);
         expect_codec_err(
-            codec::decode_proof(&bad, PREIMAGE_SPEC),
+            legacy_codec::decode_proof(&bad, PREIMAGE_SPEC),
             CodecError::BadProfile,
             &format!("profile {profile:#x}"),
         );
@@ -376,7 +377,7 @@ fn cross_profile_air_and_revision_headers_are_rejected() {
         let mut bad = proof.clone();
         set_header_u32(&mut bad, 14, air);
         expect_codec_err(
-            codec::decode_proof(&bad, PREIMAGE_SPEC),
+            legacy_codec::decode_proof(&bad, PREIMAGE_SPEC),
             CodecError::BadAir,
             &format!("AIR {air}"),
         );
@@ -389,7 +390,7 @@ fn cross_profile_air_and_revision_headers_are_rejected() {
         let mut bad = proof.clone();
         set_header_u32(&mut bad, 18, revision);
         expect_codec_err(
-            codec::decode_proof(&bad, PREIMAGE_SPEC),
+            legacy_codec::decode_proof(&bad, PREIMAGE_SPEC),
             CodecError::BadRevision,
             &format!("revision {revision}"),
         );
@@ -399,7 +400,7 @@ fn cross_profile_air_and_revision_headers_are_rejected() {
     }
 
     // An untouched envelope is bound to its own AIR and revision.
-    assert!(codec::decode_proof(proof, registry::COMPOSITE_SPEC).is_err());
+    assert!(legacy_codec::decode_proof(proof, registry::COMPOSITE_SPEC).is_err());
     assert!(
         registry::validate_proof_bytes(AIR_U128_GADGET, PROFILE_REVISION, proof).is_err(),
         "preimage proof must not validate as the u128 AIR"
@@ -429,7 +430,11 @@ fn cross_profile_air_and_revision_headers_are_rejected() {
     ] {
         let mut bad = public.clone();
         set_header_u32(&mut bad, offset, value);
-        expect_codec_err(codec::decode_public(PREIMAGE_SPEC, &bad), expected, context);
+        expect_codec_err(
+            legacy_codec::decode_public(PREIMAGE_SPEC, &bad),
+            expected,
+            context,
+        );
         assert!(
             registry::validate_public_bytes(AIR_POSEIDON2_PREIMAGE, PROFILE_REVISION, &bad)
                 .is_err()
@@ -665,7 +670,7 @@ fn random_bodies_with_valid_headers_are_rejected_without_panic() {
         assert_eq!(blob.len(), RANDOM_BLOB_LEN);
 
         assert!(
-            codec::decode_proof(&blob, PREIMAGE_SPEC).is_err(),
+            legacy_codec::decode_proof(&blob, PREIMAGE_SPEC).is_err(),
             "random body {case} decoded"
         );
         assert!(
@@ -692,7 +697,7 @@ fn structural_validator_accepts_valid_proof_and_rejects_body_mutation() {
         registry::validate_proof_bytes(AIR_POSEIDON2_PREIMAGE, PROFILE_REVISION, &bad).is_err(),
         "one-bit body mutation validated"
     );
-    match codec::decode_proof(&bad, PREIMAGE_SPEC) {
+    match legacy_codec::decode_proof(&bad, PREIMAGE_SPEC) {
         Err(CodecError::DecodeFailed | CodecError::BadProofShape) => {}
         Err(other) => panic!("unexpected body-mutation error: {other:?}"),
         Ok(_) => panic!("one-bit body mutation decoded"),
@@ -716,7 +721,7 @@ fn composite_public_envelope_fits_and_validates() {
     );
     registry::validate_public_bytes(AIR_COMPOSITE, PROFILE_REVISION, &public)
         .expect("composite public envelope must validate");
-    let values = codec::decode_public(registry::COMPOSITE_SPEC, &public)
+    let values = legacy_codec::decode_public(registry::COMPOSITE_SPEC, &public)
         .expect("composite public envelope must decode");
     assert_eq!(values.len(), registry::COMPOSITE_SPEC.public_values);
 }

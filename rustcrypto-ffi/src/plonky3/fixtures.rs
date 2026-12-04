@@ -6,6 +6,7 @@
 
 use super::codec;
 use super::config::Val;
+use super::legacy_codec;
 use super::profile::*;
 use super::registry::{
     AirSpec, CHAIN_SPEC, COMPOSITE_SPEC, MERKLE1_SPEC, MERKLE2_SPEC, PREIMAGE_SPEC, U64_SPEC,
@@ -13,7 +14,7 @@ use super::registry::{
 };
 
 pub fn encode_public(spec: AirSpec, values: &[Val]) -> Vec<u8> {
-    codec::encode_public(spec, values).expect("public envelope")
+    legacy_codec::encode_public(spec, values).expect("public envelope")
 }
 
 pub fn preimage_fixture() -> (Vec<u8>, Vec<u8>) {

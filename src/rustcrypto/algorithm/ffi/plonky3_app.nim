@@ -24,18 +24,16 @@ const
   ## fixtures are rejected; there is no fallback, migration or multi-profile
   ## registry.
   ##
-  ## The AIR revision is independent of the profile revision. The approved
-  ## AIRs keep their AIR revisions 1 and 2.
+  ## AIR identifiers and revisions are owned by the consumer registry; this
+  ## module deliberately defines none. The raw entry points accept arbitrary
+  ## `airId`/`revision` pairs and forward them to Rust, which rejects pairs that
+  ## the linked archive does not register.
   Plonky3AppProfileId* = 0x5033_0003'u32
   Plonky3AppProfileRevision* = 1'u32
   ## `RCP3PUB2`/`RCP3PRF2` header length in bytes.
   Plonky3AppHeaderLen* = 62
   ## Maximum proof envelope length (header included).
   Plonky3AppMaxProofLen* = 1_048_576
-  ## Approved AIR identifiers. AIR revisions are independent of the profile
-  ## revision: revision 1 and revision 2 are both supported.
-  Plonky3AppAirDepositLike* = 3'u32
-  Plonky3AppAirSpendLike* = 4'u32
 
 proc plonky3AppInspectRaw*(
     airId: uint32;

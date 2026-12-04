@@ -31,8 +31,8 @@ use {
 use super::codec::encode_body;
 use super::codec::{ProofShape, decode_body};
 use super::config::{Plonky3Config, Val};
+use super::error::P3Error;
 use super::profile::*;
-use super::registry::P3Error;
 
 /// Trusted metadata derived from an approved AIR.
 ///
@@ -283,7 +283,7 @@ where
     p3_uni_stark::verify(cfg, air, &proof, public).map_err(|_| P3Error::VerificationFailed)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "plonky3-legacy"))]
 mod tests {
     use super::*;
     use crate::plonky3::air::Poseidon2PreimageAir;
@@ -516,7 +516,7 @@ mod tests {
 
         let preimage: [Val; RATE] = core::array::from_fn(|index| Val::new(index as u64 + 1));
         let public_values = hash::compress(DOMAIN_PREIMAGE, &preimage);
-        let public = codec::encode_public(PREIMAGE_SPEC, &public_values)
+        let public = crate::plonky3::legacy_codec::encode_public(PREIMAGE_SPEC, &public_values)
             .expect("canonical preimage public envelope");
         let witness = codec::encode_field_bytes(&preimage);
         let proof = registry::prove_with_seed(

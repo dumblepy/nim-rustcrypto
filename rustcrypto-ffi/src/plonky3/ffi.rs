@@ -9,12 +9,13 @@
 use core::ffi::c_int;
 use core::slice;
 
+use super::error::P3Error;
 #[cfg(not(feature = "plonky3-verify-only"))]
 use super::profile::MAX_WITNESS_BYTES;
 use super::profile::{MAX_PROOF_BYTES, MAX_PUBLIC_ENVELOPE_BYTES, PROFILE_ID, PROFILE_REVISION};
 #[cfg(not(feature = "plonky3-verify-only"))]
 use super::registry::prove_with_os_entropy;
-use super::registry::{P3Error, validate_proof_bytes, validate_public_bytes, verify_proof};
+use super::registry::{validate_proof_bytes, validate_public_bytes, verify_proof};
 
 use crate::{
     RUSTCRYPTO_ERR_INVALID_PARAMETER, RUSTCRYPTO_ERR_NULL_INPUT_WITH_DATA, RUSTCRYPTO_ERR_PANIC,

@@ -232,6 +232,10 @@ plonky3 = [
 plonky3-verify-only = ["plonky3"]
 # Browser/Worker adapter for the experimental Plonky3 profile.
 plonky3-web = ["plonky3", "dep:wasm-bindgen"]
+# Opt-in fixed v1 AIR registry, legacy envelopes, legacy C ABI and fixtures.
+# This is intentionally not enabled by `plonky3`, `plonky3-web` or
+# `plonky3-verify-only`; library consumers get only the generic AIR framework.
+plonky3-legacy = ["plonky3"]
 # leanSPHINCS stateless signatures (opt-in; native only in this release).
 lean-sphincs = ["dep:lean_sphincs", "dep:getrandom03"]
 # leanXMSS stateful signatures. The Rust facade only wraps the expanded key;
@@ -259,24 +263,24 @@ required-features = ["bulletproofs-r1cs-poc"]
 
 [[example]]
 name = "plonky3_bench"
-required-features = ["plonky3"]
+required-features = ["plonky3-legacy"]
 
 [[example]]
 name = "plonky3_fixture"
-required-features = ["plonky3"]
+required-features = ["plonky3-legacy"]
 
 [[example]]
 name = "plonky3_param_sweep"
-required-features = ["plonky3"]
+required-features = ["plonky3-legacy"]
 
 [[example]]
 name = "plonky3_wasi"
-required-features = ["plonky3"]
+required-features = ["plonky3-legacy"]
 
 [[example]]
 name = "plonky3_web"
 crate-type = ["cdylib"]
-required-features = ["plonky3-web"]
+required-features = ["plonky3-web", "plonky3-legacy"]
 
 [[example]]
 name = "halo2_verify_web"

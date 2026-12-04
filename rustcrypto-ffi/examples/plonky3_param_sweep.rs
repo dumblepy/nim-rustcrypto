@@ -1,6 +1,6 @@
 //! FRI parameter sweep for the P0 preimage AIR.
 //!
-//! `cargo run --release --features plonky3 --example plonky3_param_sweep`
+//! `cargo run --release --features plonky3-legacy --example plonky3_param_sweep`
 //!
 //! The registered profile always uses the first row. Other rows are
 //! experiments only and are not accepted by the fixed verifier.
@@ -12,6 +12,7 @@ use rust_crypto_ffi::plonky3::air::{Poseidon2PreimageAir, preimage_trace};
 use rust_crypto_ffi::plonky3::codec;
 use rust_crypto_ffi::plonky3::config::{FriSettings, config_with_seed_and_fri};
 use rust_crypto_ffi::plonky3::fixtures::preimage_fixture;
+use rust_crypto_ffi::plonky3::legacy_codec;
 use rust_crypto_ffi::plonky3::profile::*;
 use rust_crypto_ffi::plonky3::security::proven_security_bits_with;
 
@@ -20,7 +21,7 @@ fn main() {
     let witness_values = codec::decode_field_bytes(&witness_bytes, RATE).expect("witness");
     let mut witness = [witness_values[0]; RATE];
     witness.copy_from_slice(&witness_values);
-    let public = codec::decode_public(registry_spec(), &public_bytes).expect("public");
+    let public = legacy_codec::decode_public(registry_spec(), &public_bytes).expect("public");
     let trace = preimage_trace(&witness, PADDED_TRACE_ROWS);
 
     println!(

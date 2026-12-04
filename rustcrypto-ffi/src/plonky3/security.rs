@@ -89,7 +89,7 @@ pub fn conjectured_security_bits(width: usize) -> usize {
     ConjecturedSecurity::compute_from_params(&params(width), degree_bits).security_bits
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "plonky3-legacy"))]
 mod tests {
     use super::super::registry::{
         CHAIN_SPEC, COMPOSITE_SPEC, MERKLE1_SPEC, MERKLE2_SPEC, PREIMAGE_SPEC, U64_SPEC,

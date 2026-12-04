@@ -2,6 +2,7 @@ import std/strutils
 import unittest
 import ./utils
 import rustcrypto/algorithm/plonky3
+import rustcrypto/algorithm/ffi/plonky3
 
 const Fixture = staticRead("../fixtures/plonky3_v1.hex")
 

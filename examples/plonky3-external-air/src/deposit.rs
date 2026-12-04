@@ -24,7 +24,7 @@ use {
         application::ProverAir,
         application_hash::sponge,
         application_uint::{decode_limbs, fill_range_bits},
-        registry::P3Error,
+        error::P3Error,
     },
 };
 

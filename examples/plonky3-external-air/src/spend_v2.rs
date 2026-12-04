@@ -38,13 +38,13 @@ use {
     rust_crypto_ffi::plonky3::{
         application::ProverAir,
         application_hash::sponge,
-        application_merkle::MembershipPath,
         application_uint::{decode_limbs, fill_all_zero, fill_checked_add, fill_range_bits},
         profile::decode_field_elem,
-        registry::P3Error,
+        error::P3Error,
     },
 };
 
+use crate::merkle_pair::MembershipPath;
 use crate::{DEPENDENCY_DIGEST, SOURCE_DIGEST};
 
 pub const AIR_ID: u32 = 4;
@@ -1059,7 +1059,7 @@ mod tests {
     use super::*;
     use p3_air::check_all_constraints;
     use rust_crypto_ffi::plonky3::{
-        application, descriptor::APPLICATION_HEADER_BYTES, registry::P3Error,
+        application, descriptor::APPLICATION_HEADER_BYTES, error::P3Error,
     };
 
     fn decode_public(public: &[u8]) -> Vec<Val> {

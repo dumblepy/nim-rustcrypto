@@ -23,8 +23,8 @@ use super::descriptor::{
     APPLICATION_HEADER_BYTES, APPLICATION_PROFILE_ID, APPLICATION_PROFILE_REVISION, AirDescriptor,
 };
 use super::engine;
+use super::error::P3Error;
 use super::profile::*;
-use super::registry::P3Error;
 
 const PROOF_MAGIC: &[u8; 8] = b"RCP3PRF2";
 const PUBLIC_MAGIC: &[u8; 8] = b"RCP3PUB2";

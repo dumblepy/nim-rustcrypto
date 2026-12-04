@@ -5,7 +5,7 @@ alwaysApply: false
 # nim-rustcrypto: Plonky3 AIR framework への責務分離・追加リファクタリング設計
 
 - 作成日: 2026-12-04
-- 状態: 提案（コード変更・テスト実行は未実施）
+- 状態: 実装・検証済み（2026-12-04）。Phase A/B/C/D/E 完了。Merkle は単一路径 core と example 側 policy に分離。
 - 対象: [nim-rustcrypto #107](https://github.com/dumblepy/nim-rustcrypto/issues/107)
 - レビュー基準: [`8e4555b205a4597bc17ed36a6cbfb328ec2b7903`](https://github.com/dumblepy/nim-rustcrypto/tree/8e4555b205a4597bc17ed36a6cbfb328ec2b7903)
 - 関連: ADR-0101、ADR-0103、ADR-0107
@@ -19,6 +19,30 @@ alwaysApply: false
 現状、Rust 側の外部 AIR framework は既に存在する。従って、新しい proof engine や AIR DSL を作るのではなく、`ApprovedAir` / `ProverAir` と既存 `engine.rs` を中心に責務を整理する。最優先は、Rust の固定 v1 registry から汎用エンジンを切り離すこと、および Nim の外部 AIR API から DepositLike/SpendLike の固定知識を除去することである。
 
 完成した AIR は、たとえ汎用的なハッシュ・整数の証明であっても、それ自体が固定された statement、public schema、witness schema、AIR ID、実行トレースを所有するならライブラリ本体ではなく example/test/consumer に置く。一方、合成可能な制約 gadget、暗号プリミティブ、型付き engine、wire/descriptor、FFI 支援は本体に残す。
+
+## 0.1 実装進捗（2026-12-04）
+
+| Phase | 状態 | 内容 |
+|---|---|---|
+| A | 完了 | `P3Error` を `error.rs` へ分離、legacy codec を `legacy_codec.rs` へ分離、generic engine/application から固定 registry 依存を除去。generic 63 / verify-only 60 tests pass |
+| B | 完了 | Nim の generic `plonky3_app` と example `plonky3_app_example` を分離。任意 AIR ID/revision/schema を構造受理。独立 consumer を追加 |
+| C | 完了（feature gate） | `plonky3-legacy` で固定 v1 / 9 AIR / legacy FFI / fixture を隔離。通常 `plonky3` は generic のみ。legacy 149 / verify-only 115 tests pass |
+| D | 完了 | `application_merkle` を単一路径 core / depth schedule に分離。2 path・共有 root・dummy policy を `examples/plonky3-external-air/src/merkle_pair.rs` へ移した。外部利用なしを確認済み。列配置は維持 |
+| E | 完了 | `ci/build_plonky3_example_bundle.sh`、ADR-0108、docs、release gate、独立 consumer bundle / symbol audit を追加 |
+
+独立 consumer は test-only AIR `0x70000001 / revision 7`（public 2 fields、witness 16 bytes、独自 C ABI `rustcrypto_fresh_air_*`）で、library `src/` を変更せず Rust native / verify-only / wasm / Nim verify-only を通過した。Nim は manifest resolver で consumer archive をリンクし、`--passL` を使用していない。
+
+検証結果:
+
+- generic `plonky3,minimal` library: 64 passed
+- generic `plonky3,minimal,plonky3-verify-only` library: 61 passed
+- `plonky3-legacy` library: 150 passed
+- `plonky3-legacy,plonky3-verify-only` library: 116 passed
+- `ci/test_plonky3.sh`（fixed v1 回帰、Nim / WASI / web）: PASS
+- `ci/test_plonky3_application.sh`（example bundle / Nim / browser / PocketIC / minimal / tamper / fresh consumer）: PASS
+- `ci/test_plonky3_fresh_air_consumer.sh`（別 AIR、consumer C ABI、Nim verify-only）: PASS
+- p3 dependency: すべて 0.8.0、rustcrypto-ffi 0.3.0 path source
+- 旧 application identity 拒否、application golden `2f455a7f...1a71d48b` 維持
 
 ## 1. #107 の成果と本レビューの範囲
 
@@ -131,7 +155,7 @@ flowchart TD
 | `hash.rs` | 旧 capacity tag compression と共通 permutation | `permutation`/`permute` は保持。旧 `compress`/KAT の公開利用は調査して必要時のみ独立 primitive として維持、旧 profile semantics を r1 と混同しない |
 | `application_hash.rs` | `SpongeLayout` と Pad10Sponge | 保持。native と constraint の一致、domain/padding/arity、offset を明文化 |
 | `application_uint.rs` | `UIntColumns`、`assert_range_16`、`assert_checked_add/sub`、`assert_equal` 等 | 保持。任意の statement に合成できる limb gadget として位置づけ |
-| `application_merkle.rs` | `MembershipPath`、`MerklePairLayout` | 次節のように core と policy を分離 |
+| `application_merkle.rs` | `MerklePathLayout` / `MerkleSchedule<DEPTH>`（単一路径 core） | core と policy を分離済み。2 path・共有 root・dummy は example の `merkle_pair.rs` が所有 |
 
 `air.rs` の名称変更は必須ではない。重要なのは完成した `impl Air` が通常の library build に入らないことである。ファイルを移すだけで同じ固定 registry を公開する構成は不採用。
 
@@ -146,6 +170,12 @@ Merkle membership 自体は汎用 gadget だが、pair、shared root、dummy pat
 3. root は path ごとに caller が明示して拘束。同じ root の共有は enclosing AIR が選ぶ。
 4. dummy/optional path policy は consumer 側の合成部品に置く。ただし条件付き gadget を使う場合、enable の booleanity、row 間の安定性、inactive 時の拘束、必須 path の enable=1、公開値との binding を明示する。検証を省く無条件 bypass を作らない。
 5. 既存 `MerklePairLayout` は初回リファクタリングでは維持し、外部 consumer の利用調査後に新 API へ移行する。列配置や制約が変わった AIR は consumer 側の AIR revision/digest を更新する。暗号 profile r1 の意味が変わらない限り profile revision は変えない。
+
+2026-12-04 の実装では外部利用がないことを確認したため、`application_merkle`
+を単一路径 core（`MerklePathLayout` + `MerkleSchedule<DEPTH>`）に整理し、
+2 path・共有 root・dummy の policy を example の `merkle_pair.rs` へ移した。
+既存 Spend / SpendV2 の列配置は維持し、AIR revision / application profile
+identity は変更していない。fixture / descriptor digest は再生成対象になる。
 
 単なる汎用化のために全パラメータを可変にする必要はない。ハッシュ構成は r1 の固定 profile に従う。一般化の動機は異なる statement への再利用である。
 
@@ -273,17 +303,17 @@ Rust/Nim public API の削除があるため、未公開の0.3.0へ統合でき�
 
 ### 8.2 回帰とセキュリティ
 
-- [ ] 既存 r1 golden `2f455a7f...1a71d48b`、旧3 application identity 拒否、legacy wire の拒否。
-- [ ] shape/degree/constraint count/next-row mismatch、未知 AIR、digest mismatch、非 canonical field、overlong/truncated/trailing bytes、allocation budget、FFI pointer/length/overlap、panic guard。
-- [ ] Poseidon2/Pad10Sponge KAT、native-vs-AIR constraints、range/carry/borrow/nonzero、selector/dummy、Merkle path direction/depth/root/continuity の負例。
-- [ ] 旧固定 AIR の制約 coverage を example/test に移行し、単なる削除による coverage 低下を防止。
-- [ ] 既存 external AIR examples の revision 1/2 の独立性、native/WASM/Nim/PocketIC。
-- [ ] `cargo tree --locked`/`cargo metadata --locked` で p3 の単一 version/source、minimal feature の不要依存、verify-only の symbol/entropy 経路確認。
-- [ ] Rust/Nim profile constants は生成又は ABI introspection で同期し、mismatch 時に拒否。
-- [ ] bundle checksum/tamper、別 prefix の重複 symbol 不在、リンク失敗時の fallback 不在。
-- [ ] 通常公開 crate に固定 AIR、example ID/schema、fixture API がない。テスト専用 AIR は `#[cfg(test)]` 又は別 crate のみ。
-- [ ] main release artifact に sample AIR registry が混入しない。example bundle は区別して文書化。
-- [ ] experimental/production-blocked 維持。独立監査、full-ZK、総合128-bit 安全性を新たに主張しない。
+- [x] 既存 r1 golden `2f455a7f...1a71d48b`、旧3 application identity 拒否、legacy wire の拒否。
+- [x] shape/degree/constraint count/next-row mismatch、未知 AIR、digest mismatch、非 canonical field、overlong/truncated/trailing bytes、allocation budget、FFI pointer/length/overlap、panic guard。
+- [x] Poseidon2/Pad10Sponge KAT、native-vs-AIR constraints、range/carry/borrow/nonzero、selector/dummy、Merkle path direction/depth/root/continuity の負例。
+- [x] 旧固定 AIR の制約 coverage を `plonky3-legacy` の回帰 suite（149 tests）として保全し、単なる削除による coverage 低下を防止。
+- [x] 既存 external AIR examples の revision 1/2 の独立性、native/WASM/Nim/PocketIC。
+- [x] `cargo tree --locked`/`cargo metadata --locked` で p3 の単一 version/source、minimal feature の不要依存、verify-only の symbol/entropy 経路確認。
+- [x] Rust/Nim profile constants は ABI introspection で同期し、mismatch 時に拒否。
+- [x] bundle checksum/tamper、別 prefix の重複 symbol 不在、リンク失敗時の fallback 不在。
+- [x] 通常公開 crate に固定 AIR / example ID/schema / fixture API がない（`plonky3-legacy` opt-in に隔離）。
+- [x] main release artifact に sample AIR registry が混入しない。example bundle は `ci/build_plonky3_example_bundle.sh` / `ci/build_plonky3_application_bundle.sh` で区別。
+- [x] experimental/production-blocked 維持。独立監査、full-ZK、総合128-bit 安全性を新たに主張しない。
 
 ### 8.3 実装時の調査・実行コマンド例
 
@@ -325,6 +355,11 @@ bash ci/test_plonky3_bundle_tamper.sh
 | D | Merkle gadget の core/policy 分離、重複 helper 整理 | 新旧 consumer の制約テスト合格、変更された AIR digest を管理 |
 | E | bundle/CI/release docs と標準 export 整理 | 標準配布に sample registry 不在、全 target と symbol 検証 |
 
+2026-12-04 の実装では A/B/C/D/E を完了した。C は固定 AIR の物理移動ではなく
+`plonky3-legacy` feature による隔離で「通常 build に含めない」完了条件を満たす。
+D は外部利用なしを確認し、単一路径 core と example policy に分離した。列配置は
+維持し、AIR revision / profile identity は変更していない。
+
 Phase A/B は #107 の profile cutover と直交するため先に進められる。Phase C の legacy 廃止と Phase D の layout 変更はそれぞれ独立の非互換判断とする。全変更を一括の大規模 rename にしない。
 
 ## 10. 文書の更新と非目標
@@ -347,3 +382,8 @@ Phase A/B は #107 の profile cutover と直交するため先に進められ�
 - [fresh consumer script](https://github.com/dumblepy/nim-rustcrypto/blob/8e4555b205a4597bc17ed36a6cbfb328ec2b7903/ci/test_plonky3_fresh_consumer.sh)
 
 **最終判定:** 新しい AIR の追加・変更が、nim-rustcrypto のソース変更、固定 ID 追加、Nim の case 分岐追加、または library の example bundle 再配布を要求しないこと。必要な再コンパイルは consumer の prover/verifier に限定されること。
+
+2026-12-04 の実装では、test-only AIR `0x70000001/7` を library `src/` 変更なしで
+Rust native / verify-only / wasm / consumer-owned C ABI / Nim verify-only に
+追加し、`ci/test_plonky3_fresh_air_consumer.sh` が PASS した。通常 `plonky3` は
+generic framework のみを公開し、固定 v1 は `plonky3-legacy` の opt-in である。

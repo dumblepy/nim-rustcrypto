@@ -8,7 +8,7 @@ use rust_crypto_ffi::plonky3::{
     application::{self, ApprovedAir},
     application_hash::{MAX_MESSAGE_FIELDS, merkle_compress_bytes, sponge_bytes},
     descriptor::AirDescriptor,
-    registry::P3Error,
+    error::P3Error,
 };
 use wasm_bindgen::prelude::*;
 use zeroize::Zeroizing;

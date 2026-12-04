@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "baseDir": "..",
+  "description": "Consumer-owned Plonky3 fresh AIR C ABI roots added to the rustcrypto-ffi per-algorithm bundle. Source paths are relative to baseDir (the fresh consumer crate root).",
+  "algorithms": [
+    {
+      "id": "plonky3_fresh_consumer",
+      "title": "Independent fresh Plonky3 consumer AIR bundle",
+      "files": [
+        "src/ffi.rs"
+      ],
+      "optional": false,
+      "forbiddenSymbolPrefixes": [
+        "rustcrypto_plonky3_app_",
+        "rustcrypto_plonky3_prove"
+      ],
+      "systemLinkFlags": [
+        "-lm"
+      ]
+    }
+  ]
+}

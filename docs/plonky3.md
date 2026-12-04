@@ -1,9 +1,10 @@
-# Plonky3 transparent STARK（experimental）
+# Plonky3 transparent STARK と AIR framework（experimental）
 
-- Profile id: `0x50330001`
-- Revision: `1`
-- Cargo feature: `plonky3`
+- Generic Cargo feature: `plonky3`（汎用 AIR framework）
 - Verify-only feature: `plonky3-verify-only`
+- Fixed v1 opt-in feature: `plonky3-legacy`
+- 固定 v1 profile id / revision: `0x50330001` / `1`（`plonky3-legacy` のみ）
+- 現行 application profile: `0x50330003` / `1`（外部 AIR 用）
 - 状態: **experimental / 未監査 / mainnet 資産用途で default enable しない**
 
 Plonky3 0.8.0 の `p3-uni-stark` と `p3-fri::HidingFriPcs` を使う透明 STARK。
@@ -15,7 +16,39 @@ wire format の互換性はない。
 [ADR-0091](adr/ADR-0091-plonky3.md)、実測は
 [benchmarks-plonky3](engineering/benchmarks-plonky3.md) を参照。
 
-## 1. 固定パラメータ
+## 0. Feature と責務境界（Branch 107 / ADR-0108）
+
+nim-rustcrypto の Plonky3 実装は、完成 AIR の集合ではなく、AIR を構築・証明・
+検証する汎用フレームワークである。決定は
+[ADR-0108](adr/ADR-0108-plonky3-air-framework-boundary.md) を参照する。
+
+| 区分 | 内容 | 固定 AIR registry |
+|---|---|---|
+| `plonky3` | engine、application、descriptor、bounded codec、profile r1、再利用可能な gadget、generic FFI / Nim 型 | **含まない** |
+| `plonky3-verify-only` | 汎用 verifier-only。prove symbol / witness decoder / prover RNG を含めない | 含まない |
+| `plonky3-legacy` | 固定 v1 `0x50330001` / 1、9 AIR、legacy wire。regression / compatibility 専用 | 含む（opt-in） |
+| `plonky3-web` | 汎用 browser / Worker adapter | 含まない |
+
+- 通常の `plonky3` build に固定 v1 registry、9 AIR、fixture、DepositLike /
+  SpendLike の sample marker は含まれない。これらを使う場合は
+  `plonky3-legacy` を明示するか、consumer 側で自分の AIR を実装する。
+- `DepositLike`（3/1）と `Spend`（4/1）は
+  `examples/plonky3-external-air` が所有する **example AIR** であり、library
+  の標準 AIR ではない。その Nim marker / C ABI / fixture も example 所有である。
+- `librust_crypto_ffi_plonky3_app.a` は example / consumer bundle であり、通常の
+  library distribution ではない。生成は
+  `ci/build_plonky3_example_bundle.sh <target> [prover|verify-only]` を使う。
+- 新しい AIR の追加・変更は、library のソース変更、固定 ID 追加、Nim の
+  case 分岐追加、example bundle の再配布を要求しない。必要な再コンパイルは
+  consumer の prover / verifier に限定される。
+- 独立 consumer（別 AIR ID / revision / schema）の native / WASM / Nim
+  verify-only 検証は ADR-0108 Phase B の受入であり、本ドキュメント作成時点では
+  未実行である。境界が実装済みであることを主張しない。
+
+## 1. Profile パラメータ（固定 v1 / application 共通基盤）
+
+以下は固定 v1 と application profile が共有する暗号パラメータである。固定 v1
+の AIR 登録と legacy wire は `plonky3-legacy` を明示した場合だけ有効になる。
 
 | 項目 | 値 |
 |---|---|
@@ -33,7 +66,10 @@ wire format の互換性はない。
 （commitment collision cap）を返す。128-bit を超える余裕はない。
 parameter を下げる caller 指定は存在しない。
 
-## 2. 登録 AIR
+## 2. 固定 v1 登録 AIR（`plonky3-legacy`）
+
+以下は `plonky3-legacy` を明示した場合だけ利用できる固定 v1 registry である。
+通常の `plonky3` build と標準配布物には含まれない。
 
 | id | 名称 | public values | witness bytes |
 |---|---:|---:|---:|
@@ -169,7 +205,11 @@ Goldilocks element は `u64` LE。`value < 2^64 - 2^32 + 1` を必須とする�
 拡大体は proof 内部（bincode）にのみ現れ、C ABI の public/witness には
 現れない。
 
-## 4. Rust API
+## 4. Rust API（固定 v1、`plonky3-legacy`）
+
+以下の `registry` API は固定 v1 の legacy 面であり、`plonky3-legacy` を有効に
+した場合だけ利用できる。通常の `plonky3` は固定 registry を公開せず、
+consumer は `ApprovedAir` / `ProverAir` と自分の AIR を使う。
 
 ```rust
 use rust_crypto_ffi::plonky3::registry::{
@@ -199,7 +239,12 @@ verify_proof(
 - `validate_proof_bytes` / `validate_public_bytes`: 構造検査のみ。
   暗号検証成功と誤認しないこと。
 
-## 5. C ABI
+## 5. C ABI（固定 v1、`plonky3-legacy`）
+
+以下の `rustcrypto_plonky3_*` は固定 v1 の legacy C ABI である。
+`plonky3-legacy` を有効にした legacy bundle でのみ提供し、通常の `plonky3`
+framework の標準 C ABI ではない。外部 AIR は consumer 固有の C ABI を
+export する。
 
 ```c
 int rustcrypto_plonky3_prove(
@@ -229,7 +274,11 @@ size_t rustcrypto_plonky3_max_proof_len(void);
 - Rust panic は `catch_unwind` で `PANIC` に変換する。`panic=abort` の
   target では最後の砦にならないため、入力検査を先に行う。
 
-## 6. Nim API
+## 6. Nim API（固定 v1、`plonky3-legacy`）
+
+以下の `Plonky3Stark` 例は固定 v1 の legacy API であり、`plonky3-legacy` を
+有効にした legacy archive をリンクする場合だけ使う。通常の `plonky3` は汎用
+型・検査を提供し、外部 AIR は consumer の typed adapter / marker を使う。
 
 ```nim
 import rustcrypto/algorithm/plonky3
@@ -303,7 +352,7 @@ feature/依存は [plonky3-application-dependencies](engineering/plonky3-applica
 | envelope | `RCP3PRF2` / `RCP3PUB2`、version 2、62-byte header。profile id は offset 10、revision は 14 |
 | descriptor manifest | `RCP3AIR2`、SHA-256 を transcript に束縛 |
 | public | AIR ごとの exact count（4/8 固定ではない）。最大 128 fields |
-| 登録 AIR | DepositLike `3/1`（public 17、witness 48 B、width 1,518）、Spend `4/1`（public 27、witness 2,210 B、width 1,684） |
+| 登録 AIR（example 所有） | `examples/plonky3-external-air` の DepositLike `3/1`（public 17、witness 48 B、width 1,518）、Spend `4/1`（public 27、witness 2,210 B、width 1,684）。library の標準 registry ではない |
 | 状態 | **experimental / 未監査 / 本番 blocked** |
 
 旧 v1（`0x50330001`、`RCP3PRF1`/`RCP3PUB1`、26-byte header、9 AIR）とは wire も
@@ -319,15 +368,18 @@ decode 前に拒否し、互換 fallback・migration・multi-profile registry �
 profile revision と独立して維持する。詳細は
 [ADR-0107](adr/ADR-0107-plonky3-application-profile-r1-cutover.md) を参照する。
 
-### 8.1 配布
+### 8.1 配布（example / consumer bundle）
 
 ```sh
-# prover（linux-x86_64 の例）
-bash ci/build_plonky3_application_bundle.sh linux-x86_64 prover
-# verify-only（prove symbol を含めない）
-bash ci/build_plonky3_application_bundle.sh linux-x86_64 verify-only
+# example / consumer prover（linux-x86_64 の例）
+bash ci/build_plonky3_example_bundle.sh linux-x86_64 prover
+# example / consumer verify-only（prove symbol を含めない）
+bash ci/build_plonky3_example_bundle.sh linux-x86_64 verify-only
 ```
 
+- この bundle は example / consumer 所有であり、通常の library distribution
+  ではない。`ci/build_plonky3_example_bundle.sh` は既存の
+  `ci/build_plonky3_application_bundle.sh` を呼ぶ wrapper である。
 - archive id は `plonky3_app`、成果物は
   `rustcrypto-ffi/dist/<target>/<profile>/librust_crypto_ffi_plonky3_app.a`。
 - profile ディレクトリは prover が `plonky3-app`、verify-only が
@@ -335,27 +387,35 @@ bash ci/build_plonky3_application_bundle.sh linux-x86_64 verify-only
 - 集約 `.a` は作らない。Nim は manifest 経由で `plonky3_app` + `sha256` +
   `common` を同一 bundle から解決する。
 - 標準 bundle（`nimble buildRustFfiLocal` が復元するもの）にこの archive が
-  自動で含まれると仮定しない。
+  自動で含まれると仮定しない。固定 v1 archive も `plonky3-legacy` の明示時
+  以外は生成しない。
 
-### 8.2 Nim
+### 8.2 Nim（generic adapter と example adapter）
 
-目標とする最小利用は次の形。ただし 2026-12-01 時点で高レベル module
-`src/rustcrypto/algorithm/plonky3_app.nim` は未提供で、`-d:rustcryptoPlonky3App`
-を解釈するコードもない。CI は `tests/algorithm/test_plonky3_app.nim` が存在する
-場合だけこの形で実行する（現状は SKIP）。
+`src/rustcrypto/algorithm/plonky3_app.nim` は AIR ID / revision / schema を
+固定しない **generic adapter** である。consumer は自分が所有する AIR ID /
+revision と、独立に構築した expected public values を渡す。
 
 ```nim
 import rustcrypto/algorithm/plonky3_app
 
-# air 3 = DepositLike、air 4 = Spend、revision は 1。
-# expected public はアプリ側で独立に構築する（4/8 固定の旧 API は使わない）。
-let proof = Plonky3App.prove(air = 3, revision = 1, witness, expected)
-doAssert Plonky3App.verify(air = 3, revision = 1, proof, expected)
+# MyAirId / MyAirRevision / descriptorDigest / fields は consumer が所有する。
+let expectedValues = AppPlonky3Stark.encodePublicValues(
+  MyAirId, MyAirRevision, descriptorDigest, fields)
+let proof = AppPlonky3Stark.prove(
+  MyAirId, MyAirRevision, witness, expectedValues)
+doAssert AppPlonky3Stark.verify(
+  MyAirId, MyAirRevision, proof, publicInputs(expectedValues))
 ```
 
-型名・メソッド名は module 実装時に確定する仮のもので、現時点のコードには存在しない。
+`DepositLike` / `SpendLike` の固定 schema と marker は
+`src/rustcrypto/algorithm/plonky3_app_example.nim` が所有する **example
+adapter** であり、`src/rustcrypto.nim` の標準 export ではない。example bundle
+を使う consumer だけがこの module を明示 import する。通常の `plonky3`
+framework は固定 AIR も固定 schema も持たない。
 
-ビルド profile は用途で分ける。
+ビルド profile は用途で分ける。prove API は verify-only bundle では
+コンパイルされない。
 
 ```sh
 # verify-only canister / consumer
@@ -365,22 +425,9 @@ nim c --path:src \
   your_verifier.nim
 ```
 
-現時点で実際に動く Nim 側の例は raw link のみ:
-
-```nim
-import rustcrypto/algorithm/ffi/link
-import rustcrypto/algorithm/ffi/sha256
-
-linkRustCryptoArchive("plonky3_app")
-
-proc verifyRaw(air, revision: uint32,
-    proof: ptr uint8, proofLen: csize_t,
-    expected: ptr uint8, expectedLen: csize_t): cint
-  {.cdecl, importc: "rustcrypto_plonky3_app_verify".}
-```
-
-`examples/plonky3-nim-ic-verifier/canister.nim` がこの形で freestanding
-canister を実装している。高レベル API の追加は別タスク。
+raw link だけを使う freestanding consumer は
+`examples/plonky3-nim-ic-verifier/canister.nim` を参照する。通常のアプリコード
+では generic adapter を使い、`--passL` や raw archive path を書かない。
 
 ### 8.3 Browser / ICP の入口
 
@@ -517,3 +564,22 @@ Branch 103 は後方互換性を設計制約にしない。
   identity cutover 後に再実行した結果ではない。cutover 後の release gate は
   [application release](engineering/plonky3-application-release.md) §4 と
   [ADR-0107](adr/ADR-0107-plonky3-application-profile-r1-cutover.md) に従う。
+
+## 10. AIR framework boundary 追補（Branch 107）
+
+- 通常の `plonky3` は汎用 AIR framework であり、固定 v1 registry / 9 AIR /
+  fixture / example AIR を含まない。固定 v1 は `plonky3-legacy` の opt-in に
+  移す。application profile `0x5033_0003` / 1 は現行のまま維持する。
+- `DepositLike` / `Spend`、その Nim marker、C ABI、fixture、および
+  `librust_crypto_ffi_plonky3_app.a` は example / consumer 所有であり、library
+  の標準成果物ではない。生成は `ci/build_plonky3_example_bundle.sh` を使う。
+- 新しい AIR の追加・変更は、library のソース変更、固定 ID 追加、Nim の
+  case 分岐追加、example bundle の再配布を要求しない。
+- 独立 consumer（別 AIR ID / revision / schema）の native / WASM / Nim
+  verify-only 検証は未実行である。ADR-0108 Phase B の受入まで、境界が実装
+  済みであることを主張しない。
+- `src/rustcrypto.nim` の標準 export から固定 v1 / sample 依存 API を外す
+  整理は Phase C で追跡する。本ドキュメント作成時点では、Nim 側の export
+  整理が完了したことを主張しない。
+- 決定の詳細は
+  [ADR-0108](adr/ADR-0108-plonky3-air-framework-boundary.md) を参照する。

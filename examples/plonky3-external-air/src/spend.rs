@@ -6,7 +6,6 @@ use p3_field::PrimeCharacteristicRing;
 use rust_crypto_ffi::plonky3::{
     application::ApprovedAir,
     application_hash::SpongeLayout,
-    application_merkle::MerklePairLayout,
     application_uint::{UIntColumns, assert_all_zero, assert_checked_add},
     config::Val,
     descriptor::{AirDescriptor, AirLimits, AirShape, SchemaField, ValueEncoding},
@@ -18,13 +17,15 @@ use {
     rust_crypto_ffi::plonky3::{
         application::ProverAir,
         application_hash::sponge,
-        application_merkle::MembershipPath,
         application_uint::{decode_limbs, fill_all_zero, fill_checked_add, fill_range_bits},
         profile::{MERKLE_DEPTH, decode_field_elem},
-        registry::P3Error,
+        error::P3Error,
     },
 };
 
+#[cfg(not(feature = "verify-only"))]
+use crate::merkle_pair::MembershipPath;
+use crate::merkle_pair::MerklePairLayout;
 use crate::{DEPENDENCY_DIGEST, SOURCE_DIGEST};
 
 pub const COMMIT_DOMAIN: u32 = 0x1010;

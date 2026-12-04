@@ -1,7 +1,7 @@
 //! Native benchmark for the fixed Plonky3 profile.
 //!
 //! Run with:
-//! `cargo run --release --features plonky3 --example plonky3_bench`
+//! `cargo run --release --features plonky3-legacy --example plonky3_bench`
 //!
 //! Prover randomness is a fixed seed so repeated runs are comparable. These
 //! numbers are native x86_64 release measurements.

@@ -1,6 +1,6 @@
 //! Emits the committed Plonky3 fixture as hex key/value lines.
 //!
-//! `cargo run --release --features plonky3 --example plonky3_fixture`
+//! `cargo run --release --features plonky3-legacy --example plonky3_fixture`
 
 use rust_crypto_ffi::plonky3::fixtures::{
     chain_fixture, composite_fixture, merkle1_fixture, preimage_fixture, u64_fixture,

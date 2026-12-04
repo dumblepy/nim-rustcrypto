@@ -655,8 +655,8 @@ mod tests {
     impl crate::plonky3::application::ProverAir for Square {
         type Witness = u64;
 
-        fn decode_witness(bytes: &[u8]) -> Result<Self::Witness, crate::plonky3::registry::P3Error> {
-            use crate::plonky3::registry::P3Error;
+        fn decode_witness(bytes: &[u8]) -> Result<Self::Witness, crate::plonky3::error::P3Error> {
+            use crate::plonky3::error::P3Error;
             bytes
                 .try_into()
                 .map(u64::from_le_bytes)
@@ -666,7 +666,7 @@ mod tests {
         fn build_trace(
             witness: &Self::Witness,
             _: &[Val],
-        ) -> Result<p3_matrix::dense::RowMajorMatrix<Val>, crate::plonky3::registry::P3Error> {
+        ) -> Result<p3_matrix::dense::RowMajorMatrix<Val>, crate::plonky3::error::P3Error> {
             Ok(p3_matrix::dense::RowMajorMatrix::new(
                 vec![Val::new(*witness); ROWS as usize],
                 1,

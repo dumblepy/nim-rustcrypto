@@ -254,3 +254,20 @@ release commit の完全 SHA のみ release 作業で確定する。
 - 既存の security floor、bounded decoder、trusted registration、hiding、
   entropy、Nim ABI 検査を弱めない。
 - 固定 legacy profile を application profile 廃止と混同しない。
+
+## 追補（2026-12-04）— AIR framework boundary
+
+> **本追補は履歴を書き換えない。** 本 ADR の identity cutover、D1–D6、
+> verification の記録はそのまま維持する。
+
+- `0x5033_0003` / revision 1 の cutover と、旧 application identity の
+  fail-closed 拒否は維持する。本追補は profile identity / wire を変更しない。
+- cutover の identity 作業は完了済みの設計判断として維持する。一方、consumer
+  契約のうち「ライブラリが固定 AIR registry / 完成 AIR / sample Nim adapter を
+  所有しない」という境界は follow-up とし、
+  [ADR-0108](ADR-0108-plonky3-air-framework-boundary.md) で具体化する。
+- 通常の `plonky3` は汎用 AIR framework、固定 v1 `0x5033_0001` / 1 は opt-in の
+  `plonky3-legacy` とする。example bundle は example / consumer 所有であり、
+  標準配布物ではない。
+- 本追補により、本 ADR の Verification / release gate のうち境界分離に関する
+  項目は ADR-0108 の Phase A–E で追跡する。未実行の検証を成功扱いしない。

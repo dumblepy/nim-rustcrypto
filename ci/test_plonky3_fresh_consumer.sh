@@ -140,6 +140,7 @@ cat >"$consumer_dir/consumer.nim" <<'NIM'
 import std/os
 
 import rustcrypto/algorithm/plonky3_app
+import rustcrypto/algorithm/plonky3_app_example
 import rustcrypto/algorithm/sha256
 
 const

@@ -36,10 +36,10 @@ cd "$repo_root/rustcrypto-ffi"
 } > "$out_dir/environment.txt"
 
 echo "==> Rust unit/e2e tests (plonky3)"
-cargo test --locked --release --features plonky3 --lib plonky3
+cargo test --locked --release --features plonky3,plonky3-legacy --lib plonky3
 
 echo "==> Native prover archive bundle"
-cargo build --locked --release --features plonky3 --lib
+cargo build --locked --release --features plonky3,plonky3-legacy --lib
 prover_bundle="$repo_root/rustcrypto-ffi/dist/linux-x86_64/plonky3"
 rm -rf "$prover_bundle"
 python3 tools/build_archives.py \
@@ -64,7 +64,7 @@ echo "==> Native verify-only archive audit"
 # build_archives.py treats a partially-present optional algorithm as absent, so
 # the verify-only staging archive is audited directly instead of being split.
 # The Nim wrapper always links the full prover bundle above.
-cargo build --locked --release --features plonky3-verify-only --lib
+cargo build --locked --release --features plonky3-verify-only,plonky3-legacy --lib
 verify_staging="$cargo_target/release/librust_crypto_ffi.a"
 test -s "$verify_staging"
 nm -g --defined-only "$verify_staging" \
@@ -81,8 +81,8 @@ for sym in rustcrypto_plonky3_verify rustcrypto_plonky3_proof_validate \
 done
 
 echo "==> wasm32 builds"
-cargo build --locked --release --features plonky3 --lib --target wasm32-unknown-unknown
-cargo build --locked --release --features plonky3 --lib --target wasm32-wasip1
+cargo build --locked --release --features plonky3,plonky3-legacy --lib --target wasm32-unknown-unknown
+cargo build --locked --release --features plonky3,plonky3-legacy --lib --target wasm32-wasip1
 test -s "$cargo_target/wasm32-unknown-unknown/release/librust_crypto_ffi.a"
 test -s "$cargo_target/wasm32-wasip1/release/librust_crypto_ffi.a"
 
@@ -112,7 +112,7 @@ else
   echo "llvm-nm/llvm-ar not found at $llvm_nm/$llvm_ar; skipping wasm archive bundles" >&2
 fi
 
-cargo build --locked --release --features plonky3-verify-only --lib --target wasm32-unknown-unknown
+cargo build --locked --release --features plonky3-verify-only,plonky3-legacy --lib --target wasm32-unknown-unknown
 if [[ -x "$llvm_nm" ]]; then
   echo "==> wasm32-unknown-unknown verify-only archive audit"
   "$llvm_nm" -g --defined-only \
@@ -138,11 +138,11 @@ fi
 
 if [[ "$run_benchmarks" == "1" ]]; then
   echo "==> Native benchmark"
-  cargo run --locked --release --features plonky3 --example plonky3_bench \
+  cargo run --locked --release --features plonky3,plonky3-legacy --example plonky3_bench \
     | tee "$out_dir/native-bench.csv"
 
   echo "==> FRI parameter sweep"
-  cargo run --locked --release --features plonky3 --example plonky3_param_sweep \
+  cargo run --locked --release --features plonky3,plonky3-legacy --example plonky3_param_sweep \
     | tee "$out_dir/param-sweep.csv"
 else
   # 出力ディレクトリを再利用したときに古い測定結果を artifact へ混ぜない。
@@ -151,7 +151,7 @@ else
 fi
 
 echo "==> WASI verifier smoke"
-cargo build --locked --release --features plonky3 --target wasm32-wasip1 --example plonky3_wasi
+cargo build --locked --release --features plonky3,plonky3-legacy --target wasm32-wasip1 --example plonky3_wasi
 node "$repo_root/ci/plonky3_wasi_smoke.mjs" \
   "$cargo_target/wasm32-wasip1/release/examples/plonky3_wasi.wasm" \
   "$repo_root/tests/fixtures/plonky3_v1.hex" \
@@ -159,7 +159,7 @@ node "$repo_root/ci/plonky3_wasi_smoke.mjs" \
 
 echo "==> wasm32-unknown-unknown adapter smoke"
 if command -v wasm-bindgen >/dev/null 2>&1; then
-  cargo build --locked --release --features plonky3-web --target wasm32-unknown-unknown --example plonky3_web
+  cargo build --locked --release --features plonky3-web,plonky3-legacy --target wasm32-unknown-unknown --example plonky3_web
   wasm-bindgen --target nodejs --out-dir "$out_dir/web" \
     "$cargo_target/wasm32-unknown-unknown/release/examples/plonky3_web.wasm"
   node "$repo_root/ci/plonky3_web_smoke.cjs" "$out_dir/web" "$repo_root/tests/fixtures/plonky3_v1.hex" \

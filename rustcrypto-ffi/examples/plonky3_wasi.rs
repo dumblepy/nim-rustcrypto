@@ -1,6 +1,6 @@
 //! wasm32-wasip1 verifier smoke for the Plonky3 profile.
 //!
-//! `cargo build --release --features plonky3 --target wasm32-wasip1 \
+//! `cargo build --release --features plonky3-legacy --target wasm32-wasip1 \
 //!   --example plonky3_wasi`
 //!
 //! Run it with a WASI runtime, passing the fixture path as the first argument.

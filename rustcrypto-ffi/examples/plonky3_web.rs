@@ -1,7 +1,7 @@
 //! Browser/Worker adapter for the experimental Plonky3 profile.
 //!
 //! Build with:
-//! `cargo build --release --features plonky3-web --target wasm32-unknown-unknown --example plonky3_web`
+//! `cargo build --release --features plonky3-web,plonky3-legacy --target wasm32-unknown-unknown --example plonky3_web`
 //!
 //! The caller owns all buffers. `prove` uses the platform CSPRNG; `verify`
 //! does not consume entropy. The JS glue must be generated with the pinned

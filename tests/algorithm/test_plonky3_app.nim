@@ -1,19 +1,27 @@
-## Tests for the typed external Plonky3 application AIR adapter.
+## Tests for the generic external Plonky3 application AIR adapter.
 ##
-## These tests cover the public constants, input validation that runs before
-## any proof is available, structural envelope validation, and the exact
-## `RCP3PUB2` encoding. Fixture-based positive/negative tests run only when
-## `PLONKY3_APP_FIXTURES` points at a directory containing `deposit.proof`,
-## `deposit.public`, `spend.proof` and `spend.public`.
+## The generic suites use arbitrary AIR ids/revisions and do not rely on the
+## fixed example markers. The fixed DepositLike/SpendLike adapter is imported
+## explicitly so its schema coverage and fixture-backed verification tests are
+## preserved without leaking back into the normal `rustcrypto` export.
+##
+## Fixture-based positive/negative tests run only when `PLONKY3_APP_FIXTURES`
+## points at a directory containing `deposit.proof`, `deposit.public`,
+## `spend.proof` and `spend.public`.
 
 import std/os
 import unittest
 
 import ./utils
 import rustcrypto/algorithm/plonky3_app
+import rustcrypto/algorithm/plonky3_app_example
 
 const
   DescriptorDigestLen = 32
+  ## Deliberately unregistered, consumer-owned identity used to prove that the
+  ## generic Nim layer does not maintain a fixed AIR table.
+  ArbitraryAirId = 0x70000001'u32
+  ArbitraryAirRevision = 7'u32
   DepositPublicLen = 62 + 17 * 8
   SpendPublicLen = 62 + 27 * 8
   GoldilocksModulus = 0xFFFF_FFFF_0000_0001'u64
@@ -35,6 +43,33 @@ proc setU32At(data: var seq[byte]; offset: int; value: uint32) =
   data[offset + 2] = byte((value shr 16) and 0xFF'u32)
   data[offset + 3] = byte((value shr 24) and 0xFF'u32)
 
+proc appendU16Le(output: var seq[byte]; value: uint16) =
+  output.add byte(value and 0xFF'u16)
+  output.add byte((value shr 8) and 0xFF'u16)
+
+proc appendU32Le(output: var seq[byte]; value: uint32) =
+  output.add byte(value and 0xFF'u32)
+  output.add byte((value shr 8) and 0xFF'u32)
+  output.add byte((value shr 16) and 0xFF'u32)
+  output.add byte((value shr 24) and 0xFF'u32)
+
+proc fakeProofEnvelope(
+    airId, revision: uint32; body: openArray[byte]
+  ): seq[byte] =
+  ## Builds a header that passes the generic typed constructor but still needs
+  ## the linked Rust registry to accept the AIR pair and the body.
+  result = newSeqOfCap[byte](Plonky3AppHeaderLen + body.len)
+  result.add bytesFromString(Plonky3AppProofMagic)
+  result.appendU16Le(2'u16)
+  result.appendU32Le(Plonky3AppProfileId)
+  result.appendU32Le(Plonky3AppProfileRevision)
+  result.appendU32Le(airId)
+  result.appendU32Le(revision)
+  result.add newSeq[byte](DescriptorDigestLen)
+  result.appendU32Le(uint32(body.len))
+  for value in body:
+    result.add value
+
 proc rejected(verify: proc(): bool): bool =
   ## Parser helpers are used to treat `ValueError` as a rejection while
   ## still asserting that no exception escapes as success.
@@ -44,28 +79,75 @@ proc rejected(verify: proc(): bool): bool =
     result = true
 
 suite "application profile constants":
-  test "normative profile and AIR constants":
+  test "generic profile and transport constants":
     check Plonky3AppProfileId == 0x5033_0003'u32
     check Plonky3AppProfileRevision == 1'u32
     check Plonky3AppHeaderLen == 62
     check Plonky3AppMaxProofLen == 1_048_576
-    check Plonky3AppAirDepositLike == 3'u32
-    check Plonky3AppAirSpendLike == 4'u32
-    check Plonky3AppAirRevision == 1'u32
-    check Plonky3AppRevisionV2 == 2'u32
     check Plonky3AppPublicMagic == "RCP3PUB2"
     check Plonky3AppProofMagic == "RCP3PRF2"
     check Plonky3AppMaxPublicFields == 128
     check Plonky3AppMaxPublicEnvelopeLen == 62 + 128 * 8
     check Plonky3AppSpongeMaxMessageLen == 65_536
-    check Plonky3DepositLikePublicFieldCount == 17
-    check Plonky3SpendLikePublicFieldCount == 27
+    check Plonky3AppMaxWitnessLen == 65_536
     check AppPlonky3Stark.publicHeaderLen == 62
     check AppPlonky3Stark.maxProofLen == 1_048_576
 
+  test "fixed example constants live in the example adapter":
+    check Plonky3AppAirDepositLike == 3'u32
+    check Plonky3AppAirSpendLike == 4'u32
+    check Plonky3AppAirRevision == 1'u32
+    check Plonky3AppRevisionV2 == 2'u32
+    check Plonky3DepositLikePublicFieldCount == 17
+    check Plonky3SpendLikePublicFieldCount == 27
+    check Plonky3DepositLikeWitnessLen == 48
+    check Plonky3SpendLikeWitnessLen == 2210
+
+suite "generic AIR identity handling":
+  test "arbitrary unregistered AIR id/revision is structurally accepted":
+    let fields = @[1'u64, 2'u64, 3'u64]
+    let envelope = AppPlonky3Stark.encodePublicValues(
+      ArbitraryAirId, ArbitraryAirRevision, descriptorDigest, fields
+    )
+    check envelope.len == Plonky3AppHeaderLen + 3 * 8
+    check u32At(envelope, 18) == ArbitraryAirId
+    check u32At(envelope, 22) == ArbitraryAirRevision
+    # Nim accepts the envelope shape; the registry decision is delegated.
+    let typedPublic = publicInputs(envelope)
+    check typedPublic.asBytes == envelope
+
+    let proofBytes = fakeProofEnvelope(
+      ArbitraryAirId, ArbitraryAirRevision, @[byte 1]
+    )
+    let typedProof = proof(proofBytes)
+    check typedProof.asBytes == proofBytes
+
+    # The linked Rust registry does not know this pair, so validation is a
+    # delegated rejection rather than a Nim-side unknown-AIR error.
+    check not AppPlonky3Stark.validatePublicValues(
+      ArbitraryAirId, ArbitraryAirRevision, envelope
+    )
+    check not AppPlonky3Stark.validatePublicValues(
+      ArbitraryAirId, ArbitraryAirRevision, typedPublic
+    )
+    check not AppPlonky3Stark.validateProof(
+      ArbitraryAirId, ArbitraryAirRevision, proofBytes
+    )
+    check not AppPlonky3Stark.validateProof(
+      ArbitraryAirId, ArbitraryAirRevision, typedProof
+    )
+    check rejected(proc(): bool =
+      AppPlonky3Stark.verify(
+        ArbitraryAirId, ArbitraryAirRevision, typedProof, typedPublic
+      )
+    )
+    expect ValueError:
+      discard AppPlonky3Stark.inspect(ArbitraryAirId, ArbitraryAirRevision)
+
   test "retired application profile identities are rejected":
-    let canonical = Plonky3DepositLike.encodePublicValues(
-      descriptorDigest, newSeq[uint64](17)
+    let canonical = AppPlonky3Stark.encodePublicValues(
+      ArbitraryAirId, ArbitraryAirRevision, descriptorDigest,
+      @[1'u64, 2'u64, 3'u64],
     )
     # The unmodified envelope keeps the canonical current shape and passes
     # structural construction.
@@ -82,7 +164,9 @@ suite "application profile constants":
       setU32At(mutated, 14, retired[1])
       # Rust rejects the retired identity; a ValueError is also a rejection.
       check rejected(proc(): bool =
-        Plonky3DepositLike.validatePublicValues(mutated)
+        AppPlonky3Stark.validatePublicValues(
+          ArbitraryAirId, ArbitraryAirRevision, mutated
+        )
       )
       # The Nim structural constructor must fail closed before any FFI call.
       check rejected(proc(): bool =
@@ -105,29 +189,40 @@ suite "application profile constants":
       true
     )
 
+  test "example AIR identities still reject retired profile identities":
+    let canonical = Plonky3DepositLike.encodePublicValues(
+      descriptorDigest, newSeq[uint64](17)
+    )
+    var mutated = canonical
+    setU32At(mutated, 10, 0x5033_0002'u32)
+    setU32At(mutated, 14, 1'u32)
+    check rejected(proc(): bool =
+      Plonky3DepositLike.validatePublicValues(mutated)
+    )
+    check rejected(proc(): bool =
+      discard publicInputs(mutated)
+      true
+    )
+
 suite "unknown AIR, revision and non-canonical inputs":
-  test "unknown AIR and revision raise before any proof":
+  test "generic entry points do not pre-filter arbitrary identities":
+    # These calls reach Rust (or the generic structural validation) instead of
+    # failing in a Nim-side fixed AIR table. `inspect` raises the delegated
+    # registry error; `encodePublicValues` succeeds because any pair is
+    # structurally valid.
     expect ValueError:
       discard AppPlonky3Stark.inspect(99'u32, 1'u32)
-    expect ValueError:
-      discard AppPlonky3Stark.inspect(3'u32, 3'u32)
-    expect ValueError:
-      discard AppPlonky3Stark.verify(99'u32, 1'u32, @[byte 1], @[byte 1])
-    expect ValueError:
-      discard AppPlonky3Stark.verify(3'u32, 3'u32, @[byte 1], @[byte 1])
-    expect ValueError:
-      discard AppPlonky3Stark.encodePublicValues(
-        99'u32, 1'u32, descriptorDigest, @[0'u64]
-      )
-    expect ValueError:
-      discard AppPlonky3Stark.encodePublicValues(
-        3'u32, 3'u32, descriptorDigest, @[0'u64]
-      )
+    let envelope = AppPlonky3Stark.encodePublicValues(
+      99'u32, 3'u32, descriptorDigest, @[0'u64]
+    )
+    check u32At(envelope, 18) == 99'u32
+    check u32At(envelope, 22) == 3'u32
 
   test "non-canonical Goldilocks fields raise without a proof":
     expect ValueError:
       discard AppPlonky3Stark.encodePublicValues(
-        3'u32, 1'u32, descriptorDigest, @[GoldilocksModulus]
+        ArbitraryAirId, ArbitraryAirRevision, descriptorDigest,
+        @[GoldilocksModulus],
       )
     var depositFields = newSeq[uint64](17)
     depositFields[0] = GoldilocksModulus
@@ -171,42 +266,52 @@ suite "unknown AIR, revision and non-canonical inputs":
       discard Plonky3SpendLike.verify(newSeq[byte](62), newSeq[byte](0))
     expect ValueError:
       discard AppPlonky3Stark.verify(
-        3'u32, 1'u32, newSeq[byte](0), newSeq[byte](DepositPublicLen)
+        ArbitraryAirId,
+        ArbitraryAirRevision,
+        newSeq[byte](0),
+        newSeq[byte](DepositPublicLen),
       )
     expect ValueError:
       discard AppPlonky3Stark.verify(
-        3'u32, 1'u32, newSeq[byte](62), newSeq[byte](0)
+        ArbitraryAirId,
+        ArbitraryAirRevision,
+        newSeq[byte](62),
+        newSeq[byte](0),
       )
     expect ValueError:
       discard AppPlonky3Stark.verify(
-        3'u32,
-        1'u32,
+        ArbitraryAirId,
+        ArbitraryAirRevision,
         newSeq[byte](Plonky3AppMaxProofLen + 1),
         newSeq[byte](DepositPublicLen),
       )
     expect ValueError:
       discard AppPlonky3Stark.verify(
-        3'u32,
-        1'u32,
+        ArbitraryAirId,
+        ArbitraryAirRevision,
         newSeq[byte](62),
         newSeq[byte](Plonky3AppMaxPublicEnvelopeLen + 1),
       )
 
 suite "structural envelope validation":
   test "empty, malformed and out-of-schema envelopes are rejected":
-    check not AppPlonky3Stark.validateProof(3'u32, 1'u32, newSeq[byte](0))
+    check not AppPlonky3Stark.validateProof(
+      ArbitraryAirId, ArbitraryAirRevision, newSeq[byte](0)
+    )
     check not Plonky3DepositLike.validateProof(newSeq[byte](0))
     check not Plonky3DepositLike.validateProof(newSeq[byte](62))
     check not Plonky3SpendLike.validateProof(newSeq[byte](62))
     check not AppPlonky3Stark.validatePublicValues(
-      3'u32, 1'u32, newSeq[byte](0)
+      ArbitraryAirId, ArbitraryAirRevision, newSeq[byte](0)
     )
     check not Plonky3DepositLike.validatePublicValues(newSeq[byte](0))
     check not Plonky3DepositLike.validatePublicValues(newSeq[byte](62))
     check not Plonky3SpendLike.validatePublicValues(newSeq[byte](62))
     check not Plonky3DepositLike.validatePublicValues(newSeq[byte](SpendPublicLen))
     check not Plonky3SpendLike.validatePublicValues(newSeq[byte](DepositPublicLen))
-    check not AppPlonky3Stark.validateProof(99'u32, 1'u32, newSeq[byte](62))
+    check not AppPlonky3Stark.validateProof(
+      99'u32, 1'u32, newSeq[byte](62)
+    )
     check not AppPlonky3Stark.validatePublicValues(
       3'u32, 2'u32, newSeq[byte](DepositPublicLen)
     )
@@ -224,6 +329,21 @@ suite "structural envelope validation":
     check u32At(envelope, 58) == uint32(17 * 8)
 
 suite "RCP3PUB2 public-value encoding":
+  test "generic arbitrary AIR envelope has the exact 62-byte header":
+    let fields = @[1'u64, 2'u64, 3'u64]
+    let envelope = AppPlonky3Stark.encodePublicValues(
+      ArbitraryAirId, ArbitraryAirRevision, descriptorDigest, fields
+    )
+    check envelope.len == Plonky3AppHeaderLen + 3 * 8
+    check envelope[0 ..< 8] == bytesFromString("RCP3PUB2")
+    check u16At(envelope, 8) == 2'u16
+    check u32At(envelope, 10) == Plonky3AppProfileId
+    check u32At(envelope, 14) == Plonky3AppProfileRevision
+    check u32At(envelope, 18) == ArbitraryAirId
+    check u32At(envelope, 22) == ArbitraryAirRevision
+    check envelope[26 ..< 58] == descriptorDigest
+    check u32At(envelope, 58) == uint32(3 * 8)
+
   test "deposit envelope has the exact 62-byte header":
     let fields = newSeq[uint64](17)
     let envelope = Plonky3DepositLike.encodePublicValues(
@@ -256,7 +376,7 @@ suite "RCP3PUB2 public-value encoding":
   test "generic overload encodes a bounded field list":
     let fields = newSeq[uint64](128)
     let envelope = AppPlonky3Stark.encodePublicValues(
-      3'u32, 1'u32, descriptorDigest, fields
+      ArbitraryAirId, ArbitraryAirRevision, descriptorDigest, fields
     )
     check envelope.len == 62 + 8 * 128
     check u32At(envelope, 58) == uint32(128 * 8)
@@ -264,7 +384,10 @@ suite "RCP3PUB2 public-value encoding":
   test "wrong digest length is rejected":
     expect ValueError:
       discard AppPlonky3Stark.encodePublicValues(
-        3'u32, 1'u32, newSeq[byte](31), newSeq[uint64](17)
+        ArbitraryAirId,
+        ArbitraryAirRevision,
+        newSeq[byte](31),
+        newSeq[uint64](3),
       )
     expect ValueError:
       discard Plonky3DepositLike.encodePublicValues(
@@ -278,11 +401,17 @@ suite "RCP3PUB2 public-value encoding":
   test "out-of-range field counts are rejected":
     expect ValueError:
       discard AppPlonky3Stark.encodePublicValues(
-        3'u32, 1'u32, descriptorDigest, newSeq[uint64](0)
+        ArbitraryAirId,
+        ArbitraryAirRevision,
+        descriptorDigest,
+        newSeq[uint64](0),
       )
     expect ValueError:
       discard AppPlonky3Stark.encodePublicValues(
-        3'u32, 1'u32, descriptorDigest, newSeq[uint64](129)
+        ArbitraryAirId,
+        ArbitraryAirRevision,
+        descriptorDigest,
+        newSeq[uint64](129),
       )
     expect ValueError:
       discard Plonky3DepositLike.encodePublicValues(

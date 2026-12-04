@@ -15,7 +15,11 @@ when not defined(wasm32):
   import ./rustcrypto/algorithm/groth16_prover
 import ./rustcrypto/algorithm/plonk
 import ./rustcrypto/algorithm/plonky2
-import ./rustcrypto/algorithm/plonky3
+# Fixed v1 Plonky3 is legacy-only. Import it directly or define
+# `rustcryptoPlonky3Legacy`; the normal umbrella exposes only the generic
+# application framework.
+when defined(rustcryptoPlonky3Legacy):
+  import ./rustcrypto/algorithm/plonky3
 import ./rustcrypto/algorithm/plonky3_app
 import ./rustcrypto/algorithm/halo2
 import ./rustcrypto/algorithm/halo2_ipa
@@ -44,7 +48,8 @@ when not defined(wasm32):
   export groth16_prover
 export plonk
 export plonky2
-export plonky3
+when defined(rustcryptoPlonky3Legacy):
+  export plonky3
 export plonky3_app
 export halo2
 export halo2_ipa

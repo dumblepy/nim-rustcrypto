@@ -13,7 +13,7 @@ use p3_air::BaseAir;
 use super::chain::{CHAIN_WIDTH, ChainAir};
 #[cfg(not(feature = "plonky3-verify-only"))]
 use super::chain::{ChainWitness, chain_public, chain_trace};
-use super::codec::{self, CodecError};
+use super::codec;
 #[cfg(not(feature = "plonky3-verify-only"))]
 use super::composite::composite_public_values;
 use super::composite::{COMPOSITE_PUBLIC_VALUES, COMPOSITE_WIDTH, CompositeAir};
@@ -25,9 +25,11 @@ use super::config::config_with_os_entropy;
 use super::config::config_with_seed;
 use super::config::{Plonky3Config, Val, verifier_config};
 use super::engine;
+pub use super::error::P3Error;
 use super::gadget::{GADGET_WIDTH, U128GadgetAir};
 #[cfg(not(feature = "plonky3-verify-only"))]
 use super::gadget::{U128Witness, u128_trace};
+use super::legacy_codec;
 #[cfg(not(feature = "plonky3-verify-only"))]
 use super::merkle::Merkle2Witness;
 use super::merkle::{MERKLE2_WIDTH, Merkle2Air};
@@ -43,59 +45,6 @@ use super::uint::{
     U64SubWitness, U64Witness, U80Witness, u64_public, u64_sub_public, u64_sub_trace, u64_trace,
     u80_public, u80_trace,
 };
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum P3Error {
-    InvalidParameter,
-    InvalidLength,
-    InvalidFieldElement,
-    InvalidWitness,
-    InvalidPublicValues,
-    ProofEncoding,
-    UnsupportedProfile,
-    ResourceLimit,
-    VerificationFailed,
-    RandomFailed,
-    Panic,
-}
-
-impl P3Error {
-    pub fn status(self) -> i32 {
-        match self {
-            Self::InvalidParameter => crate::RUSTCRYPTO_ERR_INVALID_PARAMETER,
-            Self::InvalidLength => crate::RUSTCRYPTO_ERR_INVALID_LENGTH,
-            Self::InvalidFieldElement => crate::RUSTCRYPTO_ERR_INVALID_FIELD_ELEMENT,
-            Self::InvalidWitness => crate::RUSTCRYPTO_ERR_INVALID_WITNESS,
-            Self::InvalidPublicValues => crate::RUSTCRYPTO_ERR_INVALID_PUBLIC_INPUT_COUNT,
-            Self::ProofEncoding => crate::RUSTCRYPTO_ERR_INVALID_PROOF_FORMAT,
-            Self::UnsupportedProfile => crate::RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE,
-            Self::ResourceLimit => crate::RUSTCRYPTO_ERR_RESOURCE_LIMIT,
-            Self::VerificationFailed => crate::RUSTCRYPTO_ERR_VERIFICATION_FAILED,
-            Self::RandomFailed => crate::RUSTCRYPTO_ERR_RANDOM_FAILED,
-            Self::Panic => crate::RUSTCRYPTO_ERR_PANIC,
-        }
-    }
-}
-
-impl From<CodecError> for P3Error {
-    fn from(value: CodecError) -> Self {
-        match value {
-            CodecError::BadFieldElement => Self::InvalidFieldElement,
-            CodecError::BadPublicCount => Self::InvalidPublicValues,
-            CodecError::BadProfile => Self::UnsupportedProfile,
-            CodecError::LengthTooLarge => Self::ResourceLimit,
-            CodecError::DecodeFailed
-            | CodecError::BadMagic
-            | CodecError::BadVersion
-            | CodecError::BadProofShape
-            | CodecError::BadAir
-            | CodecError::BadRevision
-            | CodecError::TrailingBytes
-            | CodecError::LengthOverflow => Self::ProofEncoding,
-            CodecError::TooShort => Self::InvalidLength,
-        }
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AirKind {
@@ -543,7 +492,7 @@ fn decode_u64_sub_witness(bytes: &[u8]) -> Result<U64SubWitness, P3Error> {
 }
 
 fn decode_public_values(spec: AirSpec, bytes: &[u8]) -> Result<Vec<Val>, P3Error> {
-    let values = codec::decode_public(spec, bytes).map_err(P3Error::from)?;
+    let values = legacy_codec::decode_public(spec, bytes).map_err(P3Error::from)?;
     if values.len() != spec.public_values {
         return Err(P3Error::InvalidPublicValues);
     }
@@ -669,11 +618,11 @@ fn prepare(spec: AirSpec, witness: &[u8], public: &[u8]) -> Result<Prepared, P3E
 }
 
 /// Length of the pinned legacy `RCP3PRF1` header. Kept in sync with the codec
-/// constants; `codec::decode_proof` remains the structural authority.
+/// constants; `legacy_codec::decode_proof` remains the structural authority.
 const LEGACY_HEADER_BYTES: usize = 8 + 2 + 4 + 4 + 4 + 4;
 
 /// Wrap a canonical proof body in the pinned legacy envelope. The engine has
-/// already produced the exact body that `codec::encode_proof` would serialise,
+/// already produced the exact body that `legacy_codec::encode_proof` would serialise,
 /// so only the fixed header is added here.
 #[cfg(not(feature = "plonky3-verify-only"))]
 fn wrap_legacy_proof(spec: AirSpec, body: Vec<u8>) -> Result<Vec<u8>, P3Error> {
@@ -785,7 +734,7 @@ fn decode_and_verify(
     // Keep the codec as the structural authority for the legacy envelope and
     // its historical error mapping. The body is then verified through the
     // shared engine so the upstream verifier is called from exactly one place.
-    codec::decode_proof(proof_bytes, spec).map_err(P3Error::from)?;
+    legacy_codec::decode_proof(proof_bytes, spec).map_err(P3Error::from)?;
     let body = proof_bytes
         .get(LEGACY_HEADER_BYTES..)
         .ok_or(P3Error::InvalidLength)?;
@@ -836,7 +785,7 @@ pub fn verify_proof(
 /// Structural validation only. This never reports cryptographic success.
 pub fn validate_proof_bytes(air_id: u32, revision: u32, proof_bytes: &[u8]) -> Result<(), P3Error> {
     let spec = lookup(air_id, revision).ok_or(P3Error::InvalidParameter)?;
-    codec::decode_proof(proof_bytes, spec)
+    legacy_codec::decode_proof(proof_bytes, spec)
         .map(|_| ())
         .map_err(P3Error::from)
 }

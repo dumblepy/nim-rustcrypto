@@ -9,6 +9,7 @@ use p3_field::PrimeField64;
 
 use super::codec;
 use super::config::Val;
+use super::legacy_codec;
 use super::profile::*;
 use super::registry::*;
 
@@ -17,7 +18,7 @@ fn field_bytes(values: &[Val]) -> Vec<u8> {
 }
 
 fn public_bytes(spec: AirSpec, values: &[Val]) -> Vec<u8> {
-    codec::encode_public(spec, values).expect("public envelope")
+    legacy_codec::encode_public(spec, values).expect("public envelope")
 }
 
 fn preimage_fixture() -> ([Val; RATE], Vec<u8>, Vec<u8>) {
@@ -222,7 +223,7 @@ fn canonical_encoding_rejects_non_canonical_and_trailing() {
     let (_, _, public) = preimage_fixture();
     let mut trailing = public.clone();
     trailing.push(0);
-    assert!(codec::decode_public(PREIMAGE_SPEC, &trailing).is_err());
+    assert!(legacy_codec::decode_public(PREIMAGE_SPEC, &trailing).is_err());
 }
 
 #[test]
@@ -300,7 +301,7 @@ fn public_envelope_rejects_non_canonical_fields_and_wrong_air() {
     let mut bad = public.clone();
     let p = (u64::MAX - (1u64 << 32) + 2).to_le_bytes();
     bad[26..34].copy_from_slice(&p);
-    assert!(codec::decode_public(PREIMAGE_SPEC, &bad).is_err());
+    assert!(legacy_codec::decode_public(PREIMAGE_SPEC, &bad).is_err());
     assert!(validate_public_bytes(AIR_U128_GADGET, PROFILE_REVISION, &public).is_err());
     assert!(validate_public_bytes(AIR_POSEIDON2_PREIMAGE, PROFILE_REVISION + 1, &public).is_err());
 }
@@ -356,7 +357,7 @@ fn domain_and_statement_mismatches_are_rejected_before_proving() {
 
     // A Merkle witness with a different public root is rejected.
     let (witness, public) = merkle2_fixture();
-    let values = codec::decode_public(MERKLE2_SPEC, &public).expect("decode");
+    let values = legacy_codec::decode_public(MERKLE2_SPEC, &public).expect("decode");
     let mut wrong = values.clone();
     wrong[0] = wrong[0] + Val::new(1);
     let wrong_public = public_bytes(MERKLE2_SPEC, &wrong);

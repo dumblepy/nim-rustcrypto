@@ -337,3 +337,18 @@ Phase C/E の変更時に旧形式を明示的に拒否する。
 - example AIR の revision 1/2 は profile revision と独立して維持する。
 - 決定と consumer 契約は
   [ADR-0107](ADR-0107-plonky3-application-profile-r1-cutover.md) を参照する。
+
+## 追補（2026-12-04）— AIR framework boundary
+
+> **本追補は履歴を書き換えない。** 本文の D1 / D2 / D5 と Implementation
+> status は、それぞれの記述時点の記録である。
+
+- Upstream First、単一 typed engine、単一 bounded codec、Pad10Sponge、
+  application profile `0x5033_0003` / 1 の判断は維持する。
+- 本文で `plonky3` feature に含めていた固定 v1 registry / 9 AIR / fixture は、
+  通常の `plonky3` から外し、opt-in の `plonky3-legacy` に移す。`plonky3` は
+  汎用 engine / application / descriptor / codec / gadget の framework とする。
+- 完成 AIR と sample Nim adapter は example / consumer 所有であり、library の
+  標準配布物ではない。
+- 境界、archive 契約、独立 consumer の要件は
+  [ADR-0108](ADR-0108-plonky3-air-framework-boundary.md) を参照する。
