@@ -100,7 +100,8 @@ try {
     check(init.inWorker && !init.crossOriginIsolated && !crossOriginIsolated,
       "module worker required without cross-origin isolation");
 
-    // Application profile revision 2: Pad10Sponge construction.
+    // Application profile identity 0x50330003 revision 1: Pad10Sponge
+    // construction retained from the retired 0x50330002/2 profile.
     const kats = [
       [0, [10403775036377189414n, 8637731213742906456n, 6204678513625362465n, 7698917349853579260n]],
       [1, [15279258719213578037n, 1640679024807167424n, 7118154064408083478n, 15915628894965903655n]],

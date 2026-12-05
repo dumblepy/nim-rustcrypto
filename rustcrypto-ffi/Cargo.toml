@@ -1,7 +1,10 @@
 [package]
 name = "rustcrypto-ffi"
-version = "0.2.2"
+version = "0.3.0"
 edition = "2024"
+# Build outputs are not part of the published library source. In particular,
+# dist/ may contain example/legacy bundles produced by local CI runs.
+exclude = ["dist/**", "target/**"]
 
 [dependencies]
 aes-gcm = { version = "0.10.3", default-features = false, features = ["aes", "alloc"], optional = true }
@@ -256,27 +259,6 @@ required-features = ["bulletproofs-r1cs-poc"]
 [[example]]
 name = "bulletproofs_r1cs_sweep"
 required-features = ["bulletproofs-r1cs-poc"]
-
-[[example]]
-name = "plonky3_bench"
-required-features = ["plonky3"]
-
-[[example]]
-name = "plonky3_fixture"
-required-features = ["plonky3"]
-
-[[example]]
-name = "plonky3_param_sweep"
-required-features = ["plonky3"]
-
-[[example]]
-name = "plonky3_wasi"
-required-features = ["plonky3"]
-
-[[example]]
-name = "plonky3_web"
-crate-type = ["cdylib"]
-required-features = ["plonky3-web"]
 
 [[example]]
 name = "halo2_verify_web"

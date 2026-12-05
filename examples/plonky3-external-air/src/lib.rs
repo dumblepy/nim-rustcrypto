@@ -15,10 +15,15 @@ include!(concat!(env!("OUT_DIR"), "/manifest_inputs.rs"));
 pub mod deposit;
 pub mod deposit_v2;
 pub mod ffi;
+pub mod merkle_pair;
 pub mod spend;
 pub mod spend_v2;
 
 const ROWS: u32 = 128;
+
+/// Consumer-owned binary Merkle statement depth. The library exposes a
+/// depth-parameterized core; it does not impose this example's shape.
+pub const MERKLE_DEPTH: usize = 32;
 
 static SQUARE_DESCRIPTOR: AirDescriptor = AirDescriptor {
     air_id: 1,
@@ -90,8 +95,8 @@ impl ApprovedAir for Square {
 impl rust_crypto_ffi::plonky3::application::ProverAir for Square {
     type Witness = u64;
 
-    fn decode_witness(bytes: &[u8]) -> Result<u64, rust_crypto_ffi::plonky3::registry::P3Error> {
-        use rust_crypto_ffi::plonky3::registry::P3Error;
+    fn decode_witness(bytes: &[u8]) -> Result<u64, rust_crypto_ffi::plonky3::error::P3Error> {
+        use rust_crypto_ffi::plonky3::error::P3Error;
         bytes
             .try_into()
             .map(u64::from_le_bytes)
@@ -101,7 +106,7 @@ impl rust_crypto_ffi::plonky3::application::ProverAir for Square {
     fn build_trace(
         witness: &u64,
         _: &[Val],
-    ) -> Result<p3_matrix::dense::RowMajorMatrix<Val>, rust_crypto_ffi::plonky3::registry::P3Error>
+    ) -> Result<p3_matrix::dense::RowMajorMatrix<Val>, rust_crypto_ffi::plonky3::error::P3Error>
     {
         Ok(p3_matrix::dense::RowMajorMatrix::new(
             vec![Val::new(*witness); ROWS as usize],
@@ -113,7 +118,7 @@ impl rust_crypto_ffi::plonky3::application::ProverAir for Square {
 #[cfg(all(test, not(feature = "verify-only")))]
 mod tests {
     use super::*;
-    use rust_crypto_ffi::plonky3::{application, registry::P3Error};
+    use rust_crypto_ffi::plonky3::{application, error::P3Error};
 
     struct OtherSquare;
     static OTHER_DESCRIPTOR: AirDescriptor = AirDescriptor {

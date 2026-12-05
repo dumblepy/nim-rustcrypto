@@ -53,7 +53,7 @@ use {
         application::ProverAir,
         application_hash::sponge,
         application_uint::{decode_limbs, fill_range_bits},
-        registry::P3Error,
+        error::P3Error,
     },
 };
 
@@ -560,7 +560,7 @@ impl ProverAir for DepositV2 {
 mod tests {
     use super::*;
     use p3_air::check_all_constraints;
-    use rust_crypto_ffi::plonky3::{application, registry::P3Error};
+    use rust_crypto_ffi::plonky3::{application, error::P3Error};
 
     fn fixture() -> ([u8; WITNESS_BYTES], [Val; PUBLIC_COUNT]) {
         crate::deposit::fixture()

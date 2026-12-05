@@ -1,0 +1,42 @@
+[package]
+name = "plonky3-fresh-consumer"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Independent consumer contract: this crate owns a test-only AIR and depends on
+# the library only through its public path dependency. It does not copy or patch
+# rustcrypto-ffi/src. An out-of-tree consumer can replace the path dependency
+# with the public repository at a release commit and commit its own lockfile.
+[dependencies]
+p3-air = "=0.8.0"
+p3-field = "=0.8.0"
+p3-matrix = "=0.8.0"
+p3-uni-stark = "=0.8.0"
+rustcrypto-ffi = { version = "0.3.0", path = "../../rustcrypto-ffi", default-features = false, features = ["plonky3"] }
+
+[features]
+default = ["plonky3"]
+# The dependency already selects `plonky3`; this feature keeps the consumer's
+# default surface explicit and additive.
+plonky3 = ["rustcrypto-ffi/plonky3"]
+# Compile the consumer without a ProverAir implementation and without the
+# library's proving entry points. The library feature is additive; the
+# consumer's own `verify-only` cfg removes the prover code.
+verify-only = ["rustcrypto-ffi/plonky3-verify-only"]
+# Optional browser/Worker adapter for an out-of-tree consumer.
+web = ["rustcrypto-ffi/plonky3-web"]
+
+[lib]
+# `staticlib` is what the consumer bundle splitter turns into the
+# `librust_crypto_ffi_plonky3_fresh_consumer.a` archive.
+crate-type = ["rlib", "staticlib"]
+
+# Per-algorithm archive splitting depends on the facade emitting module-level
+# objects. This must be repeated because this crate is the Cargo profile root
+# when the fresh consumer bundle is built.
+[profile.release.package.rustcrypto-ffi]
+codegen-units = 1024
+
+[profile.release.package.plonky3-fresh-consumer]
+codegen-units = 64

@@ -5,6 +5,7 @@
 - 関連: [ADR 0103](../adr/ADR-0103-plonky3-upstream-first.md)、
   [ADR 0091](../adr/ADR-0091-plonky3.md)、
   [ADR 0101](../adr/ADR-0101-plonky3-application.md)、
+  [ADR 0108](../adr/ADR-0108-plonky3-air-framework-boundary.md)、
   [docs/plonky3.md](../plonky3.md)
 - 測定記録: [plonky3-upstream-measurements-103.md](plonky3-upstream-measurements-103.md)
 - 位置づけ: Phase A（upstream 調査・ベースライン・依存設計）、Phase D（profile /
@@ -138,7 +139,7 @@ index 照会とネットワーク取得も失敗）、B1 スパイクをビル�
 | `air.rs` | Poseidon2 permutation の AIR 制約と trace | 必須 adapter（旧線形層は削除済み） | `p3_poseidon2::GenericPoseidon2LinearLayers`、`p3_goldilocks::GenericPoseidon2LinearLayersGoldilocks::{external_linear_layer, internal_linear_layer}`、`GOLDILOCKS_POSEIDON2_RC_12_EXTERNAL_INITIAL/INTERNAL/FINAL`、`p3_air::{Air, AirBuilder, BaseAir, WindowAccess}`、`p3_matrix::dense::RowMajorMatrix` | `permute_state` / `apply_round` / `permutation_states` / `eval_hash_core` / `write_hash_row_at` / `Poseidon2PreimageAir` は AIR レイアウトと制約構築。`sbox7` は上流 `PrimeCharacteristicRing::exp_u64(7)` に委譲する。`rc_external` は上流定数の型変換のみ。 |
 | `hash.rs` | ネイティブ Poseidon2 compression | 上流直接 + 薄い adapter | `p3_goldilocks::{Goldilocks, Poseidon2Goldilocks, default_goldilocks_poseidon2_12}`、`p3_symmetric::Permutation::permute_mut` | `compress` は rate 8 + capacity domain tag + digest 4 lanes のアプリ statement。`capacity_is_canonical` と KAT はプロファイル固有。permutation 自体の独自実装はない。 |
 | `application_hash.rs` | 可変長 sponge と ordered Merkle compressor | 必須 adapter（上流 `Pad10Sponge` + AIR 拘束） | `p3_symmetric::{Pad10Sponge, Increment, CryptographicHasher}`、`p3_air::AirBuilder`、`air::{eval_hash_core, permutation_states}`、`hash::permutation` | `SpongeLayout`、`SpongeBlock`、`sponge` / `sponge_bytes`、`merkle_compress` / `merkle_compress_bytes`。ネイティブ digest は上流 `Pad10Sponge::hash_iter`。domain は IV ではなく domain ごとの `Increment` derangement。AIR は overwrite 吸収、sentinel、容量パディング、全ラウンド、block linkage、digest を拘束する。 |
-| `application_merkle.rs` | 2-path membership の composable layout | 重複候補（merkle/merkle1/composite と統合対象） | `p3_air::AirBuilder`、`application_hash::SpongeLayout` | `MembershipPath`、`MerklePairLayout` の step/active/terminal/header 列と 2 lane 配置。上流 `p3-merkle-tree` の MMCS は STARK 内部 commitment 用で、アプリの membership statement（depth 32、direction bit、dummy、public root binding）を直接提供しない。 |
+| `application_merkle.rs` | 単一路径 membership core | 上流に同等の汎用 path gadget なし | `p3_air::AirBuilder`、`application_hash::SpongeLayout` | `MerklePathLayout`（current/sibling/direction/ordered hash）、`MerkleSchedule<DEPTH>`（step/active/terminal）、`POLICY` 予約列。2 path・共有 root・dummy の policy は example の `merkle_pair.rs` が所有する。上流 `p3-merkle-tree` の MMCS は STARK 内部 commitment 用で、アプリの membership statement を直接提供しない。 |
 | `merkle.rs` | 登録 AIR id 3（2-path membership） | 必須 adapter / 重複候補（merkle1 とレイアウト共有） | `p3_air::{Air, AirBuilder, BaseAir, WindowAccess}`、`p3_matrix::dense::RowMajorMatrix`、`air::{eval_hash_core, write_hash_row_at}`、`merkle_periodic` | `Merkle2Air`（width 762）、`eval_merkle2`、`merkle2_trace`、`merkle2_root` / `try_merkle2_root`。direction-select、periodic active window、next-row binding、public root はアプリ固有。上流 MMCS とは statement が異なる。 |
 | `merkle1.rs` | 登録 AIR id 2（1-path 最適化） | 重複候補（merkle2 と共通 hash core を共有） | `p3_air` の各 trait、`p3_matrix`、`air::{eval_hash_core, write_hash_row_at}`、`merkle::merkle_periodic` | `Merkle1Air`（width 381）、`merkle1_trace`、`merkle1_root`。1 lane 分の current/sibling/direction を保持する最適化。depth 32 と active window は periodic column で固定。 |
 | `chain.rs` | 登録 AIR id 8（8-permutation secret hash chain） | 必須 adapter | `p3_air` の各 trait、`p3_matrix`、`air::{eval_hash_core, write_hash_row_at}`、`chain_periodic` | `ChainAir`（width 372）、`CHAIN_LEN=8`、`CHAIN_DOMAIN=6`、`chain_trace`、`chain_public`。固定長チェーンと最終 digest binding はアプリ statement。上流に同等 AIR はない。 |
@@ -195,7 +196,8 @@ index 照会とネットワーク取得も失敗）、B1 スパイクをビル�
 ### 5.1 Sponge の吸収・padding（上流 `Pad10Sponge` へ置換済み）
 
 `application_hash.rs` は上流 `p3_symmetric::Pad10Sponge` をネイティブ経路に
-採用した。application profile revision 2 の statement は次のとおり。
+採用した。現行 application profile（`0x5033_0003` / revision 1）の
+statement は次のとおり。
 
 ```text
 initial state = 0
@@ -219,8 +221,9 @@ digest = state[0..4]
   倍数のときは終端ブロックを追加せず容量パディングで区別する。
 - 外部 AIR のメッセージ長 7/9/13/25 と Merkle 8 ではブロック数・幅が
   従来と同じであることをテストで確認している。KAT と fixture は
-  revision 2 として再生成した。
-- 旧 revision 1 の proof / public / Merkle root / fixture は受理しない。
+  Pad10Sponge 実装に合わせて再生成した。
+- 旧 application identity（`0x5033_0002` / 1、`0x5033_0002` / 2、
+  `0x5033_0003` / 3）の proof / public / Merkle root / fixture は受理しない。
 
 ### 5.2 AIR レイアウト
 
@@ -269,9 +272,9 @@ B2 の妥当性は、AIR trace の最終状態と上流ネイティブ permutati
   含む。アプリの membership AIR は leaf/node の domain separation、
   direction、dummy、path 長を別 statement として拘束するため、MMCS を
   そのまま membership 証明に置き換えない。
-- `merkle.rs`（2 lane、width 762）、`merkle1.rs`（1 lane、width 381）、
-  `application_merkle.rs`（composable 2 path）は重複候補であり、
-  typed path / step / selector / input-output binding を共通化する。
+- `merkle.rs`（2 lane、width 762）、`merkle1.rs`（1 lane、width 381）は
+  legacy feature の固定 AIR であり、`application_merkle.rs` の単一路径 core と
+  example `merkle_pair.rs` の 2 path policy に membership の責務を集約した。
 
 ### 5.5 Descriptor provenance
 
@@ -351,7 +354,7 @@ cargo test --locked --release --no-default-features --features plonky3,minimal
 | `p3-poseidon2` 直接依存と線形層委譲 | 実装済み・検証済み | 上流更新時に version/SHA/KAT を再照合する。 |
 | `p3-poseidon2-air` 採用 | 不採用（B2） | 上流が保守された公開 AIR API を出した場合だけ再評価する。 |
 | 単一 bounded codec | 実装済み・検証済み | `codec_v2.rs` を削除し、bincode read path を撤去。codec 16 tests passed。 |
-| 上流 `Pad10Sponge` | 実装済み・検証済み | application profile revision 2。ネイティブは `Pad10Sponge::hash_iter`、AIR は sentinel/容量パディング/連結を拘束。 |
+| 上流 `Pad10Sponge` | 実装済み・検証済み | 現行 application profile `0x5033_0003` / revision 1。ネイティブは `Pad10Sponge::hash_iter`、AIR は sentinel/容量パディング/連結を拘束。 |
 | 単一 typed engine | 実装済み・検証済み | `engine.rs` の `register` / `prove_body` / `verify_body` を legacy registry と application が共用。本番 `p3_uni_stark::prove/verify` は engine の1箇所。 |
 | 整数helper統合 | 実装済み・検証済み | `application_uint.rs` に limb/range/carry/nonzero/canonical helper を集約し `limb.rs` を削除。borrow/u128 statement のみローカル。 |
 | FFI status 分離 | 実装済み・検証済み | 3 status を追加し `InvalidWitness` の写像を撤去。Rust/Nim 定数を更新。 |
@@ -385,3 +388,64 @@ cargo test --locked --release --lib \
 本資料の数値と test 結果は 2026-12-02 の作業ツリー時点である。他の
 workstream がテストを追記しているため、件数は再実行時に変わり得る。
 未実行の CI・Browser・ICP・性能測定を成功扱いしない。
+
+## 9. AIR framework boundary（Branch 107 / ADR-0108 追補）
+
+本節は §2–§5 のモジュール棚卸しを所有権の観点で更新する。行単位の実装履歴は
+書き換えず、今後の標準構成を定義する。決定は
+[ADR 0108](../adr/ADR-0108-plonky3-air-framework-boundary.md) を参照する。
+
+- 通常の `plonky3` は汎用 AIR framework である。engine、application、
+  descriptor、bounded codec、profile r1、config、security、再利用可能な
+  `application_hash` / `application_uint` / `application_merkle` gadget、
+  generic FFI / Nim 型を library に残す。
+- 完成した `impl Air`、固定 registry、固定 witness/public schema、fixture は
+  library に残さない。§4 の `air.rs`（`Poseidon2PreimageAir`）、`merkle.rs`、
+  `merkle1.rs`、`chain.rs`、`composite.rs`、`gadget.rs`、`uint.rs` の完成 AIR
+  と、`registry.rs` の `AirKind` / `AirSpec` / 9 `*_SPEC` は、独立
+  `examples/plonky3-legacy-air` package へ移した。`fixtures.rs` は通常 crate から
+  外した。
+- 固定 v1 `0x5033_0001` / revision 1、9 AIR、`RCP3PRF1` / `RCP3PUB1` は
+  独立 `examples/plonky3-legacy-air` package が所有する。library の
+  `plonky3-legacy` feature は削除した。legacy は regression / compatibility 用で
+  あり、新しい consumer の標準経路ではない。
+- `examples/plonky3-external-air` の DepositLike / Spend と
+  `examples/plonky3-nim-ic-verifier` の sample adapter は example / consumer
+  所有である。`librust_crypto_ffi_plonky3_app.a` は example bundle であり、
+  標準配布物ではない。
+- `application_hash` / `application_uint` / `application_merkle` は gadget と
+  して library に残すが、特定の 2-path / dummy / 共有 root / 深さ 32 の
+  statement は consumer policy として分離する（§5.4 の方向を維持）。
+- 新しい AIR の追加・変更は、library のソース変更、固定 ID 追加、Nim の
+  case 分岐追加、example bundle の再配布を要求しない。consumer は自分の
+  AIR ID / revision / schema / registry / C ABI を所有する。独立 consumer の
+  native / Nim verify-only / real WASM 検証は ADR-0108 Phase B と F4 の gate で
+  実行し、結果は ADR-0109 に記録する。
+- `plonky3` の通常 build と標準 release artifact に固定 AIR / fixture /
+  example C ABI が含まれないことは、F4 の boundary gate で検査する。
+
+## 10. F4 — 配布境界・Git consumer・real WASM
+
+Branch 107 の F4 は、上記の所有権を release gate に落とす。最終判断は
+[ADR 0109](../adr/ADR-0109-plonky3-air-framework-ownership.md) を参照する。
+
+- `rustcrypto-ffi` の `plonky3-legacy` feature を削除し、固定 v1 の
+  AIR / registry / envelope / fixture / C ABI / examples / tests を
+  `examples/plonky3-legacy-air` に物理移動した。
+- 標準 `rustcrypto-ffi/tools/archives.json` から `plonky3` legacy entry を外した。
+  legacy / application / fresh consumer の archive は各 package の extra config
+  と明示的な bundle script だけで生成する。
+- `ci/test_plonky3_framework_boundary.sh` が package list、feature graph、
+  non-test source、archive manifest、Nim install inventory を fail-closed で
+  監査する。
+- `ci/test_plonky3_external_git_consumer.sh <full-sha>` が公開 Git commit を
+  out-of-tree consumer に解決し、`--locked` / `--locked --offline` の native /
+  verify-only / Nim verify-only を検査する。ローカル未公開 commit は path gate
+  で検証し、Git gate の代用にしない。
+- `ci/test_plonky3_fresh_consumer_web.sh` が headless Chromium で fresh AIR の
+  proof を生成し、native Rust / Nim verify-only / WASM verifier の相互運用、
+  wrong public / wrong AIR / wrong revision / digest mismatch / tamper /
+  entropy failure、verify-only artifact の prove export / prover entropy import
+  不在を検査する。
+- 実装・検証結果は ADR 0109 の Verification status に記録する。未実行の項目を
+  成功として扱わない。

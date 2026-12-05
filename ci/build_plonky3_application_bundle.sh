@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
-# Build a per-algorithm static archive bundle for the external application AIRs.
+# Build a per-algorithm static archive bundle for the example application AIRs.
 #
 # Usage: ci/build_plonky3_application_bundle.sh <target-id> [prover|verify-only]
 #
-# The app crate owns the C ABI roots; rustcrypto-ffi supplies the reusable
-# application helpers and the fixed Plonky3 profile. The staging staticlib is
-# split by trusted object provenance exactly like the library bundle, so no
-# aggregate `.a` reaches a consumer and each C ABI root has one owner.
+# This is an EXAMPLE / CONSUMER bundle, not a normal rustcrypto-ffi library
+# distribution. The example app crate owns the C ABI roots and the fixed AIR
+# registry; rustcrypto-ffi supplies only the reusable generic application
+# helpers and the current application profile. New callers should use
+# ci/build_plonky3_example_bundle.sh, which invokes this script unchanged.
+#
+# The staging staticlib is split by trusted object provenance exactly like the
+# library bundle, so no aggregate `.a` reaches a consumer and each C ABI root
+# has one owner. The `plonky3_app` archive and its profile labels are example
+# identifiers; they are not part of the standard release artifacts.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

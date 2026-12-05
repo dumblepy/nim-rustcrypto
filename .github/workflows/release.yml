@@ -65,6 +65,44 @@ jobs:
           cd rustcrypto-ffi
           cargo test --locked
 
+      # ライブラリ package に固定 AIR / legacy feature / example 依存がないことを
+      # release 前に fail-closed で監査する。
+      - name: Audit Plonky3 framework boundary
+        run: bash ci/test_plonky3_framework_boundary.sh "$RUNNER_TEMP/plonky3-boundary"
+
+      - name: Audit removed Plonky3 Nim application API
+        run: bash ci/test_plonky3_removed_nim_api.sh "$RUNNER_TEMP/plonky3-removed-nim-api"
+
+      # 公開済み tag commit を Git 依存として外側から解決できることを確認する。
+      - name: Verify external Git consumer
+        run: bash ci/test_plonky3_external_git_consumer.sh "${{ github.sha }}" "$RUNNER_TEMP/plonky3-git-consumer"
+
+      # fresh AIR の real WASM gate（headless Chromium）を release でも実行する。
+      - name: Install Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+
+      - name: Install wasm-bindgen CLI
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.129
+
+      - name: Install Playwright Chromium
+        working-directory: web/groth16-prover
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Test fresh AIR real WASM
+        run: bash ci/test_plonky3_fresh_consumer_web.sh "$RUNNER_TEMP/plonky3-fresh-wasm"
+
+      # 固定 v1 は独立 legacy package の regression として release でも検証する。
+      - name: Test fixed v1 legacy package
+        env:
+          PLONKY3_RUN_BENCHMARKS: "0"
+        run: bash ci/test_plonky3.sh "$RUNNER_TEMP/plonky3-legacy"
+
       # wasm の object 分割には llvm-nm / llvm-ar が必要。NM / AR を後続 step へ渡す。
       - name: Install LLVM tools for per-algorithm archive splitting
         shell: bash
@@ -106,6 +144,13 @@ jobs:
             rm -rf "dist/$target/release"
             python3 tools/build_archives.py --target "$target" --profile release
           done
+
+      # 標準 release manifest に Plonky3 の固定 AIR / example / consumer archive が
+      # 混入していないことを、staging 前に全 target で検査する。
+      - name: Enforce standard Plonky3 release inventory
+        env:
+          PLONKY3_RELEASE_DIST: rustcrypto-ffi/dist
+        run: bash ci/test_plonky3_framework_boundary.sh "$RUNNER_TEMP/plonky3-release-boundary"
 
       # lean PQ は opt-in の別 bundle として公開する。標準 bundle には含めない。
       - name: Build opt-in leanPQ archives (linux-x86_64)
@@ -343,6 +388,14 @@ jobs:
             --target macos-arm64 \
             --profile release \
             --staging target/release/librust_crypto_ffi.a
+
+      - name: Audit Plonky3 framework boundary (macos-arm64)
+        env:
+          PLONKY3_RELEASE_DIST: rustcrypto-ffi/dist
+        run: bash ci/test_plonky3_framework_boundary.sh "$RUNNER_TEMP/plonky3-boundary-macos"
+
+      - name: Audit removed Plonky3 Nim application API (macos-arm64)
+        run: bash ci/test_plonky3_removed_nim_api.sh "$RUNNER_TEMP/plonky3-removed-nim-api-macos"
 
       - name: Validate per-algorithm manifest (macos-arm64)
         shell: bash

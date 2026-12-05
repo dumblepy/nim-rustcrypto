@@ -29,6 +29,39 @@
 `plonky3-external-air-wasm` は `default-features = false` で
 `plonky3-external-air/minimal` + `rustcrypto-ffi/{plonky3-web,minimal}` を使う。
 
+`examples/plonky3-legacy-air`（library とは別 package）:
+
+| feature | 意味 |
+|---|---|
+| `default = ["full"]` | legacy package 単体の full build。 |
+| `full` | `rustcrypto-ffi/full`。 |
+| `minimal` | `rustcrypto-ffi/minimal`。 |
+| `verify-only` | `rustcrypto-ffi/plonky3-verify-only`。prove C ABI を除外。 |
+| `web` | `rustcrypto-ffi/plonky3-web` + `wasm-bindgen`。legacy web example 用。 |
+
+`examples/plonky3-fresh-consumer-wasm` は consumer-owned の test-only adapter で、
+`examples/plonky3-fresh-consumer` と `rustcrypto-ffi/plonky3-web` を使う。
+標準 release bundle には含めない。
+
+### 1.1 Nim package の所有境界
+
+- library の Nim install tree は汎用 `plonky3_app.nim` と
+  `plonky3_app_provider.nim` だけを Plonky3 application 面として持つ。固定
+  `rustcrypto_plonky3_app_*` の `importc`、`plonky3_app` archive link、固定 AIR
+  marker / schema は含まない。
+- example の `examples/plonky3-external-air/nim/plonky3_app_raw.nim` が raw C ABI
+  宣言、`plonky3_app_example_provider.nim` が provider hook と唯一の
+  `linkRustCryptoArchive("plonky3_app")`、`plonky3_app_example.nim` が固定
+  marker / schema を持つ。
+- 旧 `plonky3_app_compat.nim` / `ffi/plonky3_app.nim`、`AppPlonky3Stark`、
+  `Plonky3AppCompatProvider`、`AppCompatBackend`、`-d:rustcryptoPlonky3App`、
+  重複 Nimble task `buildPlonky3AppBundle` は P3 で削除した。互換 alias /
+  forwarding は無い。
+- install tree と clean Nimble install inventory の検査は
+  `ci/test_plonky3_framework_boundary.sh`、旧 API の compile-negative/positive
+  と verify-only の hook / symbol 検査は
+  `ci/test_plonky3_removed_nim_api.sh` が行う。
+
 ## 2. optional 化した依存（40）
 
 - AEAD/stream: `aes-gcm`, `aes-gcm-siv`, `chacha20`, `chacha20poly1305`
@@ -91,6 +124,10 @@ minimal の import は 3、export は 36。RSA/ECDSA/HPKE/BLS/Halo2 等の expor
 
 ```sh
 bash ci/test_plonky3_minimal_deps.sh <out>
+bash ci/test_plonky3_framework_boundary.sh <out>
+bash ci/test_plonky3_removed_nim_api.sh <out>
+bash ci/test_plonky3_external_git_consumer.sh <full-sha> <out>
+bash ci/test_plonky3_fresh_consumer_web.sh <out>
 ```
 
 - `cargo tree --locked --no-default-features --features plonky3,minimal` が
@@ -99,6 +136,12 @@ bash ci/test_plonky3_minimal_deps.sh <out>
 - minimal wasm が < 4 MiB
 - wasm-bindgen の `inspect`/`limits`/`prove`/`verify` export と、
   Node smoke で `inspect(3,2)`/`inspect(4,2)`/`sponge` が動くこと
+- library package / feature graph に legacy AIR、`plonky3-legacy` feature、
+  example/consumer path 依存が無いこと
+- 公開 Git commit の consumer が path/patch/vendor なしで `--locked --offline`
+  解決できること
+- real WASM proof を native / Nim / WASM が同じ descriptor / expected public で
+  検証できること
 
 `examples/plonky3-external-air-wasm/Cargo.lock` は feature 変更後に
 `cargo metadata --offline --format-version 1 >/dev/null` で純 pruning し、

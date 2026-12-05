@@ -319,3 +319,36 @@ Phase C/E の変更時に旧形式を明示的に拒否する。
 
 本 ADR の承認は **experimental profile の設計判断に限る**。production の
 有効化、mainnet 利用、独立監査済み・full-ZK・総合 128-bit の主張を行わない。
+
+## 追補（2026-12-04）— application profile identity の更新
+
+> **本追補は履歴を書き換えない。** 本文の「Profile」節、Alternatives、
+> Implementation status などに現れる application profile の値
+> `0x5033_0002` / revision 1・revision 2、`0x5033_0003` / revision 3 は、
+> それぞれの記述時点の**歴史的値**である。現行値ではない。
+
+- 現行 application identity は **`0x5033_0003` / revision 1**。これは
+  Pad10Sponge ベース実装に対する識別子の cutover であり、旧 r1 の復活ではない。
+- 旧 application identity（`0x5033_0002` / 1、`0x5033_0002` / 2、
+  `0x5033_0003` / 3）は retired。body decode 前に拒否し、互換 fallback、
+  migration、multi-profile registry を新設しない。
+- Pad10Sponge、RCP3AIR2 / RCP3PRF2 / RCP3PUB2、62-byte header、Goldilocks、
+  Poseidon2、FRI/hiding/security floor、limits、canonical encoding は維持する。
+- example AIR の revision 1/2 は profile revision と独立して維持する。
+- 決定と consumer 契約は
+  [ADR-0107](ADR-0107-plonky3-application-profile-r1-cutover.md) を参照する。
+
+## 追補（2026-12-04）— AIR framework boundary
+
+> **本追補は履歴を書き換えない。** 本文の D1 / D2 / D5 と Implementation
+> status は、それぞれの記述時点の記録である。
+
+- Upstream First、単一 typed engine、単一 bounded codec、Pad10Sponge、
+  application profile `0x5033_0003` / 1 の判断は維持する。
+- 本文で `plonky3` feature に含めていた固定 v1 registry / 9 AIR / fixture は、
+  通常の `plonky3` から外し、opt-in の `plonky3-legacy` に移す。`plonky3` は
+  汎用 engine / application / descriptor / codec / gadget の framework とする。
+- 完成 AIR と sample Nim adapter は example / consumer 所有であり、library の
+  標準配布物ではない。
+- 境界、archive 契約、独立 consumer の要件は
+  [ADR-0108](ADR-0108-plonky3-air-framework-boundary.md) を参照する。

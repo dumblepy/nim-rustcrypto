@@ -8,14 +8,24 @@ use sha2::{Digest, Sha256};
 
 use super::config::Val;
 use super::profile::{
-    DIGEST_ELEMS, MAX_PROOF_BYTES, MAX_TRACE_ROWS, MAX_WITNESS_BYTES, PADDED_TRACE_ROWS,
+    DIGEST_ELEMS, MAX_PROOF_BYTES, MAX_TRACE_ROWS, MAX_WITNESS_BYTES, MIN_TRACE_ROWS,
     decode_field_elem, encode_field_elem,
 };
 
-pub const APPLICATION_PROFILE_ID: u32 = 0x5033_0002;
-/// Profile revision 2 replaces the custom add-absorb/capacity-tag sponge with
-/// the upstream `p3_symmetric::Pad10Sponge` construction (digests change).
-pub const APPLICATION_PROFILE_REVISION: u32 = 2;
+/// Current application profile id.
+///
+/// This is a non-compatible identity cutover. The retired identities
+/// `0x5033_0002/1`, `0x5033_0002/2` and `0x5033_0003/3` must never be accepted.
+/// The Pad10Sponge-based implementation is unchanged; only the wire identity
+/// changed, so public envelopes and proofs from the retired identities are
+/// intentionally rejected instead of migrated.
+pub const APPLICATION_PROFILE_ID: u32 = 0x5033_0003;
+/// Current application profile revision.
+///
+/// The profile revision is independent of the AIR revision: the registered AIR
+/// revisions (for example revisions 1 and 2) stay as they are across this
+/// identity cutover.
+pub const APPLICATION_PROFILE_REVISION: u32 = 1;
 pub const APPLICATION_HEADER_BYTES: usize = 62;
 pub const MAX_PUBLIC_FIELDS: usize = 128;
 const MANIFEST_MAGIC: &[u8; 8] = b"RCP3AIR2";
@@ -199,7 +209,7 @@ impl AirDescriptor {
 
         let shape = &self.shape;
         let rows = shape.trace_rows;
-        if !(PADDED_TRACE_ROWS as u32..=MAX_TRACE_ROWS as u32).contains(&rows)
+        if !(MIN_TRACE_ROWS as u32..=MAX_TRACE_ROWS as u32).contains(&rows)
             || !rows.is_power_of_two()
             || shape.committed_degree_bits != rows.trailing_zeros() + 1
             || shape.trace_width == 0
@@ -444,9 +454,9 @@ mod tests {
         assert_eq!(
             DESCRIPTOR.key().unwrap().descriptor_digest,
             [
-                0xc0, 0x14, 0xbf, 0x6a, 0xe9, 0x88, 0xdf, 0x0b, 0xec, 0xcf, 0xb7, 0x20, 0x84, 0x15,
-                0x55, 0x1e, 0xe3, 0xf8, 0x27, 0xc7, 0xf3, 0x9e, 0x37, 0x11, 0x55, 0xf9, 0x2b, 0x70,
-                0x2d, 0xe5, 0x7c, 0x6b,
+                0x2f, 0x45, 0x5a, 0x7f, 0xea, 0x89, 0x70, 0x4d, 0xfc, 0x65, 0xe5, 0xe0, 0xd2, 0x1d,
+                0x6b, 0xf7, 0x33, 0xc7, 0xac, 0x50, 0x28, 0x34, 0xc9, 0xca, 0xa1, 0x5e, 0x2b, 0x8b,
+                0x1a, 0x71, 0xd4, 0x8b,
             ]
         );
         let foreign_context = AirDescriptor {
@@ -454,6 +464,23 @@ mod tests {
             ..DESCRIPTOR
         };
         assert_ne!(foreign_context.digest(), DESCRIPTOR.digest());
+    }
+
+    #[test]
+    fn application_key_uses_the_current_profile_identity() {
+        assert_eq!(APPLICATION_PROFILE_ID, 0x5033_0003);
+        assert_eq!(APPLICATION_PROFILE_REVISION, 1);
+        let key = DESCRIPTOR.key().unwrap();
+        assert_eq!(key.profile_id, 0x5033_0003);
+        assert_eq!(key.profile_revision, 1);
+        // The AIR identity is independent and keeps the existing example revision.
+        assert_eq!((key.air_id, key.air_revision), (17, 2));
+        for (profile_id, revision) in [(0x5033_0002, 1), (0x5033_0002, 2), (0x5033_0003, 3)] {
+            assert_ne!(
+                (key.profile_id, key.profile_revision),
+                (profile_id, revision)
+            );
+        }
     }
 
     #[test]

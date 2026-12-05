@@ -27,12 +27,13 @@ use p3_air::AirBuilder;
 use p3_field::{PrimeCharacteristicRing, PrimeField64};
 use p3_symmetric::{CryptographicHasher, Increment, Pad10Sponge};
 
-use super::air::{eval_hash_core, permutation_states};
 use super::config::Val;
 use super::hash::permutation;
 use super::profile::{
     DIGEST_BYTES, DIGEST_ELEMS, HASH_COLS, RATE, STATE_WIDTH, decode_field_elem, encode_digest,
 };
+
+use super::poseidon2_constraints::{eval_hash_core, permutation_states};
 
 /// Maximum accepted sponge message in Goldilocks elements (64 KiB in the
 /// canonical byte transport). An AIR descriptor can impose a smaller limit.
@@ -490,9 +491,11 @@ mod tests {
 
     use super::*;
 
-    // Profile-revision-2 KATs. These are the domain-42 digests of the upstream
-    // `Pad10Sponge` construction with `Increment::new(43)`; changing any value
-    // means the profile hash changed and the revision must be revisited.
+    // Application-profile revision 1 KATs after the non-compatible identity
+    // cutover. The Pad10Sponge construction is unchanged. These are the
+    // domain-42 digests of the upstream `Pad10Sponge` construction with
+    // `Increment::new(43)`; changing any value means the profile hash changed
+    // and the identity must be revisited.
     const SPONGE_KATS: [(usize, [u64; 4]); 7] = [
         (
             0,
@@ -1082,7 +1085,7 @@ mod tests {
                 let mut state: [Val; STATE_WIDTH] = cols[r * STATE_WIDTH..(r + 1) * STATE_WIDTH]
                     .try_into()
                     .unwrap();
-                super::super::air::apply_round(&mut state, r);
+                crate::plonky3::poseidon2_constraints::apply_round(&mut state, r);
                 cols[(r + 1) * STATE_WIDTH..(r + 2) * STATE_WIDTH].copy_from_slice(&state);
             }
             previous = Some(cols[HASH_COLS - STATE_WIDTH..].try_into().unwrap());
@@ -1179,7 +1182,7 @@ mod tests {
         let row = make_row(layout, &input);
         let expected = SPONGE_KATS[1].1.map(Val::new);
         let trace = RowMajorMatrix::new(
-            row.repeat(super::super::profile::PADDED_TRACE_ROWS),
+            row.repeat(super::super::profile::MIN_TRACE_ROWS),
             air.width(),
         );
         let config = super::super::config::config_with_seed(101);
@@ -1202,7 +1205,7 @@ mod tests {
         row[input.len() + RATE + 3] += Val::ONE;
         let wrong_digest = recompute_from(layout, &mut row[input.len()..], &input, 0, 0);
         let trace = RowMajorMatrix::new(
-            row.repeat(super::super::profile::PADDED_TRACE_ROWS),
+            row.repeat(super::super::profile::MIN_TRACE_ROWS),
             air.width(),
         );
         let config = super::super::config::config_with_seed(102);

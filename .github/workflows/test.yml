@@ -4,6 +4,11 @@ on:
   pull_request:
   # 手動実行では、PR ゲートから外した測定系（ベンチマーク）も含めて全件実行する。
   workflow_dispatch:
+    inputs:
+      git_consumer_sha:
+        description: "公開済み full commit SHA for the external Git consumer gate (optional)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -294,6 +299,26 @@ jobs:
       - name: Set shared Cargo build directory
         run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/zkp-cargo-target" >> "$GITHUB_ENV"
 
+      - name: Audit Plonky3 framework boundary
+        id: plonky3_boundary
+        run: ./ci/test_plonky3_framework_boundary.sh "$RUNNER_TEMP/plonky3-boundary"
+
+      - name: Audit removed Plonky3 Nim application API
+        run: ./ci/test_plonky3_removed_nim_api.sh "$RUNNER_TEMP/plonky3-removed-nim-api"
+
+      - name: Test external Git consumer (published SHA only)
+        id: plonky3_git_consumer
+        env:
+          PLONKY3_EXTERNAL_GIT_SHA: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.git_consumer_sha || '' }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PLONKY3_EXTERNAL_GIT_SHA}" ]; then
+            echo "SKIP: set workflow_dispatch input git_consumer_sha to a published full commit SHA; local uncommitted work uses the path-based fresh consumer gates."
+            exit 0
+          fi
+          ./ci/test_plonky3_external_git_consumer.sh \
+            "$PLONKY3_EXTERNAL_GIT_SHA" "$RUNNER_TEMP/plonky3-git-consumer"
+
       - name: Test Plonky3 transparent STARK (native, WASM, Nim)
         id: plonky3
         run: ./ci/test_plonky3.sh "$RUNNER_TEMP/plonky3"
@@ -303,6 +328,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: plonky3-branch91
+          if-no-files-found: ignore
           path: |
             ${{ runner.temp }}/plonky3/environment.txt
             ${{ runner.temp }}/plonky3/archive-sha256.txt
@@ -313,6 +339,10 @@ jobs:
             ${{ runner.temp }}/plonky3/symbols-wasm-verify-only.txt
             ${{ runner.temp }}/plonky3/symbols-prover.txt
             ${{ runner.temp }}/plonky3/symbols-verify-only.txt
+            ${{ runner.temp }}/plonky3-boundary/framework-boundary-report.txt
+            ${{ runner.temp }}/plonky3-boundary/package-list.txt
+            ${{ runner.temp }}/plonky3-boundary/fixed-identity-scan.txt
+            ${{ runner.temp }}/plonky3-git-consumer/git-consumer-report.txt
 
       - name: Upload Plonky3 benchmark reports
         if: ${{ !cancelled() && steps.plonky3.outcome == 'success' && github.event_name == 'workflow_dispatch' }}
@@ -394,6 +424,9 @@ jobs:
         id: plonky3_application
         run: ./ci/test_plonky3_application.sh "$RUNNER_TEMP/plonky3-application"
 
+      - name: Audit removed Plonky3 Nim API (with example bundle)
+        run: ./ci/test_plonky3_removed_nim_api.sh "$RUNNER_TEMP/plonky3-removed-nim-api-app"
+
       - name: Upload Plonky3 external AIR application reports
         if: ${{ !cancelled() && steps.plonky3_application.outcome == 'success' }}
         uses: actions/upload-artifact@v4
@@ -410,7 +443,12 @@ jobs:
             ${{ runner.temp }}/plonky3-application/symbols-verify-only.txt
             ${{ runner.temp }}/plonky3-application/fixtures-sha256.txt
             ${{ runner.temp }}/plonky3-application/nim-test.txt
+            ${{ runner.temp }}/plonky3-application/framework-boundary-report.txt
             ${{ runner.temp }}/plonky3-application/fresh-consumer-report.txt
+            ${{ runner.temp }}/plonky3-application/fresh-consumer-web-report.txt
+            ${{ runner.temp }}/plonky3-application/fresh-consumer-web/browser-fixtures/browser-report.json
+            ${{ runner.temp }}/plonky3-application/fresh-consumer-web/verify-only-wasm-audit.json
+            ${{ runner.temp }}/plonky3-application/external-git-consumer-report.txt
             ${{ runner.temp }}/plonky3-application/tamper-report.txt
             ${{ runner.temp }}/plonky3-application/minimal-deps-report.txt
             ${{ runner.temp }}/plonky3-application/web-smoke.txt

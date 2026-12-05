@@ -58,6 +58,48 @@ groth16 groth16_prover plonk_bn254 plonky2 halo2_kzg halo2_ipa
 リンクする。Halo2 IPA の verify-only も full とは別 profile の bundle とし、
 同一リンクに混在させない。
 
+### Plonky3 の配布境界
+
+- `plonky3` は汎用 AIR framework の optional feature であり、固定 AIR
+  registry / 9 AIR / example AIR を含まない。固定 v1 `0x50330001` / 1 は独立
+  `examples/plonky3-legacy-air` package が所有する。library に
+  `plonky3-legacy` feature はない。
+- `plonky3` の通常 bundle は汎用 engine / application / descriptor / codec /
+  gadget だけを含み、標準 release artifact に固定 AIR や example registry を
+  混入させない。
+- `librust_crypto_ffi_plonky3_app.a` は `examples/plonky3-external-air` の
+  完成 AIR を含む **example / consumer bundle** であり、標準 bundle でも
+  通常の library distribution でもない。生成は
+  `ci/build_plonky3_example_bundle.sh <target> [prover|verify-only]` を使う。
+  これは既存の `ci/build_plonky3_application_bundle.sh` を呼ぶ wrapper である。
+- `librust_crypto_ffi_plonky3_fresh_consumer.a` は
+  `examples/plonky3-fresh-consumer` の consumer-owned C ABI であり、標準
+  bundle ではない。生成は
+  `ci/build_plonky3_fresh_consumer_bundle.sh <target> [prover|verify-only]` を
+  使う。
+- 固定 v1 legacy bundle は regression / compatibility 用であり、legacy package
+  を明示した場合だけ生成・リンクする。標準 `archives.json` に legacy entry を
+  置かない。
+- 新しい AIR の追加・変更は、標準 bundle の再配布や library の固定 ID 追加を
+  要求しない。consumer は自分の AIR と C ABI を別 crate でビルドする。
+- Nim の install tree は汎用 `plonky3_app.nim` / `plonky3_app_provider.nim` だけを
+  持ち、固定 `rustcrypto_plonky3_app_*` の raw 宣言、`plonky3_app` archive link、
+  固定 AIR marker / schema を含まない。example の `plonky3_app_raw.nim` が raw
+  宣言、`plonky3_app_example_provider.nim` が唯一の link と provider hook、
+  `plonky3_app_example.nim` が固定 schema を所有する。
+- 旧 `plonky3_app_compat.nim` / `ffi/plonky3_app.nim`、`AppPlonky3Stark`、
+  `Plonky3AppCompatProvider`、`AppCompatBackend`、`-d:rustcryptoPlonky3App`、
+  重複 Nimble task は P3 で source-breaking に削除した。既存外部利用者はいない
+  前提であり、互換 alias / forwarding は置かない（0.3.0）。
+- 詳細は
+  [ADR-0108](adr/ADR-0108-plonky3-air-framework-boundary.md) と
+  [ADR-0109](adr/ADR-0109-plonky3-air-framework-ownership.md) を参照する。
+
+標準 release に固定 AIR / example archive が混入していないことは、
+`ci/test_plonky3_framework_boundary.sh` が `PLONKY3_RELEASE_DIST` の全
+`<target>/release/manifest.json` を検査する。release workflow は archive
+staging 前にこの gate を実行し、tag commit の external Git consumer も検証する。
+
 leanEthereum の post-quantum 方式 `lean_sphincs` / `lean_xmss` / `lean_vm`
 も optional であり、標準 bundle には含めない。`full,lean-sphincs,lean-xmss,lean-vm`
 でビルドした別 bundle を作り、Nim 側は `-d:rustcryptoLean` または各 scheme
@@ -88,7 +130,7 @@ src/rustcrypto/vendor/rustcrypto-ffi/linux-x86_64/release/
   librust_crypto_ffi_sha256.a
   ...
 
-$XDG_CACHE_HOME/rustcrypto/ffi/v0.2.2/linux-x86_64/release/
+$XDG_CACHE_HOME/rustcrypto/ffi/v0.3.0/linux-x86_64/release/
   manifest.json
   librust_crypto_ffi_common.a
   ...
@@ -421,6 +463,34 @@ ELF / wasm では循環参照を解消するため
 `-Wl,-dead_strip` を付け、依存順と逆順の 2 パスでリンクする。旧集約 archive を
 併せてリンクしてはならない。
 
+### 3.6 Plonky3 framework boundary release gate
+
+Plonky3 を含む release では、標準 archive の生成前後に次を実行する。
+
+```sh
+# library package / feature graph / static v1 identity / standard archives / Nim inventory
+bash ci/test_plonky3_framework_boundary.sh <out>
+
+# 旧 Nim application API の不存在と verify-only の hook / symbol 不在
+bash ci/test_plonky3_removed_nim_api.sh <out-nim-api>
+
+# 生成済みの標準 release manifest を全 target で検査
+PLONKY3_RELEASE_DIST=rustcrypto-ffi/dist \
+  bash ci/test_plonky3_framework_boundary.sh <out-release>
+
+# 公開済み commit を Git 依存として解決する out-of-tree consumer
+bash ci/test_plonky3_external_git_consumer.sh <full-sha> <out-git>
+
+# fresh AIR の real WASM と verify-only artifact
+bash ci/test_plonky3_fresh_consumer_web.sh <out-wasm>
+```
+
+`plonky3_legacy` / `plonky3_app` / `plonky3_fresh_consumer` archive と
+`rustcrypto_plonky3_*` / `rustcrypto_plonky3_app_*` / `rustcrypto_fresh_air_*`
+symbol が標準 release manifest に現れた場合、gate は fail-closed で停止する。
+実行結果、対象 SHA、SKIP 理由は [ADR-0109](adr/ADR-0109-plonky3-air-framework-ownership.md)
+に記録する。
+
 ## 4. Halo2 IPA の canonical envelope
 
 Halo2 IPA の VK/PK/proof/instances は、cubic・Poseidon2・外部回路で共通の
@@ -591,14 +661,14 @@ Linux x86_64 の bundle を staging する。
 
 ```sh
 cd /application
-bash ci/stage_rustcrypto_ffi_release.sh rustcrypto-ffi/dist linux-x86_64 0.2.2
+bash ci/stage_rustcrypto_ffi_release.sh rustcrypto-ffi/dist linux-x86_64 0.3.0
 ```
 
 成功すると `rustcrypto-ffi/dist/` に次の 2 ファイルができる。
 
 ```text
-rustcrypto-ffi-v0.2.2-linux-x86_64.tar.gz
-rustcrypto-ffi-v0.2.2-linux-x86_64.tar.gz.sha256
+rustcrypto-ffi-v0.3.0-linux-x86_64.tar.gz
+rustcrypto-ffi-v0.3.0-linux-x86_64.tar.gz.sha256
 ```
 
 sidecar は `<SHA-256><空白 2 つ><basename>` という `sha256sum` の既定形式
@@ -607,17 +677,17 @@ sidecar は `<SHA-256><空白 2 つ><basename>` という `sha256sum` の既定�
 
 ```sh
 cd rustcrypto-ffi/dist
-sha256sum -c rustcrypto-ffi-v0.2.2-linux-x86_64.tar.gz.sha256      # Linux
-shasum -a 256 -c rustcrypto-ffi-v0.2.2-linux-x86_64.tar.gz.sha256  # macOS
+sha256sum -c rustcrypto-ffi-v0.3.0-linux-x86_64.tar.gz.sha256      # Linux
+shasum -a 256 -c rustcrypto-ffi-v0.3.0-linux-x86_64.tar.gz.sha256  # macOS
 ```
 
 展開して bundle 契約を再検証する。
 
 ```sh
 work="$(mktemp -d /tmp/opencode/rustcrypto-stage.XXXXXX)"
-tar -xzf rustcrypto-ffi/dist/rustcrypto-ffi-v0.2.2-linux-x86_64.tar.gz -C "$work"
+tar -xzf rustcrypto-ffi/dist/rustcrypto-ffi-v0.3.0-linux-x86_64.tar.gz -C "$work"
 bash ci/validate_rustcrypto_ffi_bundle.sh \
-  "$work/linux-x86_64/release" linux-x86_64 0.2.2 release
+  "$work/linux-x86_64/release" linux-x86_64 0.3.0 release
 ```
 
 一覧・展開・validator の検査だけを独立に実行する場合は
@@ -626,8 +696,8 @@ bash ci/validate_rustcrypto_ffi_bundle.sh \
 
 ```sh
 bash ci/check_release_archive_listing.sh \
-  rustcrypto-ffi/dist/rustcrypto-ffi-v0.2.2-linux-x86_64.tar.gz \
-  linux-x86_64 rustcrypto-ffi/dist/linux-x86_64/release 0.2.2 release
+  rustcrypto-ffi/dist/rustcrypto-ffi-v0.3.0-linux-x86_64.tar.gz \
+  linux-x86_64 rustcrypto-ffi/dist/linux-x86_64/release 0.3.0 release
 ```
 
 ### 7.4 4 target の実 staging
@@ -640,7 +710,7 @@ target をビルドできるホストで `build_archives.py` により生成済�
 ```sh
 cd /application
 for target in linux-x86_64 wasm32-unknown-unknown wasm32-wasip1; do
-  bash ci/stage_rustcrypto_ffi_release.sh rustcrypto-ffi/dist "$target" 0.2.2
+  bash ci/stage_rustcrypto_ffi_release.sh rustcrypto-ffi/dist "$target" 0.3.0
 done
 ```
 
@@ -648,7 +718,7 @@ macOS arm64 では macOS ホストで同じスクリプトを実行する。
 
 ```sh
 cd /application
-bash ci/stage_rustcrypto_ffi_release.sh rustcrypto-ffi/dist macos-arm64 0.2.2
+bash ci/stage_rustcrypto_ffi_release.sh rustcrypto-ffi/dist macos-arm64 0.3.0
 ```
 
 `.github/workflows/release.yml` の Linux Stage release archives と macOS

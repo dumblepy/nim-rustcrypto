@@ -1,6 +1,6 @@
 # Package
 
-version       = "0.2.2"
+version       = "0.3.0"
 author        = "Anonymous"
 description   = "A new awesome nimble package"
 license       = "MIT"
@@ -65,9 +65,9 @@ task buildRustFfiLocal, "Build per-algorithm Rust FFI archives locally and sync 
     exec buildArchivesCommand(target)
   exec syncLocalRustFfiCommand()
 
-task buildPlonky3AppBundle, "Build the per-algorithm external Plonky3 application archive bundle":
-  exec "bash ci/build_plonky3_application_bundle.sh wasm32-unknown-unknown verify-only"
-  exec "bash ci/build_plonky3_application_bundle.sh linux-x86_64 prover"
+task buildPlonky3ExampleBundle, "Build the example/consumer Plonky3 bundle via the explicit example wrapper":
+  exec "bash ci/build_plonky3_example_bundle.sh wasm32-unknown-unknown verify-only"
+  exec "bash ci/build_plonky3_example_bundle.sh linux-x86_64 prover"
 
 task testLean, "Build the opt-in leanSPHINCS/leanXMSS/leanVM archives and run the Nim tests":
   exec "bash ci/test_lean.sh"

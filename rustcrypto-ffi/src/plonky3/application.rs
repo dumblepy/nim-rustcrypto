@@ -23,8 +23,8 @@ use super::descriptor::{
     APPLICATION_HEADER_BYTES, APPLICATION_PROFILE_ID, APPLICATION_PROFILE_REVISION, AirDescriptor,
 };
 use super::engine;
+use super::error::P3Error;
 use super::profile::*;
-use super::registry::P3Error;
 
 const PROOF_MAGIC: &[u8; 8] = b"RCP3PRF2";
 const PUBLIC_MAGIC: &[u8; 8] = b"RCP3PUB2";
@@ -309,6 +309,7 @@ mod tests {
     use super::*;
     use crate::plonky3::descriptor::{AirLimits, AirShape, SchemaField, ValueEncoding};
     use p3_air::{AirBuilder, WindowAccess};
+    use p3_field::PrimeField64;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     const ROWS: u32 = 128;
@@ -543,5 +544,77 @@ mod tests {
             validate_public::<Square>(&tampered),
             Err(P3Error::InvalidParameter)
         );
+    }
+
+    #[test]
+    fn retired_application_profile_identities_are_rejected_before_body_decode() {
+        let encoded = encode_public_values::<Square>(&[Val::new(49)]).unwrap();
+        assert_eq!(validate_public::<Square>(&encoded), Ok(()));
+
+        for (profile_id, revision) in [(0x5033_0002u32, 1u32), (0x5033_0002, 2), (0x5033_0003, 3)] {
+            let mut tampered = encoded.clone();
+            tampered[10..14].copy_from_slice(&profile_id.to_le_bytes());
+            tampered[14..18].copy_from_slice(&revision.to_le_bytes());
+            assert_eq!(tampered.len(), encoded.len());
+            assert_eq!(
+                validate_public::<Square>(&tampered),
+                Err(P3Error::InvalidParameter),
+                "retired identity {profile_id:#010x}/{revision} must be rejected"
+            );
+        }
+
+        // Mutating only the id or only the revision must not be accepted.
+        let mut id_only = encoded.clone();
+        id_only[10..14].copy_from_slice(&0x5033_0002u32.to_le_bytes());
+        assert_eq!(
+            validate_public::<Square>(&id_only),
+            Err(P3Error::InvalidParameter)
+        );
+
+        let mut revision_only = encoded.clone();
+        revision_only[14..18].copy_from_slice(&2u32.to_le_bytes());
+        assert_eq!(
+            validate_public::<Square>(&revision_only),
+            Err(P3Error::InvalidParameter)
+        );
+
+        // The identity is checked before the public body is decoded, so a
+        // retired identity wins over a deliberately non-canonical body.
+        let mut retired_with_bad_body = encoded.clone();
+        retired_with_bad_body[10..14].copy_from_slice(&0x5033_0002u32.to_le_bytes());
+        retired_with_bad_body[14..18].copy_from_slice(&1u32.to_le_bytes());
+        retired_with_bad_body[APPLICATION_HEADER_BYTES..]
+            .copy_from_slice(&Val::ORDER_U64.to_le_bytes());
+        assert_eq!(
+            validate_public::<Square>(&retired_with_bad_body),
+            Err(P3Error::InvalidParameter)
+        );
+
+        // The unmodified envelope stays valid.
+        assert_eq!(validate_public::<Square>(&encoded), Ok(()));
+    }
+
+    #[test]
+    fn retired_application_profile_identities_are_rejected_before_proof_body_decode() {
+        let digest = GOOD_DESCRIPTOR.digest().unwrap();
+        let proof = write_envelope(&GOOD_DESCRIPTOR, &digest, PROOF_MAGIC, &[]).unwrap();
+        // The current identity reaches the body decoder, which rejects the
+        // truncated synthetic body.
+        assert_eq!(
+            validate_proof::<Square>(&proof),
+            Err(P3Error::InvalidLength)
+        );
+
+        for (profile_id, revision) in [(0x5033_0002u32, 1u32), (0x5033_0002, 2), (0x5033_0003, 3)] {
+            let mut tampered = proof.clone();
+            tampered[10..14].copy_from_slice(&profile_id.to_le_bytes());
+            tampered[14..18].copy_from_slice(&revision.to_le_bytes());
+            assert_eq!(tampered.len(), proof.len());
+            assert_eq!(
+                validate_proof::<Square>(&tampered),
+                Err(P3Error::InvalidParameter),
+                "retired identity {profile_id:#010x}/{revision} must be rejected"
+            );
+        }
     }
 }

@@ -1,14 +1,36 @@
-# Plonky3 application AIR 制約カバレッジ（profile `0x50330002`）
+# Plonky3 application AIR 制約カバレッジ（profile `0x50330003` revision 1）
 
-- 日付: 2026-12-02
-- 対象 profile: `0x5033_0002` revision 2（[application spec](plonky3-application-spec.md)）
-- 対象コード: `rustcrypto-ffi/src/plonky3/{application,engine,application_ffi,application_hash,application_merkle,application_uint,codec,descriptor}.rs`、`examples/plonky3-external-air/src/{lib,deposit,spend,ffi}.rs`
+- 日付: 2026-12-04
+- 対象 profile: `0x5033_0003` revision 1（[application spec](plonky3-application-spec.md)）
+- 旧 application identity（`0x5033_0002` / 1、`0x5033_0002` / 2、
+  `0x5033_0003` / 3）は retired であり、body decode 前に拒否する。本表の
+  制約・shape は現行 identity に適用される。以下のテスト関数・測定・fixture の
+  記述には cutover 前の作業時点（旧 `0x5033_0002` / 2）の履歴を含む。
+- 対象コード: `rustcrypto-ffi/src/plonky3/{application,engine,application_ffi,application_hash,application_merkle,application_uint,codec,descriptor}.rs`、`examples/plonky3-external-air/src/{lib,deposit,merkle_pair,spend,ffi}.rs`
 - 位置づけ: **experimental 実装の内部記録**。監査済み・本番保証の資料ではない。
 - 本表はソースとテスト関数の記載に基づく。全テストを再実行して結果を取得した
   記録ではない。
 - 旧 profile `0x50330001` の 9 AIR は
   [plonky3-constraint-coverage](plonky3-constraint-coverage.md) を参照する。本表は
   新 application AIR（DepositLike / Spend）と共通 gadget のみを扱う。
+
+> **責務境界（Branch 107 / [ADR-0108](../adr/ADR-0108-plonky3-air-framework-boundary.md) /
+> [ADR-0109](../adr/ADR-0109-plonky3-air-framework-ownership.md)）:**
+> 本表の DepositLike / SpendLike と、その fixture・registry・C ABI・Nim adapter
+> は **example / consumer 所有**の参照実装である。library の通常 `plonky3`
+> build は固定 AIR を含まない。固定 v1 の 9 AIR は独立した
+> `examples/plonky3-legacy-air` package が所有する。したがって本表の制約
+> coverage は「library 標準 AIR の保証」ではなく、example 実装と再利用 gadget
+> の回帰記録として読む。
+>
+> Branch 107 P3 で library の旧 Nim application 互換 API は完全削除した。
+> 固定 C ABI の raw 宣言は
+> `examples/plonky3-external-air/nim/plonky3_app_raw.nim`、archive link と
+> provider hook は `plonky3_app_example_provider.nim`、固定 marker / schema は
+> `plonky3_app_example.nim` が所有する。library 側に compat module / type /
+> alias / 旧 define は無い。
+> 別 AIR ID / revision / schema を持つ独立 consumer の coverage は F4 の
+> real WASM / Git consumer gate で補完し、library 標準 AIR の保証とはしない。
 
 凡例:
 
@@ -99,23 +121,25 @@
 
 ### 1.4 Merkle depth32 / 独立 2-path / dummy / direction
 
-実装: `application_merkle.rs`（`MerklePairLayout`）
+実装: `application_merkle.rs`（単一路径 core `MerklePathLayout` / `MerkleSchedule<DEPTH>`）と `examples/plonky3-external-air/src/merkle_pair.rs`（2 path・共有 root・dummy policy）
 
 | 対象 | 実装 | honest 確認 | 単離負例・検査 |
 |---|---|---|---|
-| depth 32 固定 | `STEP`/`ACTIVE`/`TERMINAL`（`16`–`26`）、`write`（`76`–`126`）、eval（`128`–`204`） | `Spend` の `independent_paths_and_amount_conservation` が 128-row trace 全体を `check_all_constraints` で通過 | `merkle_early_terminal_and_shortened_step_violate_fixed_depth` が早期 ACTIVE/TERMINAL 変更、STEP 再ラベルによる短縮、post-terminal sibling 非ゼロを `check_all_constraints` で拒否 |
-| 2 本の独立 path | lane ごとに current/sibling/direction/dummy/hash 列（`54`–`65`） | `independent_paths_and_amount_conservation`（level 31 で合流する 2 path、別 sibling/方向） | `altered_paths_with_recomputed_hashes_fail_at_each_level` が lane 0/1 の各 level の sibling byte（`level*32+8`）を改変し、hash を再計算しても拒否 |
-| direction | boolean + select（`180`–`188`） | 上記 honest trace（両方向を含む） | `altered_paths_with_recomputed_hashes_fail_at_each_level` が各 level の direction byte（`1024+level`）を反転して拒否。`direction=2` は witness の `decode_witness` が `InvalidWitness`（`spend.rs:412`–`416`）で拒否し、`direction_byte_two_is_rejected_by_witness_and_trace_boolean` が trace の direction 列を直接 2 に改変しても boolean 制約で拒否することを確認 |
+| depth 32 固定 | core の `MerkleSchedule<MERKLE_DEPTH>` と policy `write`/`eval` | `Spend` の `independent_paths_and_amount_conservation` が 128-row trace 全体を `check_all_constraints` で通過 | `merkle_early_terminal_and_shortened_step_violate_fixed_depth` が早期 ACTIVE/TERMINAL 変更、STEP 再ラベルによる短縮、post-terminal sibling 非ゼロを `check_all_constraints` で拒否 |
+| 2 本の独立 path | core lane を policy が 2 本合成（current/sibling/direction/policy 列） | `independent_paths_and_amount_conservation`（level 31 で合流する 2 path、別 sibling/方向） | `altered_paths_with_recomputed_hashes_fail_at_each_level` が lane 0/1 の各 level の sibling byte（`level*32+8`）を改変し、hash を再計算しても拒否 |
+| direction | core `eval_lane` の boolean + ordered select | 上記 honest trace（両方向を含む） | `altered_paths_with_recomputed_hashes_fail_at_each_level` が各 level の direction byte（`1024+level`）を反転して拒否。`direction=2` は witness の `decode_witness` が `InvalidWitness`（`spend.rs:412`–`416`）で拒否し、`direction_byte_two_is_rejected_by_witness_and_trace_boolean` が trace の direction 列を直接 2 に改変しても boolean 制約で拒否することを確認 |
 | leaf 束縛 | Spend が note commitment を leaf に束縛（`spend.rs:344`–`358`） | `every_private_note_word_is_bound_after_hash_recomputation` が 4 note × key/rho/amount を改変して拒否 | 同テスト。level 0 の leaf 単独改変ではないが、leaf 由来の root 不一致として拒否 |
-| root | terminal row で digest = public root（`198`–`202`） | `independent_paths...` | `independent_paths...` が `root` の 4 limb を含む全 27 public を +1 して verify/constraints 両方で拒否 |
-| dummy = 1（honest） | dummy 時は current/sibling/direction と note を 0 に固定（`170`–`178`、`spend.rs:292`–`303`） | `honest_dummy_input_lane_proves_with_recomputed_root` が valid lane から root を再計算し、dummy lane を AIR のゼロ入力経路として `prove`→`verify` する | `dummy_lane_with_nonzero_note_word_or_amount_is_rejected` が dummy の key/amount を非ゼロにし、tag hash row も再計算したうえで拒否。dummy は資産の membership claim を持たず、ゼロ鎖に固定されるため実資産消費へ転用できない（`Spend` は dummy lane の terminal digest を public root に束縛しない） |
-| dummy の transition | dummy を次行へ copy（`176`–`178`） | 上記 honest dummy が 32 段のゼロ鎖を通す | 同テスト（boolean と入力ゼロ条件） |
-| padding row | `write` は step=32 以降を 0、eval は `when(1-active)` で lane 全列 0 | honest trace に padding を含む | `merkle_padding_row_lane_cells_are_constrained` が row 33/100 の current/sibling/hash を各1セル変更して拒否 |
-| 未使用列 | `when(1-active)` で lane row を 0（`164`–`166`） | 同上 | `merkle_unused_lane_selector_and_zero_cells_are_constrained` が lane 内 `DUMMY` セレクタと dummy lane のゼロ sibling を変更して拒否 |
+| root | terminal row で digest = public root。core は per-path root を受け、policy が共有 root を渡す | `independent_paths...` | `independent_paths...` が `root` の 4 limb を含む全 27 public を +1 して verify/constraints 両方で拒否 |
+| dummy = 1（honest） | policy が dummy 時は current/sibling/direction と note を 0 に固定（`merkle_pair.rs`、`spend.rs:292`–`303`） | `honest_dummy_input_lane_proves_with_recomputed_root` が valid lane から root を再計算し、dummy lane を AIR のゼロ入力経路として `prove`→`verify` する | `dummy_lane_with_nonzero_note_word_or_amount_is_rejected` が dummy の key/amount を非ゼロにし、tag hash row も再計算したうえで拒否。dummy は資産の membership claim を持たず、ゼロ鎖に固定されるため実資産消費へ転用できない（`Spend` は dummy lane の terminal digest を public root に束縛しない） |
+| dummy の transition | policy が dummy を次行へ copy | 上記 honest dummy が 32 段のゼロ鎖を通す | 同テスト（boolean と入力ゼロ条件） |
+| padding row | core は `when(1-active)` で lane の core 列を 0、policy は残りの lane 列も 0 | honest trace に padding を含む | `merkle_padding_row_lane_cells_are_constrained` が row 33/100 の current/sibling/hash を各1セル変更して拒否 |
+| 未使用列 | core の inactive lane zero と policy の dummy zero | 同上 | `merkle_unused_lane_selector_and_zero_cells_are_constrained` が lane 内 `DUMMY` セレクタと dummy lane のゼロ sibling を変更して拒否 |
 
-- `application_merkle.rs` 自身のテストは
-  `invalid_trace_shapes_leave_output_unchanged` のみで、`write` の row_width/offset
-  異常と出力不変を確認する。制約の honest/negative は Spend 経由でしかない。
+- `application_merkle.rs` 自身のテストは core の
+  `schedule_requires_a_terminal_row_and_valid_steps` と
+  `writes_only_core_columns_and_rejects_short_lanes` で、depth/steps、short lane、
+  ordered hash を確認する。2 path・共有 root・dummy の honest/negative は
+  example policy `merkle_pair.rs` と Spend 経由で確認する。
 - Spend の fixture は 2 本の path を level 31 で合流させる合成 tree であり、
   「隣接 leaf の共有 path」ではない。実 tree の leaf index を主張しない。
 
@@ -189,7 +213,7 @@
 | Spend 金額保存 | ◎ | `amount_overflow_and_underflow_are_rejected`（overflow と sum 不一致を単離） |
 | Spend tag distinct | ◎ | `equal_spend_tags_fail_distinctness_with_recomputed_hash_rows` |
 | Spend 全 public | ◎ | `independent_paths_and_amount_conservation`、`spend_padding_row_private_hash_and_amount_cells_are_constrained` |
-| envelope / descriptor / cross AIR | ◎ | `descriptor.rs` の 5 テスト、`codec_v2.rs` の 4 テスト、`lib.rs` の relabel テスト、`ffi.rs` の unknown AIR テスト |
+| envelope / descriptor / cross AIR | ◎ | `descriptor.rs` の 5 テスト、`codec.rs` の 4 テスト、`lib.rs` の relabel テスト、`ffi.rs` の unknown AIR テスト |
 | FFI null / short / overlap / overflow | ◎ | `application_ffi.rs` の 4 テスト、`examples/.../ffi.rs` の 3 テスト |
 
 ---
@@ -222,9 +246,9 @@
 | `descriptor.rs` | `canonical_manifest_golden_digest`, `exact_public_body_and_encoding_bounds`, `schema_supports_128_public_fields_and_rejects_129`, `compact_witness_distinguishes_arbitrary_bytes_and_field_digest`, `shape_schema_and_registration_validation` |
 | `application_ffi.rs` | `inspect_requires_a_sufficient_buffer_and_does_not_run_the_prover`, `verify_rejects_null_and_nonzero_length_before_verification`, `overlapping_and_overflowing_buffers_are_rejected`, `sponge_and_merkle_report_canonical_digests`, `macro_routes_known_pairs_and_rejects_unknown_pairs`, `max_proof_bytes_comes_from_the_descriptor`, `macro_prove_arm_is_usable_in_prover_builds` |
 | `application_hash.rs` | `canonical_vectors_match_native_bytes_and_air`, `domain_and_length_are_bound_and_byte_transport_is_canonical`, `fully_recomputed_wrong_inputs_and_round_outputs_fail_constraints`, `sponge_stark_verifies_against_independent_expected_digest`, `recomputed_wrong_capacity_cannot_verify` |
-| `application_merkle.rs` | `invalid_trace_shapes_leave_output_unchanged` |
+| `application_merkle.rs` | `schedule_requires_a_terminal_row_and_valid_steps`, `writes_only_core_columns_and_rejects_short_lanes` |
 | `application_uint.rs` | `canonical_byte_and_full_integer_boundaries`, `altered_range_carry_borrow_and_public_limbs_are_rejected`, `native_limb_arithmetic_agrees_with_checked_u128`, `recomputed_wrapping_traces_violate_only_terminal_flag`, `select_and_distinct_constrain_flags_inverses_and_all_outputs`, `p_boundary_proof_uses_full_width_public_limbs` |
-| `codec_v2.rs` | `pinned_upstream_wire_roundtrips_byte_for_byte`, `malformed_lengths_canonicality_and_budget_are_rejected`, `malformed_nested_length_and_late_invalid_fields_are_rejected`, `bounded_decoder_handles_arbitrary_and_truncated_inputs` |
+| `codec.rs` | `pinned_upstream_wire_roundtrips_byte_for_byte`, `malformed_lengths_canonicality_and_budget_are_rejected`, `malformed_nested_length_and_late_invalid_fields_are_rejected`, `bounded_decoder_handles_arbitrary_and_truncated_inputs` |
 | `examples/plonky3-external-air/src/lib.rs` | `external_statement_is_bound_to_its_identity_and_expected_values` |
 | `examples/plonky3-external-air/src/deposit.rs` | `deposit_proves_full_width_amount_and_binds_every_public_limb`, `modified_rows_cannot_bypass_copy_range_or_padding_constraints`, `last_row_receipt_digest_limb_is_bound`, `row_one_commitment_digest_limbs_are_bound_individually`, `zero_amount_rejected_after_recomputing_hashes` |
 | `examples/plonky3-external-air/src/spend.rs` | `independent_paths_and_amount_conservation`, `every_private_note_word_is_bound_after_hash_recomputation`, `altered_paths_with_recomputed_hashes_fail_at_each_level`, `honest_dummy_input_lane_proves_with_recomputed_root`, `dummy_lane_with_nonzero_note_word_or_amount_is_rejected`, `direction_byte_two_is_rejected_by_witness_and_trace_boolean`, `equal_spend_tags_fail_distinctness_with_recomputed_hash_rows`, `amount_overflow_and_underflow_are_rejected`, `merkle_padding_row_lane_cells_are_constrained`, `merkle_unused_lane_selector_and_zero_cells_are_constrained`, `merkle_early_terminal_and_shortened_step_violate_fixed_depth`, `spend_padding_row_private_hash_and_amount_cells_are_constrained` |
@@ -236,9 +260,27 @@
 
 ## 5. 未検証・追加すべき負例（未完了タスクではない）
 
-1. Merkle の honest/negative を `application_merkle.rs` 単体で持たない。現状は
-   Spend の合成 trace に依存する。
-2. 実 Chromium / PocketIC / benchmark の記録は coverage の対象外（[ADR-0101](../adr/ADR-0101-plonky3-application.md)）。
+1. Merkle の core は単体テストを持つが、2 path・共有 root・dummy の
+   honest/negative は example policy `merkle_pair.rs` と Spend の合成 trace に
+   依存する。core/policy の境界を変える場合は Spend の回帰を必須にする。
+2. 実 Chromium / PocketIC / benchmark の性能記録は coverage の対象外
+   （[ADR-0101](../adr/ADR-0101-plonky3-application.md)）。ただし F4 の
+   `ci/test_plonky3_fresh_consumer_web.sh` は real WASM の prove/verify と負例を
+   実行 gate として検査する。
+3. 独立 consumer（別 AIR ID / revision / schema）は
+   `ci/test_plonky3_fresh_air_consumer.sh` の native / Nim verify-only と、
+   `ci/test_plonky3_fresh_consumer_web.sh` の real WASM / 負例で検証する。
+   実行結果は ADR-0109 の Verification status に記録する。
+4. `plonky3` の通常 build に固定 AIR / fixture が含まれないこと、および
+   独立 legacy package の固定 v1 回帰が別 build で成立することは
+   `ci/test_plonky3_framework_boundary.sh` と `ci/test_plonky3.sh` で検査する。
+   Nim install tree の旧 application API / example import / 旧 define は
+   `ci/test_plonky3_framework_boundary.sh` が、旧 module / 3 型 / verify-only
+   prove hook / missing archive fail-closed は
+   `ci/test_plonky3_removed_nim_api.sh` が compile-negative/positive で検査する。
+5. 公開 Git commit からの consumer 再現性は
+   `ci/test_plonky3_external_git_consumer.sh <full-sha>` で検査する。path 依存の
+   成功を Git source の実証とみなさない。
 
 ## 6. 更新ルール
 
@@ -246,13 +288,22 @@
   の両方を更新する。
 - 負例を追加したら §1–§2 の記号を実態に合わせる。単離していない負例を ◎ にしない。
 - 新しい AIR を登録したら §1.5/§1.6 と registry の shape 表を追加し、fixture と
-  C ABI table の更新を確認する。
+  C ABI table の更新を確認する。ただし固定 AIR を library の `src/` や Nim の
+  case 分岐へ追加しない。新しい AIR は consumer / example crate に置く。
+- library の汎用 gadget を変更した場合は、example AIR の descriptor digest が
+  変わり得る。consumer の承認済み digest と fixture を再生成し、変更を
+  [application spec](plonky3-application-spec.md) §5 と release docs に記録する。
+- 固定 v1 の coverage / fixture を変更した場合は、library ではなく
+  `examples/plonky3-legacy-air` の test と bundle を更新する。標準
+  `rustcrypto-ffi/tools/archives.json` に legacy entry を戻さない。
+- 本表の coverage は example / consumer の証跡であり、library 標準配布物の
+  security 保証ではない。ADR-0108 / ADR-0109 の境界と矛盾する記述を追加しない。
 
 ---
 
-## 6. Revision 2 compact AIR の被覆
+## 7. AIR revision 2 compact AIR の被覆
 
-revision 1 と同じ public/witness schema・hash/domain・関係式を、幅を削減した
+AIR revision 1 と同じ public/witness schema・hash/domain・関係式を、幅を削減した
 layout（DepositV2 width 488、SpendV2 width 570）で実装する。descriptor の
 `air_revision=2` と digest で v1 と区別する。
 

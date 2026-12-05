@@ -80,8 +80,11 @@ fn main() {
     let dependency_inputs: Vec<(&str, PathBuf)> = vec![
         ("rustcrypto-ffi/Cargo.toml", shared.join("Cargo.toml")),
         ("rustcrypto-ffi/Cargo.lock", shared.join("Cargo.lock")),
-        ("rustcrypto-ffi/src/plonky3/air.rs", p3.join("air.rs")),
         ("rustcrypto-ffi/src/plonky3/hash.rs", p3.join("hash.rs")),
+        (
+            "rustcrypto-ffi/src/plonky3/poseidon2_constraints.rs",
+            p3.join("poseidon2_constraints.rs"),
+        ),
         (
             "rustcrypto-ffi/src/plonky3/profile.rs",
             p3.join("profile.rs"),
@@ -103,23 +106,12 @@ fn main() {
             "rustcrypto-ffi/src/plonky3/application_merkle.rs",
             p3.join("application_merkle.rs"),
         ),
-        ("rustcrypto-ffi/src/plonky3/gadget.rs", p3.join("gadget.rs")),
-        ("rustcrypto-ffi/src/plonky3/uint.rs", p3.join("uint.rs")),
-        ("rustcrypto-ffi/src/plonky3/chain.rs", p3.join("chain.rs")),
         (
-            "rustcrypto-ffi/src/plonky3/composite.rs",
-            p3.join("composite.rs"),
-        ),
-        ("rustcrypto-ffi/src/plonky3/merkle.rs", p3.join("merkle.rs")),
-        (
-            "rustcrypto-ffi/src/plonky3/merkle1.rs",
-            p3.join("merkle1.rs"),
+            "rustcrypto-ffi/src/plonky3/application_uint.rs",
+            p3.join("application_uint.rs"),
         ),
         ("rustcrypto-ffi/src/plonky3/codec.rs", p3.join("codec.rs")),
-        (
-            "rustcrypto-ffi/src/plonky3/registry.rs",
-            p3.join("registry.rs"),
-        ),
+        ("rustcrypto-ffi/src/plonky3/engine.rs", p3.join("engine.rs")),
     ];
     let dependency_digest = hash_dependency_inputs(&manifest_dir, &dependency_inputs);
     let lock_only: [u8; 32] =

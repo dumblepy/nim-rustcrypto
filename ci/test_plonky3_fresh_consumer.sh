@@ -6,9 +6,10 @@
 # The script builds the linux-x86_64 prover application bundle with
 # ci/build_plonky3_application_bundle.sh, generates the shared DepositLike /
 # SpendLike fixtures, and then compiles and runs a consumer whose sources live
-# OUTSIDE the repository.  The consumer links only through the manifest
-# (`-d:rustcryptoPlonky3App -d:rustCryptoProfile=plonky3-app`); the script
-# passes no `--passL`, no raw archive path and no aggregate `librust_crypto_ffi.a`.
+# OUTSIDE the repository.  The consumer links only through the explicit
+# example provider and the manifest (`-d:rustCryptoProfile=plonky3-app`); the
+# script passes no `--passL`, no raw archive path and no aggregate
+# `librust_crypto_ffi.a`.
 #
 # The consumer checks in the same process:
 #   * DepositLike / SpendLike proof verification and one-byte tamper rejection,
@@ -140,6 +141,7 @@ cat >"$consumer_dir/consumer.nim" <<'NIM'
 import std/os
 
 import rustcrypto/algorithm/plonky3_app
+import plonky3_app_example
 import rustcrypto/algorithm/sha256
 
 const
@@ -210,8 +212,8 @@ echo "PASS deposit-inspect"
 
 # Deterministic application sponge over 16 zero bytes (two field elements).
 let zeros = newSeq[byte](16)
-let spongeA = AppPlonky3Stark.sponge(42'u32, zeros)
-let spongeB = AppPlonky3Stark.sponge(42'u32, zeros)
+let spongeA = Plonky3ExampleBackend.sponge(42'u32, zeros)
+let spongeB = Plonky3ExampleBackend.sponge(42'u32, zeros)
 doAssert spongeA.len == 32
 doAssert spongeA == spongeB
 echo "PASS sponge"
@@ -235,7 +237,7 @@ nim_args=(
   --hints:off
   --warnings:off
   --path:"$repo_root/src"
-  -d:rustcryptoPlonky3App
+  --path:"$repo_root/examples/plonky3-external-air/nim"
   -d:rustCryptoProfile=plonky3-app
   --nimcache:"$out_dir/nimcache"
   -o:"$out_dir/consumer_bin"
@@ -277,7 +279,7 @@ if ! (
   cd "$consumer_dir"
   nim c --listCmd --hint:exec:on \
     --path:"$repo_root/src" \
-    -d:rustcryptoPlonky3App \
+    --path:"$repo_root/examples/plonky3-external-air/nim" \
     -d:rustCryptoProfile=plonky3-app \
     --nimcache:"$out_dir/nimcache" \
     -o:"$out_dir/consumer_bin" \

@@ -1,0 +1,12 @@
+# Plonky3 framework-boundary static scan allowlist.
+#
+# Format (tab-separated):
+#   <path relative to rustcrypto-ffi/>
+#   <Python regular expression matched against the finding text>
+#   <reason>
+#
+# The scanner already ignores test-only files (`*_tests.rs`) and inline
+# `#[cfg(test)]` modules, and it only scans Rust source.  Keep this file empty
+# unless a historical/diagnostic comment in non-test source genuinely needs an
+# exception.  Never add an entry for a fixed AIR, registry, legacy wire, or
+# legacy domain implementation.
