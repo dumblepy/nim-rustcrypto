@@ -303,6 +303,24 @@ jobs:
         id: plonky3_boundary
         run: ./ci/test_plonky3_framework_boundary.sh "$RUNNER_TEMP/plonky3-boundary"
 
+      # 監査を実際に起動する Bash の identity を記録し、同じ監査を compat
+      # スクリプト経由でも fail-closed に実行する。現行 Bash でもスキップしない。
+      - name: Audit Plonky3 framework boundary (compat, Bash identity logged)
+        id: plonky3_boundary_compat
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "bash path: $(command -v bash)"
+          bash --version
+          if [ -x /bin/bash ]; then
+            /bin/bash --version
+          fi
+          echo "BASH_VERSION=${BASH_VERSION:-<unset>}"
+          uname -s
+          uname -m
+          PLONKY3_BOUNDARY_BASH="$(command -v bash)" \
+            ./ci/test_plonky3_framework_boundary_compat.sh "$RUNNER_TEMP/plonky3-boundary-compat"
+
       - name: Audit removed Plonky3 Nim application API
         run: ./ci/test_plonky3_removed_nim_api.sh "$RUNNER_TEMP/plonky3-removed-nim-api"
 
@@ -352,6 +370,18 @@ jobs:
           path: |
             ${{ runner.temp }}/plonky3/native-bench.csv
             ${{ runner.temp }}/plonky3/param-sweep.csv
+
+      # 失敗時にも boundary / compat のログとレポートを取得できるようにする。
+      # 成功時のみの既存 upload は変更せず、別 artifact として常に試行する。
+      - name: Upload Plonky3 boundary logs (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: plonky3-boundary-logs-ubuntu
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/plonky3-boundary/**
+            ${{ runner.temp }}/plonky3-boundary-compat/**
 
   # 外部 crate の AIR を登録した Plonky3 application profile を、native の
   # Rust/Nim、実 wasm-bindgen Worker、PocketIC canister まで 1 ジョブで検証する。
@@ -935,8 +965,32 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           ./test.sh
 
+      # macOS 標準の Bash 3.2 を明示的に使い、監査が旧 Bash でも fail-closed に
+      # 動くことを回帰確認する。Homebrew Bash への置換は行わない。
+      - name: Audit Plonky3 framework boundary on system Bash 3.2 (macOS)
+        id: plonky3_boundary_compat_macos
+        env:
+          PLONKY3_BOUNDARY_BASH: /bin/bash
+          PLONKY3_BOUNDARY_REQUIRE_BASH32: "1"
+        run: |
+          set -euo pipefail
+          /bin/bash --version
+          echo "bash path: $(command -v bash)"
+          /bin/bash -c 'echo "BASH_VERSION=$BASH_VERSION"'
+          /bin/bash ci/test_plonky3_framework_boundary_compat.sh "$RUNNER_TEMP/plonky3-boundary-compat-macos"
+
       - name: Run release archive staging gate (macOS)
         env:
           RUSTCRYPTO_STAGE_REAL_TARGETS: macos-arm64
           RUSTCRYPTO_STAGE_REQUIRE_REAL: "1"
         run: ./ci/test_release_archive_staging.sh
+
+      # 失敗時にも macOS 側 boundary / compat のログとレポートを取得できるようにする。
+      - name: Upload Plonky3 boundary logs (macOS, always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: plonky3-boundary-logs-macos
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/plonky3-boundary-compat-macos/**

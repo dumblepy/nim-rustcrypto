@@ -1,0 +1,160 @@
+---
+description: 110-bug-ci-macos-arm64-release-の-plonky3-boundary-audit-を-bash-32-の空配列nounset-に対応させる ブランチでの開発時に読み込む
+alwaysApply: false
+---
+## 概要
+
+v0.3.0 の macOS arm64 release job が、Plonky3 framework boundary audit の Bash 空配列展開で終了する。暗号実装や archive 生成を変更せず、監査の fail-closed 性を保ったまま macOS 標準 Bash 3.2 と Linux の現行 Bash の両方で動作させ、タグ発行前の PR CI で再発を検出する。
+
+## 1. 障害情報・調査根拠
+
+- [失敗した Actions job](https://github.com/dumblepy/nim-rustcrypto/actions/runs/47455857542/job/145469014047)
+- Run: 47455857542 / Job: 145469014047 / `build-release-macos-arm64` / Step 11: `Audit Plonky3 framework boundary (macos-arm64)`
+- Tag: `v0.3.0` / SHA: `7aa299f41256ac45df0d20d909cdec4ab8df15ff` / runner: `macos-15`
+- 発生: 2026-12-05 09:53:46 JST、exit code 1。
+
+```text
+PASS package-inventory
+PASS cargo-metadata
+PASS cargo-tree-features
+PASS dependency-graph
+PASS static-fixed-identity
+==> standard archives.json / release manifest inventory
+ci/test_plonky3_framework_boundary.sh: line 383: manifest_args[@]: unbound variable
+##[error]Process completed with exit code 1.
+```
+
+Rust unit tests 314/314 成功、統合テストも成功、release staticlib build 成功、1208 objects から 32 archives + manifest.json 生成済み。上記エラーは Python による inventory 検査そのものの失敗ではなく、起動前の引数展開で発生したもの。後続の manifest validation、Nim test、staging、macOS asset upload に到達していない。調査時点の [v0.3.0 Release](https://github.com/dumblepy/nim-rustcrypto/releases/tag/v0.3.0) には Linux/WASM/WASI 等の asset がある一方、macos-arm64 tar.gz と .sha256 は存在しない。Node.js 20 deprecation warning は本件の直接原因ではない。
+
+## 2. 根本原因
+
+[監査スクリプト L17](https://github.com/dumblepy/nim-rustcrypto/blob/7aa299f41256ac45df0d20d909cdec4ab8df15ff/ci/test_plonky3_framework_boundary.sh#L17) は `set -uo pipefail` を有効化している。[L374–388](https://github.com/dumblepy/nim-rustcrypto/blob/7aa299f41256ac45df0d20d909cdec4ab8df15ff/ci/test_plonky3_framework_boundary.sh#L374-L388) は以下の構造。
+
+```bash
+manifest_args=()
+if [[ -n "${PLONKY3_RELEASE_MANIFEST:-}" ]]; then
+  manifest_args+=("$PLONKY3_RELEASE_MANIFEST")
+fi
+if python3 - "$archives_config" "${manifest_args[@]}" >"$out_dir/archive-audit.txt" 2>&1 <<'PY'
+```
+
+[release.yml L392–395](https://github.com/dumblepy/nim-rustcrypto/blob/7aa299f41256ac45df0d20d909cdec4ab8df15ff/.github/workflows/release.yml#L392-L395) は `PLONKY3_RELEASE_DIST=rustcrypto-ffi/dist` のみを指定する。したがって `manifest_args` は空配列となる。Bash 3.2 等の旧 Bash は nounset 下で空配列を展開すると未束縛変数エラーになり得る。Bash 4.4 以降では通常この展開が許容され、Linux CI で見逃される。ログとコードの一致からこれが直接原因と判断する。ただし障害ログには Bash のバージョン出力がなく、3.2 実機での再現は未実施。実装着手時に `command -v bash`、`bash --version`、`/bin/bash --version` を記録して確定する。
+
+最小再現（macOS 標準シェルで実行）:
+
+```bash
+/bin/bash -uc 'a=(); printf "%s\n" "${a[@]}"'
+```
+
+関連する潜在障害: [L462–470](https://github.com/dumblepy/nim-rustcrypto/blob/7aa299f41256ac45df0d20d909cdec4ab8df15ff/ci/test_plonky3_framework_boundary.sh#L462-L470) の `nullglob` による `dist_manifests=()` と `${#dist_manifests[@]}` / `${dist_manifests[@]}` も、0件時に同系統の問題が起き得る。ここでは本来 `FAIL release-dist (no ...)` を記録し、監査 summary を出して非0終了する設計である。
+
+main の同スクリプトにも調査時点で同じ実装を確認。既存 open issue には同障害の登録を確認できなかった。
+
+## 3. 実装方針・非目標
+
+- Bash 3.2 互換の引数構築に変更する。既存の `set -uo pipefail`、Python の禁止 archive ID / source / symbol 検査、pass/fail/skip 集計、source hash 検証を維持する。
+- 空配列を一律に無効化するのではなく、0件を意味する引数列を安全に扱う。空文字のダミー引数を Python に渡さない。空白・括弧等を含む path も単一引数で扱う。
+- `set +u`、`|| true`、continue-on-error、監査削除、禁止条件緩和、Homebrew Bash の導入のみで回避する方式は採用しない。
+- Rust/Nim 公開 API、暗号処理、Cargo dependencies、archive schema/内容は変更しない（SYW-BUILD-001/005 の維持）。今回の修正で既存の release artifact を再生成・上書きする操作は行わない。
+
+## 4. 詳細設計
+
+### 4.1 standard-archives（L374–460）
+
+配列ではなく Bash の位置引数を使用する。現行スクリプトは冒頭 L24–29 で CLI の output-dir を確定し、以降は top-level の元の位置引数に依存していないことを調査済み。実装時に再確認し、必要なら監査専用関数のスコープに閉じ込める（fail/pass カウンタは親シェルで維持）。
+
+```bash
+set -- "$archives_config"
+if [[ -n "${PLONKY3_RELEASE_MANIFEST:-}" ]]; then
+  set -- "$@" "$PLONKY3_RELEASE_MANIFEST"
+fi
+if python3 - "$@" >"$out_dir/archive-audit.txt" 2>&1 <<'PY'
+# 既存 Python 本体・then/else は変更しない
+```
+
+Python 契約: `sys.argv[1]` = archives.json、`sys.argv[2:]` = 0または1個の指定 manifest。未設定・空文字は0個とし、明示指定された不存在・不正 JSON は既存どおり非0で失敗。
+
+### 4.2 release-dist（L462–536）
+
+```bash
+if [[ -n "${PLONKY3_RELEASE_DIST:-}" ]]; then
+  log "==> release dist manifests (PLONKY3_RELEASE_DIST=$PLONKY3_RELEASE_DIST)"
+  shopt -s nullglob
+  set -- "$PLONKY3_RELEASE_DIST"/*/release/manifest.json
+  shopt -u nullglob
+  if [[ $# -eq 0 ]]; then
+    fail "release-dist (no <target>/release/manifest.json under $PLONKY3_RELEASE_DIST)"
+  else
+    if python3 - "$archives_config" "$@" >"$out_dir/release-dist-audit.txt" 2>&1 <<'PY'
+# 既存 Python 本体・then/else は変更しない
+```
+
+dist 未指定は既存どおり SKIP。指定された dist に0件なら FAIL、1件以上なら全件検査。glob の可変部のみ展開し、path を word splitting させない。上記は差分の設計例であり、そのままの独立実行用コードではない。既存 heredoc、制御構造、ログ出力、nullglob の状態を維持する。
+
+同監査および macOS release の後続スクリプトについて `set -u` 下の空配列参照・旧 Bash 非対応構文を点検し、同じ障害が実証できる箇所だけを最小修正する。別の監査仕様変更が必要な場合は別 issue とする。
+
+### 4.3 CI 設計
+
+- `ci/test_plonky3_framework_boundary_compat.sh`（新規、名称は提案）を追加。実際の監査スクリプトを指定 Bash で呼び出す。位置引数だけのモック試験に終始しない。
+- テスト用 manifest/dist は runner temp に作成し、実際の標準 archives.json を使用。正常系の最小 fixture と禁止 ID / archive file / symbol を含む負例を分離する。実在の release manifest を使う smoke も追加する。fixture の生成に release upload は不要。
+- [.github/workflows/test.yml の macos-arm64-smoke](https://github.com/dumblepy/nim-rustcrypto/blob/7aa299f41256ac45df0d20d909cdec4ab8df15ff/.github/workflows/test.yml#L913-L942) または同じ PR trigger の専用軽量ジョブで、依存準備後に `/bin/bash` を明示して回帰試験する。Bash 3.2 であることをログに記録し、現行 Bash しか検査していない状態を成功扱いしない。Ubuntu 既存 PR job でも同じケースを実行。release.yml の macOS/Linux boundary gate は維持し、シェル version/path をログに追加する。
+- ログと framework-boundary-report.txt、archive-audit.txt、release-dist-audit.txt を失敗時にも取得できるようにする（存在するファイルのみ）。macOS 側で未確認の OS 固有コマンド差異があればログに基づき調査する。
+
+## 5. 回帰テスト・受け入れ条件
+
+次のケースを Bash 3.2/macOS arm64 と現行 Bash/Ubuntu で実施。環境変数はケースごとに隔離、出力ディレクトリは一意とする。
+
+| ID | 入力 | 期待値 |
+|---|---|---|
+| T01 | MANIFEST/DIST とも未設定 | config audit PASS、dist SKIP、exit 0 |
+| T02 | MANIFEST/DIST とも空文字 | T01 と同じ、空文字引数を渡さない |
+| T03 | 正常な単一 MANIFEST | standard-archives PASS |
+| T04 | DIST のみ、正常 manifest 1件 | 両 inventory PASS（今回の再現経路） |
+| T05 | DIST に複数の正常 manifest | 全件監査 PASS |
+| T06 | MANIFEST と DIST 両指定 | 両方検査される |
+| T07 | 空白等を含む path | 引数が分割されず PASS |
+| T08 | DIST が存在しない/0件 | release-dist FAIL、summary fail>0、exit 1、unbound variable なし |
+| T09 | 明示 MANIFEST が不存在/壊れた JSON | standard-archives FAIL、非0 |
+| T10 | 禁止 archive ID/file/symbol、うち symbolOwners 由来も含む | 該当 inventory FAIL、非0 |
+| T11 | 複数 DIST の最後の manifest だけに禁止 symbol | 全件検査され FAIL、非0 |
+| T12 | 禁止 source/ID を含む archives.json（隔離 fixture） | standard-archives FAIL、非0 |
+| T13 | 実ビルド macOS/Linux manifest | 両 audit PASS、従来の validate/verify/staging/Nim consumer も成功 |
+
+正常系の exit 0 だけでなく、期待する PASS/SKIP、失敗系の FAIL/summary、検査対象名を確認する。予期しない Bash expansion error、監査の未実行、検査途中での終了をテスト成功にしない。T12 は元リポジトリを変更せず、一時コピー等の隔離環境で行う。`bash -n`（両バージョン）も実施。修正前に T04 が旧 Bash で失敗することを記録してから修正する。
+
+### 実行例
+
+```bash
+# repo root / macOS
+/bin/bash --version
+/bin/bash -n ci/test_plonky3_framework_boundary.sh
+PLONKY3_RELEASE_DIST=rustcrypto-ffi/dist /bin/bash ci/test_plonky3_framework_boundary.sh "$RUNNER_TEMP/plonky3-boundary-macos"
+
+# Ubuntu / 現行 Bash
+bash --version
+bash -n ci/test_plonky3_framework_boundary.sh
+bash ci/test_plonky3_framework_boundary.sh "$RUNNER_TEMP/plonky3-boundary"
+```
+
+前提: 実 manifest が存在すること、既存監査の依存準備済みであること。ローカル実行時は RUNNER_TEMP を一時ディレクトリに設定する。
+
+## 6. 実装順・進捗（branch rule へ転記）
+
+- [ ] main の最新状態と既存修正を再確認し、修正ブランチと .agent/rules の規定に沿う進捗表を用意する。
+- [ ] Bash 3.2 の version と最小再現、T04 の red test を記録する。
+- [ ] standard-archives の optional 引数列を修正する。
+- [ ] release-dist の0件処理・複数 path 展開を修正する。
+- [ ] T01–T12 の回帰試験と macOS/Linux PR CI を追加する。
+- [ ] 実 release manifest で T13 を確認し、後続 gate の非回帰を検証する。
+- [ ] 既存の Rust/Nim/API/archiving 差分がないことをレビューし、全チェックの結果とログを PR に記録する。
+- [ ] release asset の欠損を再確認し、保守者の承認に従って修正版のリリースを実施する。
+
+## 7. リリース復旧方針
+
+元 run の単純 rerun は元の SHA で動作するため、ソース修正の検証にはならない。既存 v0.3.0 tag の強制移動・既存 asset の上書きは、consumer の再現性・checksum・Git dependency 整合を損なうため推奨しない。main に修正を取り込んだ上で、次の未使用 patch version（例: v0.3.1）を整合する version metadata とともに発行する方式を推奨する。発行操作そのものは保守者判断。macOS tar.gz/.sha256、Linux/WASM/WASI の標準 asset と既存 opt-in bundle の整合、配布物検証、Nimble consumer を確認する。古い v0.3.0 の欠損については release note 等に必要な案内を追記する。
+
+## 完了定義
+
+Bash 3.2 と現行 Bash で T01–T13 が成功し、監査の fail-closed 性と既存 source hash、配布契約が維持されること。修正 SHA の macOS arm64 release 相当経路が後続の検証・staging まで成功すること。公開リリースの復旧は承認後の別操作とし、未実施なら残件を明記する。単なるシェル構文変更や監査のスキップを完了とはしない。
+
+調査範囲: Actions 実ログ、失敗 SHA と main の監査コード、release/test workflow、release asset inventory、project/branch rules。修正実装と実機再現は本 issue の作業項目であり、起票時点では未実施。
