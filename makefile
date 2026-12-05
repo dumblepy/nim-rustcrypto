@@ -11,5 +11,5 @@ diff:
 main:
 	git switch main
 	git pull
-	git pull origin main --tags
+	git fetch origin --prune '+refs/tags/*:refs/tags/*'
 	git pull -p
