@@ -66,9 +66,20 @@ jobs:
           cargo test --locked
 
       # ライブラリ package に固定 AIR / legacy feature / example 依存がないことを
-      # release 前に fail-closed で監査する。
+      # release 前に fail-closed で監査する。実行シェルの path/version も記録する。
       - name: Audit Plonky3 framework boundary
-        run: bash ci/test_plonky3_framework_boundary.sh "$RUNNER_TEMP/plonky3-boundary"
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "bash path: $(command -v bash)"
+          bash --version
+          if [ -x /bin/bash ]; then
+            /bin/bash --version
+          fi
+          echo "BASH_VERSION=${BASH_VERSION:-<unset>}"
+          uname -s
+          uname -m
+          bash ci/test_plonky3_framework_boundary.sh "$RUNNER_TEMP/plonky3-boundary"
 
       - name: Audit removed Plonky3 Nim application API
         run: bash ci/test_plonky3_removed_nim_api.sh "$RUNNER_TEMP/plonky3-removed-nim-api"
@@ -320,6 +331,17 @@ jobs:
             rustcrypto-ffi/dist/rustcrypto-ffi-lean-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz.sha256
           generate_release_notes: true
 
+      # 失敗時にも release 前 boundary audit のレポート/ログを取得できるようにする。
+      - name: Upload Plonky3 boundary logs (release, linux, always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: plonky3-boundary-logs-release-linux
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/plonky3-boundary/**
+            ${{ runner.temp }}/plonky3-release-boundary/**
+
   build-release-macos-arm64:
     runs-on: macos-15
 
@@ -390,9 +412,20 @@ jobs:
             --staging target/release/librust_crypto_ffi.a
 
       - name: Audit Plonky3 framework boundary (macos-arm64)
+        shell: bash
         env:
           PLONKY3_RELEASE_DIST: rustcrypto-ffi/dist
-        run: bash ci/test_plonky3_framework_boundary.sh "$RUNNER_TEMP/plonky3-boundary-macos"
+        run: |
+          set -euo pipefail
+          echo "bash path: $(command -v bash)"
+          bash --version
+          if [ -x /bin/bash ]; then
+            /bin/bash --version
+          fi
+          echo "BASH_VERSION=${BASH_VERSION:-<unset>}"
+          uname -s
+          uname -m
+          bash ci/test_plonky3_framework_boundary.sh "$RUNNER_TEMP/plonky3-boundary-macos"
 
       - name: Audit removed Plonky3 Nim application API (macos-arm64)
         run: bash ci/test_plonky3_removed_nim_api.sh "$RUNNER_TEMP/plonky3-removed-nim-api-macos"
@@ -512,3 +545,13 @@ jobs:
             rustcrypto-ffi/dist/rustcrypto-ffi-v${{ steps.version.outputs.version }}-macos-arm64.tar.gz
             rustcrypto-ffi/dist/rustcrypto-ffi-v${{ steps.version.outputs.version }}-macos-arm64.tar.gz.sha256
           generate_release_notes: false
+
+      # 失敗時にも macOS release boundary audit のレポート/ログを取得できるようにする。
+      - name: Upload Plonky3 boundary logs (release, macOS, always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: plonky3-boundary-logs-release-macos
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/plonky3-boundary-macos/**

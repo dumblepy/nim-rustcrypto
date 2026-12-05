@@ -74,6 +74,25 @@ log "out=$out_dir"
 log "library_src_sha256_before=$library_hash_before"
 log
 
+# Record the shell identity up front: the audit must also run under the Bash
+# 3.2 shipped with macOS, so the release logs need to show which bash ran.
+bash_path="${BASH:-}"
+if [[ -z "$bash_path" ]]; then
+  bash_path="$(command -v bash 2>/dev/null)"
+fi
+log "==> shell identity"
+log "shell_bash_path=${bash_path:-unknown}"
+log "shell_bash_version=${BASH_VERSION:-unknown}"
+if [[ -x /bin/bash ]]; then
+  bin_bash_version="$(/bin/bash --version 2>/dev/null | head -n 1)"
+  if [[ -n "$bin_bash_version" ]]; then
+    log "shell_bin_bash_version=$bin_bash_version"
+  fi
+fi
+log "shell_uname_s=$(uname -s)"
+log "shell_uname_m=$(uname -m)"
+log
+
 # ---------------------------------------------------------------------------
 # 1. Published crate package list
 # ---------------------------------------------------------------------------
@@ -376,11 +395,11 @@ archives_config="$library_dir/tools/archives.json"
 if [[ ! -f "$archives_config" ]]; then
   fail "standard-archives (missing $archives_config)"
 else
-  manifest_args=()
+  set -- "$archives_config"
   if [[ -n "${PLONKY3_RELEASE_MANIFEST:-}" ]]; then
-    manifest_args+=("$PLONKY3_RELEASE_MANIFEST")
+    set -- "$@" "$PLONKY3_RELEASE_MANIFEST"
   fi
-  if python3 - "$archives_config" "${manifest_args[@]}" >"$out_dir/archive-audit.txt" 2>&1 <<'PY'
+  if python3 - "$@" >"$out_dir/archive-audit.txt" 2>&1 <<'PY'
 import json
 import sys
 
@@ -461,13 +480,19 @@ fi
 
 if [[ -n "${PLONKY3_RELEASE_DIST:-}" ]]; then
   log "==> release dist manifests (PLONKY3_RELEASE_DIST=$PLONKY3_RELEASE_DIST)"
+  nullglob_was_set=0
+  if shopt -q nullglob; then
+    nullglob_was_set=1
+  fi
   shopt -s nullglob
-  dist_manifests=("$PLONKY3_RELEASE_DIST"/*/release/manifest.json)
-  shopt -u nullglob
-  if [[ ${#dist_manifests[@]} -eq 0 ]]; then
+  set -- "$PLONKY3_RELEASE_DIST"/*/release/manifest.json
+  if [[ "$nullglob_was_set" -eq 0 ]]; then
+    shopt -u nullglob
+  fi
+  if [[ $# -eq 0 ]]; then
     fail "release-dist (no <target>/release/manifest.json under $PLONKY3_RELEASE_DIST)"
   else
-    if python3 - "$archives_config" "${dist_manifests[@]}" >"$out_dir/release-dist-audit.txt" 2>&1 <<'PY'
+    if python3 - "$archives_config" "$@" >"$out_dir/release-dist-audit.txt" 2>&1 <<'PY'
 import json
 import sys
 
