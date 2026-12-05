@@ -6,9 +6,10 @@
 # The script builds the linux-x86_64 prover application bundle with
 # ci/build_plonky3_application_bundle.sh, generates the shared DepositLike /
 # SpendLike fixtures, and then compiles and runs a consumer whose sources live
-# OUTSIDE the repository.  The consumer links only through the manifest
-# (`-d:rustcryptoPlonky3App -d:rustCryptoProfile=plonky3-app`); the script
-# passes no `--passL`, no raw archive path and no aggregate `librust_crypto_ffi.a`.
+# OUTSIDE the repository.  The consumer links only through the explicit
+# example provider and the manifest (`-d:rustCryptoProfile=plonky3-app`); the
+# script passes no `--passL`, no raw archive path and no aggregate
+# `librust_crypto_ffi.a`.
 #
 # The consumer checks in the same process:
 #   * DepositLike / SpendLike proof verification and one-byte tamper rejection,
@@ -237,7 +238,6 @@ nim_args=(
   --warnings:off
   --path:"$repo_root/src"
   --path:"$repo_root/examples/plonky3-external-air/nim"
-  -d:rustcryptoPlonky3App
   -d:rustCryptoProfile=plonky3-app
   --nimcache:"$out_dir/nimcache"
   -o:"$out_dir/consumer_bin"
@@ -280,7 +280,6 @@ if ! (
   nim c --listCmd --hint:exec:on \
     --path:"$repo_root/src" \
     --path:"$repo_root/examples/plonky3-external-air/nim" \
-    -d:rustcryptoPlonky3App \
     -d:rustCryptoProfile=plonky3-app \
     --nimcache:"$out_dir/nimcache" \
     -o:"$out_dir/consumer_bin" \

@@ -56,9 +56,16 @@ independent `examples/plonky3-legacy-air` package and are never part of the
 library package or standard release. Example/consumer archives
 (`plonky3_app`, `plonky3_fresh_consumer`) are built explicitly with their own
 scripts. The generic Nim API uses a compile-time FFI provider selected by the
-consumer. Its library builds on native, `wasm32-unknown-unknown` and
-`wasm32-wasip1`; the fresh consumer has a real headless-Chromium WASM gate. It
-is experimental and not enabled for mainnet asset custody. See
+consumer. The obsolete Nim application compatibility API
+(`plonky3_app_compat`, `ffi/plonky3_app`, `AppPlonky3Stark`,
+`Plonky3AppCompatProvider`, `AppCompatBackend`) and the
+`-d:rustcryptoPlonky3App` auto-link define were removed in 0.3.0. This is a
+source-breaking removal; there are no known external users and no compatibility
+alias is provided. Fixed example raw declarations, the archive link and provider
+hooks now live under `examples/plonky3-external-air/nim/`. Its library builds on
+native, `wasm32-unknown-unknown` and `wasm32-wasip1`; the fresh consumer has a
+real headless-Chromium WASM gate. It is experimental and not enabled for
+mainnet asset custody. See
 [Plonky3 docs](docs/plonky3.md), [ADR-0091](docs/adr/ADR-0091-plonky3.md),
 [ADR-0108](docs/adr/ADR-0108-plonky3-air-framework-boundary.md), and
 [ADR-0109](docs/adr/ADR-0109-plonky3-air-framework-ownership.md).

@@ -7,6 +7,7 @@
 - 対象コード（この文書が記述する実装）:
   `rustcrypto-ffi/src/plonky3/{descriptor,application,application_ffi,application_hash,application_merkle,application_uint,engine,codec,config,profile}.rs`、
   `examples/plonky3-external-air/src/{lib,deposit,spend,ffi}.rs`、
+  `examples/plonky3-external-air/nim/{plonky3_app_raw,plonky3_app_example_provider,plonky3_app_example}.nim`、
   `ci/build_plonky3_example_bundle.sh`（example wrapper）、
   `ci/build_plonky3_application_bundle.sh`、`rustcrypto-ffi/tools/build_archives.py`
 
@@ -34,6 +35,15 @@ cutover** であり、旧 application r1（`0x5033_0002` / 1）の復活では�
 > application profile `0x5033_0003` / 1 は現行のまま変更しない。
 > 最終所有権は [ADR-0109](../adr/ADR-0109-plonky3-air-framework-ownership.md) を
 > 参照する。
+>
+> Branch 107 P3 で、library の旧 Nim application 互換 API
+> （`plonky3_app_compat.nim`、`ffi/plonky3_app.nim`、`AppPlonky3Stark`、
+> `Plonky3AppCompatProvider`、`AppCompatBackend`、`-d:rustcryptoPlonky3App`）は
+> 完全削除した。固定 `rustcrypto_plonky3_app_*` の raw 宣言は
+> `examples/plonky3-external-air/nim/plonky3_app_raw.nim`、archive link と
+> provider hook は `plonky3_app_example_provider.nim`、固定 marker / schema は
+> `plonky3_app_example.nim` が所有する。library の install tree は generic な
+> `plonky3_app.nim` と `plonky3_app_provider.nim` だけを持つ。
 
 ## 0. Feature と責務境界
 
@@ -479,15 +489,23 @@ envelope は相互運用しない（revision で拒否）。
 - SpendV2: Merkle を 1 ハッシュ/行（2 lane × 32 level = 64 行）にし、note/tag/
   Merkle で単一の sponge block 列（372）を共有。range bits を 7 行に配置。
 - C ABI / registry は `(air_id, revision)` で両方を解決する。canister は
-  revision 1/2 を受理する。example の Nim adapter
-  `plonky3_app_example.nim` は `Plonky3DepositLikeV2` /
-  `Plonky3SpendLikeV2` を提供する（revision 1 の API は不変）。これは
-  library の標準 export ではない。
+  revision 1/2 を受理する。example の Nim adapter は
+  `plonky3_app_example_provider.nim`（provider / `plonky3_app` archive link）、
+  `plonky3_app_raw.nim`（raw `importc` 宣言）、`plonky3_app_example.nim`
+  （固定 marker / schema）に分かれており、`Plonky3DepositLikeV2` /
+  `Plonky3SpendLikeV2` を提供する（revision 1 の API は不変）。これらは
+  library の標準 export ではなく、example bundle を使う consumer が
+  `--path:examples/plonky3-external-air/nim` で明示 import する。
 
 ## 6. C ABI
 
 external crate が次の symbol を export する（`examples/plonky3-external-air/src/ffi.rs`）。
 library 側 helper は `rustcrypto-ffi/src/plonky3/application_ffi.rs`。
+Nim 側では固定 symbol の宣言と link を library が所有しない。raw 宣言は
+`examples/plonky3-external-air/nim/plonky3_app_raw.nim`、archive link と
+provider hook は `plonky3_app_example_provider.nim` が所有する。library の
+install tree に `rustcrypto_plonky3_app_*` の `importc` や
+`linkRustCryptoArchive("plonky3_app")` は存在しない。
 
 | symbol | 戻り | 引数 |
 |---|---|---|
@@ -614,6 +632,11 @@ entropy 取得コードを compile しない。CI は `nm` で
   方式別 archive。集約 `.a` は作らない・配布しない。Nim の link closure は
   `plonky3_app` + `sha256` + `common` を同一 bundle から解決することを
   `examples/plonky3-nim-ic-verifier/link.py:24`–`30` が検査する。
+- Nim の `linkRustCryptoArchive("plonky3_app")` は
+  `examples/plonky3-external-air/nim/plonky3_app_example_provider.nim` の一箇所
+  だけに置く。raw module は宣言専用であり、旧 `-d:rustcryptoPlonky3App` の
+  auto-link は存在しない。provider を明示 import したのに archive が無い場合は
+  resolver が fail closed し、他 archive へ fallback しない。
 - bundle は `validate_rustcrypto_ffi_bundle.sh`、symbol audit、`sha256sum` を通す。
   必須 symbol は inspect/verify/sponge/merkle（+ prover build では prove）。
 - CI:

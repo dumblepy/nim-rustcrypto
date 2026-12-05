@@ -14,7 +14,6 @@ import "./utils"
 import "../../examples/plonky3-external-air/nim/plonky3_app_example"
 import "rustcrypto/algorithm/ffi/types"
 import "rustcrypto/algorithm/plonky3_app"
-import "rustcrypto/algorithm/plonky3_app_compat"
 
 const
   DescriptorDigestLen = 32
@@ -69,31 +68,31 @@ proc typedApiCompiles() =
   discard proofValue.asBytes
   discard publicValue.asBytes
   discard digestValue.asBytes
-  discard AppPlonky3Stark.verify(
+  discard Plonky3ExampleBackend.verify(
     ArbitraryAirId, ArbitraryAirRevision, proofValue, publicValue
   )
-  discard AppPlonky3Stark.validateProof(
+  discard Plonky3ExampleBackend.validateProof(
     ArbitraryAirId, ArbitraryAirRevision, proofValue
   )
-  discard AppPlonky3Stark.validatePublicValues(
+  discard Plonky3ExampleBackend.validatePublicValues(
     ArbitraryAirId, ArbitraryAirRevision, publicValue
   )
   discard Plonky3DepositLike.verify(proofValue, publicValue)
   discard Plonky3SpendLike.verify(proofValue, publicValue)
   discard Plonky3DepositLikeV2.verify(proofValue, publicValue)
   discard Plonky3SpendLikeV2.verify(proofValue, publicValue)
-  discard AppPlonky3Stark.validateProof(3'u32, 1'u32, proofValue)
+  discard Plonky3ExampleBackend.validateProof(3'u32, 1'u32, proofValue)
   discard Plonky3DepositLike.validateProof(proofValue)
   discard Plonky3SpendLike.validateProof(proofValue)
   discard Plonky3DepositLikeV2.validateProof(proofValue)
   discard Plonky3SpendLikeV2.validateProof(proofValue)
-  discard AppPlonky3Stark.validatePublicValues(3'u32, 1'u32, publicValue)
+  discard Plonky3ExampleBackend.validatePublicValues(3'u32, 1'u32, publicValue)
   discard Plonky3DepositLike.validatePublicValues(publicValue)
   discard Plonky3SpendLike.validatePublicValues(publicValue)
   discard Plonky3DepositLikeV2.validatePublicValues(publicValue)
   discard Plonky3SpendLikeV2.validatePublicValues(publicValue)
   when Plonky3AppProverEnabled:
-    discard AppPlonky3Stark.prove(
+    discard Plonky3ExampleBackend.prove(
       ArbitraryAirId, ArbitraryAirRevision, @[byte 0], @[byte 0]
     )
     discard Plonky3DepositLike.prove(@[byte 0], @[byte 0])
@@ -112,12 +111,12 @@ suite "typed status contract and constants":
     # Rust is the source of truth. A stale archive with a different profile or
     # envelope schema must fail this check instead of silently accepting a
     # mismatched wire format.
-    check AppPlonky3Stark.abiMatchesRust()
-    check AppPlonky3Stark.profileId == Plonky3AppProfileId
-    check AppPlonky3Stark.profileRevision == Plonky3AppProfileRevision
-    check AppPlonky3Stark.headerLen == Plonky3AppHeaderLen
-    check AppPlonky3Stark.digestLen == Plonky3AppDigestLen
-    check AppPlonky3Stark.maxPublicFields == Plonky3AppMaxPublicFields
+    check Plonky3ExampleBackend.abiMatchesRust()
+    check Plonky3ExampleBackend.profileId == Plonky3AppProfileId
+    check Plonky3ExampleBackend.profileRevision == Plonky3AppProfileRevision
+    check Plonky3ExampleBackend.headerLen == Plonky3AppHeaderLen
+    check Plonky3ExampleBackend.digestLen == Plonky3AppDigestLen
+    check Plonky3ExampleBackend.maxPublicFields == Plonky3AppMaxPublicFields
 
   test "generic witness cap and example witness lengths are separate":
     check Plonky3AppMaxWitnessLen == 65_536
@@ -143,7 +142,7 @@ suite "typed constructors validate canonical shape":
       discard publicInputs(newSeq[byte](0))
     expect ValueError:
       discard publicInputs(newSeq[byte](Plonky3AppMaxPublicEnvelopeLen + 1))
-    let canonicalPublic = AppPlonky3Stark.encodePublicValues(
+    let canonicalPublic = Plonky3ExampleBackend.encodePublicValues(
       ArbitraryAirId, ArbitraryAirRevision, descriptorDigest,
       @[1'u64, 2'u64, 3'u64],
     )
@@ -178,7 +177,7 @@ suite "typed constructors validate canonical shape":
 
 suite "typed envelopes delegate without skipping checks":
   test "canonical public envelopes round-trip through the typed wrapper":
-    let raw = AppPlonky3Stark.encodePublicValues(
+    let raw = Plonky3ExampleBackend.encodePublicValues(
       ArbitraryAirId, ArbitraryAirRevision, descriptorDigest,
       @[1'u64, 2'u64, 3'u64],
     )
@@ -186,7 +185,7 @@ suite "typed envelopes delegate without skipping checks":
     check typed.asBytes == raw
     # The generic constructor accepts the arbitrary identity; the linked
     # registry still rejects the unknown pair.
-    check not AppPlonky3Stark.validatePublicValues(
+    check not Plonky3ExampleBackend.validatePublicValues(
       ArbitraryAirId, ArbitraryAirRevision, typed
     )
 
@@ -207,16 +206,16 @@ suite "typed envelopes delegate without skipping checks":
     )
     let typed = proof(raw)
     check typed.asBytes == raw
-    check not AppPlonky3Stark.validateProof(
+    check not Plonky3ExampleBackend.validateProof(
       ArbitraryAirId, ArbitraryAirRevision, typed
     )
     check rejectedVerification(proc(): bool =
-      AppPlonky3Stark.verify(
+      Plonky3ExampleBackend.verify(
         ArbitraryAirId,
         ArbitraryAirRevision,
         typed,
         publicInputs(
-          AppPlonky3Stark.encodePublicValues(
+          Plonky3ExampleBackend.encodePublicValues(
             ArbitraryAirId, ArbitraryAirRevision, descriptorDigest,
             @[1'u64, 2'u64, 3'u64],
           )
@@ -245,19 +244,19 @@ suite "typed envelopes delegate without skipping checks":
 when Plonky3AppProverEnabled:
   suite "typed prove validates inputs before the FFI call":
     test "generic prove rejects empty, oversized and mismatched inputs":
-      let arbitraryPublic = AppPlonky3Stark.encodePublicValues(
+      let arbitraryPublic = Plonky3ExampleBackend.encodePublicValues(
         ArbitraryAirId, ArbitraryAirRevision, descriptorDigest,
         @[1'u64, 2'u64, 3'u64],
       )
       expect ValueError:
-        discard AppPlonky3Stark.prove(
+        discard Plonky3ExampleBackend.prove(
           ArbitraryAirId,
           ArbitraryAirRevision,
           newSeq[byte](0),
           arbitraryPublic,
         )
       expect ValueError:
-        discard AppPlonky3Stark.prove(
+        discard Plonky3ExampleBackend.prove(
           ArbitraryAirId,
           ArbitraryAirRevision,
           newSeq[byte](Plonky3AppMaxWitnessLen + 1),
@@ -266,7 +265,7 @@ when Plonky3AppProverEnabled:
       # The public envelope is bound to another AIR identity, so the generic
       # entry point rejects it before the FFI call.
       expect ValueError:
-        discard AppPlonky3Stark.prove(
+        discard Plonky3ExampleBackend.prove(
           ArbitraryAirId + 1,
           ArbitraryAirRevision,
           newSeq[byte](48),
@@ -281,21 +280,21 @@ when Plonky3AppProverEnabled:
         descriptorDigest, newSeq[uint64](27)
       )
       expect ValueError:
-        discard AppPlonky3Stark.prove(
+        discard Plonky3ExampleBackend.prove(
           Plonky3AppAirDepositLike,
           Plonky3AppAirRevision,
           newSeq[byte](0),
           depositPublic,
         )
       expect ValueError:
-        discard AppPlonky3Stark.prove(
+        discard Plonky3ExampleBackend.prove(
           Plonky3AppAirDepositLike,
           Plonky3AppAirRevision,
           newSeq[byte](Plonky3DepositLikeWitnessLen - 1),
           depositPublic,
         )
       expect ValueError:
-        discard AppPlonky3Stark.prove(
+        discard Plonky3ExampleBackend.prove(
           Plonky3AppAirSpendLike,
           Plonky3AppAirRevision,
           newSeq[byte](Plonky3AppMaxWitnessLen + 1),
@@ -353,7 +352,7 @@ when Plonky3AppProverEnabled:
         descriptorDigest, newSeq[uint64](27)
       )
       expect ValueError:
-        discard AppPlonky3Stark.prove(
+        discard Plonky3ExampleBackend.prove(
           Plonky3AppAirDepositLike,
           Plonky3AppAirRevision,
           newSeq[byte](Plonky3DepositLikeWitnessLen),

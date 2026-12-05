@@ -303,6 +303,9 @@ jobs:
         id: plonky3_boundary
         run: ./ci/test_plonky3_framework_boundary.sh "$RUNNER_TEMP/plonky3-boundary"
 
+      - name: Audit removed Plonky3 Nim application API
+        run: ./ci/test_plonky3_removed_nim_api.sh "$RUNNER_TEMP/plonky3-removed-nim-api"
+
       - name: Test external Git consumer (published SHA only)
         id: plonky3_git_consumer
         env:
@@ -420,6 +423,9 @@ jobs:
       - name: Test Plonky3 external AIR application
         id: plonky3_application
         run: ./ci/test_plonky3_application.sh "$RUNNER_TEMP/plonky3-application"
+
+      - name: Audit removed Plonky3 Nim API (with example bundle)
+        run: ./ci/test_plonky3_removed_nim_api.sh "$RUNNER_TEMP/plonky3-removed-nim-api-app"
 
       - name: Upload Plonky3 external AIR application reports
         if: ${{ !cancelled() && steps.plonky3_application.outcome == 'success' }}

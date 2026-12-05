@@ -228,16 +228,17 @@ if [[ -f "$nim_test" ]]; then
     cd "$repo_root"
     PLONKY3_APP_FIXTURES="$fixtures" \
       nim c -r --hints:off --warnings:off --path:src \
-      -d:rustcryptoPlonky3App \
+      --path:examples/plonky3-external-air/nim \
       -d:rustCryptoProfile=plonky3-app \
       -o:"$out_dir/test_plonky3_app" \
       tests/algorithm/test_plonky3_app.nim
   ) 2>&1 | tee "$out_dir/nim-test.txt"
   report_line "PASS nim-application"
 else
-  echo "SKIP: tests/algorithm/test_plonky3_app.nim is not present; the Nim application wrapper will be tested when the file lands." \
+  echo "FAIL: tests/algorithm/test_plonky3_app.nim is required but missing." \
     | tee "$out_dir/nim-test.txt"
-  report_line "SKIP nim-application (tests/algorithm/test_plonky3_app.nim missing)"
+  report_line "FAIL nim-application (tests/algorithm/test_plonky3_app.nim missing)"
+  exit 1
 fi
 
 # Typed (distinct Proof/PublicInputs/Digest) API surface. This is a separate
@@ -249,16 +250,17 @@ if [[ -f "$nim_typed_test" ]]; then
   (
     cd "$repo_root"
     nim c -r --hints:off --warnings:off --path:src \
-      -d:rustcryptoPlonky3App \
+      --path:examples/plonky3-external-air/nim \
       -d:rustCryptoProfile=plonky3-app \
       -o:"$out_dir/test_plonky3_app_typed" \
       tests/algorithm/test_plonky3_app_typed.nim
   ) 2>&1 | tee "$out_dir/nim-typed-test.txt"
   report_line "PASS nim-application-typed"
 else
-  echo "SKIP: tests/algorithm/test_plonky3_app_typed.nim is not present." \
+  echo "FAIL: tests/algorithm/test_plonky3_app_typed.nim is required but missing." \
     | tee "$out_dir/nim-typed-test.txt"
-  report_line "SKIP nim-application-typed (test file missing)"
+  report_line "FAIL nim-application-typed (test file missing)"
+  exit 1
 fi
 
 # Generic provider / cap contract. This test uses synthetic providers and does
@@ -274,10 +276,60 @@ if [[ -f "$nim_provider_test" ]]; then
   ) 2>&1 | tee "$out_dir/nim-provider-test.txt"
   report_line "PASS nim-application-provider"
 else
-  echo "SKIP: tests/algorithm/test_plonky3_app_provider.nim is not present." \
+  echo "FAIL: tests/algorithm/test_plonky3_app_provider.nim is required but missing." \
     | tee "$out_dir/nim-provider-test.txt"
-  report_line "SKIP nim-application-provider (test file missing)"
+  report_line "FAIL nim-application-provider (test file missing)"
+  exit 1
 fi
+
+# Import coexistence: generic backend + example provider + typed example in
+# one translation unit. It uses the prover archive built above.
+nim_coexistence_test="$repo_root/tests/algorithm/test_plonky3_app_coexistence.nim"
+[[ -f "$nim_coexistence_test" ]] \
+  || { echo "FAIL: $nim_coexistence_test is required but missing." >&2; exit 1; }
+echo "==> Nim generic/example import coexistence"
+(
+  cd "$repo_root"
+  nim c -r --hints:off --warnings:off --path:src \
+    --path:examples/plonky3-external-air/nim \
+    -d:rustCryptoProfile=plonky3-app \
+    -o:"$out_dir/test_plonky3_app_coexistence" \
+    tests/algorithm/test_plonky3_app_coexistence.nim
+) 2>&1 | tee "$out_dir/nim-coexistence-test.txt"
+report_line "PASS nim-application-coexistence"
+
+# Explicit example provider; verify-only archive. The test asserts the prover
+# hook and raw prove declaration are absent at compile time.
+nim_verify_only_test="$repo_root/tests/algorithm/test_plonky3_app_verify_only.nim"
+[[ -f "$nim_verify_only_test" ]] \
+  || { echo "FAIL: $nim_verify_only_test is required but missing." >&2; exit 1; }
+echo "==> Nim verify-only capability"
+(
+  cd "$repo_root"
+  PLONKY3_APP_FIXTURES="$fixtures" \
+    nim c -r --hints:off --warnings:off --path:src \
+    --path:examples/plonky3-external-air/nim \
+    -d:rustCryptoProfile=plonky3-app-verify-only \
+    -o:"$out_dir/test_plonky3_app_verify_only" \
+    tests/algorithm/test_plonky3_app_verify_only.nim
+) 2>&1 | tee "$out_dir/nim-verify-only-test.txt"
+command -v nm >/dev/null 2>&1 \
+  || { echo "FAIL: nm is required for the verify-only symbol audit." >&2; exit 1; }
+if nm -g "$out_dir/test_plonky3_app_verify_only" \
+  | grep -q 'rustcrypto_plonky3_app_prove'; then
+  echo "FAIL: verify-only Nim binary references rustcrypto_plonky3_app_prove" >&2
+  exit 1
+fi
+report_line "PASS nim-application-verify-only"
+
+# Removed compatibility module paths, old type names and missing example
+# archive fail-closed checks.
+echo "==> Nim removed application API isolation"
+bash "$repo_root/ci/test_plonky3_removed_nim_api.sh" "$out_dir/app-contracts" \
+  > "$out_dir/app-contracts.log" 2>&1
+cp "$out_dir/app-contracts/removed-nim-api-report.txt" \
+  "$out_dir/app-contracts-report.txt"
+report_line "PASS nim-application-contracts"
 
 # ---------------------------------------------------------------------------
 # Optional real Worker smoke

@@ -22,6 +22,13 @@
 > `examples/plonky3-legacy-air` package が所有する。したがって本表の制約
 > coverage は「library 標準 AIR の保証」ではなく、example 実装と再利用 gadget
 > の回帰記録として読む。
+>
+> Branch 107 P3 で library の旧 Nim application 互換 API は完全削除した。
+> 固定 C ABI の raw 宣言は
+> `examples/plonky3-external-air/nim/plonky3_app_raw.nim`、archive link と
+> provider hook は `plonky3_app_example_provider.nim`、固定 marker / schema は
+> `plonky3_app_example.nim` が所有する。library 側に compat module / type /
+> alias / 旧 define は無い。
 > 別 AIR ID / revision / schema を持つ独立 consumer の coverage は F4 の
 > real WASM / Git consumer gate で補完し、library 標準 AIR の保証とはしない。
 
@@ -267,6 +274,10 @@
 4. `plonky3` の通常 build に固定 AIR / fixture が含まれないこと、および
    独立 legacy package の固定 v1 回帰が別 build で成立することは
    `ci/test_plonky3_framework_boundary.sh` と `ci/test_plonky3.sh` で検査する。
+   Nim install tree の旧 application API / example import / 旧 define は
+   `ci/test_plonky3_framework_boundary.sh` が、旧 module / 3 型 / verify-only
+   prove hook / missing archive fail-closed は
+   `ci/test_plonky3_removed_nim_api.sh` が compile-negative/positive で検査する。
 5. 公開 Git commit からの consumer 再現性は
    `ci/test_plonky3_external_git_consumer.sh <full-sha>` で検査する。path 依存の
    成功を Git source の実証とみなさない。

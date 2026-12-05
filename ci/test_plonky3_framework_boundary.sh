@@ -536,39 +536,380 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 5. Nim package inventory
+# 5. Nim package inventory and obsolete application API ownership
 # ---------------------------------------------------------------------------
-log "==> Nim package inventory"
+log "==> Nim package inventory / removed application API"
 nimble_file="$repo_root/rustcrypto.nimble"
 if [[ ! -f "$nimble_file" ]]; then
   fail "nim-package-inventory (missing rustcrypto.nimble)"
-elif python3 - "$nimble_file" >"$out_dir/nimble-audit.txt" 2>&1 <<'PY'
+elif python3 - "$repo_root" >"$out_dir/nimble-audit.txt" 2>&1 <<'PY'
 import pathlib
 import re
 import sys
 
-text = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+repo = pathlib.Path(sys.argv[1])
 problems = []
+
+def rel(path):
+    return path.relative_to(repo).as_posix()
+
+def read(path):
+    return path.read_text(encoding="utf-8")
+
+def skip_string(text, index):
+    triple = text.startswith('"""', index)
+    if triple:
+        end = text.find('"""', index + 3)
+        return len(text) if end < 0 else end + 3
+    index += 1
+    while index < len(text):
+        char = text[index]
+        if char == "\\":
+            index += 2
+            continue
+        if char == '"':
+            return index + 1
+        index += 1
+    return len(text)
+
+def skip_char(text, index):
+    index += 1
+    while index < len(text):
+        if text[index] == "\\":
+            index += 2
+            continue
+        if text[index] == "'":
+            return index + 1
+        index += 1
+    return len(text)
+
+def strip_comments(text):
+    """Remove Nim line/block comments while preserving code and strings."""
+    pieces = []
+    index = 0
+    length = len(text)
+    while index < length:
+        if text.startswith('"""', index) or text[index] == '"':
+            end = skip_string(text, index)
+            pieces.append(text[index:end])
+            index = end
+            continue
+        if text[index] == "'":
+            end = skip_char(text, index)
+            pieces.append(text[index:end])
+            index = end
+            continue
+        if text.startswith('#[', index):
+            depth = 1
+            end = index + 2
+            while end < length and depth:
+                if text.startswith('#[', end):
+                    depth += 1
+                    end += 2
+                elif text.startswith(']#', end):
+                    depth -= 1
+                    end += 2
+                else:
+                    end += 1
+            pieces.append("\n" * text.count("\n", index, end))
+            index = end
+            continue
+        if text[index] == '#':
+            end = text.find("\n", index)
+            end = length if end < 0 else end
+            pieces.append("\n" * text.count("\n", index, end))
+            index = end
+            continue
+        pieces.append(text[index])
+        index += 1
+    return "".join(pieces)
+
+def strip_strings(code):
+    """Replace string literals with an empty placeholder."""
+    pieces = []
+    index = 0
+    while index < len(code):
+        if code.startswith('"""', index) or code[index] == '"':
+            end = skip_string(code, index)
+            pieces.append('""')
+            index = end
+            continue
+        pieces.append(code[index])
+        index += 1
+    return "".join(pieces)
+
+def nim_files(root):
+    for path in sorted(root.rglob("*.nim")):
+        parts = set(path.relative_to(root).parts)
+        if parts & {"target", "node_modules", ".git", "vendor"}:
+            continue
+        yield path
+
+removed_modules = [
+    "src/rustcrypto/algorithm/plonky3_app_compat.nim",
+    "src/rustcrypto/algorithm/ffi/plonky3_app.nim",
+]
+for relative in removed_modules:
+    if (repo / relative).exists():
+        problems.append(f"obsolete library module still exists: {relative}")
+
+required_modules = [
+    "src/rustcrypto/algorithm/plonky3_app.nim",
+    "src/rustcrypto/algorithm/plonky3_app_provider.nim",
+]
+for relative in required_modules:
+    if not (repo / relative).is_file():
+        problems.append(f"generic Plonky3 module is missing: {relative}")
+
+umbrella = read(repo / "src/rustcrypto.nim")
+if not re.search(r"(?m)^\s*import\s+\./rustcrypto/algorithm/plonky3_app\s*$", umbrella):
+    problems.append("src/rustcrypto.nim no longer imports the generic plonky3_app module")
+if not re.search(r"(?m)^\s*export\s+plonky3_app\s*$", umbrella):
+    problems.append("src/rustcrypto.nim does not export plonky3_app")
+
+generic_app = read(repo / "src/rustcrypto/algorithm/plonky3_app.nim")
+if not re.search(r"(?m)^\s*import\s+\./plonky3_app_provider\s*$", generic_app):
+    problems.append("plonky3_app.nim does not import plonky3_app_provider")
+if not re.search(r"(?m)^\s*export\s+plonky3_app_provider\s*$", generic_app):
+    problems.append("plonky3_app.nim does not export plonky3_app_provider")
+
+code_patterns = [
+    (re.compile(r'importc\s*:\s*"rustcrypto_plonky3_app_'), "fixed application C ABI importc"),
+    (re.compile(r'linkRustCryptoArchive\s*\(\s*"plonky3_app"\s*\)'), "example archive link"),
+]
+removed_api_patterns = [
+    (re.compile(r"\bAppPlonky3Stark\b"), "obsolete AppPlonky3Stark type"),
+    (re.compile(r"\bPlonky3AppCompatProvider\b"), "obsolete Plonky3AppCompatProvider type"),
+    (re.compile(r"\bAppCompatBackend\b"), "obsolete AppCompatBackend alias"),
+    (re.compile(r"\bplonky3_app_compat\b"), "obsolete plonky3_app_compat module"),
+    (re.compile(r"rustcrypto/algorithm/ffi/plonky3_app\b"), "obsolete library raw module import"),
+    (re.compile(r"(?m)^\s*import\s+\./ffi/plonky3_app\s*$"), "obsolete relative raw module import"),
+    (re.compile(r"\bdefined\s*\(\s*rustcryptoPlonky3App\s*\)"), "obsolete rustcryptoPlonky3App define"),
+]
+library_only_patterns = [
+    (re.compile(r"\bplonky3_app_example(?:_provider|_raw)?\b"), "example-owned Nim module"),
+    (re.compile(r"\bplonky3_app_raw\b"), "example-owned raw module"),
+]
+
+install_files = list(nim_files(repo / "src/rustcrypto"))
+umbrella_path = repo / "src/rustcrypto.nim"
+if umbrella_path.is_file():
+    install_files.append(umbrella_path)
+for path in install_files:
+    code = strip_comments(read(path))
+    identifiers = strip_strings(code)
+    relative = rel(path)
+    for pattern, description in code_patterns:
+        for match in pattern.finditer(code):
+            line = code.count("\n", 0, match.start()) + 1
+            problems.append(f"{relative}:{line}: {description}")
+    for pattern, description in removed_api_patterns + library_only_patterns:
+        for match in pattern.finditer(identifiers):
+            line = identifiers.count("\n", 0, match.start()) + 1
+            problems.append(f"{relative}:{line}: {description}")
+
+implementation_roots = [repo / "src", repo / "examples"]
+for root in implementation_roots:
+    if not root.is_dir():
+        continue
+    for path in nim_files(root):
+        identifiers = strip_strings(strip_comments(read(path)))
+        relative = rel(path)
+        for pattern, description in removed_api_patterns:
+            for match in pattern.finditer(identifiers):
+                line = identifiers.count("\n", 0, match.start()) + 1
+                problems.append(f"{relative}:{line}: {description}")
+
+example_nim = repo / "examples/plonky3-external-air/nim"
+if not example_nim.is_dir():
+    problems.append("examples/plonky3-external-air/nim is missing")
+else:
+    link_files = []
+    raw_files = []
+    provider_files = []
+    for path in sorted(example_nim.glob("*.nim")):
+        code = strip_comments(read(path))
+        if re.search(r'linkRustCryptoArchive\s*\(\s*"plonky3_app"\s*\)', code):
+            link_files.append(path.name)
+        if re.search(r'importc\s*:\s*"rustcrypto_plonky3_app_', code):
+            raw_files.append(path.name)
+        if re.search(r"\bPlonky3ExampleProvider\b", strip_strings(code)):
+            provider_files.append(path.name)
+    if len(link_files) != 1:
+        problems.append(
+            "example archive link must occur exactly once under examples/plonky3-external-air/nim; "
+            f"found {link_files}"
+        )
+    if len(raw_files) != 1:
+        problems.append(
+            "example raw C ABI declarations must live in exactly one module; "
+            f"found {raw_files}"
+        )
+    if not provider_files:
+        problems.append("example Plonky3ExampleProvider / backend is missing")
+    example_adapter = example_nim / "plonky3_app_example.nim"
+    if example_adapter.is_file():
+        code = strip_comments(read(example_adapter))
+        if not re.search(r"(?m)^\s*import\s+\./plonky3_app_example_provider\s*$", code):
+            problems.append("plonky3_app_example.nim does not import plonky3_app_example_provider")
+        if not re.search(r"(?m)^\s*export\s+plonky3_app_example_provider\s*$", code):
+            problems.append("plonky3_app_example.nim does not export plonky3_app_example_provider")
+
+nimble = read(repo / "rustcrypto.nimble")
+problems.extend(
+    f"rustcrypto.nimble still defines duplicate task {name}"
+    for name in ("buildPlonky3AppBundle",)
+    if re.search(rf"(?m)^\s*task\s+{re.escape(name)}\b", nimble)
+)
 install_keys = ("installFiles", "installDirs", "installExt")
 for key in install_keys:
-    match = re.search(rf"(?m)^\s*{key}\s*=\s*(.+)$", text)
+    match = re.search(rf"(?m)^\s*{key}\s*=\s*(.+)$", nimble)
     if not match:
         continue
     value = match.group(1)
     for forbidden in ("examples", "plonky3", "librust_crypto_ffi"):
         if forbidden in value:
             problems.append(f"rustcrypto.nimble {key} includes {forbidden!r}: {value}")
+
+command_files = [
+    path
+    for path in sorted((repo / "ci").glob("*.sh"))
+    if path.name != "test_plonky3_framework_boundary.sh"
+]
+command_files += sorted((repo / ".github/workflows").glob("*.yml"))
+command_files += sorted((repo / ".github/workflows").glob("*.yaml"))
+command_files.append(repo / "rustcrypto.nimble")
+for path in command_files:
+    if not path.is_file():
+        continue
+    for line_number, line in enumerate(read(path).splitlines(), 1):
+        code = line.split("#", 1)[0]
+        if "rustcryptoPlonky3App" in code:
+            problems.append(
+                f"{rel(path)}:{line_number}: obsolete -d:rustcryptoPlonky3App remains in a build/test command"
+            )
+
 if problems:
     print("\n".join(problems))
     sys.exit(1)
-print("Nim install file inventory does not include example/legacy artifacts")
+print("Nim install tree owns only the generic Plonky3 API; obsolete files/types/defines are absent")
+print("example raw declarations and the single archive link live under examples/plonky3-external-air/nim")
 PY
 then
   cat "$out_dir/nimble-audit.txt" | tee -a "$report"
   pass "nim-package-inventory"
 else
   cat "$out_dir/nimble-audit.txt" | tee -a "$report"
-  fail "nim-package-inventory (example/legacy artifact in install inventory)"
+  fail "nim-package-inventory (obsolete Nim application API, example import, or old define remains)"
+fi
+
+# ---------------------------------------------------------------------------
+# 5b. Clean Nimble install inventory (optional environment, mandatory result)
+# ---------------------------------------------------------------------------
+log "==> clean Nimble install inventory"
+install_mode="${PLONKY3_NIM_INSTALL_AUDIT:-auto}"
+host_id="$(uname -s)-$(uname -m)"
+if [[ "$install_mode" == "0" ]]; then
+  skip "nim-install-inventory (PLONKY3_NIM_INSTALL_AUDIT=0)"
+elif [[ "$install_mode" != "1" && "$host_id" != "Linux-x86_64" ]]; then
+  skip "nim-install-inventory (temporary offline install inventory is exercised on Linux x86_64; set PLONKY3_NIM_INSTALL_AUDIT=1 to force)"
+elif ! command -v nim >/dev/null 2>&1 || ! command -v nimble >/dev/null 2>&1; then
+  skip "nim-install-inventory (nim/nimble not installed; static install-tree audit still ran)"
+elif [[ ! -s "$repo_root/src/rustcrypto/vendor/rustcrypto-ffi/linux-x86_64/release/manifest.json" ]]; then
+  skip "nim-install-inventory (no linux-x86_64 vendor bundle to install offline; static install-tree audit still ran)"
+else
+  package_root="$out_dir/nimble-package"
+  nimble_home="$out_dir/nimble-home"
+  cache_home="$out_dir/nimble-cache"
+  install_log="$out_dir/nimble-install.log"
+  install_report="$out_dir/nimble-install-audit.txt"
+  rm -rf "$package_root" "$nimble_home" "$cache_home"
+  mkdir -p "$package_root" "$nimble_home" "$cache_home"
+  # Install from a copy so the checkout, its vendor tree and the caller's
+  # NIMBLE_DIR/cache are not modified. The copied vendor bundle lets the
+  # package's before-install hook resolve offline.
+  cp -a "$repo_root/src" "$package_root/src"
+  cp "$repo_root/rustcrypto.nimble" "$package_root/rustcrypto.nimble"
+  # The checked-in vendor manifests may predate the next package version.
+  # Align only the temporary copy so the offline install exercises the
+  # inventory instead of rebuilding/downloading a matching bundle.
+  python3 - "$package_root/rustcrypto.nimble" \
+    "$repo_root/src/rustcrypto/vendor/rustcrypto-ffi" >"$out_dir/nimble-version.log" 2>&1 <<'PY'
+import json
+import pathlib
+import re
+import sys
+
+nimble = pathlib.Path(sys.argv[1])
+vendor = pathlib.Path(sys.argv[2])
+versions = set()
+for manifest in vendor.glob("*/release/manifest.json"):
+    try:
+        versions.add(json.loads(manifest.read_text(encoding="utf-8")).get("packageVersion"))
+    except (OSError, ValueError):
+        pass
+if len(versions) == 1 and None not in versions:
+    version = versions.pop()
+    text = nimble.read_text(encoding="utf-8")
+    text = re.sub(
+        r'(?m)^version\s*=\s*"[^"]*"',
+        f'version       = "{version}"',
+        text,
+        count=1,
+    )
+    nimble.write_text(text, encoding="utf-8")
+    print(f"temporary package version aligned to vendor manifest: {version}")
+else:
+    print(f"vendor manifest versions: {sorted(str(item) for item in versions)}")
+PY
+  if (
+    cd "$package_root"
+    XDG_CACHE_HOME="$cache_home" NIMBLE_DIR="$nimble_home" \
+      timeout 600 nimble install -y --offline --nimbleDir:"$nimble_home"
+  ) >"$install_log" 2>&1; then
+    installed_dir="$(find "$nimble_home/pkgs" "$nimble_home/pkgs2" \
+      -maxdepth 1 -type d -name 'rustcrypto-*' 2>/dev/null | head -n 1)"
+    if [[ -z "$installed_dir" || ! -d "$installed_dir/rustcrypto" ]]; then
+      cat "$install_log" | tee -a "$report"
+      fail "nim-install-inventory (nimble install succeeded but installed package was not found)"
+    elif python3 - "$installed_dir" >"$install_report" 2>&1 <<'PY'
+import pathlib
+import sys
+
+root = pathlib.Path(sys.argv[1])
+package = root / "rustcrypto"
+problems = []
+for relative in (
+    "algorithm/plonky3_app_compat.nim",
+    "algorithm/ffi/plonky3_app.nim",
+):
+    if (package / relative).exists():
+        problems.append(f"removed module is installed: rustcrypto/{relative}")
+for path in package.rglob("*.nim"):
+    relative = path.relative_to(package).as_posix()
+    if "plonky3_app_compat" in relative or "plonky3_app_raw" in relative:
+        problems.append(f"example/compat module is installed: rustcrypto/{relative}")
+    if "plonky3_app_example" in relative:
+        problems.append(f"example adapter is installed: rustcrypto/{relative}")
+for required in ("algorithm/plonky3_app.nim", "algorithm/plonky3_app_provider.nim"):
+    if not (package / required).is_file():
+        problems.append(f"generic module is missing from the installed package: rustcrypto/{required}")
+if problems:
+    print("\n".join(problems))
+    sys.exit(1)
+print("installed Nim package contains the generic backend and no obsolete/example application modules")
+PY
+    then
+      cat "$install_report" | tee -a "$report"
+      pass "nim-install-inventory"
+    else
+      cat "$install_report" | tee -a "$report"
+      fail "nim-install-inventory (installed package leaks the obsolete/example application API)"
+    fi
+  else
+    cat "$install_log" | tee -a "$report"
+    skip "nim-install-inventory (nimble install could not run offline in this environment; static audit above is mandatory)"
+  fi
 fi
 
 # ---------------------------------------------------------------------------

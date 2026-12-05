@@ -429,13 +429,35 @@ doAssert MyBackend.verify(
 だけがこの module を明示 import する。通常の `plonky3` framework は固定 AIR も
 固定 schema も持たない。
 
+| example module | 責務 |
+|---|---|
+| `plonky3_app_raw.nim` | 固定 `rustcrypto_plonky3_app_*` の raw `importc` 宣言のみ。link 副作用なし |
+| `plonky3_app_example_provider.nim` | `Plonky3ExampleProvider` / `Plonky3ExampleBackend`、provider hook、`plonky3_app` archive の唯一の link |
+| `plonky3_app_example.nim` | 固定 AIR marker / revision / schema。provider を import/export する typed adapter |
+
+```nim
+# example bundle を使う consumer（--path:examples/plonky3-external-air/nim が必要）
+import rustcrypto/algorithm/plonky3_app
+import plonky3_app_example_provider
+# 固定 marker も使う場合は import plonky3_app_example（provider を re-export）
+
+type ExampleBackend = Plonky3Backend[Plonky3ExampleProvider]
+doAssert ExampleBackend.verify(
+  trustedAirId, trustedRevision, proofBytes, expectedPublicBytes)
+```
+
+`linkRustCryptoArchive("plonky3_app")` は example provider の一箇所だけで実行する。
+raw module を import しただけでは link されず、`-d:rustcryptoPlonky3App` も不要で
+ある。旧 `plonky3_app_compat`、`AppPlonky3Stark`、`Plonky3AppCompatProvider`、
+`AppCompatBackend` は 0.3.0 で完全削除済みであり、互換 alias / forwarding は
+存在しない。
+
 ビルド profile は用途で分ける。prove API は verify-only bundle では
 コンパイルされない。
 
 ```sh
-# verify-only canister / consumer
-nim c --path:src \
-  -d:rustcryptoPlonky3App \
+# example provider を使う verify-only consumer
+nim c --path:src --path:examples/plonky3-external-air/nim \
   -d:rustCryptoProfile=plonky3-app-verify-only \
   your_verifier.nim
 ```
@@ -531,7 +553,10 @@ Branch 103 は後方互換性を設計制約にしない。
   digest/max-public-fields の照合（`abiMatchesRust`）は実装済みである。
   ただし、Rust 正本からの定数の自動生成と CI での差分検査は未完了である。
 - 旧 `Plonky3Stark` / `AppPlonky3Stark` の互換 wrapper を新設しない。
-  raw FFI は低水準用途に限定し、通常のアプリコードは typed API を使う。
+  `AppPlonky3Stark` と `plonky3_app_compat` は P3 で完全削除済みであり、
+  alias / deprecated proc / forwarding module を復活させない。raw FFI は
+  consumer / example の低水準用途に限定し、通常のアプリコードは generic な
+  typed API を使う。
 
 ### 9.4 Application profile 現行 identity（sponge / engine / 整数helper）
 
@@ -599,8 +624,13 @@ Branch 103 は後方互換性を設計制約にしない。
   prove/verify を実行する。`ci/test_plonky3_external_git_consumer.sh <full-sha>`
   は公開 Git commit からの再現性を検査する。
 - `ci/test_plonky3_framework_boundary.sh` は library package、feature graph、
-  non-test source、標準 archive、release manifest、Nim install inventory を
-  fail-closed で監査する。
+  non-test source、標準 archive、release manifest、Nim install tree / clean
+  Nimble install inventory を fail-closed で監査する。旧 Nim API の module /
+  type / define / example import は install tree から、example 所有の raw 宣言と
+  archive link は `examples/plonky3-external-air/nim` から検査する。
+- `ci/test_plonky3_removed_nim_api.sh` は旧 module / 3 型 / 旧 define の不存在、
+  generic / example provider の正の compile、missing archive の fail closed、
+  verify-only の prove hook / symbol 不在を compile-negative/positive で検査する。
 - 実行結果と未確定項目は
   [ADR-0109](adr/ADR-0109-plonky3-air-framework-ownership.md) の Verification
   status に記録する。実行していない検証を成功扱いしない。

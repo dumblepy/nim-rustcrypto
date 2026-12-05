@@ -1,6 +1,6 @@
 # ADR 0109 — Plonky3 AIR framework の最終所有権・配布境界・release gate
 
-- 状態: **experimental / production blocked**（F1–F4 実装・検証済み。external Git gate は公開 SHA で release 時に再実行）
+- 状態: **experimental / production blocked**（F1–F4 と P3 Nim API 廃止を実装・検証済み。external Git gate は公開 SHA で release 時に再実行）
 - 日付: 2026-12-04
 - 基準コミット: `8e9131e811e89a6c8eecd4461cea8eeaa7ba73d8`
 - 関連:
@@ -250,3 +250,88 @@ ADR 0108 の履歴は書き換えず、本 ADR を後継の所有権決定とす
 本ブランチの未コミット変更を Git source で検証したものではない。最終 release では
 対象 commit SHA を公開した後に同じ gate を再実行し、release notes に記録する。
 未確定の項目を成功として扱わない。
+
+## Addendum — P3: Nim application 互換 API の完全廃止（2026-12-04）
+
+Branch 107 P3 は、F1–F4 で残っていた Nim の application-specific 互換面を
+library package から完全に削除し、固定 C ABI と archive 選択を example の
+明示的な所有者へ移した。ADR-0108 / 本 ADR の D1・D3・D6 を変更するものではなく、
+Nim 配布境界をその決定に一致させる実装追補である。
+
+### P3-1. 削除したもの
+
+次の library module / type / define / task は互換 alias、deprecated wrapper、
+forwarding shim、旧 import path の救済を設けずに削除した。examples にも複製しない。
+
+| 種別 | 削除対象 |
+|---|---|
+| module | `src/rustcrypto/algorithm/plonky3_app_compat.nim` |
+| module | `src/rustcrypto/algorithm/ffi/plonky3_app.nim` |
+| type / alias | `AppPlonky3Stark`、`Plonky3AppCompatProvider`、`AppCompatBackend` |
+| define | `-d:rustcryptoPlonky3App`（旧 raw module の auto-link 用） |
+| Nimble task | 重複していた `buildPlonky3AppBundle`（`buildPlonky3ExampleBundle` に一本化） |
+
+library の install tree は generic な `plonky3_app.nim` と
+`plonky3_app_provider.nim` だけを所有する。`src/rustcrypto.nim` は
+`plonky3_app` を import/export するが、example provider/raw module は
+import も export もしない。固定 `rustcrypto_plonky3_app_*` の `importc` 宣言や
+`linkRustCryptoArchive("plonky3_app")` は install tree に存在しない。
+
+### P3-2. example の所有権と単一リンク点
+
+固定 example C ABI は `examples/plonky3-external-air/nim/` が所有する。
+
+| file | 責務 |
+|---|---|
+| `plonky3_app_raw.nim` | `rustcrypto_plonky3_app_*` の raw `importc` 宣言のみ。link 副作用なし |
+| `plonky3_app_example_provider.nim` | `Plonky3ExampleProvider`、`Plonky3ExampleBackend`、provider hook、`plonky3_app` archive の唯一の link |
+| `plonky3_app_example.nim` | 固定 AIR marker / revision / schema。provider を import/export し、既存の typed 面を維持 |
+
+`linkRustCryptoArchive("plonky3_app")` は example provider の一箇所だけに置く。
+raw module は宣言専用であり、provider の明示 import が link の唯一の入口である。
+`examples/plonky3-nim-ic-verifier/canister.nim` は別 example が自前で raw 宣言と
+link を持つ既存ケースとして維持し、library の互換 API とはみなさない。
+
+### P3-3. 正規 API と非互換影響
+
+- 新規 consumer の正規経路は従来どおり `Plonky3Backend[MyProvider]` である。
+  consumer が独自の C ABI prefix、archive ID、AIR identity / schema、provider hook
+  を所有する。library は固定 AIR、固定 prefix、archive ID を知らない。
+- example を使う consumer は
+  `import plonky3_app_example_provider`（または typed 面が必要なら
+  `import plonky3_app_example`）を明示し、`--path:examples/plonky3-external-air/nim`
+  を追加する。`-d:rustcryptoPlonky3App` は不要であり、使用しない。
+- 既存外部利用者はいないという依頼者確定条件に基づき、互換期間は設けない。
+  旧 module path、旧 3 型、旧 define は source-breaking に削除した。version は
+  未公開の **0.3.0** に統合し、公開済みであった場合は次の非互換 release とする。
+  release notes / README に旧 API の完全削除を記載する。
+- application profile ID `0x5033_0003` / revision 1、Rust の汎用 API、proof/public
+  wire、AIR descriptor、verify-only の prove symbol 不在は変更しない。
+
+### P3-4. Security non-claims
+
+P3 は所有権と配布境界の整理であり、暗号学的な変更でも監査でもない。
+**experimental / production blocked** を維持し、独立監査、full-ZK、総合 128-bit
+security、union bound / multi-target の評価、wallet 実 statement の保証を
+新たに主張しない。raw ABI を example へ移したことは、ABI の安全性や
+descriptor の暗号検証を保証しない。verify-only の symbol 監査はリンク閉包の
+検査であり、上流依存の advisory 対応や zeroize を保証しない。
+
+### P3-5. Test evidence
+
+2026-12-04 のローカル実行:
+
+| command | result |
+|---|---|
+| `bash ci/test_plonky3_framework_boundary.sh /tmp/opencode/boundary-final` | PASS（pass=9 fail=0 skip=2）。Nim install tree scan、clean Nimble install inventory（一時 `NIMBLE_DIR` / package copy、既存 cache 非破壊）、generic export 到達性を確認 |
+| `PLONKY3_RELEASE_DIST=rustcrypto-ffi/dist bash ci/test_plonky3_framework_boundary.sh` | PASS（pass=10 fail=0 skip=1）。standard release manifest に legacy/example archive/symbol がないことを確認 |
+| `bash ci/test_plonky3_removed_nim_api.sh /tmp/opencode/removed-nim-api-final` | PASS（pass=15 fail=0 skip=0）。旧 module import の不在、旧 3 型の undeclared、generic/example provider の正の compile、missing archive の fail closed、verify-only の prove hook/symbol 不在を確認 |
+| `bash ci/test_plonky3_application.sh /tmp/opencode/p3-app-ci-full2` | PASS（fixture-backed app/typed、verify-only、web Worker、PocketIC、fresh consumer、tamper、fresh AIR real WASM。Git gate は SHA 未指定で SKIP） |
+| `nim c -r --path:src tests/algorithm/test_plonky3_app_provider.nim` | PASS（9 tests、example archive 不使用） |
+| `cargo test --locked --release --features plonky3 --lib plonky3` | PASS（46 tests） |
+
+boundary の skip は `PLONKY3_RELEASE_DIST` 未指定時と fresh consumer の
+source-hash gate への委譲である。`PLONKY3_RELEASE_DIST` 指定時は release-dist も
+PASS した。必須の Nim ownership checks は skip していない。release 対象 commit
+SHA を公開した後の `ci/test_plonky3_external_git_consumer.sh <full-sha>` は
+release 時 gate として残し、本 addendum の時点では未実行である。

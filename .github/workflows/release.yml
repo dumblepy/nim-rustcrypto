@@ -70,6 +70,9 @@ jobs:
       - name: Audit Plonky3 framework boundary
         run: bash ci/test_plonky3_framework_boundary.sh "$RUNNER_TEMP/plonky3-boundary"
 
+      - name: Audit removed Plonky3 Nim application API
+        run: bash ci/test_plonky3_removed_nim_api.sh "$RUNNER_TEMP/plonky3-removed-nim-api"
+
       # 公開済み tag commit を Git 依存として外側から解決できることを確認する。
       - name: Verify external Git consumer
         run: bash ci/test_plonky3_external_git_consumer.sh "${{ github.sha }}" "$RUNNER_TEMP/plonky3-git-consumer"
@@ -390,6 +393,9 @@ jobs:
         env:
           PLONKY3_RELEASE_DIST: rustcrypto-ffi/dist
         run: bash ci/test_plonky3_framework_boundary.sh "$RUNNER_TEMP/plonky3-boundary-macos"
+
+      - name: Audit removed Plonky3 Nim application API (macos-arm64)
+        run: bash ci/test_plonky3_removed_nim_api.sh "$RUNNER_TEMP/plonky3-removed-nim-api-macos"
 
       - name: Validate per-algorithm manifest (macos-arm64)
         shell: bash

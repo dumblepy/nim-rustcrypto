@@ -82,6 +82,15 @@ groth16 groth16_prover plonk_bn254 plonky2 halo2_kzg halo2_ipa
   置かない。
 - 新しい AIR の追加・変更は、標準 bundle の再配布や library の固定 ID 追加を
   要求しない。consumer は自分の AIR と C ABI を別 crate でビルドする。
+- Nim の install tree は汎用 `plonky3_app.nim` / `plonky3_app_provider.nim` だけを
+  持ち、固定 `rustcrypto_plonky3_app_*` の raw 宣言、`plonky3_app` archive link、
+  固定 AIR marker / schema を含まない。example の `plonky3_app_raw.nim` が raw
+  宣言、`plonky3_app_example_provider.nim` が唯一の link と provider hook、
+  `plonky3_app_example.nim` が固定 schema を所有する。
+- 旧 `plonky3_app_compat.nim` / `ffi/plonky3_app.nim`、`AppPlonky3Stark`、
+  `Plonky3AppCompatProvider`、`AppCompatBackend`、`-d:rustcryptoPlonky3App`、
+  重複 Nimble task は P3 で source-breaking に削除した。既存外部利用者はいない
+  前提であり、互換 alias / forwarding は置かない（0.3.0）。
 - 詳細は
   [ADR-0108](adr/ADR-0108-plonky3-air-framework-boundary.md) と
   [ADR-0109](adr/ADR-0109-plonky3-air-framework-ownership.md) を参照する。
@@ -459,8 +468,11 @@ ELF / wasm では循環参照を解消するため
 Plonky3 を含む release では、標準 archive の生成前後に次を実行する。
 
 ```sh
-# library package / feature graph / static v1 identity / standard archives
+# library package / feature graph / static v1 identity / standard archives / Nim inventory
 bash ci/test_plonky3_framework_boundary.sh <out>
+
+# 旧 Nim application API の不存在と verify-only の hook / symbol 不在
+bash ci/test_plonky3_removed_nim_api.sh <out-nim-api>
 
 # 生成済みの標準 release manifest を全 target で検査
 PLONKY3_RELEASE_DIST=rustcrypto-ffi/dist \

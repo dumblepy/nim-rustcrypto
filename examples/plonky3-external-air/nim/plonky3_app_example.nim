@@ -6,155 +6,19 @@
 ## or export it, and `src/rustcrypto.nim` stays consumer-driven.
 ##
 ## The generic `plonky3_app` module validates the shared profile header and
-## forwards arbitrary AIR identities through a compile-time provider. This
-## example owns the `rustcrypto_plonky3_app_*` symbol prefix and the
-## `plonky3_app` archive selection; the per-AIR overloads add the fixed example
-## schema checks before delegating to the generic backend.
+## forwards arbitrary AIR identities through a compile-time provider. The
+## example provider module owns the `rustcrypto_plonky3_app_*` symbol prefix,
+## the `plonky3_app` archive selection and all provider hooks. This module only
+## adds the fixed example schema checks before delegating to the generic
+## backend.
 ##
 ## This profile is experimental and has not been independently audited.
 
-import rustcrypto/algorithm/ffi/link
-import rustcrypto/algorithm/ffi/plonky3_app
 import rustcrypto/algorithm/plonky3_app
 
-linkRustCryptoArchive("plonky3_app")
+import ./plonky3_app_example_provider
 
-type
-  ## Compile-time provider for the bundled example C ABI.
-  Plonky3ExampleProvider* = object
-
-type
-  ## Generic backend instantiated for the bundled example archive.
-  Plonky3ExampleBackend* = Plonky3Backend[Plonky3ExampleProvider]
-
-template providerProfileId*(P: typedesc[Plonky3ExampleProvider]): uint32 =
-  plonky3AppProfileIdRaw()
-
-template providerProfileRevision*(
-    P: typedesc[Plonky3ExampleProvider]
-): uint32 =
-  plonky3AppProfileRevisionRaw()
-
-template providerHeaderLen*(P: typedesc[Plonky3ExampleProvider]): csize_t =
-  plonky3AppHeaderLenRaw()
-
-template providerDigestLen*(P: typedesc[Plonky3ExampleProvider]): csize_t =
-  plonky3AppDigestLenRaw()
-
-template providerMaxPublicFields*(
-    P: typedesc[Plonky3ExampleProvider]
-): csize_t =
-  plonky3AppMaxPublicFieldsRaw()
-
-template providerMaxProofLen*(P: typedesc[Plonky3ExampleProvider]): csize_t =
-  plonky3AppMaxProofLenRaw()
-
-when Plonky3AppProverEnabled:
-  template providerHasProve*(
-      P: typedesc[Plonky3ExampleProvider]
-    ): bool =
-    true
-
-template providerHasSponge*(P: typedesc[Plonky3ExampleProvider]): bool =
-  true
-
-template providerHasMerkle*(P: typedesc[Plonky3ExampleProvider]): bool =
-  true
-
-template providerInspect*(
-    P: typedesc[Plonky3ExampleProvider];
-    airId: uint32;
-    revision: uint32;
-    output: ptr uint8;
-    capacity: csize_t;
-    written: ptr csize_t;
-  ): cint =
-  plonky3AppInspectRaw(airId, revision, output, capacity, written)
-
-template providerVerify*(
-    P: typedesc[Plonky3ExampleProvider];
-    airId: uint32;
-    revision: uint32;
-    proof: ptr uint8;
-    proofLen: csize_t;
-    expectedValues: ptr uint8;
-    expectedValuesLen: csize_t;
-  ): cint =
-  plonky3AppVerifyRaw(
-    airId, revision, proof, proofLen, expectedValues, expectedValuesLen
-  )
-
-template providerProofValidate*(
-    P: typedesc[Plonky3ExampleProvider];
-    airId: uint32;
-    revision: uint32;
-    proof: ptr uint8;
-    proofLen: csize_t;
-  ): cint =
-  plonky3AppProofValidateRaw(airId, revision, proof, proofLen)
-
-template providerPublicValuesValidate*(
-    P: typedesc[Plonky3ExampleProvider];
-    airId: uint32;
-    revision: uint32;
-    expectedValues: ptr uint8;
-    expectedValuesLen: csize_t;
-  ): cint =
-  plonky3AppPublicValuesValidateRaw(
-    airId, revision, expectedValues, expectedValuesLen
-  )
-
-when Plonky3AppProverEnabled:
-  template providerProve*(
-      P: typedesc[Plonky3ExampleProvider];
-      airId: uint32;
-      revision: uint32;
-      witness: ptr uint8;
-      witnessLen: csize_t;
-      expectedValues: ptr uint8;
-      expectedValuesLen: csize_t;
-      output: ptr uint8;
-      capacity: csize_t;
-      written: ptr csize_t;
-    ): cint =
-    plonky3AppProveRaw(
-      airId,
-      revision,
-      witness,
-      witnessLen,
-      expectedValues,
-      expectedValuesLen,
-      output,
-      capacity,
-      written,
-    )
-
-template providerSponge*(
-    P: typedesc[Plonky3ExampleProvider];
-    domain: uint32;
-    message: ptr uint8;
-    messageLen: csize_t;
-    output: ptr uint8;
-    capacity: csize_t;
-    written: ptr csize_t;
-  ): cint =
-  plonky3AppSpongeRaw(
-    domain, message, messageLen, output, capacity, written
-  )
-
-template providerMerkle*(
-    P: typedesc[Plonky3ExampleProvider];
-    left: ptr uint8;
-    leftLen: csize_t;
-    right: ptr uint8;
-    rightLen: csize_t;
-    output: ptr uint8;
-    capacity: csize_t;
-    written: ptr csize_t;
-  ): cint =
-  plonky3AppMerkleRaw(
-    left, leftLen, right, rightLen, output, capacity, written
-  )
+export plonky3_app_example_provider
 
 const
   ## Fixed example AIR identifiers. The AIR revision is independent of the

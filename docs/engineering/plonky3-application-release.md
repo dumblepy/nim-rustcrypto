@@ -34,7 +34,7 @@
 | 外部 AIR crate（example 所有） | `examples/plonky3-external-air/` | `DepositLike` (3/1)、`Spend` (4/1)、最小 `Square` (1/1)。AIR revision 1/2 は profile revision と独立。library の標準 AIR ではない |
 | C ABI（example 所有） | `rustcrypto_plonky3_app_*` | `inspect`/`verify`/`prove`/`proof_validate`/`public_values_validate`/`sponge`/`merkle`/`max_proof_len`。`(air, revision)` で example AIR revision 1/2 を解決 |
 | Nim API（generic provider） | `src/rustcrypto/algorithm/plonky3_app.nim`、`plonky3_app_provider.nim` | `Plonky3Backend[Provider]` と compile-time provider contract。AIR identity / C ABI prefix / archive は consumer 所有 |
-| example Nim provider | `examples/plonky3-external-air/nim/` | `Plonky3DepositLike`/`SpendLike`（v1）と V2 は example 固有 provider であり、library 標準 API ではない |
+| example Nim provider | `examples/plonky3-external-air/nim/plonky3_app_example_provider.nim`、`plonky3_app_raw.nim`、`plonky3_app_example.nim` | raw C ABI は `plonky3_app_raw`、archive link と provider hook は `plonky3_app_example_provider`、固定 marker / schema は `plonky3_app_example` が所有する。library 標準 API ではない |
 | fixed v1 legacy package | `examples/plonky3-legacy-air/` | 固定 v1 9 AIR / legacy wire / C ABI / fixture。library の feature ではない |
 | fresh consumer | `examples/plonky3-fresh-consumer/`、`examples/plonky3-fresh-consumer-wasm/` | test-only AIR `0x7000_0001/7`、consumer-owned C ABI、real WASM adapter |
 | wasm adapter | `examples/plonky3-external-air-wasm/` | `inspect`/`limits`/`prove`/`verify`/`sponge`/`merkle` |
@@ -84,18 +84,30 @@ Nim の manifest resolver 自体もリンク前に各 archive の `size` と SHA
 ### 2.1 Nim からの解決
 
 consumer は `manifest.json` を解決する `ffi/link.nim` 経由でのみリンクする。
-アプリ側へ `--passL` や archive path を書かない。
+アプリ側へ `--passL` や archive path を書かない。`plonky3_app` archive の link は
+example provider の `linkRustCryptoArchive("plonky3_app")` 一箇所だけが行う。
 
 ```sh
-nim c --path:src \
-  -d:rustcryptoPlonky3App \
+# example provider を使う consumer（example bundle の prover/verify-only）
+nim c --path:src --path:examples/plonky3-external-air/nim \
   -d:rustCryptoProfile=plonky3-app-verify-only \
   your_verifier.nim
 ```
 
-`-d:rustcryptoPlonky3App` を定義しない consumer は `plonky3_app` をリンク
-しない。標準暗号（例: SHA-256）と併用する場合も同一 bundle 予算
-（`plonky3_app`, `sha256`, `common`）を 1 つの manifest から解決する。
+```nim
+import rustcrypto/algorithm/plonky3_app
+import plonky3_app_example_provider
+
+type ExampleBackend = Plonky3Backend[Plonky3ExampleProvider]
+```
+
+`-d:rustcryptoPlonky3App` は旧 raw module の auto-link 用であり、P3 で削除した。
+現在は example provider の明示 import だけが `plonky3_app` を link する。
+provider を import しない consumer は `plonky3_app` をリンクしない。標準暗号
+（例: SHA-256）と併用する場合も同一 bundle 予算（`plonky3_app`, `sha256`,
+`common`）を 1 つの manifest から解決する。provider を明示したのに archive が
+無い場合は manifest resolver が fail closed し、標準 / legacy / example の別
+archive へ fallback しない。
 
 ## 3. 同一 fixture の再生成
 
@@ -158,8 +170,11 @@ bash ci/build_plonky3_example_bundle.sh linux-x86_64 verify-only
 bash ci/build_plonky3_example_bundle.sh wasm32-unknown-unknown verify-only
 bash ci/test_plonky3_bundle_tamper.sh
 
-# library package / dependency / standard archive boundary
+# library package / dependency / standard archive boundary / Nim install inventory
 bash ci/test_plonky3_framework_boundary.sh <out>
+
+# 旧 Nim application API の不存在、missing archive fail-closed、verify-only symbol
+bash ci/test_plonky3_removed_nim_api.sh <out-nim-api>
 
 # 独立 consumer（別 AIR id/revision/schema、native/Nim verify-only）
 bash ci/test_plonky3_fresh_air_consumer.sh <out>
@@ -197,7 +212,12 @@ bash ci/test_plonky3_application.sh <out>
 
 - crate と Nimble package の version は **0.3.0**。今回の application profile
   identity cutover は**非互換変更**であり、0.2.x の application proof/public を
-  受理しない。
+  受理しない。加えて P3 で旧 Nim application 互換 API
+  （`plonky3_app_compat.nim`、`ffi/plonky3_app.nim`、`AppPlonky3Stark`、
+  `Plonky3AppCompatProvider`、`AppCompatBackend`、`-d:rustcryptoPlonky3App`）を
+  source-breaking に完全削除した。既存外部利用者はいない前提であり、互換 alias /
+  deprecation period は設けない。旧 API を使うコードは example provider または
+  自前 provider + `Plonky3Backend[P]` へ移行する。
 - `rustcrypto-ffi/Cargo.lock`、`examples/plonky3-external-air/Cargo.lock`、
   `examples/plonky3-fresh-consumer/Cargo.lock`、
   `examples/plonky3-fresh-consumer-wasm/Cargo.lock`、
@@ -230,9 +250,15 @@ bash ci/test_plonky3_application.sh <out>
   分離する。
 - `ci/test_plonky3_framework_boundary.sh` は `cargo package --list`、
   `cargo metadata`、`cargo tree -e features`、固定 v1 ID/domain/magic scan、
-  標準 `archives.json`、release manifest、Nim install inventory を fail-closed
-  で監査する。`PLONKY3_RELEASE_DIST` を指定すると全 target の release
-  manifest を検査する。
+  標準 `archives.json`、release manifest、Nim install tree と clean Nimble
+  install inventory を fail-closed で監査する。`PLONKY3_RELEASE_DIST` を指定
+  すると全 target の release manifest を検査する。
+- `ci/test_plonky3_removed_nim_api.sh` は旧 module / 3 型 / 旧 define の不存在、
+  generic / example provider の正の compile、missing archive の fail closed、
+  verify-only の prove hook / symbol 不在を compile-negative/positive で検査する。
+  example provider の正の compile は既存の linux-x86_64 example bundle を必要と
+  し、bundle が無い場合は明示 SKIP とする（不存在・型・import の必須 ownership
+  checks は SKIP しない）。
 - 旧 proof/public の migration は提供しない。利用側は fixture、承認済み
   digest、永続データを再生成する。
 
@@ -339,3 +365,16 @@ consumer 行は `PLONKY3_EXTERNAL_GIT_SHA` を指定した場合だけ実行さ�
 boundary、tag commit の external Git consumer、fresh AIR の real WASM、固定 v1
 legacy package を実行し、archive 生成後に `PLONKY3_RELEASE_DIST` の release
 manifest を再監査する。未実行・未確定の項目を成功として扱わない。
+
+### 8.1 P3 Nim application API 廃止の実行記録
+
+2026-12-04 のローカル実行:
+
+| gate | 結果 | 備考 |
+|---|---|---|
+| `bash ci/test_plonky3_framework_boundary.sh /tmp/opencode/boundary-final` | PASS（pass=9 fail=0 skip=2） | package / dependency / static scan / archives / Nim install tree / clean Nimble install inventory / source hash。skip は `PLONKY3_RELEASE_DIST` 未指定と fresh consumer source-hash gate への委譲 |
+| `bash ci/test_plonky3_removed_nim_api.sh /tmp/opencode/removed-nim-api-final` | PASS（pass=15 fail=0 skip=0） | 旧 2 module の物理不在、旧 module import の unresolved、旧 3 型の undeclared、generic / example provider の正の compile、missing archive の fail closed、verify-only の prove hook / symbol 不在 |
+
+release 対象 commit SHA を公開した後の
+`ci/test_plonky3_external_git_consumer.sh <full-sha>` は release 時 gate として
+残す。本節のローカル結果を、その未実行 gate の成功として扱わない。

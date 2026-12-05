@@ -1,18 +1,16 @@
-## Raw C ABI declarations for the external `plonky3_app` archive.
+## Raw C ABI declarations for the external example `plonky3_app` archive.
 ##
-## The application AIRs are owned by an external crate and are exported under
-## the `rustcrypto_plonky3_app_*` symbol prefix. Linking this archive is
-## opt-in: a consumer must define `-d:rustcryptoPlonky3App` (and select the
-## matching bundle profile) so that ordinary rustcrypto users never pull the
-## application AIRs into their link closure.
+## The application AIRs are owned by the example crate
+## `examples/plonky3-external-air` and are exported under the
+## `rustcrypto_plonky3_app_*` symbol prefix.  This module is declaration-only:
+## it contains no archive registration and no link side effects.  The example
+## provider module is the single place that calls
+## `linkRustCryptoArchive("plonky3_app")`.
 ##
 ## The application profile is experimental and has not been independently
 ## audited. Do not use it for mainnet asset custody.
 
-import ./link
-
-when defined(rustcryptoPlonky3App):
-  linkRustCryptoArchive("plonky3_app")
+import rustcrypto/algorithm/plonky3_app
 
 ## AIR identifiers and revisions are owned by the consumer registry; this
 ## module deliberately defines none. The raw entry points accept arbitrary
@@ -50,21 +48,22 @@ proc plonky3AppPublicValuesValidateRaw*(
     expectedValuesLen: csize_t;
   ): cint {.cdecl, importc: "rustcrypto_plonky3_app_public_values_validate".}
 
-## Absent from verify-only builds. The high-level `prove` API is compiled only
-## when `rustCryptoProfile` is not `plonky3-app-verify-only`, so a verify-only
-## consumer can declare and link the verify/validate entries safely without
-## referencing this symbol.
-proc plonky3AppProveRaw*(
-    airId: uint32;
-    revision: uint32;
-    witness: ptr uint8;
-    witnessLen: csize_t;
-    expectedValues: ptr uint8;
-    expectedValuesLen: csize_t;
-    output: ptr uint8;
-    outputCapacity: csize_t;
-    writtenLen: ptr csize_t;
-  ): cint {.cdecl, importc: "rustcrypto_plonky3_app_prove".}
+## Absent from verify-only builds. The example provider compiles its prover
+## hook only when `rustCryptoProfile` does not end in `-verify-only`, so a
+## verify-only consumer can declare and link the verify/validate entries safely
+## without referencing this symbol.
+when Plonky3AppProverEnabled:
+  proc plonky3AppProveRaw*(
+      airId: uint32;
+      revision: uint32;
+      witness: ptr uint8;
+      witnessLen: csize_t;
+      expectedValues: ptr uint8;
+      expectedValuesLen: csize_t;
+      output: ptr uint8;
+      outputCapacity: csize_t;
+      writtenLen: ptr csize_t;
+    ): cint {.cdecl, importc: "rustcrypto_plonky3_app_prove".}
 
 proc plonky3AppSpongeRaw*(
     domain: uint32;

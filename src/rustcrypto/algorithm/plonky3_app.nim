@@ -36,9 +36,9 @@
 ## `plonky3_app_provider`.
 ##
 ## The fixed DepositLike/SpendLike example adapter lives outside the library
-## package in `examples/plonky3-external-air/nim/plonky3_app_example.nim`.
-## `AppPlonky3Stark` and the `rustcrypto_plonky3_app_*` compatibility provider
-## are available only from the explicit `plonky3_app_compat` module.
+## package in `examples/plonky3-external-air/nim/`. That example package owns
+## its raw `rustcrypto_plonky3_app_*` declarations, archive selection and
+## provider hooks; the library package does not import or export them.
 
 import std/strutils
 

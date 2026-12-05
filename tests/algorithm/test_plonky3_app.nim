@@ -15,7 +15,6 @@ import unittest
 import "./utils"
 import "../../examples/plonky3-external-air/nim/plonky3_app_example"
 import "rustcrypto/algorithm/plonky3_app"
-import "rustcrypto/algorithm/plonky3_app_compat"
 
 const
   DescriptorDigestLen = 32
@@ -91,8 +90,8 @@ suite "application profile constants":
     check Plonky3AppMaxPublicEnvelopeLen == 62 + 128 * 8
     check Plonky3AppSpongeMaxMessageLen == 65_536
     check Plonky3AppMaxWitnessLen == 65_536
-    check AppPlonky3Stark.publicHeaderLen == 62
-    check AppPlonky3Stark.maxProofLen == 1_048_576
+    check Plonky3ExampleBackend.publicHeaderLen == 62
+    check Plonky3ExampleBackend.maxProofLen == 1_048_576
     check Plonky3ExampleBackend.abiMatchesRust()
     check Plonky3ExampleBackend.supportsSponge
     check Plonky3ExampleBackend.supportsMerkle
@@ -112,7 +111,7 @@ suite "application profile constants":
 suite "generic AIR identity handling":
   test "arbitrary unregistered AIR id/revision is structurally accepted":
     let fields = @[1'u64, 2'u64, 3'u64]
-    let envelope = AppPlonky3Stark.encodePublicValues(
+    let envelope = Plonky3ExampleBackend.encodePublicValues(
       ArbitraryAirId, ArbitraryAirRevision, descriptorDigest, fields
     )
     check envelope.len == Plonky3AppHeaderLen + 3 * 8
@@ -130,28 +129,28 @@ suite "generic AIR identity handling":
 
     # The linked Rust registry does not know this pair, so validation is a
     # delegated rejection rather than a Nim-side unknown-AIR error.
-    check not AppPlonky3Stark.validatePublicValues(
+    check not Plonky3ExampleBackend.validatePublicValues(
       ArbitraryAirId, ArbitraryAirRevision, envelope
     )
-    check not AppPlonky3Stark.validatePublicValues(
+    check not Plonky3ExampleBackend.validatePublicValues(
       ArbitraryAirId, ArbitraryAirRevision, typedPublic
     )
-    check not AppPlonky3Stark.validateProof(
+    check not Plonky3ExampleBackend.validateProof(
       ArbitraryAirId, ArbitraryAirRevision, proofBytes
     )
-    check not AppPlonky3Stark.validateProof(
+    check not Plonky3ExampleBackend.validateProof(
       ArbitraryAirId, ArbitraryAirRevision, typedProof
     )
     check rejected(proc(): bool =
-      AppPlonky3Stark.verify(
+      Plonky3ExampleBackend.verify(
         ArbitraryAirId, ArbitraryAirRevision, typedProof, typedPublic
       )
     )
     expect ValueError:
-      discard AppPlonky3Stark.inspect(ArbitraryAirId, ArbitraryAirRevision)
+      discard Plonky3ExampleBackend.inspect(ArbitraryAirId, ArbitraryAirRevision)
 
   test "retired application profile identities are rejected":
-    let canonical = AppPlonky3Stark.encodePublicValues(
+    let canonical = Plonky3ExampleBackend.encodePublicValues(
       ArbitraryAirId, ArbitraryAirRevision, descriptorDigest,
       @[1'u64, 2'u64, 3'u64],
     )
@@ -170,7 +169,7 @@ suite "generic AIR identity handling":
       setU32At(mutated, 14, retired[1])
       # Rust rejects the retired identity; a ValueError is also a rejection.
       check rejected(proc(): bool =
-        AppPlonky3Stark.validatePublicValues(
+        Plonky3ExampleBackend.validatePublicValues(
           ArbitraryAirId, ArbitraryAirRevision, mutated
         )
       )
@@ -217,8 +216,8 @@ suite "unknown AIR, revision and non-canonical inputs":
     # registry error; `encodePublicValues` succeeds because any pair is
     # structurally valid.
     expect ValueError:
-      discard AppPlonky3Stark.inspect(99'u32, 1'u32)
-    let envelope = AppPlonky3Stark.encodePublicValues(
+      discard Plonky3ExampleBackend.inspect(99'u32, 1'u32)
+    let envelope = Plonky3ExampleBackend.encodePublicValues(
       99'u32, 3'u32, descriptorDigest, @[0'u64]
     )
     check u32At(envelope, 18) == 99'u32
@@ -226,7 +225,7 @@ suite "unknown AIR, revision and non-canonical inputs":
 
   test "non-canonical Goldilocks fields raise without a proof":
     expect ValueError:
-      discard AppPlonky3Stark.encodePublicValues(
+      discard Plonky3ExampleBackend.encodePublicValues(
         ArbitraryAirId, ArbitraryAirRevision, descriptorDigest,
         @[GoldilocksModulus],
       )
@@ -248,20 +247,20 @@ suite "unknown AIR, revision and non-canonical inputs":
     for index in 0 ..< nonCanonical.len:
       nonCanonical[index] = 0xFF'u8
     expect ValueError:
-      discard AppPlonky3Stark.sponge(1'u32, nonCanonical)
+      discard Plonky3ExampleBackend.sponge(1'u32, nonCanonical)
     expect ValueError:
-      discard AppPlonky3Stark.sponge(1'u32, newSeq[byte](7))
+      discard Plonky3ExampleBackend.sponge(1'u32, newSeq[byte](7))
     expect ValueError:
-      discard AppPlonky3Stark.sponge(
+      discard Plonky3ExampleBackend.sponge(
         1'u32, newSeq[byte](Plonky3AppSpongeMaxMessageLen + 8)
       )
     var badDigest = newSeq[byte](32)
     for index in 0 ..< badDigest.len:
       badDigest[index] = 0xFF'u8
     expect ValueError:
-      discard AppPlonky3Stark.merkle(badDigest, badDigest)
+      discard Plonky3ExampleBackend.merkle(badDigest, badDigest)
     expect ValueError:
-      discard AppPlonky3Stark.merkle(newSeq[byte](31), newSeq[byte](32))
+      discard Plonky3ExampleBackend.merkle(newSeq[byte](31), newSeq[byte](32))
 
   test "empty and oversized inputs are rejected before FFI":
     expect ValueError:
@@ -271,28 +270,28 @@ suite "unknown AIR, revision and non-canonical inputs":
     expect ValueError:
       discard Plonky3SpendLike.verify(newSeq[byte](62), newSeq[byte](0))
     expect ValueError:
-      discard AppPlonky3Stark.verify(
+      discard Plonky3ExampleBackend.verify(
         ArbitraryAirId,
         ArbitraryAirRevision,
         newSeq[byte](0),
         newSeq[byte](DepositPublicLen),
       )
     expect ValueError:
-      discard AppPlonky3Stark.verify(
+      discard Plonky3ExampleBackend.verify(
         ArbitraryAirId,
         ArbitraryAirRevision,
         newSeq[byte](62),
         newSeq[byte](0),
       )
     expect ValueError:
-      discard AppPlonky3Stark.verify(
+      discard Plonky3ExampleBackend.verify(
         ArbitraryAirId,
         ArbitraryAirRevision,
         newSeq[byte](Plonky3AppMaxProofLen + 1),
         newSeq[byte](DepositPublicLen),
       )
     expect ValueError:
-      discard AppPlonky3Stark.verify(
+      discard Plonky3ExampleBackend.verify(
         ArbitraryAirId,
         ArbitraryAirRevision,
         newSeq[byte](62),
@@ -301,13 +300,13 @@ suite "unknown AIR, revision and non-canonical inputs":
 
 suite "structural envelope validation":
   test "empty, malformed and out-of-schema envelopes are rejected":
-    check not AppPlonky3Stark.validateProof(
+    check not Plonky3ExampleBackend.validateProof(
       ArbitraryAirId, ArbitraryAirRevision, newSeq[byte](0)
     )
     check not Plonky3DepositLike.validateProof(newSeq[byte](0))
     check not Plonky3DepositLike.validateProof(newSeq[byte](62))
     check not Plonky3SpendLike.validateProof(newSeq[byte](62))
-    check not AppPlonky3Stark.validatePublicValues(
+    check not Plonky3ExampleBackend.validatePublicValues(
       ArbitraryAirId, ArbitraryAirRevision, newSeq[byte](0)
     )
     check not Plonky3DepositLike.validatePublicValues(newSeq[byte](0))
@@ -315,10 +314,10 @@ suite "structural envelope validation":
     check not Plonky3SpendLike.validatePublicValues(newSeq[byte](62))
     check not Plonky3DepositLike.validatePublicValues(newSeq[byte](SpendPublicLen))
     check not Plonky3SpendLike.validatePublicValues(newSeq[byte](DepositPublicLen))
-    check not AppPlonky3Stark.validateProof(
+    check not Plonky3ExampleBackend.validateProof(
       99'u32, 1'u32, newSeq[byte](62)
     )
-    check not AppPlonky3Stark.validatePublicValues(
+    check not Plonky3ExampleBackend.validatePublicValues(
       3'u32, 2'u32, newSeq[byte](DepositPublicLen)
     )
 
@@ -337,7 +336,7 @@ suite "structural envelope validation":
 suite "RCP3PUB2 public-value encoding":
   test "generic arbitrary AIR envelope has the exact 62-byte header":
     let fields = @[1'u64, 2'u64, 3'u64]
-    let envelope = AppPlonky3Stark.encodePublicValues(
+    let envelope = Plonky3ExampleBackend.encodePublicValues(
       ArbitraryAirId, ArbitraryAirRevision, descriptorDigest, fields
     )
     check envelope.len == Plonky3AppHeaderLen + 3 * 8
@@ -381,7 +380,7 @@ suite "RCP3PUB2 public-value encoding":
 
   test "generic overload encodes a bounded field list":
     let fields = newSeq[uint64](128)
-    let envelope = AppPlonky3Stark.encodePublicValues(
+    let envelope = Plonky3ExampleBackend.encodePublicValues(
       ArbitraryAirId, ArbitraryAirRevision, descriptorDigest, fields
     )
     check envelope.len == 62 + 8 * 128
@@ -389,7 +388,7 @@ suite "RCP3PUB2 public-value encoding":
 
   test "wrong digest length is rejected":
     expect ValueError:
-      discard AppPlonky3Stark.encodePublicValues(
+      discard Plonky3ExampleBackend.encodePublicValues(
         ArbitraryAirId,
         ArbitraryAirRevision,
         newSeq[byte](31),
@@ -406,14 +405,14 @@ suite "RCP3PUB2 public-value encoding":
 
   test "out-of-range field counts are rejected":
     expect ValueError:
-      discard AppPlonky3Stark.encodePublicValues(
+      discard Plonky3ExampleBackend.encodePublicValues(
         ArbitraryAirId,
         ArbitraryAirRevision,
         descriptorDigest,
         newSeq[uint64](0),
       )
     expect ValueError:
-      discard AppPlonky3Stark.encodePublicValues(
+      discard Plonky3ExampleBackend.encodePublicValues(
         ArbitraryAirId,
         ArbitraryAirRevision,
         descriptorDigest,
@@ -464,14 +463,14 @@ suite "descriptor inspection":
     let spend = Plonky3SpendLike.inspect()
     check spend.len > 62
     check spend[0 ..< 8] == bytesFromString("RCP3AIR2")
-    check AppPlonky3Stark.inspect(3'u32, 1'u32) == deposit
-    check AppPlonky3Stark.inspect(4'u32, 1'u32) == spend
+    check Plonky3ExampleBackend.inspect(3'u32, 1'u32) == deposit
+    check Plonky3ExampleBackend.inspect(4'u32, 1'u32) == spend
     let depositV2 = Plonky3DepositLikeV2.inspect()
     let spendV2 = Plonky3SpendLikeV2.inspect()
     check depositV2[0 ..< 8] == bytesFromString("RCP3AIR2")
     check spendV2[0 ..< 8] == bytesFromString("RCP3AIR2")
-    check AppPlonky3Stark.inspect(3'u32, 2'u32) == depositV2
-    check AppPlonky3Stark.inspect(4'u32, 2'u32) == spendV2
+    check Plonky3ExampleBackend.inspect(3'u32, 2'u32) == depositV2
+    check Plonky3ExampleBackend.inspect(4'u32, 2'u32) == spendV2
     check depositV2 != deposit
     check spendV2 != spend
 
