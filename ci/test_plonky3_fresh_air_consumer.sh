@@ -11,7 +11,7 @@
 #     still validate a public envelope and descriptor manifest;
 #   * the crate type-checks for wasm32-unknown-unknown;
 #   * every p3 dependency is 0.8.0 and rustcrypto-ffi resolves to the local
-#     path at version 0.3.0;
+#     path with a `>=0.3.0` requirement;
 #   * the consumer contains no copied library source and only imports public
 #     rust_crypto_ffi::plonky3 paths;
 #   * the library's own src tree is byte-identical before and after the build;
@@ -151,7 +151,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 4. Dependency graph: p3 0.8.0 and path-resolved rustcrypto-ffi 0.3.0
+# 4. Dependency graph: p3 0.8.0 and path-resolved rustcrypto-ffi >=0.3.0
 # ---------------------------------------------------------------------------
 echo "==> cargo tree (p3 version guard)"
 if ! CARGO_TARGET_DIR="$out_dir/target-tree" \
@@ -177,17 +177,23 @@ if ! python3 - "$metadata_json" "$library_manifest" >"$metadata_check" <<'PY'
 import json
 import os
 import sys
+import tomllib
 
 metadata = json.load(open(sys.argv[1], encoding="utf-8"))
 expected_manifest = os.path.realpath(sys.argv[2])
+with open(expected_manifest, "rb") as manifest_file:
+    expected_version = tomllib.load(manifest_file)["package"]["version"]
 packages = [p for p in metadata["packages"] if p["name"] == "rustcrypto-ffi"]
 if len(packages) != 1:
     print(f"rustcrypto-ffi package count = {len(packages)}", file=sys.stderr)
     sys.exit(1)
 package = packages[0]
 actual_manifest = os.path.realpath(package["manifest_path"])
-if package["version"] != "0.3.0":
-    print(f"rustcrypto-ffi version = {package['version']}", file=sys.stderr)
+if package["version"] != expected_version:
+    print(
+        f"rustcrypto-ffi version = {package['version']} (expected {expected_version})",
+        file=sys.stderr,
+    )
     sys.exit(1)
 if package["source"] is not None:
     print(f"rustcrypto-ffi source = {package['source']!r} (expected path source)", file=sys.stderr)

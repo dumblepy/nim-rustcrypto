@@ -17,7 +17,7 @@ p3-uni-stark = "=0.8.0"
 #   rustcrypto-ffi = { git = "https://github.com/itsumura-h/nim-rustcrypto.git",
 #     rev = "<release commit>", default-features = false, features = ["plonky3"] }
 # and commit its own Cargo.lock. The path dependency stays for local testing.
-rustcrypto-ffi = { version = "0.3.0", path = "../../rustcrypto-ffi", default-features = false, features = ["plonky3"] }
+rustcrypto-ffi = { version = ">=0.3.0", path = "../../rustcrypto-ffi", default-features = false, features = ["plonky3"] }
 
 [build-dependencies]
 sha2 = "0.11.0"

@@ -35,7 +35,7 @@ halo2-ipa-params-artifact-multi = ["rustcrypto-ffi/halo2-ipa-params-artifact-mul
 halo2-ipa-params-artifact-multi-verifier-only = ["rustcrypto-ffi/halo2-ipa-params-artifact-multi-verifier-only"]
 
 [dependencies]
-rustcrypto-ffi = { path = "../../rustcrypto-ffi" }
+rustcrypto-ffi = { version = ">=0.3.0", path = "../../rustcrypto-ffi" }
 halo2-axiom = { version = "0.5.3" }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

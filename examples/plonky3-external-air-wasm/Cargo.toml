@@ -6,7 +6,7 @@ publish = false
 
 [dependencies]
 plonky3-external-air = { version = "0.1.0", path = "../plonky3-external-air", default-features = false, features = ["minimal"] }
-rustcrypto-ffi = { version = "0.3.0", path = "../../rustcrypto-ffi", default-features = false, features = ["plonky3-web", "minimal"] }
+rustcrypto-ffi = { version = ">=0.3.0", path = "../../rustcrypto-ffi", default-features = false, features = ["plonky3-web", "minimal"] }
 wasm-bindgen = "=0.2.129"
 zeroize = "1.8"
 

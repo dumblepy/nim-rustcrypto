@@ -21,7 +21,7 @@ p3-poseidon2 = "=0.8.0"
 p3-security = "=0.8.0"
 p3-symmetric = "=0.8.0"
 p3-uni-stark = "=0.8.0"
-rustcrypto-ffi = { version = "0.3.0", path = "../../rustcrypto-ffi", default-features = false, features = ["plonky3"] }
+rustcrypto-ffi = { version = ">=0.3.0", path = "../../rustcrypto-ffi", default-features = false, features = ["plonky3"] }
 wasm-bindgen = { version = "=0.2.129", optional = true }
 
 [features]

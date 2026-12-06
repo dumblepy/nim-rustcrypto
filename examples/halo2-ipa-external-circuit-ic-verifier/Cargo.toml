@@ -35,7 +35,7 @@ halo2-ipa-external-circuit = { path = "../halo2-ipa-external-circuit", features 
 # The canister calls the generic registry verifier directly. The feature is
 # also enabled transitively by the external crate; stating it here keeps the
 # canister's intent explicit.
-rustcrypto-ffi = { path = "../../rustcrypto-ffi", features = ["halo2-ipa-verify-only"] }
+rustcrypto-ffi = { version = ">=0.3.0", path = "../../rustcrypto-ffi", features = ["halo2-ipa-verify-only"] }
 # `halo2-axiom` unconditionally names `rand_core::OsRng` in its IPA
 # `AccumulatorStrategy`. The verification path used here (`SingleStrategy`)
 # never instantiates it, so the entropy import is dead-code eliminated. The
