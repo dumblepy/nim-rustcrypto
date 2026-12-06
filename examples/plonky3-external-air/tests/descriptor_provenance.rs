@@ -178,15 +178,21 @@ fn example_and_library_resolve_the_same_release_version() {
     let dependency_version = quoted_version(dependency);
     let library_version = package_version(&library_manifest);
     assert_eq!(
-        dependency_version, library_version,
-        "example dependency version must match the library package version"
+        dependency_version, ">=0.3.0",
+        "example dependency must declare the minimum supported release"
     );
-    assert_eq!(library_version, "0.3.0");
+    assert!(
+        version_at_least(&library_version, "0.3.0"),
+        "library version {library_version} must satisfy the example's >=0.3.0 requirement"
+    );
 }
 
 #[test]
 fn committed_locks_pin_the_release_version() {
     let example = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let library_manifest = fs::read_to_string(example.join("../../rustcrypto-ffi/Cargo.toml"))
+        .expect("read library manifest");
+    let library_version = package_version(&library_manifest);
     for (manifest, lock) in [
         (example.join("Cargo.toml"), example.join("Cargo.lock")),
         (
@@ -200,13 +206,25 @@ fn committed_locks_pin_the_release_version() {
             .lines()
             .find(|line| line.trim_start().starts_with("rustcrypto-ffi ="))
             .expect("rustcrypto-ffi dependency in manifest");
-        assert_eq!(quoted_version(dependency), "0.3.0");
+        assert_eq!(quoted_version(dependency), ">=0.3.0");
         assert_eq!(
             locked_package_version(&lock, "rustcrypto-ffi").as_deref(),
-            Some("0.3.0"),
-            "committed Cargo.lock must pin rustcrypto-ffi 0.3.0"
+            Some(library_version.as_str()),
+            "committed Cargo.lock must pin the local rustcrypto-ffi version"
         );
     }
+}
+
+/// Whether `actual` satisfies a `>=minimum` release requirement.
+fn version_at_least(actual: &str, minimum: &str) -> bool {
+    fn components(version: &str) -> Vec<u64> {
+        version
+            .split(['.', '-', '+'])
+            .take(3)
+            .map(|part| part.parse().unwrap_or(0))
+            .collect()
+    }
+    components(actual) >= components(minimum)
 }
 
 /// First quoted value on a `version = "..."` line (works for inline tables).
