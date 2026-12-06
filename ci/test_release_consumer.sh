@@ -282,6 +282,26 @@ for target in "${target_ids[@]}"; do
     exit 1
   fi
   echo "  $target -> $resolved_manifest"
+  # The resolver runs on the host, but linker arguments must follow the
+  # requested target. Cover both the per-algorithm and aggregate interfaces.
+  for mode in --link-table --all-link-args; do
+    args="$(
+      XDG_CACHE_HOME="$isolated_cache" \
+        nim r --hints:off --warnings:off \
+        "$installed_pkg/rustcrypto/tools/resolve_rustcrypto_ffi.nim" \
+        "$mode" --profile=release --algorithm=sha256 -- "$target"
+    )"
+    if [[ "$target" == linux-x86_64 ]]; then
+      grep -qF -- '-Wl,--start-group' <<<"$args"
+      grep -qF -- '-Wl,--end-group' <<<"$args"
+    else
+      grep -qF -- '-Wl,--gc-sections' <<<"$args"
+      if grep -Eq -- '(-Wl,--(start|end)-group|-Wl,-dead_strip)' <<<"$args"; then
+        echo "invalid wasm-ld options for $target ($mode): $args" >&2
+        exit 1
+      fi
+    fi
+  done
 done
 
 echo "==> Create consumer (sha256 + halo2, no manual passL)"

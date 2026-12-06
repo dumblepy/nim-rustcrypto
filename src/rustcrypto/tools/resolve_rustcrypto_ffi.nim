@@ -242,25 +242,29 @@ proc systemFlags(manifest: JsonNode): seq[string] =
       result.add flag.getStr
 
 proc linkArgs(
-    manifestPath: string; manifest: JsonNode; ids: seq[string]; useGroup: bool,
+    manifestPath: string; manifest: JsonNode; ids: seq[string]; targetId: string,
 ): string =
   var parts: seq[string]
   let files = archiveFiles(manifestPath, manifest, ids)
   # Section GC is part of the distribution contract: algorithm archives share
   # generic runtime objects with `common`, and unreferenced sections must not
   # reach the final executable.
+  let useWasm = targetId in [RustCryptoWasmTargetId, RustCryptoWasiTargetId]
+  let useGroup = targetId == RustCryptoTargetId
   if useGroup:
     parts.add "-Wl,--gc-sections"
     parts.add "-Wl,--start-group"
+  elif useWasm:
+    # wasm-ld resolves lazy archive members without GNU ld archive groups.
+    parts.add "-Wl,--gc-sections"
   else:
     parts.add "-Wl,-dead_strip"
   for path in files:
     parts.add quoteShellArg(path)
   if useGroup:
     parts.add "-Wl,--end-group"
-  else:
-    # ld64 has no archive groups.  Dependency-first followed by the reverse
-    # order resolves every archive-internal edge in one of the two passes.
+  elif not useWasm:
+    # Preserve the existing ld64 two-pass archive link order.
     for path in files:
       parts.add quoteShellArg(path)
   for flag in systemFlags(manifest):
@@ -272,7 +276,7 @@ proc linkArgs(
 
 proc emitLinkTable(
     manifestPath: string; manifest: JsonNode; requestedIds: seq[string],
-    useGroup: bool,
+    targetId: string,
 ) =
   let archives = manifest["archives"]
   let ids =
@@ -289,14 +293,14 @@ proc emitLinkTable(
       continue
     if not archives.hasKey(id):
       raise newException(ResolveError, "manifest has no archive id '" & id & "'")
-    let order = orderArchiveIds(manifest, id, useGroup)
-    echo id, "\t", linkArgs(manifestPath, manifest, order, useGroup)
+    let order = orderArchiveIds(manifest, id, targetId == RustCryptoTargetId)
+    echo id, "\t", linkArgs(manifestPath, manifest, order, targetId)
   if requestedIds.len == 0:
     var allIds: seq[string]
     for item in manifest["algorithms"]:
       allIds.add item.getStr
     allIds.add "common"
-    echo "__all__", "\t", linkArgs(manifestPath, manifest, allIds, useGroup)
+    echo "__all__", "\t", linkArgs(manifestPath, manifest, allIds, targetId)
     echo "__manifest__", "\t", quoteShellArg(manifestPath)
     echo "__system__", "\t", systemFlags(manifest).join(" ")
 
@@ -378,7 +382,6 @@ proc main() =
     if id != targetArg:
       algorithmIds.add id
 
-  let useGroup = targetId != RustCryptoMacosArm64TargetId
   try:
     if hasOption("--manifest-path"):
       echo quoteShellArg(manifestPath)
@@ -392,9 +395,9 @@ proc main() =
               all.add item.getStr
             all.add "common"
             all
-      echo linkArgs(manifestPath, manifest, ids, useGroup)
+      echo linkArgs(manifestPath, manifest, ids, targetId)
     else:
-      emitLinkTable(manifestPath, manifest, algorithmIds, useGroup)
+      emitLinkTable(manifestPath, manifest, algorithmIds, targetId)
   except ResolveError as error:
     stderr.writeLine(error.msg)
     quit(QuitFailure)
