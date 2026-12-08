@@ -74,6 +74,7 @@ zakura-halo2-proofs = { version = "4.0.0", default-features = false, features = 
 zakura-halo2-gadgets = { version = "4.0.0", optional = true }
 zakura-halo2-poseidon = { version = "4.0.0", optional = true }
 zakura-udon = { version = "0.3.0", default-features = false, features = ["portable"], optional = true }
+zakura-bento = { version = "0.1.0", optional = true }
 
 [patch.crates-io]
 # halo2-axiom 0.5.3 enables `multicore` by default, which is a hard compile
@@ -274,6 +275,9 @@ zakura-verify-only = ["zakura"]
 # Phase 4 experimental PoC: direct Udon field/FFT/MSM use without wiring it
 # into the proof engine or claiming generic backend integration.
 zakura-udon-experimental = ["dep:zakura-udon"]
+# Phase 3 public-artifact PoC: Bento Pod layout/embedding for Udon values.
+# This is not a proof-key artifact format.
+zakura-bento-poc = ["dep:zakura-udon", "dep:zakura-bento"]
 # Phase 3 experimental optimization: upstream Pasta GLV/orbit MSM selection.
 # This changes performance only in the upstream backend; it does not add a new
 # profile or wire format. Prepared zero-check instrumentation/cache is not yet
@@ -283,6 +287,7 @@ zakura-orbits-experimental = ["zakura", "zakura-halo2-proofs/orbits"]
 # Worker ST/MT profile and makes no browser-thread/COOP claim.
 zakura-web = ["zakura", "dep:wasm-bindgen", "dep:getrandom"]
 zakura-udon = ["dep:zakura-udon"]
+zakura-bento = ["dep:zakura-bento"]
 
 [[example]]
 name = "bulletproofs_r1cs_web"
@@ -313,6 +318,14 @@ required-features = ["zakura-web"]
 [[example]]
 name = "zakura_sinsemilla_poc"
 required-features = ["zakura"]
+
+[[example]]
+name = "zakura_matrix_bench"
+required-features = ["zakura"]
+
+[[example]]
+name = "zakura_bento_poc"
+required-features = ["zakura-bento-poc"]
 
 [[example]]
 name = "halo2_verify_web"

@@ -218,7 +218,8 @@ ADR-0097 に従い `rustcrypto-ffi/tools/archives.json` に optional ID `zakura`
 - [ ] **blocked**: upstream 4.0.0 に `VerifyingKey` / `ProvingKey` の公開 serialization API がないため、canonical VK/PK artifact の load/prepare/配布を実装していない。`vkDigest` は `vk.pinned()` の Debug 表現に基づくプロセス内 pin であり、永続 wire format ではない。upstream serialization extension または承認済み local patch の判断が必要。
 - [x] upstream `orbits` feature の opt-in PoC（`zakura-orbits-experimental`、zakura tests green、同一 proof size、速度改善は主張しない）。
 - [x] `Params::prepare_zero_checks()` の arm と `prepareZeroChecks` / C ABI probe（orbits 時 k=8 で true、off 時 false の no-op を確認）。
-- [ ] final-MSM 実 instrumentation、prepared cache の再利用/Cold/Upgrade 測定、Bento embed PoC、reference backend との differential tests。
+- [x] Bento `Pod` layout/embedding PoC（Udon `Fp` の 32-byte stored limbs、aligned static view、slice view、再構成。key artifact ではない。`docs/engineering/zakura-bento-poc.md`、`examples/zakura_bento_poc.rs`）。
+- [ ] final-MSM 実 instrumentation、prepared cache の再利用/Cold/Upgrade 測定、reference backend との differential tests。
 - [ ] cache eviction/upgrade/異なる k 交互利用の測定。
 
 ### Phase 4（部分完了）
@@ -233,13 +234,17 @@ ADR-0097 に従い `rustcrypto-ffi/tools/archives.json` に optional ID `zakura`
 - [x] Nim raw `ffi/zakura.nim` + 高レベル marker type `Zakura` の type-first API、`-d:rustcryptoZakura` の opt-in umbrella export。
 - [x] `rustcrypto-ffi/tools/archives.json` に optional `zakura` を追加。`librust_crypto_ffi_zakura.a` + `common`、forbidden symbol prefix 検証、`linkRustCryptoArchive("zakura")`。
 - [x] `zakura-verify-only` feature（compile 確認、`prove` は明示 unsupported error、32 zakura tests green）。
-- [x] `nimble testZakura` / `testZakuraIsolation` / `testZakuraVerifyOnly` / `testZakuraWasmArchive` / `testZakuraWeb` / `testZakuraBrowser` / `testZakuraOrbits` / `testZakuraReleaseTarball`、`ci/test_zakura.sh`、`ci/test_zakura_isolation.sh`、`ci/test_zakura_verifyonly.sh`、`ci/test_zakura_wasm_archive.sh`、`tests/algorithm/test_zakura.nim`。native で Rust lib 67 件 + verify-only 33 件 + codec property 4 件 + app fixture 1 件 + Nim 11 件成功、archive verify 33 archives / 184 roots。
+- [x] `nimble testZakura` / `testZakuraIsolation` / `testZakuraVerifyOnly` / `testZakuraWasmArchive` / `testZakuraWeb` / `testZakuraBrowser` / `testZakuraOrbits` / `testZakuraReleaseTarball`、`ci/test_zakura.sh`、`ci/test_zakura_isolation.sh`、`ci/test_zakura_verifyonly.sh`、`ci/test_zakura_wasm_archive.sh`、`tests/algorithm/test_zakura.nim`。native で Rust lib 67 件 + verify-only 33 件 + codec property 4 件 + app fixture 1 件 + Nim 11 件成功、archive verify 33 archives / 184 roots。C header smoke 30 symbol 一致、consumer smoke 成功。
 - [x] default `full` build に `zakura` archive が混入しないことを確認（32 archives、`optional algorithm zakura not present`）。
 - [x] 既存回帰の spot check: `test_sha256.nim`、`test_halo2_ipa.nim` 成功。
 - [x] verify-only archive の実 build と内部 prover symbol closure 検査（`ci/test_zakura_verifyonly.sh`）。
 - [x] `minimal,zakura` の物理 archive 分離検査（`ci/test_zakura_isolation.sh`。zakura/common のみ、BN254/Halo2/Groth16/Plonk/Plonky2 archive 不在、foreign C ABI symbol 不在、manifest linkOrder 検査）。Nim link smoke は vendor manifest 固定のため物理 manifest 検査を正とする。
 - [x] release tarball 統合（既存 `stage_rustcrypto_ffi_release.sh` で `librust_crypto_ffi_zakura.a` を含む tarball/checksum を stage、`ci/test_zakura_release_tarball.sh`）。
-- [ ] bindings/header 生成、完全な Nimble release workflow 統合。
+- [x] C header `docs/zakura.h` + C smoke（`tests/ffi/zakura_smoke.c`、`ci/test_zakura_c_header.sh`、manifest 30 symbol 双方向照合、実リンク実行）。
+- [x] 独立 consumer smoke（`ci/test_zakura_consumer.sh`、cubic prepare/prove/verifyPinned + 負例）。
+- [x] 公開 release bundle（linux-x86_64 / wasm32-unknown-unknown / wasm32-wasip1 の `rustcrypto-ffi-zakura-v...` + sha256、release workflow upload）。
+- [x] `nimble fetchRustFfiZakura`（zakura archive を含む bundle のみを導入済み扱い、標準 bundle を誤認しない）と consumer smoke（`ci/test_zakura_consumer.sh`）。
+- [ ] 実際の GitHub Release に対する fetch の end-to-end（asset 未公開のため 404 を確認。公開後に再検証）。
 - [x] WASM/WASI 実 archive（unknown-unknown / wasip1）の build/split/verify と zakura root 検証。
 - [x] wasm-bindgen adapter + Node/WASM smoke（`zakura-web`、cubic prepare/prove/verify/pinned、tamper 負例、`ci/test_zakura_web.sh`）。
 - [x] single-thread Browser module Web Worker smoke（Playwright/Chromium、`crossOriginIsolated=false`、prepare/prove/verify/pinned、tamper/wrong-instance/pin-mismatch/post-release 負例、`ci/test_zakura_browser.sh`）。
@@ -252,7 +257,8 @@ ADR-0097 に従い `rustcrypto-ffi/tools/archives.json` に optional ID `zakura`
 - [x] native measurement probe（`examples/zakura_bench.rs`、`ci/bench_zakura.sh`、`docs/engineering/zakura-performance.md`）: 全 11 回路の prepare/prove/verify/proof size を記録。orbits 実験の同等性/ノイズも記録（速度改善は主張しない）。
 - [ ] cargo-fuzz / WASM trap/DoS / 実 browser memory 制約。
 - [ ] 4 軸ベンチ（upstream Zcash vs Zakura / orbits・prepared MSM・Udon・Bento ablation / BN254 IPA 比較 / Poseidon vs Sinsemilla）。
-- [ ] cold/warm/upgrade、k 交互、不正 proof budget、peak memory、proof/PK/VK/params/WASM サイズ。
+- [x] in-process cold/warm、k sweep、params-cache interleave、multi-handle、tampered-proof verify の matrix（`examples/zakura_matrix_bench.rs`、`ci/bench_zakura_matrix.sh`、`docs/engineering/zakura-benchmark-matrix.md`、22 measurements / 0 failures）。
+- [ ] 実 fresh-process cold/OS cache、upgrade、peak memory、PK/WASM size、実 browser/ICP budget。
 - [ ] security review、採用/experimental/block 判定。
 
 ### 既知の制限・停止理由
@@ -267,6 +273,7 @@ Native/Rust/Nim slice は CI (`bash ci/test_zakura.sh`) で green。未完了項
 - Udon は field/FFT/MSM PoC のみ（proof engine 未統合）。Bento/Sensei、MT Browser Worker（wasm-bindgen-rayon/COOP/COEP/SharedArrayBuffer）、mobile Safari/Android、ICP canister、MT/実機性能計測は未実装。ST Browser Worker と Node/WASM smoke は実装済みだが MT と誤称しない。
 - `vkDigest` は Debug 表現依存の暫定 pin。暗号学的な canonical VK digest ではない。
 - 本 namespace は未監査であり、実資産用途は禁止。既存 BN254 IPA との互換・fallback はない。
+- `fetchRustFfiZakura` は asset 未公開のため実 GitHub からの end-to-end は未検証（現在 404、tool は fail closed / optional wasm は skip）。release workflow の asset 名と tool の想定名は一致させた。
 
 ## 調査結果・設計まとめ（追記）
 

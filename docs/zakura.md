@@ -359,6 +359,10 @@ let proof = prove_external::<MyCircuit>(handle, witness, instances)?;
 
 ## C ABI
 
+C ヘッダは [`zakura.h`](zakura.h)。C smoke は `bash ci/test_zakura_c_header.sh`
+で header 宣言と manifest の 30 zakura symbol を突き合わせ、実際に
+prepare→prove→verify→release をリンク実行する。
+
 すべての入口は `catch_unwind` で panic を境界外に出さない。バッファは
 caller 所有で、`out_len` に必要長を書き込む 2 回呼び出し規約を使う。
 
@@ -604,6 +608,10 @@ finally:
 cd /application/rustcrypto-ffi
 cargo build --locked --release --lib --features full,zakura
 
+# 公開 zakura bundle を vendor/cache へ取得（標準 bundle には含まれない）
+cd /application
+nimble fetchRustFfiZakura
+
 # verify-only
 cargo build --locked --release --lib --features full,zakura-verify-only
 
@@ -639,6 +647,16 @@ python3 tools/build_archives.py --target linux-x86_64 --profile release --check-
   resolver は fail closed する。
 - 既存の release tarball 契約で `librust_crypto_ffi_zakura.a` を含む
   tarball/checksum を stage できる（`ci/test_zakura_release_tarball.sh`）。
+- 公開 release では標準 bundle と別に
+  `rustcrypto-ffi-zakura-v<version>-<target>.tar.gz`（+ `.sha256`）を
+  linux-x86_64 / wasm32-unknown-unknown / wasm32-wasip1 向けに発行する。
+  `nimble fetchRustFfiZakura` はこの asset を vendor/cache に導入する。
+  zakura archive を含まない標準 bundle を「導入済み」と誤認しない。
+  zakura bundle は `full,zakura` なので、通常の全アルゴリズム archive も含む。
+  標準 bundle に戻す場合は `nimble fetchRustFfi` を再実行する。
+- consumer smoke は `bash ci/test_zakura_consumer.sh`。
+  C header は [`zakura.h`](zakura.h)、C smoke は
+  `bash ci/test_zakura_c_header.sh`。
 - Nim で使う場合は umbrella を opt-in する。
 
 ```bash
@@ -767,8 +785,11 @@ verify-only archive の prover symbol closure を確認する。ベンチマー�
 - Sinsemilla circuit profile、MT Browser Worker、ICP verify-only canister、
   bindings/header、完全な release workflow（Phase 5）。Node/WASM と ST
   Browser smoke、release tarball は実装済み。
-- 同一条件の 4 軸ベンチマーク、cold/warm/upgrade・`k` 交互・不正 proof
-  予算、fuzz、独立 security review（Phase 6）。
+- 同一条件の 4 軸ベンチマーク、cold/upgrade・実 browser/ICP 計測、fuzz、
+  独立 security review（Phase 6）。cold/warm/`k` 交互・in-process cache・
+  不正 proof の簡易 matrix は
+  [`engineering/zakura-benchmark-matrix.md`](engineering/zakura-benchmark-matrix.md)
+  に記録済み。
 
 ### その他の制限
 

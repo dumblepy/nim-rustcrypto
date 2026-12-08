@@ -104,7 +104,9 @@ Vesta/IPA, Pasta Poseidon) is available as `rustcrypto/algorithm/zakura` with
 proofs, keys and wire magic are not interchangeable with the BN254 Halo2 IPA
 profile. Prepared keys are bounded process-local handles in this release; the
 canonical VK/PK artifact format is not implemented because upstream 4.0.0 has
-no public key serialization. The namespace also provides gadget circuits
+no public key serialization. A C header is provided at
+[`docs/zakura.h`](docs/zakura.h); `nimble fetchRustFfiZakura` installs the
+separately published opt-in bundle. The namespace also provides gadget circuits
 (conditional select, equality/non-zero, note commitment, nullifier,
 arbitrary-depth Merkle) and a Rust compile-time `ApprovedCircuit` external
 adapter. See [Zakura docs](docs/zakura.md) and

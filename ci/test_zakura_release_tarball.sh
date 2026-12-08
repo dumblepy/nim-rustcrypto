@@ -40,7 +40,11 @@ bash ci/stage_rustcrypto_ffi_release.sh "$work/dist" "$target" "$version"
 
 tarball="$work/dist/rustcrypto-ffi-v$version-$target.tar.gz"
 test -s "$tarball"
-tar -tzf "$tarball" | grep -Fqx "$target/release/librust_crypto_ffi_zakura.a"
-tar -tzf "$tarball" | grep -Fqx "$target/release/manifest.json"
+# Materialize the listing once; piping `tar | grep -q` under pipefail can make
+# tar exit 141 (SIGPIPE) even when the expected entry is present.
+listing="$work/listing.txt"
+tar -tzf "$tarball" > "$listing"
+grep -Fqx "$target/release/librust_crypto_ffi_zakura.a" "$listing"
+grep -Fqx "$target/release/manifest.json" "$listing"
 
 echo "==> Zakura release tarball passed ($target, version $version)"

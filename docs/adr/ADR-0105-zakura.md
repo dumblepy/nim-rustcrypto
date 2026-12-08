@@ -264,11 +264,11 @@ smoke / isolation CI に相当する。以下は **未実装** であり、実�
 
 | Phase | 項目 | 状態 |
 |---|---|---|
-| 3 | 公開 params/VK/PK artifact、canonical key serialization、bounded VK/PK cache、prepared zero-check / orbits、Bento embed PoC、final-MSM instrumentation | **blocked**（upstream に VK/PK serialization がない）。upstream `orbits` feature の opt-in PoC、`prepare_zero_checks` arming/API、同等性テストは実装したが、final-MSM instrumentation、prepared cache 再利用測定、reference differential は未実装 |
-| 4 | Udon の FFT/MSM/field/curve 直接利用、Bento artifact、Sensei 比較、decoded PK/workspace cache、Browser ST/MT | Udon field/FFT/MSM PoC は KAT equality 539 checks で実装（proof engine 未統合、速度主張なし）。Bento artifact/Sensei/decoded PK cache/Browser MT は未実装。Browser ST Worker は実装済み |
+| 3 | 公開 params/VK/PK artifact、canonical key serialization、bounded VK/PK cache、prepared zero-check / orbits、Bento embed PoC、final-MSM instrumentation | **blocked**（upstream に VK/PK serialization がない）。upstream `orbits` feature の opt-in PoC、`prepare_zero_checks` arming/API、同等性テスト、Bento `Pod` layout PoC は実装したが、final-MSM instrumentation、prepared cache 再利用測定、reference differential、実際の URS/PK/VK artifact embedding は未実装 |
+| 4 | Udon の FFT/MSM/field/curve 直接利用、Bento artifact、Sensei 比較、decoded PK/workspace cache、Browser ST/MT | Udon field/FFT/MSM PoC は KAT equality 539 checks で実装（proof engine 未統合、速度主張なし）。Bento `Pod` layout PoC は実装済み。Bento artifact/Sensei/decoded PK cache/Browser MT は未実装。Browser ST Worker は実装済み |
 | 4 | Sinsemilla gadget/profile の評価 | native hash cost の PoC は実装（32-level chain、Sinsemilla vs Poseidon、`docs/engineering/zakura-sinsemilla-evaluation.md`）。同 statement の Sinsemilla circuit profile は未実装 |
-| 5 | Udon/Bento adapter、Browser wasm-bindgen Worker（ST/MT）、ICP verify-only canister、bindings/release 統合、PocketIC 実測 | 未実装（C ABI/Nim、archive 分離、verify-only symbol closure、minimal isolation CI、wasm32 archive build/split/verify、Node/WASM wasm-bindgen smoke、single-thread Browser Worker smoke、release tarball contract は実装） |
-| 6 | 同一条件の 4 軸ベンチマーク、cold/warm/upgrade・`k` 交互・不正 proof 予算、fuzz、独立 security review、採用判定 | 部分（deterministic codec property test と native probe は実装。4 軸比較・実 browser/ICP 計測・security review は未実装） |
+| 5 | Udon/Bento adapter、Browser wasm-bindgen Worker（ST/MT）、ICP verify-only canister、bindings/release 統合、PocketIC 実測 | 未実装（C ABI/Nim、archive 分離、verify-only symbol closure、minimal isolation CI、wasm32 archive build/split/verify、Node/WASM wasm-bindgen smoke、single-thread Browser Worker smoke、C header/C smoke、release tarball contract、zakura 専用 release asset/fetch tool、consumer smoke は実装） |
+| 6 | 同一条件の 4 軸ベンチマーク、cold/warm/upgrade・`k` 交互・不正 proof 予算、fuzz、独立 security review、採用判定 | 部分（deterministic codec property test、11 回路 native probe、in-process cold/warm/k/params-cache matrix は実装。4 軸比較・fresh-process cold/upgrade・実 browser/ICP 計測・security review は未実装） |
 
 補足:
 

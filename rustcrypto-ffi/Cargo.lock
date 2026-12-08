@@ -2635,6 +2635,7 @@ dependencies = [
  "wasm-bindgen",
  "x25519-dalek",
  "x509-cert",
+ "zakura-bento",
  "zakura-halo2-gadgets",
  "zakura-halo2-poseidon",
  "zakura-halo2-proofs",
