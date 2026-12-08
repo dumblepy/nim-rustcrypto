@@ -176,6 +176,91 @@ ADR-0097 に従い `rustcrypto-ffi/tools/archives.json` に optional ID `zakura`
 - [ ] Phase 5: C ABI、Nim marker type + raw module、archive manifest/optional feature/verify-only 分離、bindings/CI/release、native/WASI/unknown-unknown/Browser/PocketIC 実動作、既存方式同時 link と非回帰。
 - [ ] Phase 6: 同一条件の4軸ベンチ、cold/warm/upgrade/k交互・不正 proof budget、fuzz/security review、API docs/ADR/再現手順/未達報告。実測に基づく採用・experimental/block 判定、最終完了監査。
 
+## 進捗（2026-12-08 時点）
+
+正規情報源は本ファイル。親 Phase は全サブタスク完了まで `[ ]` のまま維持する。
+
+### Phase 0（部分完了）
+- [x] crates.io の最新/stable と feature graph を確認。`zakura-halo2-proofs` / `-gadgets` / `-poseidon` / `-pasta-curves` は **4.0.0**（2026-10-20、MSRV 1.97、MIT OR Apache-2.0）を `Cargo.lock` で固定。Udon 0.3.0、halo2-proofs 5.4.0 / 7.0.0-alpha.5 も存在するが、本実装は branch rule の基準である 4.0.0 に固定。`cargo add` で追加。
+- [x] generic 汎用 backend と Sensei/Orchard 専用実装の境界を ADR-0105 に記録。Sensei は汎用 dispatch に含めない。
+- [x] Ubuntu native の最小 PoC（cubic prepare→prove→verifyPinned）を Rust/Nim で実証。
+- [x] `wasm32-unknown-unknown` / `wasm32-wasip1` の **compile check** 成功（`--no-default-features --features zakura`、portable serial）。実 wasm archive / Browser Worker / PocketIC 実行は未実施。
+- [x] ADR-0105 と docs/zakura.md を作成。
+- [ ] exact revision の audit 状態、SBOM/NOTICE、性能 gate、リスク表の完成。
+- [ ] 実 browser/ICP の compile-and-run feasibility（compile check のみ）。
+
+### Phase 1（完了）
+- [x] optional Rust module `rustcrypto-ffi/src/zakura/{mod,profile,codec,circuits,registry,ffi}.rs`。
+- [x] profile / canonical BE `Fp` codec / envelope（`RCZKURPF`, `RCZKURIN`, `RCZKURPA`）/ 2-pass ではない固定上限 sizing。
+- [x] deterministic prepare、cubic、private Poseidon preimage、prove、verify、verifyPinned、digest（params/vk/pk）。
+- [x] positive/negative Rust tests: cubic / preimage / range / value-conservation / Merkle、改ざん proof・instance、wrong metadata、stale handle、pin mismatch。
+- [x] 相互運用テスト: upstream が直接生成した proof を wrapper verifier が受け入れ、wrapper が生成した proof を upstream `verify_proof` が受け入れることを cubic で確認。
+
+### Phase 2（部分完了）
+- [x] private hash preimage（Pasta Poseidon、width 3 / rate 2 / `ConstantLength<2>`）。
+- [x] u64 range/amount（64-bit boolean decomposition、running sum）。
+- [x] u128 range/amount（128-bit boolean decomposition、u128↔Fp helper）。
+- [x] 2-in/2-out value conservation（u64 range + `in0+in1 == out0+out1 == total`、domain tag は public statement）。
+- [x] 固定 depth-32 Poseidon Merkle membership（sibling + direction bit、root を instance に束縛）。
+- [x] 文生成用の upstream 演算 helper（cubic output、Poseidon digest、Merkle root、u64↔Fp）。Nim 側で独自 field 演算を実装しない。
+- [ ] 任意 depth の Merkle、conditional select、nonzero/equality、commitment/nullifier、dummy input 制約、owner binding。
+- [ ] 外部回路 registry / compile-time adapter / application-like 3 操作 fixture。
+- [ ] Sinsemilla profile 比較。
+
+### Phase 3（未完了・blocked 部分あり）
+- [x] deterministic `Params` の digest と bounded params cache（最大 4 k、公開値のみ）。
+- [x] prepared key の bounded in-process handle cache（最大 64）。
+- [ ] **blocked**: upstream 4.0.0 に `VerifyingKey` / `ProvingKey` の公開 serialization API がないため、canonical VK/PK artifact の load/prepare/配布を実装していない。`vkDigest` は `vk.pinned()` の Debug 表現に基づくプロセス内 pin であり、永続 wire format ではない。upstream serialization extension または承認済み local patch の判断が必要。
+- [ ] prepared zero-check / orbits の ST 最適化、Bento embed PoC、final-MSM instrumentation、reference backend との differential tests。
+- [ ] cache eviction/upgrade/異なる k 交互利用の測定。
+
+### Phase 4（未着手）
+- [ ] Udon の FFT/MSM/field/curve 直接利用 PoC、Bento artifact、Sensei 比較。
+- [ ] Udon/Bento generic adapter の同値性・安全性・性能判定（不能なら根拠付き ADR）。
+- [ ] decoded PK/workspace cache、Browser ST/MT Worker（wasm-bindgen-rayon、COOP/COEP）。
+
+### Phase 5（部分完了）
+- [x] C ABI `rustcrypto_zakura_*`（panic guard、caller-owned buffer、固定上限の one-shot sizing、既存 status code 再利用）。
+- [x] Nim raw `ffi/zakura.nim` + 高レベル marker type `Zakura` の type-first API、`-d:rustcryptoZakura` の opt-in umbrella export。
+- [x] `rustcrypto-ffi/tools/archives.json` に optional `zakura` を追加。`librust_crypto_ffi_zakura.a` + `common`、forbidden symbol prefix 検証、`linkRustCryptoArchive("zakura")`。
+- [x] `zakura-verify-only` feature（compile 確認、`prove` は明示 unsupported error）。
+- [x] `nimble testZakura` task、`ci/test_zakura.sh`、`tests/algorithm/test_zakura.nim`。native で Rust unit 20 件 + Nim 8 件成功、archive verify 33 archives / 180 roots。
+- [x] default `full` build に `zakura` archive が混入しないことを確認（32 archives、`optional algorithm zakura not present`）。
+- [x] 既存回帰の spot check: `test_sha256.nim`、`test_halo2_ipa.nim` 成功。
+- [ ] verify-only archive の実 build / 禁止 symbol closure / release tarball / bindings/header / Nimble task 統合。
+- [ ] WASM/WASI 実 archive と Browser/PocketIC 実動作、既存方式との同時 link の網羅検証。
+- [ ] `full,zakura` bundle は既存 `full` の共通 object を含むため、Zakura 単独の最小 profile で Axiom Halo2 IPA/KZG が link されないことの CI 検証。
+
+### Phase 6（部分完了）
+- [x] codec の基本負例 unit test（truncated / trailing / bad magic / wrong version / noncanonical Fp / wrong shape / digest length）。
+- [ ] codec fuzz（proptest/cargo-fuzz）と WASM trap/DoS。
+- [ ] 4 軸ベンチ（upstream Zcash vs Zakura / orbits・prepared MSM・Udon・Bento ablation / BN254 IPA 比較 / Poseidon vs Sinsemilla）。
+- [ ] cold/warm/upgrade、k 交互、不正 proof budget、peak memory、proof/PK/VK/params/WASM サイズ。
+- [ ] security review、採用/experimental/block 判定。
+
+### 既知の制限・停止理由
+
+**現時点の判定: blocked（Phase 0/2/5 の一部と Phase 3–6 が未達）。** 実装済みの
+Native/Rust/Nim slice は CI (`bash ci/test_zakura.sh`) で green。未完了項目は
+「実装可能だが今回は未着手」と「upstream/外部ツール待ちの blocked」を上記で区別
+している。Udon/Bento/Sensei、Browser Worker、ICP canister、性能測定、監査は
+追加の実装・実機/ツール・承認が必要であり、完了扱いにしない。
+
+- upstream 4.0.0 の VK/PK serialization 不在により Phase 3 の鍵 artifact は blocked。handle ベース API は先に提供済み。
+- Udon/Bento/Sensei、Browser Worker、ICP canister、性能測定は未実装。実装済みと主張しない。
+- `vkDigest` は Debug 表現依存の暫定 pin。暗号学的な canonical VK digest ではない。
+- 本 namespace は未監査であり、実資産用途は禁止。既存 BN254 IPA との互換・fallback はない。
+
+## 調査結果・設計まとめ（追記）
+
+- upstream crate の lib name は package 名と異なる: `zakura-halo2-gadgets` → `halo2_gadgets`、`zakura-halo2-poseidon` → `halo2_poseidon`。import 名はこの実名を使う。
+- `zakura-halo2-proofs` 4.0.0 は `Params::write/read` を公開するが VK/PK の write/read を持たない。`vk.pinned()` は Debug のみ。このため鍵は handle 化し、artifact は blocked とした。
+- `multicore` feature unification: native の `halo2-axiom` が `maybe-rayon/threads` を有効化するため、zakura 側を serial のままにすると `maybe_rayon::vec::IntoIter` が Iterator でなくなりコンパイル不能。native のみ `multicore`、wasm は `batch` のみとする target 別依存で解決。
+- `Params` は k ごとに決定的生成可能。公開値のみを最大 4 件キャッシュする。
+- proof sizing は「NULL 出力なら固定上限 `MAX_PROOF_LEN` を書いて即戻る」方式に変更し、prover を 2 回実行しない。
+- value-conservation の `domain_tag` は instance 形状には含まれるが、現状の gate は total と range/conservation のみを制約する。domain を witness/commitment に束縛するのは Phase 2 の残作業。
+- 実測結果（2026-12-08、native）: Rust `--features zakura` lib tests 20 passed（`--release` CI は 38 passed）、Nim 8 tests passed、archive verify 33 archives / 180 C ABI roots。数値は性能評価ではない。
+
 ## 完了条件
 
 Zakura namespace が既存 Halo2 IPA と完全に分離された透明な full-ZK 汎用 API として、承認済み組み込み/外部複合回路を Native/Rust/Nim/Browser で prove、ICP の deterministic verify-only で実検証できる。上流資産ごとの直接利用・間接利用・不採用の根拠、Udon/Bento の実接続可否・性能、prepared MSM の有効化と最終検証、全 target の測定・安全性・依存固定・archive 分離・既存方式の非回帰を記録する。未検証の Udon 統合を実装済みとしない。全必須条件を満たせない場合は blocked とし、採用基準を無断で緩めない。アプリ側の移行・実資産 enable は別 Issue。

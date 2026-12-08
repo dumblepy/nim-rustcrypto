@@ -1,0 +1,439 @@
+//! Canonical wire encoding for the Zakura namespace.
+//!
+//! External field elements are fixed 32-byte **big-endian** canonical
+//! encodings of the Pasta `Fp` scalar field (the Vesta scalar field).  The
+//! upstream transcript keeps its own little-endian point/scalar encoding; only
+//! the wrapper boundary uses this canonical form.
+//!
+//! ```text
+//! proof:     "RCZKURPF" | version u32 BE | profile u32 BE | circuit u32 BE
+//!            | circuit_version u32 BE | k u32 BE | proof_len u32 BE | proof
+//! instances: "RCZKURIN" | version u32 BE | profile u32 BE | circuit u32 BE
+//!            | circuit_version u32 BE | k u32 BE | column_count u32 BE
+//!            | (value_count u32 BE | value[32] BE) * column_count
+//! params:    "RCZKURPA" | version u32 BE | k u32 BE | params bytes
+//! ```
+//!
+//! All integer fields are big-endian.  Decoders reject bad magic, unknown
+//! versions, truncation, trailing bytes, noncanonical field elements, wrong
+//! column counts and values at or above the field modulus.
+
+use super::ZakuraError;
+use super::profile::{
+    DIGEST_LEN, FIELD_LEN, MAX_INSTANCE_COLUMNS, MAX_INSTANCE_VALUES, MAX_PROOF_LEN,
+    MAX_WITNESS_LEN, PROFILE_VESTA_IPA,
+};
+use halo2_proofs::pasta::Fp;
+use halo2_proofs::pasta::group::ff::PrimeField;
+
+/// Proof envelope magic.
+pub const PROOF_MAGIC: &[u8; 8] = b"RCZKURPF";
+/// Public instances envelope magic.
+pub const INSTANCES_MAGIC: &[u8; 8] = b"RCZKURIN";
+/// Deterministic params envelope magic.
+pub const PARAMS_MAGIC: &[u8; 8] = b"RCZKURPA";
+/// Pinned verifying-key digest domain separator.
+pub const VK_DIGEST_MAGIC: &[u8; 8] = b"RCZKURVK";
+/// Pinned proving-key digest domain separator.
+pub const PK_DIGEST_MAGIC: &[u8; 8] = b"RCZKURPK";
+
+/// Current codec revision.
+pub const CODEC_VERSION: u32 = 1;
+
+/// Envelope header shared by proofs, instances and params artifacts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EnvelopeHeader {
+    /// Codec revision.
+    pub version: u32,
+    /// Profile id (`PROFILE_VESTA_IPA`).
+    pub profile: u32,
+    /// Circuit id.
+    pub circuit_id: u32,
+    /// Circuit version.
+    pub circuit_version: u32,
+    /// Circuit size exponent.
+    pub k: u32,
+}
+
+impl EnvelopeHeader {
+    /// Creates a header, rejecting unsupported profile ids.
+    pub fn new(
+        profile: u32,
+        circuit_id: u32,
+        circuit_version: u32,
+        k: u32,
+    ) -> Result<Self, ZakuraError> {
+        if profile != PROFILE_VESTA_IPA {
+            return Err(ZakuraError::UnsupportedProfile);
+        }
+        Ok(Self {
+            version: CODEC_VERSION,
+            profile,
+            circuit_id,
+            circuit_version,
+            k,
+        })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        put_u32(out, self.version);
+        put_u32(out, self.profile);
+        put_u32(out, self.circuit_id);
+        put_u32(out, self.circuit_version);
+        put_u32(out, self.k);
+    }
+
+    fn read(input: &mut Reader<'_>) -> Result<Self, ZakuraError> {
+        let version = input.u32()?;
+        if version != CODEC_VERSION {
+            return Err(ZakuraError::VersionMismatch);
+        }
+        let profile = input.u32()?;
+        if profile != PROFILE_VESTA_IPA {
+            return Err(ZakuraError::UnsupportedProfile);
+        }
+        Ok(Self {
+            version,
+            profile,
+            circuit_id: input.u32()?,
+            circuit_version: input.u32()?,
+            k: input.u32()?,
+        })
+    }
+
+    /// Canonical header bytes (without a magic prefix).
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(20);
+        self.write(&mut out);
+        out
+    }
+}
+
+/// Canonical 32-byte big-endian encoding of an `Fp` value.
+pub fn encode_field(value: Fp) -> [u8; FIELD_LEN] {
+    let repr = value.to_repr();
+    let bytes = repr.as_ref();
+    let mut out = [0u8; FIELD_LEN];
+    // Pasta's `Repr` is little-endian; reverse into canonical big-endian.
+    for (i, byte) in bytes.iter().rev().enumerate() {
+        out[i] = *byte;
+    }
+    out
+}
+
+/// Decodes a canonical 32-byte big-endian `Fp`, rejecting values at or above
+/// the field modulus (noncanonical encodings).
+pub fn decode_field(input: &[u8]) -> Result<Fp, ZakuraError> {
+    if input.len() != FIELD_LEN {
+        return Err(ZakuraError::InvalidLength);
+    }
+    let mut little = [0u8; FIELD_LEN];
+    for (i, byte) in input.iter().rev().enumerate() {
+        little[i] = *byte;
+    }
+    Option::<Fp>::from(Fp::from_repr(little)).ok_or(ZakuraError::InvalidFieldElement)
+}
+
+/// Encodes a decoded `u64` little-endian (the documented witness schema for
+/// amount/value circuits).
+pub fn decode_u64_le(input: &[u8]) -> Result<u64, ZakuraError> {
+    if input.len() != 8 {
+        return Err(ZakuraError::InvalidLength);
+    }
+    Ok(u64::from_le_bytes(
+        input.try_into().expect("checked length"),
+    ))
+}
+
+/// Appends a `u32` in big-endian order.
+pub fn put_u32(out: &mut Vec<u8>, value: u32) {
+    out.extend_from_slice(&value.to_be_bytes());
+}
+
+/// Encodes a proof payload with its canonical envelope.
+pub fn encode_proof(header: &EnvelopeHeader, proof: &[u8]) -> Result<Vec<u8>, ZakuraError> {
+    if proof.len() > MAX_PROOF_LEN {
+        return Err(ZakuraError::ResourceLimit);
+    }
+    let proof_len = u32::try_from(proof.len()).map_err(|_| ZakuraError::ResourceLimit)?;
+    let mut out = Vec::with_capacity(8 + 24 + proof.len());
+    out.extend_from_slice(PROOF_MAGIC);
+    header.write(&mut out);
+    put_u32(&mut out, proof_len);
+    out.extend_from_slice(proof);
+    Ok(out)
+}
+
+/// Parsed proof envelope.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProofEnvelope<'a> {
+    /// Bound circuit metadata.
+    pub header: EnvelopeHeader,
+    /// Opaque transcript bytes.
+    pub proof: &'a [u8],
+}
+
+/// Parses and validates a canonical proof envelope.
+pub fn parse_proof(input: &[u8]) -> Result<ProofEnvelope<'_>, ZakuraError> {
+    let mut reader = Reader::new(input);
+    if reader.take(8)? != PROOF_MAGIC {
+        return Err(ZakuraError::InvalidProofFormat);
+    }
+    let header = EnvelopeHeader::read(&mut reader)?;
+    let len = reader.u32()? as usize;
+    if len > MAX_PROOF_LEN {
+        return Err(ZakuraError::ResourceLimit);
+    }
+    let proof = reader.take(len)?;
+    if !reader.is_empty() {
+        return Err(ZakuraError::InvalidProofFormat);
+    }
+    Ok(ProofEnvelope { header, proof })
+}
+
+/// Encodes public instances using the profile column layout.
+pub fn encode_instances(
+    header: &EnvelopeHeader,
+    columns: &[Vec<Fp>],
+) -> Result<Vec<u8>, ZakuraError> {
+    if columns.len() > MAX_INSTANCE_COLUMNS {
+        return Err(ZakuraError::InvalidPublicInputCount);
+    }
+    let total: usize = columns.iter().map(Vec::len).sum();
+    if total > MAX_INSTANCE_VALUES {
+        return Err(ZakuraError::InvalidPublicInputCount);
+    }
+    let mut out = Vec::with_capacity(8 + 24 + 4 + columns.len() * 4 + total * FIELD_LEN);
+    out.extend_from_slice(INSTANCES_MAGIC);
+    header.write(&mut out);
+    put_u32(
+        &mut out,
+        u32::try_from(columns.len()).map_err(|_| ZakuraError::InvalidPublicInputCount)?,
+    );
+    for column in columns {
+        put_u32(
+            &mut out,
+            u32::try_from(column.len()).map_err(|_| ZakuraError::InvalidPublicInputCount)?,
+        );
+        for value in column {
+            out.extend_from_slice(&encode_field(*value));
+        }
+    }
+    Ok(out)
+}
+
+/// Parsed public instances.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InstancesEnvelope {
+    /// Bound circuit metadata.
+    pub header: EnvelopeHeader,
+    /// One vector per instance column.
+    pub columns: Vec<Vec<Fp>>,
+}
+
+/// Parses public instances and validates the column/value shape.
+pub fn parse_instances(input: &[u8]) -> Result<InstancesEnvelope, ZakuraError> {
+    let mut reader = Reader::new(input);
+    if reader.take(8)? != INSTANCES_MAGIC {
+        return Err(ZakuraError::InvalidPublicInputCount);
+    }
+    let header = EnvelopeHeader::read(&mut reader)?;
+    let column_count = reader.u32()? as usize;
+    if column_count > MAX_INSTANCE_COLUMNS {
+        return Err(ZakuraError::InvalidPublicInputCount);
+    }
+    let mut columns = Vec::with_capacity(column_count);
+    let mut total = 0usize;
+    for _ in 0..column_count {
+        let value_count = reader.u32()? as usize;
+        if value_count > MAX_INSTANCE_VALUES {
+            return Err(ZakuraError::InvalidPublicInputCount);
+        }
+        total = total
+            .checked_add(value_count)
+            .ok_or(ZakuraError::InvalidPublicInputCount)?;
+        if total > MAX_INSTANCE_VALUES {
+            return Err(ZakuraError::InvalidPublicInputCount);
+        }
+        let mut column = Vec::with_capacity(value_count);
+        for _ in 0..value_count {
+            column.push(decode_field(reader.take(FIELD_LEN)?)?);
+        }
+        columns.push(column);
+    }
+    if !reader.is_empty() {
+        return Err(ZakuraError::InvalidPublicInputCount);
+    }
+    Ok(InstancesEnvelope { header, columns })
+}
+
+/// Validates that decoded instances match a profile’s exact column layout.
+pub fn validate_instance_shape(
+    profile: &super::profile::CircuitProfile,
+    columns: &[Vec<Fp>],
+) -> Result<(), ZakuraError> {
+    if columns.len() != profile.instance_columns.len() {
+        return Err(ZakuraError::InvalidPublicInputCount);
+    }
+    for (values, expected) in columns.iter().zip(profile.instance_columns.iter()) {
+        if values.len() != *expected {
+            return Err(ZakuraError::InvalidPublicInputCount);
+        }
+    }
+    Ok(())
+}
+
+/// SHA-256 helper used for pinned digests.
+pub fn sha256(data: &[u8]) -> [u8; DIGEST_LEN] {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(data);
+    let mut out = [0u8; DIGEST_LEN];
+    out.copy_from_slice(&digest);
+    out
+}
+
+/// Constant-time 32-byte digest comparison (no early exit).
+pub fn digest_eq(left: &[u8], right: &[u8]) -> bool {
+    if left.len() != DIGEST_LEN || right.len() != DIGEST_LEN {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (a, b) in left.iter().zip(right.iter()) {
+        diff |= a ^ b;
+    }
+    diff == 0
+}
+
+/// Bounded reader with checked arithmetic.
+struct Reader<'a> {
+    input: &'a [u8],
+    offset: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn new(input: &'a [u8]) -> Self {
+        Self { input, offset: 0 }
+    }
+
+    fn take(&mut self, len: usize) -> Result<&'a [u8], ZakuraError> {
+        let end = self
+            .offset
+            .checked_add(len)
+            .ok_or(ZakuraError::InvalidLength)?;
+        if end > self.input.len() {
+            return Err(ZakuraError::InvalidLength);
+        }
+        let slice = &self.input[self.offset..end];
+        self.offset = end;
+        Ok(slice)
+    }
+
+    fn u32(&mut self) -> Result<u32, ZakuraError> {
+        let bytes = self.take(4)?;
+        Ok(u32::from_be_bytes(
+            bytes.try_into().expect("checked u32 length"),
+        ))
+    }
+
+    fn is_empty(&self) -> bool {
+        self.offset == self.input.len()
+    }
+}
+
+/// Maximum witness length accepted by the wrapper.
+pub const fn max_witness_len() -> usize {
+    MAX_WITNESS_LEN
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn header() -> EnvelopeHeader {
+        EnvelopeHeader::new(PROFILE_VESTA_IPA, 1, 1, 8).unwrap()
+    }
+
+    #[test]
+    fn field_roundtrip_and_noncanonical_rejection() {
+        let value = Fp::from(12345);
+        assert_eq!(decode_field(&encode_field(value)).unwrap(), value);
+        assert_eq!(
+            decode_field(&[0xff; FIELD_LEN]),
+            Err(ZakuraError::InvalidFieldElement)
+        );
+        assert_eq!(decode_field(&[0u8; 31]), Err(ZakuraError::InvalidLength));
+    }
+
+    #[test]
+    fn proof_envelope_rejects_malformed_input() {
+        let proof = encode_proof(&header(), &[1u8, 2, 3]).unwrap();
+        assert_eq!(parse_proof(&proof).unwrap().proof, &[1, 2, 3]);
+        for cut in 0..proof.len() {
+            assert!(parse_proof(&proof[..cut]).is_err());
+        }
+        let mut trailing = proof.clone();
+        trailing.push(0);
+        assert_eq!(parse_proof(&trailing), Err(ZakuraError::InvalidProofFormat));
+        let mut bad_magic = proof.clone();
+        bad_magic[0] ^= 1;
+        assert_eq!(
+            parse_proof(&bad_magic),
+            Err(ZakuraError::InvalidProofFormat)
+        );
+        let mut bad_version = proof.clone();
+        bad_version[8..12].copy_from_slice(&2u32.to_be_bytes());
+        assert_eq!(parse_proof(&bad_version), Err(ZakuraError::VersionMismatch));
+    }
+
+    #[test]
+    fn instances_envelope_rejects_wrong_shape() {
+        let columns = vec![vec![Fp::from(1), Fp::from(2)]];
+        let inst = encode_instances(&header(), &columns).unwrap();
+        let parsed = parse_instances(&inst).unwrap();
+        assert_eq!(parsed.columns, columns);
+        for cut in 0..inst.len() {
+            assert!(parse_instances(&inst[..cut]).is_err());
+        }
+        let mut noncanonical = inst.clone();
+        let last = noncanonical.len() - 1;
+        for byte in &mut noncanonical[last - FIELD_LEN + 1..] {
+            *byte = 0xff;
+        }
+        assert_eq!(
+            parse_instances(&noncanonical),
+            Err(ZakuraError::InvalidFieldElement)
+        );
+        let mut trailing = inst.clone();
+        trailing.push(0);
+        assert_eq!(
+            parse_instances(&trailing),
+            Err(ZakuraError::InvalidPublicInputCount)
+        );
+    }
+
+    #[test]
+    fn instance_shape_validation_is_exact() {
+        let profile = &crate::zakura::profile::CUBIC_PROFILE;
+        assert!(validate_instance_shape(profile, &[vec![Fp::from(1)]]).is_ok());
+        assert_eq!(
+            validate_instance_shape(profile, &[vec![Fp::from(1), Fp::from(2)]]),
+            Err(ZakuraError::InvalidPublicInputCount)
+        );
+        assert_eq!(
+            validate_instance_shape(profile, &[]),
+            Err(ZakuraError::InvalidPublicInputCount)
+        );
+    }
+
+    #[test]
+    fn digest_comparison_rejects_differences_and_bad_lengths() {
+        let mut left = [0u8; DIGEST_LEN];
+        let mut right = left;
+        assert!(digest_eq(&left, &right));
+        right[31] = 1;
+        assert!(!digest_eq(&left, &right));
+        assert!(!digest_eq(&left, &[]));
+        left[0] = 1;
+        assert!(!digest_eq(&left, &right));
+    }
+}

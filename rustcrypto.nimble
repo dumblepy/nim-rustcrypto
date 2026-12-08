@@ -71,3 +71,6 @@ task buildPlonky3ExampleBundle, "Build the example/consumer Plonky3 bundle via t
 
 task testLean, "Build the opt-in leanSPHINCS/leanXMSS/leanVM archives and run the Nim tests":
   exec "bash ci/test_lean.sh"
+
+task testZakura, "Build the opt-in Zakura/Pasta archive and run the Rust/Nim tests":
+  exec "bash ci/test_zakura.sh"

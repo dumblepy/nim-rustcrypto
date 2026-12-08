@@ -1,7 +1,9 @@
 # ZKP verifier dependencies and licenses
 
-This repository adds four independent proof-verification backends. They do not share
+This repository adds independent proof-verification backends. They do not share
 proof formats. The versions below are pinned in `rustcrypto-ffi/Cargo.lock`.
+The `zakura` namespace is opt-in (`--features zakura`) and is not part of the
+default `full` build or default release bundle.
 
 Branch 85 additionally defines a transparent IPA profile and a Poseidon2 hash
 API. Both are implemented and exercised by native unit/Nim tests and by runtime
@@ -19,6 +21,9 @@ profiles/APIs, not replacements for the existing KZG/Groth16 verifiers.
 | `qp-plonky2-verifier` | 1.6.0 | MIT OR Apache-2.0 | Plonky2 verifier-side types/serializer | all |
 | `snark-verifier` | 0.2.7 | MIT | Halo2/PSE-Axiom KZG verifier | all |
 | `halo2-axiom` (via `halo2-base`) | 0.5.3 (vendored feature patch) | MIT OR Apache-2.0 | Halo2 proof system types | all |
+| `zakura-halo2-proofs` | 4.0.0 | MIT OR Apache-2.0 | Zakura/Pasta (Vesta) Halo2 IPA prover/verifier (optional `zakura`) | native, wasm compile check |
+| `zakura-halo2-gadgets` / `zakura-halo2-poseidon` | 4.0.0 | MIT OR Apache-2.0 | upstream Poseidon chip/gadgets for the optional `zakura` namespace | native, wasm compile check |
+| `zakura-pasta-curves` | 4.0.0 | MIT OR Apache-2.0 | Pasta fields/curves (transitive of `zakura-halo2-proofs`) | native, wasm compile check |
 | `bincode` | 1.3.3 | MIT | Halo2 protocol encoding / Plonky3 proof body | all |
 | `p3-uni-stark` | 0.8.0 | MIT OR Apache-2.0 | Plonky3 uni-STARK prover/verifier (optional `plonky3`) | native, wasm build |
 | `p3-fri` | 0.8.0 | MIT OR Apache-2.0 | hiding FRI PCS | native, wasm build |

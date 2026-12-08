@@ -1,0 +1,104 @@
+//! `zakura`: an independent transparent ZKP namespace backed by
+//! Zakura Common's Halo2/Pasta implementation.
+//!
+//! This module is opt-in (`--features zakura`) and does not change any
+//! existing algorithm, ABI, archive, or wire format.  It exposes:
+//!
+//! - reviewed compile-time profiles ([`profile`]),
+//! - canonical big-endian `Fp`/proof/instance codecs ([`codec`]),
+//! - small built-in circuits ([`circuits`]),
+//! - deterministic prepare, prove and pinned verify with bounded in-process
+//!   key handles ([`registry`]),
+//! - the `rustcrypto_zakura_*` C ABI ([`ffi`]).
+//!
+//! Upstream `zakura-halo2-proofs` 4.0.0 has no public VK/PK serialization, so
+//! the first integration keeps prepared keys in bounded handles instead of
+//! inventing a non-upstream key format.  See `docs/adr/ADR-0105-zakura.md`.
+
+pub mod circuits;
+pub mod codec;
+pub mod ffi;
+pub mod profile;
+pub mod registry;
+
+use core::ffi::c_int;
+
+/// Zakura-namespace error categories, mapped to the existing RustCrypto status
+/// codes so Nim/Rust callers see one consistent integer ABI.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ZakuraError {
+    /// Bad handle.
+    InvalidHandle,
+    /// Unknown built-in circuit id.
+    UnknownCircuit,
+    /// Registered external circuit ids are not enabled in this build.
+    UnsupportedCircuit,
+    /// Unsupported profile id.
+    UnsupportedProfile,
+    /// Wrong profile/circuit/version/k binding.
+    VersionMismatch,
+    /// Structurally invalid length.
+    InvalidLength,
+    /// Noncanonical or out-of-range field element.
+    InvalidFieldElement,
+    /// Malformed proof envelope.
+    InvalidProofFormat,
+    /// Wrong instance shape or count.
+    InvalidPublicInputCount,
+    /// Resource limit exceeded.
+    ResourceLimit,
+    /// Invalid `k`, parameter or handle argument.
+    InvalidParameter,
+    /// Circuit keygen failed.
+    InvalidCircuitData,
+    /// Witness decode or proving failed.
+    InvalidWitness,
+    /// OS entropy failed.
+    RandomFailed,
+    /// Pinned VK digest mismatch.
+    VerifyingKeyMismatch,
+    /// Capability not compiled into this profile (for example `prove` in a
+    /// verifier-only build).
+    UnsupportedCapability,
+    /// Internal lock/state failure.
+    InternalError,
+}
+
+impl ZakuraError {
+    /// Maps to the frozen RustCrypto C status codes.
+    pub fn status(self) -> c_int {
+        match self {
+            Self::InvalidHandle => crate::RUSTCRYPTO_ERR_INVALID_PARAMETER,
+            Self::UnknownCircuit => crate::RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA,
+            Self::UnsupportedCircuit => crate::RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE,
+            Self::UnsupportedProfile => crate::RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE,
+            Self::VersionMismatch => crate::RUSTCRYPTO_ERR_VERSION_MISMATCH,
+            Self::InvalidLength => crate::RUSTCRYPTO_ERR_INVALID_LENGTH,
+            Self::InvalidFieldElement => crate::RUSTCRYPTO_ERR_INVALID_FIELD_ELEMENT,
+            Self::InvalidProofFormat => crate::RUSTCRYPTO_ERR_INVALID_PROOF_FORMAT,
+            Self::InvalidPublicInputCount => crate::RUSTCRYPTO_ERR_INVALID_PUBLIC_INPUT_COUNT,
+            Self::ResourceLimit => crate::RUSTCRYPTO_ERR_RESOURCE_LIMIT,
+            Self::InvalidParameter => crate::RUSTCRYPTO_ERR_INVALID_PARAMETER,
+            Self::InvalidCircuitData => crate::RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA,
+            Self::InvalidWitness => crate::RUSTCRYPTO_ERR_INVALID_WITNESS,
+            Self::RandomFailed => crate::RUSTCRYPTO_ERR_RANDOM_FAILED,
+            Self::VerifyingKeyMismatch => crate::RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY,
+            Self::UnsupportedCapability => crate::RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE,
+            Self::InternalError => crate::RUSTCRYPTO_ERR_PANIC,
+        }
+    }
+}
+
+pub use codec::{
+    CODEC_VERSION, INSTANCES_MAGIC, PARAMS_MAGIC, PK_DIGEST_MAGIC, PROOF_MAGIC, VK_DIGEST_MAGIC,
+};
+pub use profile::{
+    CIRCUIT_CUBIC, CIRCUIT_MERKLE_MEMBERSHIP, CIRCUIT_POSEIDON_PREIMAGE, CIRCUIT_RANGE_U64,
+    CIRCUIT_RANGE_U128, CIRCUIT_VALUE_CONSERVATION, EXTERNAL_CIRCUIT_ID_BASE, MAX_K, MAX_PROOF_LEN,
+    MAX_WITNESS_LEN, MIN_K, PROFILE_VESTA_IPA,
+};
+pub use registry::{
+    DigestKind, MAX_HANDLES, PreparedKeys, digest_for_handle, encode_builtin_instances,
+    params_digest, prepare, prepared, prove, release, validate_instances, validate_proof,
+    validate_vk_pinned, verify, verify_pinned,
+};
