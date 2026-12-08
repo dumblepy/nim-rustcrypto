@@ -1,0 +1,189 @@
+---
+description: 105-設計実装-zakura-zkp-namespace追加pastaipazakura-commonudonbento活用汎用回路browser-wasmicp ブランチでの開発時に読み込む
+alwaysApply: false
+---
+## 目的
+
+既存の Halo2 IPA / BN254（`Halo2IpaBn254`）、Halo2 KZG、Groth16、Bulletproofs、Plonky2/3 等はそのまま維持し、Zcash エコシステムから生まれた Zakura Common / Project Tachyon の高速暗号ライブラリを最大限再利用する、独立した **`zakura` ZKP namespace** を nim-rustcrypto に新設する。
+
+目的は既存 Halo2 IPA の最適化パッチではなく、アプリが `Zakura.prepare / prove / verifyPinned` のように選択できる汎用 transparent ZKP backend を提供すること。shielded UTXO 等の用途にも対応できるよう、秘密入力・複合回路・外部回路登録・Browser Worker での proving・ICP canister での verify-only を初期設計の必須要件とする。Zcash ノード、ウォレット、台帳、コンセンサスの移植は行わない。
+
+関連: #85, #87, #88, #92, #97, #101, #103。調査基準 main tree SHA `779162117ac1e0aefd0ca7ee30e4dbd70497df9e`（2026-12-03）。実装開始時に最新 main、並行ブランチ、依存・release 状態を再確認する。本 Issue 内に設計を記載し、実装時に ADR・API docs・branch rule を追加する。
+
+## 1. 採用方針・スコープ
+
+### 1.1 初期 profile（提案、Phase 0 で確定）
+
+| 項目 | 初期方針 |
+|---|---|
+| namespace | Nim `rustcrypto/algorithm/zakura`、marker type `Zakura`、Rust `rust_crypto_ffi::zakura`、C ABI `rustcrypto_zakura_*` |
+| 証明系 | Zakura Common の汎用 Halo2/IPA、ZK blinding 有効、trusted setup 不要 |
+| curve | Vesta commitment / Pallas base field (= Vesta scalar Fp)。Pallas commitment/Fq は別 profile 候補 |
+| transcript/PCS | 採用する upstream revision の Blake2b transcript / IPA opening / deterministic URS をそのまま利用し、正確な challenge・符号化・導出手順を仕様化 |
+| hash | upstream Pasta Poseidon（固定 spec・定数・arity・padding）。Sinsemilla は独立 gadget/profile として評価。既存 BN254 Poseidon2 とは非互換 |
+| circuit | Zakura upstream `Circuit<Fp>` と既存 gadget を優先、コンパイル時承認済み回路を登録 |
+| 実行 | native Linux x86_64/aarch64、既存配布対象 macOS、WASM unknown-unknown / WASI、Browser ST/MT、ICP deterministic ST verify-only |
+| 安全性 | ZK/soundness/binding を維持。Pasta の安全性を文献・上流仕様に基づき評価し、128-bit を目標とするが保証はしない |
+
+Zakura は Halo2 の系譜であり、新しい数学的証明方式と誤称しない。独立 namespace は API・依存グラフ・artifact・運用上の分離を意味する。BN254 IPA の証明・VK・PK・field encoding・Note/root/nullifier は Zakura/Pasta に直接流用できない。既存 API/ABI/wire/feature/fixture を変更しない。Zakura を既存 backend の暗黙 fallback にしない（逆も不可）。将来のアプリ採用は別 Issue/ADR とする。
+
+### 1.2 upstream-first（必須）
+
+| upstream 資産 | 方針 |
+|---|---|
+| `zakura-halo2-proofs` | **初期汎用 backend の中核**。keygen/prove/verify、transcript、IPA、polynomial、synthesis を直接利用 |
+| `zakura-pasta-curves` | upstream の Pasta/GLV/FFT/MSM/field・point 実装を利用。portable/native、orbits 等の差を計測 |
+| `zakura-halo2-gadgets` / `zakura-halo2-poseidon` | 汎用秘密入力 hash、range、ECC 等の利用可能な gadget を直接組み合わせる |
+| `zakura-sinsemilla` | Zcash 系 Merkle/hash の比較・再利用候補。Poseidon とは別 spec、固定 table の k への影響を測る |
+| `zakura-udon` | Pasta 専用の field/curve、FFT plan/scratch、MSM、execution backend を直接利用できる境界を調査・PoC。汎用 Halo2 との adapter が可能なら採用 |
+| `zakura-bento` / host-side generators | checked POD/公開定数・URS・FFT/MSM table の compile-time embedding を検証。host 生成と target runtime を分離 |
+| `zakura-sensei` | Udon/Bento を実際に利用する Ironwood/Orchard 専用実装。固定回路・最適化・artifact の参照および独立ベンチ候補。汎用 circuit engine として公開しない |
+| `zakura-orchard` | Note/Merkle/range/nullifier 等の設計・gadget・互換ベンチの参考。アプリ固有の Note semantics はライブラリに組み込まない |
+| `zakura-proofs` / bellman / sapling-crypto | Zcash/Sapling 等を含む別レイヤー。初期 transparent 汎用 profile の依存には入れない |
+| Zcash/Zakura full node・consensus・network | 対象外 |
+
+重要: Common main の `crates/halo2_proofs/Cargo.toml` は Pasta backend を参照し、Udon を直接依存に持っていない。一方 `crates/sensei/Cargo.toml` は Udon/Bento を利用する。単に Zakura Halo2 を導入しただけで Udon による高速化が得られるとは扱わない。両系統を別々に実証する。2026-12-03 の公開資料で Common の halo2-proofs 4.0.0、Udon 0.3.0 が確認できるが、main には RC も存在する。これらは調査候補であり、採用バージョンではない。最新の互換 stable release set と revision、MSRV、ライセンス、監査状態を Phase 0 で固定。ff/group 0.14、rand 0.10 系と既存 0.13/0.6 系等の型を混ぜない。cargo add 等 CLI で依存追加、Cargo.lock、commit/checksum、SBOM/license/NOTICE を保存。上流 default branch を無固定で取得しない。
+
+独自暗号演算・独自 transcript・独自 PCS・手書き field arithmetic・既存 Halo2 IPA の内部コードコピーを原則禁止。上流 API で足りない箇所だけ最小 adapter を設け、理由と差分を ADR に記録。必要な上流変更は upstream PR または pinned patch として管理。汎用 Udon 接続が困難な場合は専用 PoC と比較結果を残し、Zakura 汎用 backend に Udon が入ったと主張しない。未成熟な実験 backend を default にしない。
+
+## 2. アーキテクチャ
+
+```text
+Nim app / JS Browser Worker / Rust external circuit
+  ├─ rustcrypto/algorithm/zakura (Zakura marker type)
+  ├─ rustcrypto/algorithm/ffi/zakura (C ABI)
+  └─ wasm-bindgen adapter
+        ↓
+  zakura/{profile,registry,codec,artifact,cache,ffi}
+        ↓
+  zakura-halo2-proofs + zakura-pasta-curves
+        ├─ zakura-halo2-gadgets / halo2-poseidon / sinsemilla
+        └─ optional: validated Udon/Bento adapters / prepared zero-check
+  (separate experiment: Sensei, not generic dispatch)
+```
+
+追加ファイル案（実際の module 配置は現行規約に合わせる）:
+- `rustcrypto-ffi/src/zakura/mod.rs`, `profile.rs`, `registry.rs`, `codec.rs`, `artifact.rs`, `cache.rs`, `ffi.rs`, `gadgets/`, `circuits/`, `web.rs`
+- `src/rustcrypto/algorithm/zakura.nim`, `src/rustcrypto/algorithm/ffi/zakura.nim`、`src/rustcrypto.nim` / ffi umbrella の opt-in export
+- `rustcrypto-ffi/examples/zakura_{fixture,bench,web,ic_probe}.rs` 等、`tests/algorithm/test_zakura*.nim`、`tests/fixtures/zakura/`、`ci/test_zakura_*.sh`
+- `docs/zakura.md`（公開 API・規範 wire/profile）、`docs/adr/ADR-<issue>-zakura.md`、`docs/engineering/zakura-performance.md`
+- ブランチルール `.agent/rules/branch/<実ブランチ名>.mdc` に設計・小粒度チェックリスト・実測・未完了事項を転記。進捗は branch rule を正規情報源とし、AGENTS/project/branch rules に従う。
+
+## 3. 公開 API 設計
+
+以下は新設 API の契約案であり、既存の関数ではない。既存 type-first 規約に従い、Nim 側で raw pointer/長さを隠蔽する。
+
+```nim
+import rustcrypto/algorithm/zakura
+
+# Profile / Circuit はアプリが承認した値（ネットワーク入力で選択しない）
+let keys = Zakura.prepare(profile, circuitId, circuitVersion, k)
+let instances = Zakura.encodePublicInstances(profile, publicColumns)
+let proof = Zakura.prove(keys.provingKey, witnessBytes, instances)
+let valid = Zakura.verifyPinned(
+  keys.verifyingKey, approvedVkSha256, proof, instances)
+```
+
+- `profileInfo`, `circuitInfo`, `minK` / shape / max sizes / capabilities
+- `prepare`（透明 params / deterministic keygen）、`prove`（CSPRNG blinding）、`verifyPinned`（承認済み digest 必須の推奨 API）、`verify`（trusted VK 専用低レベル、必要性を精査）
+- `validateVerifyingKeyPinned`, `validateProvingKey`, `validateProof`, `validateInstances`, `vkDigest`, `pkDigest`, `paramsDigest`
+- `encodePublicInstances` / canonical Pasta field encode/decode、hash helper（回路 gadget と同一仕様）
+- 公開 artifact の load/prepare、bounded PK/VK cache を備える API。Browser は `loadProvingKey -> handle / proveWithHandle / release` と byte-oriented API を検討。handle は worker 内だけで有効、generation・ownership・失効・サイズ上限を検査。
+- verify-only は prepare/prove/exported symbols を持たない。unsupported capability は明示的に失敗し、別 backend に切り替えない。
+
+Rust typed API: `ApprovedCircuit` / `CircuitProfile`（新 namespace 内の独立定義）を用い、上流 `Circuit<Fp>` と witness decoder を要求。固定 profile ID / circuit ID / version / k 範囲 / public instance 列数と各長さ / witness schema / max bytes / circuit digest / hash spec を持つ。外部アプリは Rust crate で circuit を定義し、compile-time 登録 macro / adapter で C ABI を生成。外部 ID 領域を明示し衝突・shadow を禁止。Nim/JS は回路コードを動的ロードしない。外部 circuit の同一 logical statement に対し Native→Nim→Browser→ICP 相互運用を実証。
+
+C ABI prefix `rustcrypto_zakura_` を独立させ、既存 status code を再利用する。C互換 pointer+len / caller-owned buffer / checked arithmetic / no panic across FFI。2-pass sizing は proof を2回生成しない設計（固定上限、または one-shot output staging。秘密入力の恒久キャッシュ禁止、失敗/キャンセル/置換で zeroize）。不正 proof は false、形式/未対応/承認不一致は既存規約の明示 error とし、Nim/Rust/JS で整合。WASM panic=abort 等では catch_unwind だけに依存せず、攻撃者入力による trap を負例で検査する。
+
+## 4. Profile・wire・鍵・公開 artifact
+
+- 既存 `RCH2IP*` 等とは別の magic を採用（案: `RCZKURVK`, `RCZKURPK`, `RCZKURPF`, `RCZKURIN`, `RCZKURPA`）。codec version / profile ID / circuit ID / circuit version / k / payload length を正規化し、必要な envelope に明示的に bind。具体的な byte offset・整数 endian・max length を規範仕様/KAT で固定する。
+- Fp/Fq を別型として扱い、外部 encoding は固定32-byte canonical BE を第一候補とする。上流 `PrimeField::Repr` の endian を確認し明示変換、modulus 以上・余剰・非正規表現は拒否。transcript 内部 point/scalar encoding は upstream のまま。BN254 への暗黙 reduction/変換禁止。
+- proof は opaque bytes。公開 instance の列・順序・長さを schema と照合し、verifier はアプリが独立に構築した期待値を使う。envelope の circuit metadata は認可の代替ではない。承認済み完全 VK digest を独立配布し、parse/params load より前に pin 照合。params / circuit / profile / expected instance / transcript に関する binding をテスト。
+- 上流の VK/PK serialization API が提供する範囲を Phase 0 で確認。Axiom の `SerdeFormat` を当然に使えると仮定しない。安定 API がなければ canonical circuit descriptor + offline key artifact / upstream minimal serialization extension を比較し、cold runtime keygen が性能を満たさなければ block。Debug/メモリダンプ/bincode に依存した永続鍵形式は禁止。opaque runtime handle は wire format ではない。
+- deterministic URS/Params は上流の公開生成規則からオフライン再生成、独立照合、manifest で curve/profile/derivation revision/k/digest/size/codec を pin。秘密 trapdoor、trusted ceremony、KZG wrapper を導入しない。
+- Bento 型公開 artifact は通常の canonical artifact と区別し、検証済み内部表現、alignment、endianness、field modulus、layout/version、target ABI、checked POD の安全性を確認。任意の外部 bytes を unsafe cast しない。公開 URS と prepared fixed-base table の integrity を独立再生成で検証。
+- bounded multi-k params/VK/PK cache（entry/総byte上限、LRU、profile/circuit/version/digest/k で識別）。cache miss/upgrade/eviction/異なる k の交互利用を測る。非承認 key、失敗 proof による cache pollution を防ぐ。秘密 witness、blinding、proof 中間値を公開 cache に保持しない。
+
+## 5. 汎用 gadget / 回路要件
+
+デモ cubic のみ・Orchard 固定回路のみで完了としない。上流 gadget を優先し、足りないものを薄い composition で実装する。実際の秘密入力を制約した digest cell を返し、instance への公開は caller が決定する。
+
+必須: private hash preimage、boolean/range/u64/u128、conditional select、nonzero/equality、amount add/sub/carry・overflow 防止、domain-separated commitment/nullifier、任意 Merkle membership/path direction、2-input/2-output value conservation、dummy input の限定条件、change/refund の owner binding を表現できること。Merkle hash は Pasta Poseidon を基準、Sinsemilla を同じ logical membership 条件の別ベンチとして評価。Poseidon2 を必要とする場合は Pasta 対応 profile を別途レビューし、BN254 定数を流用しない。
+
+組み込み fixture: cubic、秘密 preimage hash、range/amount、任意 depth-32 Merkle、2×depth-32 Merkle + 2-in/2-out + u128 + domain binding の複合回路。外部 crate の deposit/spend/withdraw 相当を少なくとも各1種類作成し、公開 schema / full constraint coverage / negative tests を示す。アプリ固有資産、ネットワーク、台帳、Note protocol をライブラリに埋め込まない。比較用回路の論理条件を既存 BN254 IPA の比較対象回路と揃え、hash/root/proof bytes の一致は要求しない。
+
+## 6. 高速化の実装・評価（upstream 資産を使い切る）
+
+### A. ICP verifier（ST、最優先）
+- upstream の GLV MSM / signed Booth / Eisenstein orbit / prepared zero-check の実装有無と feature を採用 revision で確認。Common main では `orbits` が opt-in で、`Params::prepare_zero_checks` が記載されている。実際に最終 identity check へ到達することを instrumentation で確認する。
+- 固定 URS/Params に対する事前計算を再利用し、proof 依存項を含む完全な MSM の identity 判定を必ず実行。未検証 accumulator を成功扱いしない。公開スカラーのみの経路から先に評価。
+- upstream の prepared backend は native 計測で約 48 MiB の一時準備後の保持メモリという報告がある。k別 table size、cold/init/upgrade、canister memory/installation size、warm instruction/cycles の trade-off を測る。事前計算コストが過大なら上限付きで opt-in とし、同一数学 profile の参照 backend を明示選択する（別証明方式への fallback 禁止）。
+- verify-only から OS entropy、thread spawn、network/filesystem、prover/keygen、不要な host data generator を排除し、PocketIC 実 canister で検証。batch は初期必須ではなく、安全な challenge と最終検証・原子性の別設計後に追加。
+
+### B. Client prover
+- upstream Pasta の高速 field/curve/MSM/FFT、native assembly 対応を使用。WASM portable は CPU assembly を使えないため別ベンチとする。WASM SIMD128 は deterministic 対応を実測し、CPU feature を強制して互換性を壊さない。
+- Udon の allocation-free FFT、plan/scratch、MSM、portable/native execution を直接呼べる最小 PoC を作る。型変換・コピー・field repr・challenge / transcript / generator 同値性、side-channel contract を確認。proof engine への統合可否を判定する。Sensei の専用コード生成を arbitrary circuit 対応と称さない。
+- Bento の公開データ埋込を params/FFT/MSM table に適用できるか比較。ecFFT は主に keygen/params の Lagrange basis 生成、通常の field FFT/MSM は warm proving に効くため分離計測。
+- decoded PK + reusable workspace cache を WASM worker 内に置き、毎回の巨大 PK 転送・copy・decode を排除。memory limit、LRU、worker terminate/cancel、秘密 buffer zeroization を必須とする。
+- Browser ST を基準。wasm-bindgen-rayon + COOP/COEP + SharedArrayBuffer の MT opt-in、1/2/4/8 threads 比較。ST/MT は同じ profile/format。MT 非対応端末は ST を明示選択。proving failure を隠す fallback 禁止。mobile Safari/Android、extension/WebView の実機制約を記録。
+- upstream の variable-time API は prover witness/blinding への side-channel 安全性を保証しない。観測者モデル（同居コード・悪意のある JS・timing/cache 等）を明示、secret-dependent paths を洗い出し、CSPRNG/zeroization/worker 隔離を検証。対策不能なものは実験扱い、資産用途の承認条件を緩和しない。
+
+## 7. Feature・FFI archive・release
+
+候補: `zakura`（optional）、`zakura-verify-only`、`zakura-web`、`zakura-web-multithread`、`zakura-prepared-msm`、`zakura-udon-experimental`、`zakura-bento-artifacts`、`zakura-portable`。名称は Phase 0 で upstream 実 feature graph と合わせて固定する。Cargo feature unification の影響をチェックし、verify-only と full/prover の競合は明示的に解決する。
+
+ADR-0097 に従い `rustcrypto-ffi/tools/archives.json` に optional ID `zakura` を追加。1回の staging build → object provenance 分割 → `librust_crypto_ffi_zakura.a` + `common.a` / manifest。Nim raw FFI は `linkRustCryptoArchive("zakura")` を使用。既存方式との同時利用、optional なしの umbrella、verify-only の禁止 symbol prefix/closure、release tarball SHA-256、bindings generation/header、Nimble tasks、CI/release workflow を検証。別 staticlib の単純合成、手動 passL、whole-archive、重複定義許可は禁止。Zakura のみの build で Axiom Halo2 IPA/KZG 等が link されないこと、従来 build に Zakura が混入しないことを final binary/WASM で確認する。native は portable baseline と CPU-specific build を区別し、不対応 CPU で illegal instruction を起こさない。
+
+## 8. 性能ベンチマークと採用 gate
+
+比較軸を分離:
+1. upstream Zcash Halo2/Pasta vs Zakura Halo2/Pasta（同じ論理回路、可能な限り同一 parameter・statement・security・layout）。
+2. Zakura 標準 vs orbits/prepared MSM vs Udon/Bento の各 PoC（ablation）。
+3. 既存 nim-rustcrypto Halo2 IPA/BN254 vs Zakura/Pasta（同じ論理 witness、u128、2×depth-32 Merkle、ZK 有効。曲線/hash/PCS 差を明示）。
+4. Poseidon vs Sinsemilla の回路/ネイティブ hash コスト。Sensei/Orchard は専用回路同士のみ参考比較。
+
+既存 BN254 IPA の参考計測（2026-12-01）: warm verify deposit 約1.314B instructions / spend 約5.377B、k=9/12、PK 約2.38/19.01 MB、proof 9,196/9,388 B。12-02 Chromium smoke では spend MT4 約11.92–24.27秒（単発）。これらは出発点であり同一ホスト比較の再計測が必要。上流の native 高速化倍率を WASM/ICP に外挿しない。
+
+| 指標 | 暫定目標（同一条件の基準に対する設計上の目標） |
+|---|---|
+| ICP warm verify instructions | 同等 BN254 回路比 50% 以下を目指す |
+| Browser warm prove p50 | 同等 BN254 回路 ST/ST・MT/MT 比 50% 以下を目指す |
+| cold/upgrade | peak memory と artifact サイズを含め IC message budget に余裕を持つ |
+| proof/PK/VK/params/WASM | 各サイズと配布・初回 load 時間を報告。大型 PK や table を無制限に増やさない |
+| 長期 stretch | deposit 300ms / spend 2s、verify-only update 250M/300M cycles を長期的な参考目標とする（instructions と cycles は混同しない） |
+
+数値目標は提案であって実測値・保証ではない。最終の採用閾値、メモリ budget、対象 device/subnet は Phase 0 で確定。目標未達は数値・原因・次の選択肢を報告し、無断で閾値/安全性を緩めない。ICP message/ingress/instruction/memory 上限、正常・不正 proof worst-case の予算、full ZK、互換/負例成功は hard gate。上限は対象 replica/subnet の最新仕様で確認。未達は experimental/blocked とし資産向け production-ready を宣言しない。
+
+測定: warmup>=2、原則20 run/構成、p50/p95、同一ホスト/CPU/OS/browser/compiler/flags/threads、同じ fixture、実ブラウザ Worker（Node だけでは不可）。k=8..15 を代表範囲とし実回路の min k を含める。cold/WASM load・PK decode・synthesis・FFT・prover MSM・IPA transcript/opening・verifier challenge・最終 MSM・cache hit/miss・peak RSS/linear memory を分解。ICP は `ic0.performance_counter(0)` 差分と update 全体 instructions、実測 cycles delta、wall time を別記。実IPA の final MSM scalar/base を instrument（既存 `halo2_ipa_msm_wasm.rs` の合成 scalar のみでは不十分）。fixture の秘密を telemetry/log に出さない。ベンチコマンド・raw JSON・環境・pin revision を保存。
+
+## 9. セキュリティ・テスト・相互運用
+
+- upstream 自身の proof を wrapper で検証し、wrapper proof を同一 upstream profile で検証。同一 profile の ST/MT/native/portable、最適化 ON/OFF の相互検証（乱数のため proof bytes 一致は要求しない）。Zcash の別回路/別 consensus version と互換であるとは主張しない。
+- canonical field/point、identity/zero/negative/duplicate base 等の MSM 境界ケース、full-width scalars、prepared/参照 MSM の differential tests。FFT roundtrip/KAT、artifact 再生成/改変、zero-check が完全な方程式と一致すること。
+- 各 public input mutation、wrong circuit/profile/version/k/VK/params/field/instance shape、wrong private hash/Merkle direction/sibling、nonboolean、dummy nonzero、u128 overflow、sum/owner binding 不正、malicious witness、lookup padding/selector/equality 制約欠落を拒否。MockProver だけでなく実 proof/verify を実行。
+- codec fuzz（truncated/trailing/overlong、整数 overflow、NULL、zero len、bad magic、noncanonical scalar/point）、C ABI sizing/error、cache pollution/eviction/stale handle/再入/キャンセル、entropy failure、WASM trap/DoS。Nim/Rust/Browser/ICP を通す。
+- VK pin を構造チェックから分離。クライアントからの digest をそのまま承認値にしない。実資産用途は独立した暗号・実装・side-channel レビューと明示承認まで禁止。
+- 既存 Halo2 IPA/KZG、Groth16、Plonky2/3、他方式の fixture・API・配布・CI の回帰ゼロ。
+
+## 10. 実装順（branch rule へ転記）
+
+- [ ] Phase 0: 最新 main / #97/#103 等確認、重複 issue/branch 回避、upstream crates / Sensei / Udon / Bento / prepared MSM の exact revision・feature・MSRV・license・audit 調査。generic proof と専用 proof の境界、曲線・URS・transcript・key serialization・対象 target を固定。Ubuntu native + portable WASM + deterministic ICP compile feasibility の最小 PoC。ADR/性能 gate/リスク表作成。
+- [ ] Phase 1: optional Zakura Rust module、profile/codec/registry、deterministic prepare、cubic/private hash full-ZK、prove/verifyPinned、canonical fixture・positive/negative tests。上流 proof 相互検証。
+- [ ] Phase 2: upstream gadget composition、range/u128/Merkle/2-in2-out、外部回路 adapter、constraint coverage/悪意 witness tests、application-like 3操作 fixture。
+- [ ] Phase 3: 公開 params/VK/PK artifact、bounded cache、prepared zero-check/orbits の ST 最適化、Bento embed PoC、実 final-MSM instrumentation。reference backend との differential tests。
+- [ ] Phase 4: Udon FFT/MSM/field/curve 直接利用 PoC、Sensei 参照・性能比較、generic adapter が同値性/安全性/性能を満たす場合に opt-in 実装。実装不能・効果なしは根拠付き ADR。decoded PK/workspace cache、Browser ST/MT。
+- [ ] Phase 5: C ABI、Nim marker type + raw module、archive manifest/optional feature/verify-only 分離、bindings/CI/release、native/WASI/unknown-unknown/Browser/PocketIC 実動作、既存方式同時 link と非回帰。
+- [ ] Phase 6: 同一条件の4軸ベンチ、cold/warm/upgrade/k交互・不正 proof budget、fuzz/security review、API docs/ADR/再現手順/未達報告。実測に基づく採用・experimental/block 判定、最終完了監査。
+
+## 完了条件
+
+Zakura namespace が既存 Halo2 IPA と完全に分離された透明な full-ZK 汎用 API として、承認済み組み込み/外部複合回路を Native/Rust/Nim/Browser で prove、ICP の deterministic verify-only で実検証できる。上流資産ごとの直接利用・間接利用・不採用の根拠、Udon/Bento の実接続可否・性能、prepared MSM の有効化と最終検証、全 target の測定・安全性・依存固定・archive 分離・既存方式の非回帰を記録する。未検証の Udon 統合を実装済みとしない。全必須条件を満たせない場合は blocked とし、採用基準を無断で緩めない。アプリ側の移行・実資産 enable は別 Issue。
+
+## 参考資料
+
+- [Zakura Common（upstream repo）](https://github.com/zakura-core/common) / [halo2_proofs Cargo](https://github.com/zakura-core/common/blob/main/crates/halo2_proofs/Cargo.toml) / [Udon Cargo](https://github.com/zakura-core/common/blob/main/crates/udon/Cargo.toml) / [Sensei Cargo](https://github.com/zakura-core/common/blob/main/crates/sensei/Cargo.toml)
+- [Project Tachyon: Integrating Tachyon's Cryptography with Zakura Common](https://tachyon.z.cash/blog/integrating-tachyon-with-zakura-common/)
+- [Zakura: Prepared Multiscalar Zero-Checks](https://zakura.com/engineering/prepared-multiscalar-zero-checks/) / [Engineering Efforts](https://zakura.com/engineering/)
+- [zakura-halo2-proofs](https://docs.rs/crate/zakura-halo2-proofs/latest) / [zakura-udon](https://docs.rs/crate/zakura-udon/latest) / [Zcash Halo2](https://github.com/zcash/halo2)
+- [Halo2 IPA 既存仕様](../blob/main/docs/halo2-ipa.md) / [性能記録](../blob/main/docs/engineering/halo2-ipa-performance.md) / [ADR-0097](../blob/main/docs/adr/ADR-0097-per-algorithm-ffi-archives.md)
