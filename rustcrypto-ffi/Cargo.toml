@@ -73,6 +73,7 @@ rand10 = { version = "=0.10.1", package = "rand", features = ["std", "std_rng", 
 zakura-halo2-proofs = { version = "4.0.0", default-features = false, features = ["batch"], optional = true }
 zakura-halo2-gadgets = { version = "4.0.0", optional = true }
 zakura-halo2-poseidon = { version = "4.0.0", optional = true }
+zakura-udon = { version = "0.3.0", default-features = false, features = ["portable"], optional = true }
 
 [patch.crates-io]
 # halo2-axiom 0.5.3 enables `multicore` by default, which is a hard compile
@@ -270,6 +271,18 @@ zakura = [
 # Verifier-only profile: prepare/keygen and prove symbols return an explicit
 # unsupported error and no prover path is reachable from the C ABI roots.
 zakura-verify-only = ["zakura"]
+# Phase 4 experimental PoC: direct Udon field/FFT/MSM use without wiring it
+# into the proof engine or claiming generic backend integration.
+zakura-udon-experimental = ["dep:zakura-udon"]
+# Phase 3 experimental optimization: upstream Pasta GLV/orbit MSM selection.
+# This changes performance only in the upstream backend; it does not add a new
+# profile or wire format. Prepared zero-check instrumentation/cache is not yet
+# implemented by the wrapper.
+zakura-orbits-experimental = ["zakura", "zakura-halo2-proofs/orbits"]
+# Minimal wasm-bindgen adapter for a Node/WASM smoke. This is NOT the Browser
+# Worker ST/MT profile and makes no browser-thread/COOP claim.
+zakura-web = ["zakura", "dep:wasm-bindgen", "dep:getrandom"]
+zakura-udon = ["dep:zakura-udon"]
 
 [[example]]
 name = "bulletproofs_r1cs_web"
@@ -283,6 +296,23 @@ required-features = ["bulletproofs-r1cs-poc"]
 [[example]]
 name = "bulletproofs_r1cs_sweep"
 required-features = ["bulletproofs-r1cs-poc"]
+
+[[example]]
+name = "zakura_bench"
+required-features = ["zakura"]
+
+[[example]]
+name = "zakura_udon_poc"
+required-features = ["zakura-udon-experimental"]
+
+[[example]]
+name = "zakura_web"
+crate-type = ["cdylib"]
+required-features = ["zakura-web"]
+
+[[example]]
+name = "zakura_sinsemilla_poc"
+required-features = ["zakura"]
 
 [[example]]
 name = "halo2_verify_web"

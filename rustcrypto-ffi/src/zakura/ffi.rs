@@ -275,6 +275,17 @@ pub extern "C" fn rustcrypto_zakura_params_digest(
     })
 }
 
+/// Arms the upstream prepared zero-check cache. Returns `1` if prepared,
+/// `0` if upstream declined/no-op, or a negative status on invalid handle.
+#[unsafe(no_mangle)]
+pub extern "C" fn rustcrypto_zakura_prepare_zero_checks(handle: u64) -> c_int {
+    guard(|| match registry::prepare_zero_checks(handle) {
+        Ok(true) => 1,
+        Ok(false) => 0,
+        Err(error) => error.status(),
+    })
+}
+
 /// Proves with a prepared handle.
 #[unsafe(no_mangle)]
 pub extern "C" fn rustcrypto_zakura_prove(
@@ -682,6 +693,181 @@ pub extern "C" fn rustcrypto_zakura_u128_to_field(
             return RUSTCRYPTO_ERR_NULL_OUTPUT;
         }
         let encoded = encode_field(Fp::from_u128(u128::from_le_bytes(bytes)));
+        unsafe {
+            core::ptr::copy_nonoverlapping(encoded.as_ptr(), out, FIELD_LEN);
+        }
+        RUSTCRYPTO_OK
+    })
+}
+
+/// Computes a note commitment for statement building.
+#[unsafe(no_mangle)]
+pub extern "C" fn rustcrypto_zakura_note_commitment(
+    domain: *const u8,
+    domain_len: usize,
+    amount: u64,
+    owner: *const u8,
+    owner_len: usize,
+    randomness: *const u8,
+    randomness_len: usize,
+    out: *mut u8,
+) -> c_int {
+    guard(|| {
+        if domain_len != FIELD_LEN || owner_len != FIELD_LEN || randomness_len != FIELD_LEN {
+            return RUSTCRYPTO_ERR_INVALID_LENGTH;
+        }
+        let domain = match read_input(domain, domain_len, FIELD_LEN) {
+            Ok(value) => value,
+            Err(status) => return status,
+        };
+        let owner = match read_input(owner, owner_len, FIELD_LEN) {
+            Ok(value) => value,
+            Err(status) => return status,
+        };
+        let randomness = match read_input(randomness, randomness_len, FIELD_LEN) {
+            Ok(value) => value,
+            Err(status) => return status,
+        };
+        let domain = match decode_field(domain) {
+            Ok(value) => value,
+            Err(error) => return error.status(),
+        };
+        let owner = match decode_field(owner) {
+            Ok(value) => value,
+            Err(error) => return error.status(),
+        };
+        let randomness = match decode_field(randomness) {
+            Ok(value) => value,
+            Err(error) => return error.status(),
+        };
+        if out.is_null() {
+            return RUSTCRYPTO_ERR_NULL_OUTPUT;
+        }
+        let commitment =
+            super::gadget_circuits::native_note_commitment(domain, amount, owner, randomness);
+        let encoded = encode_field(commitment);
+        unsafe {
+            core::ptr::copy_nonoverlapping(encoded.as_ptr(), out, FIELD_LEN);
+        }
+        RUSTCRYPTO_OK
+    })
+}
+
+/// Computes a domain-separated nullifier for statement building.
+#[unsafe(no_mangle)]
+pub extern "C" fn rustcrypto_zakura_nullifier(
+    domain: *const u8,
+    domain_len: usize,
+    commitment: *const u8,
+    commitment_len: usize,
+    owner_secret: *const u8,
+    owner_secret_len: usize,
+    out: *mut u8,
+) -> c_int {
+    guard(|| {
+        if domain_len != FIELD_LEN || commitment_len != FIELD_LEN || owner_secret_len != FIELD_LEN {
+            return RUSTCRYPTO_ERR_INVALID_LENGTH;
+        }
+        let domain = match read_input(domain, domain_len, FIELD_LEN) {
+            Ok(value) => value,
+            Err(status) => return status,
+        };
+        let commitment = match read_input(commitment, commitment_len, FIELD_LEN) {
+            Ok(value) => value,
+            Err(status) => return status,
+        };
+        let owner_secret = match read_input(owner_secret, owner_secret_len, FIELD_LEN) {
+            Ok(value) => value,
+            Err(status) => return status,
+        };
+        let domain = match decode_field(domain) {
+            Ok(value) => value,
+            Err(error) => return error.status(),
+        };
+        let commitment = match decode_field(commitment) {
+            Ok(value) => value,
+            Err(error) => return error.status(),
+        };
+        let owner_secret = match decode_field(owner_secret) {
+            Ok(value) => value,
+            Err(error) => return error.status(),
+        };
+        if out.is_null() {
+            return RUSTCRYPTO_ERR_NULL_OUTPUT;
+        }
+        let nullifier = super::gadget_circuits::native_nullifier(domain, commitment, owner_secret);
+        let encoded = encode_field(nullifier);
+        unsafe {
+            core::ptr::copy_nonoverlapping(encoded.as_ptr(), out, FIELD_LEN);
+        }
+        RUSTCRYPTO_OK
+    })
+}
+
+/// Computes an arbitrary-depth Merkle root with canonical zero padding.
+#[unsafe(no_mangle)]
+pub extern "C" fn rustcrypto_zakura_arbitrary_merkle_root(
+    leaf: *const u8,
+    leaf_len: usize,
+    siblings: *const u8,
+    siblings_len: usize,
+    directions: *const u8,
+    directions_len: usize,
+    depth: u32,
+    out: *mut u8,
+) -> c_int {
+    guard(|| {
+        use super::gadget_circuits::ARBITRARY_DEPTH_MERKLE_MAX_DEPTH as MAX_DEPTH;
+        if leaf_len != FIELD_LEN
+            || siblings_len != MAX_DEPTH * FIELD_LEN
+            || directions_len != MAX_DEPTH
+            || depth == 0
+            || depth as usize > MAX_DEPTH
+        {
+            return RUSTCRYPTO_ERR_INVALID_LENGTH;
+        }
+        let leaf = match read_input(leaf, leaf_len, FIELD_LEN) {
+            Ok(value) => value,
+            Err(status) => return status,
+        };
+        let siblings = match read_input(siblings, siblings_len, MAX_DEPTH * FIELD_LEN) {
+            Ok(value) => value,
+            Err(status) => return status,
+        };
+        let directions = match read_input(directions, directions_len, MAX_DEPTH) {
+            Ok(value) => value,
+            Err(status) => return status,
+        };
+        let leaf = match decode_field(leaf) {
+            Ok(value) => value,
+            Err(error) => return error.status(),
+        };
+        let mut sibling_values = [Fp::ZERO; MAX_DEPTH];
+        for (index, value) in sibling_values.iter_mut().enumerate() {
+            let start = index * FIELD_LEN;
+            *value = match decode_field(&siblings[start..start + FIELD_LEN]) {
+                Ok(value) => value,
+                Err(error) => return error.status(),
+            };
+        }
+        let mut direction_values = [false; MAX_DEPTH];
+        for (index, value) in direction_values.iter_mut().enumerate() {
+            *value = match directions[index] {
+                0 => false,
+                1 => true,
+                _ => return RUSTCRYPTO_ERR_INVALID_WITNESS,
+            };
+        }
+        if out.is_null() {
+            return RUSTCRYPTO_ERR_NULL_OUTPUT;
+        }
+        let root = super::gadget_circuits::native_arbitrary_merkle_root(
+            leaf,
+            &sibling_values,
+            &direction_values,
+            depth as usize,
+        );
+        let encoded = encode_field(root);
         unsafe {
             core::ptr::copy_nonoverlapping(encoded.as_ptr(), out, FIELD_LEN);
         }

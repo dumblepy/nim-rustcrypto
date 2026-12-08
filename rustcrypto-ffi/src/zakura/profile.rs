@@ -39,6 +39,16 @@ pub const CIRCUIT_VALUE_CONSERVATION: u32 = 4;
 pub const CIRCUIT_MERKLE_MEMBERSHIP: u32 = 5;
 /// Built-in u128 range/amount circuit.
 pub const CIRCUIT_RANGE_U128: u32 = 6;
+/// Built-in conditional-select circuit.
+pub const CIRCUIT_CONDITIONAL_SELECT: u32 = 7;
+/// Built-in equality/non-zero circuit.
+pub const CIRCUIT_EQUALITY_NONZERO: u32 = 8;
+/// Built-in note-commitment circuit.
+pub const CIRCUIT_NOTE_COMMITMENT: u32 = 9;
+/// Built-in nullifier circuit.
+pub const CIRCUIT_NULLIFIER: u32 = 10;
+/// Built-in arbitrary-depth Merkle membership circuit.
+pub const CIRCUIT_ARBITRARY_DEPTH_MERKLE: u32 = 11;
 
 /// Lower/upper bound used by the built-in profiles.  `k` above 15 is rejected
 /// by the wrapper even though upstream can go higher; bounded artifacts keep
@@ -58,6 +68,11 @@ pub const MAX_INSTANCE_VALUES: usize = 4096;
 pub const FIELD_LEN: usize = 32;
 /// SHA-256 digest length used for pinned artifact identities.
 pub const DIGEST_LEN: usize = 32;
+
+use super::gadget_circuits::{
+    ARBITRARY_DEPTH_MERKLE_PROFILE, CONDITIONAL_SELECT_PROFILE, EQUALITY_NONZERO_PROFILE,
+    NOTE_COMMITMENT_PROFILE, NULLIFIER_PROFILE,
+};
 
 /// Static description of one approved circuit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -180,6 +195,11 @@ pub fn profile_for(circuit_id: u32) -> Option<&'static CircuitProfile> {
         CIRCUIT_VALUE_CONSERVATION => Some(&VALUE_CONSERVATION_PROFILE),
         CIRCUIT_MERKLE_MEMBERSHIP => Some(&MERKLE_MEMBERSHIP_PROFILE),
         CIRCUIT_RANGE_U128 => Some(&RANGE_U128_PROFILE),
+        CIRCUIT_CONDITIONAL_SELECT => Some(&CONDITIONAL_SELECT_PROFILE),
+        CIRCUIT_EQUALITY_NONZERO => Some(&EQUALITY_NONZERO_PROFILE),
+        CIRCUIT_NOTE_COMMITMENT => Some(&NOTE_COMMITMENT_PROFILE),
+        CIRCUIT_NULLIFIER => Some(&NULLIFIER_PROFILE),
+        CIRCUIT_ARBITRARY_DEPTH_MERKLE => Some(&ARBITRARY_DEPTH_MERKLE_PROFILE),
         _ => None,
     }
 }
@@ -187,13 +207,18 @@ pub fn profile_for(circuit_id: u32) -> Option<&'static CircuitProfile> {
 /// Returns every registered built-in profile (used by info/introspection
 /// entry points and tests).
 pub fn builtin_profiles() -> &'static [&'static CircuitProfile] {
-    static PROFILES: [&CircuitProfile; 6] = [
+    static PROFILES: [&CircuitProfile; 11] = [
         &CUBIC_PROFILE,
         &POSEIDON_PREIMAGE_PROFILE,
         &RANGE_U64_PROFILE,
         &VALUE_CONSERVATION_PROFILE,
         &MERKLE_MEMBERSHIP_PROFILE,
         &RANGE_U128_PROFILE,
+        &CONDITIONAL_SELECT_PROFILE,
+        &EQUALITY_NONZERO_PROFILE,
+        &NOTE_COMMITMENT_PROFILE,
+        &NULLIFIER_PROFILE,
+        &ARBITRARY_DEPTH_MERKLE_PROFILE,
     ];
     &PROFILES
 }

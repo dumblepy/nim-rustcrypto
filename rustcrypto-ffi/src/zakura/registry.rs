@@ -24,10 +24,17 @@ use super::codec::{
     EnvelopeHeader, PK_DIGEST_MAGIC, VK_DIGEST_MAGIC, digest_eq, parse_instances, parse_proof,
     sha256, validate_instance_shape,
 };
+#[cfg(not(feature = "zakura-verify-only"))]
+use super::gadget_circuits::{
+    decode_arbitrary_depth_merkle, decode_conditional_select, decode_equality_nonzero,
+    decode_note_commitment, decode_nullifier,
+};
 use super::profile::{
-    CIRCUIT_CUBIC, CIRCUIT_MERKLE_MEMBERSHIP, CIRCUIT_POSEIDON_PREIMAGE, CIRCUIT_RANGE_U64,
-    CIRCUIT_RANGE_U128, CIRCUIT_VALUE_CONSERVATION, CircuitProfile, DIGEST_LEN,
-    EXTERNAL_CIRCUIT_ID_BASE, PROFILE_VESTA_IPA, profile_for,
+    CIRCUIT_ARBITRARY_DEPTH_MERKLE, CIRCUIT_CONDITIONAL_SELECT, CIRCUIT_CUBIC,
+    CIRCUIT_EQUALITY_NONZERO, CIRCUIT_MERKLE_MEMBERSHIP, CIRCUIT_NOTE_COMMITMENT,
+    CIRCUIT_NULLIFIER, CIRCUIT_POSEIDON_PREIMAGE, CIRCUIT_RANGE_U64, CIRCUIT_RANGE_U128,
+    CIRCUIT_VALUE_CONSERVATION, CircuitProfile, DIGEST_LEN, EXTERNAL_CIRCUIT_ID_BASE,
+    PROFILE_VESTA_IPA, profile_for,
 };
 use halo2_proofs::pasta::Fp;
 use halo2_proofs::pasta::vesta::Affine as VestaAffine;
@@ -50,7 +57,7 @@ pub const MAX_HANDLES: usize = 64;
 /// Maximum number of cached deterministic params sets.
 pub const MAX_PARAMS_CACHE: usize = 4;
 
-type Curve = VestaAffine;
+pub(crate) type Curve = VestaAffine;
 
 /// A prepared key pair (or verifier-only key) for one approved circuit.
 pub struct PreparedKeys {
@@ -66,6 +73,48 @@ pub struct PreparedKeys {
 }
 
 impl PreparedKeys {
+    /// Builds prepared keys from already-generated key material.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn from_parts(
+        profile: &'static CircuitProfile,
+        k: u32,
+        params: Arc<Params<Curve>>,
+        vk: VerifyingKey<Curve>,
+        #[cfg(not(feature = "zakura-verify-only"))] pk: Option<ProvingKey<Curve>>,
+        params_digest: [u8; DIGEST_LEN],
+        vk_digest: [u8; DIGEST_LEN],
+        pk_digest: [u8; DIGEST_LEN],
+    ) -> Self {
+        Self {
+            profile,
+            k,
+            params,
+            vk,
+            #[cfg(not(feature = "zakura-verify-only"))]
+            pk,
+            params_digest,
+            vk_digest,
+            pk_digest,
+        }
+    }
+
+    /// Deterministic params bound to this handle.
+    pub(crate) fn params(&self) -> &Arc<Params<Curve>> {
+        &self.params
+    }
+
+    /// Verifying key bound to this handle.
+    #[allow(dead_code)]
+    pub(crate) fn vk(&self) -> &VerifyingKey<Curve> {
+        &self.vk
+    }
+
+    /// Proving key bound to this handle (absent in verifier-only builds).
+    #[cfg(not(feature = "zakura-verify-only"))]
+    pub(crate) fn pk(&self) -> Option<&ProvingKey<Curve>> {
+        self.pk.as_ref()
+    }
+
     /// Circuit id bound to this handle.
     pub fn circuit_id(&self) -> u32 {
         self.profile.circuit_id
@@ -148,6 +197,14 @@ pub fn params_for(k: u32) -> Result<Arc<Params<Curve>>, ZakuraError> {
 /// SHA-256 digest of the deterministic public params for `k`.
 pub fn params_digest(k: u32) -> Result<[u8; DIGEST_LEN], ZakuraError> {
     let params = params_for(k)?;
+    params_digest_for(&params, k)
+}
+
+/// Computes the deterministic params digest for already-loaded params.
+pub(crate) fn params_digest_for(
+    params: &Params<Curve>,
+    k: u32,
+) -> Result<[u8; DIGEST_LEN], ZakuraError> {
     let mut bytes = Vec::new();
     bytes.extend_from_slice(&k.to_be_bytes());
     params
@@ -159,7 +216,7 @@ pub fn params_digest(k: u32) -> Result<[u8; DIGEST_LEN], ZakuraError> {
     Ok(sha256(&input))
 }
 
-fn compute_vk_digest(
+pub(crate) fn compute_vk_digest(
     profile: &CircuitProfile,
     k: u32,
     params_digest: &[u8; DIGEST_LEN],
@@ -182,7 +239,7 @@ fn compute_vk_digest(
     sha256(&input)
 }
 
-fn compute_pk_digest(
+pub(crate) fn compute_pk_digest(
     profile: &CircuitProfile,
     k: u32,
     vk_digest: &[u8; DIGEST_LEN],
@@ -209,6 +266,11 @@ enum CircuitKind {
     ValueConservation,
     MerkleMembership,
     RangeU128,
+    ConditionalSelect,
+    EqualityNonzero,
+    NoteCommitment,
+    Nullifier,
+    ArbitraryDepthMerkle,
 }
 
 fn circuit_kind(circuit_id: u32) -> Result<CircuitKind, ZakuraError> {
@@ -219,12 +281,17 @@ fn circuit_kind(circuit_id: u32) -> Result<CircuitKind, ZakuraError> {
         CIRCUIT_VALUE_CONSERVATION => Ok(CircuitKind::ValueConservation),
         CIRCUIT_MERKLE_MEMBERSHIP => Ok(CircuitKind::MerkleMembership),
         CIRCUIT_RANGE_U128 => Ok(CircuitKind::RangeU128),
+        CIRCUIT_CONDITIONAL_SELECT => Ok(CircuitKind::ConditionalSelect),
+        CIRCUIT_EQUALITY_NONZERO => Ok(CircuitKind::EqualityNonzero),
+        CIRCUIT_NOTE_COMMITMENT => Ok(CircuitKind::NoteCommitment),
+        CIRCUIT_NULLIFIER => Ok(CircuitKind::Nullifier),
+        CIRCUIT_ARBITRARY_DEPTH_MERKLE => Ok(CircuitKind::ArbitraryDepthMerkle),
         id if id >= EXTERNAL_CIRCUIT_ID_BASE => Err(ZakuraError::UnsupportedCircuit),
         _ => Err(ZakuraError::UnknownCircuit),
     }
 }
 
-fn keygen_for<C>(
+pub(crate) fn keygen_for<C>(
     params: &Params<Curve>,
     circuit: &C,
 ) -> Result<(VerifyingKey<Curve>, Option<ProvingKey<Curve>>), ZakuraError>
@@ -256,6 +323,10 @@ pub fn prepare(circuit_id: u32, circuit_version: u32, k: u32) -> Result<u64, Zak
     }
     profile.validate_k(k)?;
     let params = params_for(k)?;
+    // Opt-in orbit/prepared-zero-check arming. Upstream returns false below
+    // its Pasta prepared-table threshold (documented as k >= 13) and when the
+    // `orbits` feature is off; verification then uses the plain MSM.
+    let _ = params.prepare_zero_checks();
 
     let (vk, pk) = match circuit_kind(circuit_id)? {
         CircuitKind::Cubic => keygen_for(&params, &CubicCircuit::default())?,
@@ -266,21 +337,31 @@ pub fn prepare(circuit_id: u32, circuit_version: u32, k: u32) -> Result<u64, Zak
         }
         CircuitKind::MerkleMembership => keygen_for(&params, &MerkleMembershipCircuit::default())?,
         CircuitKind::RangeU128 => keygen_for(&params, &RangeU128Circuit::default())?,
+        CircuitKind::ConditionalSelect => keygen_for(
+            &params,
+            &super::gadget_circuits::ConditionalSelectCircuit::default(),
+        )?,
+        CircuitKind::EqualityNonzero => keygen_for(
+            &params,
+            &super::gadget_circuits::EqualityNonzeroCircuit::default(),
+        )?,
+        CircuitKind::NoteCommitment => keygen_for(
+            &params,
+            &super::gadget_circuits::NoteCommitmentCircuit::default(),
+        )?,
+        CircuitKind::Nullifier => keygen_for(
+            &params,
+            &super::gadget_circuits::NullifierCircuit::default(),
+        )?,
+        CircuitKind::ArbitraryDepthMerkle => keygen_for(
+            &params,
+            &super::gadget_circuits::ArbitraryDepthMerkleCircuit::default(),
+        )?,
     };
     #[cfg(feature = "zakura-verify-only")]
     let _ = pk;
 
-    let params_digest = {
-        let mut bytes = Vec::new();
-        bytes.extend_from_slice(&k.to_be_bytes());
-        params
-            .write(&mut bytes)
-            .map_err(|_| ZakuraError::InvalidParameter)?;
-        let mut input = Vec::with_capacity(8 + bytes.len());
-        input.extend_from_slice(super::codec::PARAMS_MAGIC);
-        input.extend_from_slice(&bytes);
-        sha256(&input)
-    };
+    let params_digest = params_digest_for(&params, k)?;
     let vk_digest = compute_vk_digest(profile, k, &params_digest, &vk);
     let pk_digest = compute_pk_digest(profile, k, &vk_digest);
 
@@ -305,6 +386,17 @@ pub fn prepare(circuit_id: u32, circuit_version: u32, k: u32) -> Result<u64, Zak
     Ok(handle)
 }
 
+/// Inserts already-prepared keys and returns a bounded process-local handle.
+pub(crate) fn insert_prepared(prepared: PreparedKeys) -> Result<u64, ZakuraError> {
+    let handle = next_handle();
+    let mut table = handles().lock().map_err(|_| ZakuraError::InternalError)?;
+    if table.len() >= MAX_HANDLES {
+        return Err(ZakuraError::ResourceLimit);
+    }
+    table.insert(handle, Arc::new(prepared));
+    Ok(handle)
+}
+
 /// Returns a prepared handle or a stable invalid-handle error.
 pub fn prepared(handle: u64) -> Result<Arc<PreparedKeys>, ZakuraError> {
     if handle == 0 {
@@ -316,6 +408,16 @@ pub fn prepared(handle: u64) -> Result<Arc<PreparedKeys>, ZakuraError> {
         .get(&handle)
         .cloned()
         .ok_or(ZakuraError::InvalidHandle)
+}
+
+/// Arms the upstream prepared zero-check cache for a prepared handle.
+///
+/// Returns `false` when upstream declines (for example Pasta below its
+/// prepared-table threshold or without the `orbits` feature). The caller may
+/// treat this as a capability probe, not an error.
+pub fn prepare_zero_checks(handle: u64) -> Result<bool, ZakuraError> {
+    let prepared = prepared(handle)?;
+    Ok(prepared.params().prepare_zero_checks())
 }
 
 /// Releases a handle.  Releasing an unknown handle is an error, not a panic.
@@ -330,7 +432,10 @@ pub fn release(handle: u64) -> Result<(), ZakuraError> {
     removed.map(|_| ()).ok_or(ZakuraError::InvalidHandle)
 }
 
-fn check_header(prepared: &PreparedKeys, header: &EnvelopeHeader) -> Result<(), ZakuraError> {
+pub(crate) fn check_header(
+    prepared: &PreparedKeys,
+    header: &EnvelopeHeader,
+) -> Result<(), ZakuraError> {
     if header.circuit_id != prepared.profile.circuit_id
         || header.circuit_version != prepared.profile.circuit_version
         || header.k != prepared.k
@@ -341,7 +446,7 @@ fn check_header(prepared: &PreparedKeys, header: &EnvelopeHeader) -> Result<(), 
     Ok(())
 }
 
-fn decode_instances_checked(
+pub(crate) fn decode_instances_checked(
     prepared: &PreparedKeys,
     instances: &[u8],
 ) -> Result<Vec<Vec<Fp>>, ZakuraError> {
@@ -459,6 +564,61 @@ pub fn prove(handle: u64, witness: &[u8], instances: &[u8]) -> Result<Vec<u8>, Z
                     &mut transcript,
                 )
             }
+            CircuitKind::ConditionalSelect => {
+                let circuit = decode_conditional_select(&witness_copy)?;
+                create_proof(
+                    &prepared.params,
+                    pk,
+                    &[circuit],
+                    &instance_sets,
+                    &mut rng,
+                    &mut transcript,
+                )
+            }
+            CircuitKind::EqualityNonzero => {
+                let circuit = decode_equality_nonzero(&witness_copy)?;
+                create_proof(
+                    &prepared.params,
+                    pk,
+                    &[circuit],
+                    &instance_sets,
+                    &mut rng,
+                    &mut transcript,
+                )
+            }
+            CircuitKind::NoteCommitment => {
+                let circuit = decode_note_commitment(&witness_copy)?;
+                create_proof(
+                    &prepared.params,
+                    pk,
+                    &[circuit],
+                    &instance_sets,
+                    &mut rng,
+                    &mut transcript,
+                )
+            }
+            CircuitKind::Nullifier => {
+                let circuit = decode_nullifier(&witness_copy)?;
+                create_proof(
+                    &prepared.params,
+                    pk,
+                    &[circuit],
+                    &instance_sets,
+                    &mut rng,
+                    &mut transcript,
+                )
+            }
+            CircuitKind::ArbitraryDepthMerkle => {
+                let circuit = decode_arbitrary_depth_merkle(&witness_copy)?;
+                create_proof(
+                    &prepared.params,
+                    pk,
+                    &[circuit],
+                    &instance_sets,
+                    &mut rng,
+                    &mut transcript,
+                )
+            }
         };
         witness_copy.zeroize();
         result.map_err(|_| ZakuraError::InvalidWitness)?;
@@ -467,7 +627,7 @@ pub fn prove(handle: u64, witness: &[u8], instances: &[u8]) -> Result<Vec<u8>, Z
     }
 }
 
-fn verify_with_prepared(
+pub(crate) fn verify_with_prepared(
     prepared: &PreparedKeys,
     proof: &[u8],
     instances_columns: &[Vec<Fp>],
@@ -730,6 +890,114 @@ mod tests {
 
     #[cfg(not(feature = "zakura-verify-only"))]
     #[test]
+    fn conditional_select_roundtrip() {
+        use crate::zakura::gadget_circuits::CONDITIONAL_SELECT_WITNESS_LEN;
+        let k = 8;
+        let a = Fp::from(3);
+        let b = Fp::from(7);
+        let out = b;
+        let mut witness = Vec::new();
+        witness.extend_from_slice(&encode_field(a));
+        witness.extend_from_slice(&encode_field(b));
+        witness.extend_from_slice(&encode_field(Fp::ONE));
+        assert_eq!(witness.len(), CONDITIONAL_SELECT_WITNESS_LEN);
+        let inst = instances(CIRCUIT_CONDITIONAL_SELECT, k, &[out]);
+        prove_and_verify(CIRCUIT_CONDITIONAL_SELECT, k, &witness, &inst).unwrap();
+    }
+
+    #[cfg(not(feature = "zakura-verify-only"))]
+    #[test]
+    fn equality_nonzero_roundtrip() {
+        use crate::zakura::gadget_circuits::EQUALITY_NONZERO_WITNESS_LEN;
+        let k = 8;
+        let a = Fp::from(5);
+        let b = Fp::from(5);
+        let inv = Option::<Fp>::from(a.invert()).unwrap();
+        let mut witness = Vec::new();
+        witness.extend_from_slice(&encode_field(a));
+        witness.extend_from_slice(&encode_field(b));
+        witness.extend_from_slice(&encode_field(inv));
+        assert_eq!(witness.len(), EQUALITY_NONZERO_WITNESS_LEN);
+        let inst = instances(CIRCUIT_EQUALITY_NONZERO, k, &[Fp::ONE, Fp::ONE]);
+        prove_and_verify(CIRCUIT_EQUALITY_NONZERO, k, &witness, &inst).unwrap();
+
+        // Zero is equal only to zero and is not non-zero.
+        let mut zero_witness = Vec::new();
+        zero_witness.extend_from_slice(&encode_field(Fp::ZERO));
+        zero_witness.extend_from_slice(&encode_field(Fp::from(2)));
+        zero_witness.extend_from_slice(&encode_field(Fp::ZERO));
+        let zero_inst = instances(CIRCUIT_EQUALITY_NONZERO, k, &[Fp::ZERO, Fp::ZERO]);
+        prove_and_verify(CIRCUIT_EQUALITY_NONZERO, k, &zero_witness, &zero_inst).unwrap();
+    }
+
+    #[cfg(not(feature = "zakura-verify-only"))]
+    #[test]
+    fn note_commitment_and_nullifier_roundtrip() {
+        use crate::zakura::gadget_circuits::{
+            NOTE_COMMITMENT_WITNESS_LEN, NULLIFIER_WITNESS_LEN, native_note_commitment,
+            native_nullifier,
+        };
+        let k = 8;
+        let domain = Fp::from(0x5a4b);
+        let owner = Fp::from(0x1234_5678);
+        let randomness = Fp::from(0x99);
+        let amount = 42u64;
+        let commitment = native_note_commitment(domain, amount, owner, randomness);
+        let mut note_witness = amount.to_le_bytes().to_vec();
+        note_witness.extend_from_slice(&encode_field(owner));
+        note_witness.extend_from_slice(&encode_field(randomness));
+        assert_eq!(note_witness.len(), NOTE_COMMITMENT_WITNESS_LEN);
+        let note_inst = instances(CIRCUIT_NOTE_COMMITMENT, k, &[owner, domain, commitment]);
+        prove_and_verify(CIRCUIT_NOTE_COMMITMENT, k, &note_witness, &note_inst).unwrap();
+
+        let owner_secret = Fp::from(0xabcd);
+        let nullifier = native_nullifier(domain, commitment, owner_secret);
+        let mut nullifier_witness = encode_field(commitment).to_vec();
+        nullifier_witness.extend_from_slice(&encode_field(owner_secret));
+        assert_eq!(nullifier_witness.len(), NULLIFIER_WITNESS_LEN);
+        let nullifier_inst = instances(CIRCUIT_NULLIFIER, k, &[domain, nullifier]);
+        prove_and_verify(CIRCUIT_NULLIFIER, k, &nullifier_witness, &nullifier_inst).unwrap();
+    }
+
+    #[cfg(not(feature = "zakura-verify-only"))]
+    #[test]
+    fn arbitrary_depth_merkle_roundtrip() {
+        use crate::zakura::gadget_circuits::{
+            ARBITRARY_DEPTH_MERKLE_MAX_DEPTH, ARBITRARY_DEPTH_MERKLE_WITNESS_LEN,
+            native_arbitrary_merkle_root,
+        };
+        let k = 11;
+        let depth = 3usize;
+        let leaf = Fp::from(0x77);
+        let mut siblings = [Fp::ZERO; ARBITRARY_DEPTH_MERKLE_MAX_DEPTH];
+        let mut directions = [false; ARBITRARY_DEPTH_MERKLE_MAX_DEPTH];
+        siblings[0] = Fp::from(11);
+        siblings[1] = Fp::from(12);
+        siblings[2] = Fp::from(13);
+        directions[0] = true;
+        directions[1] = false;
+        directions[2] = true;
+        let root = native_arbitrary_merkle_root(leaf, &siblings, &directions, depth);
+
+        let mut witness = vec![depth as u8];
+        witness.extend_from_slice(&encode_field(leaf));
+        for sibling in siblings {
+            witness.extend_from_slice(&encode_field(sibling));
+        }
+        for direction in directions {
+            witness.push(u8::from(direction));
+        }
+        assert_eq!(witness.len(), ARBITRARY_DEPTH_MERKLE_WITNESS_LEN);
+        let inst = instances(
+            CIRCUIT_ARBITRARY_DEPTH_MERKLE,
+            k,
+            &[root, Fp::from(depth as u64)],
+        );
+        prove_and_verify(CIRCUIT_ARBITRARY_DEPTH_MERKLE, k, &witness, &inst).unwrap();
+    }
+
+    #[cfg(not(feature = "zakura-verify-only"))]
+    #[test]
     fn merkle_membership_roundtrip() {
         use crate::zakura::circuits::{MERKLE_DEPTH, merkle_root};
         let k = 11;
@@ -804,6 +1072,23 @@ mod tests {
         );
         release(first).unwrap();
         release(second).unwrap();
+    }
+
+    #[test]
+    fn prepared_zero_check_is_a_bounded_capability_probe() {
+        let handle = prepare(CIRCUIT_CUBIC, 1, 8).unwrap();
+        // Without `orbits` the upstream method is a documented no-op. With the
+        // experimental orbit feature the Pasta prepared backend may arm even
+        // at k=8, so assert the capability rather than a fixed value.
+        #[cfg(not(feature = "zakura-orbits-experimental"))]
+        assert_eq!(prepare_zero_checks(handle), Ok(false));
+        #[cfg(feature = "zakura-orbits-experimental")]
+        assert!(prepare_zero_checks(handle).unwrap());
+        assert_eq!(
+            prepare_zero_checks(u64::MAX),
+            Err(ZakuraError::InvalidHandle)
+        );
+        release(handle).unwrap();
     }
 
     #[test]

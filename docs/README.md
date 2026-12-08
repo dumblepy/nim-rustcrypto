@@ -64,6 +64,7 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [Plonky2 / Goldilocks / FRI verifier](plonky2.md)
 - [Halo2 KZG / BN254 verifier (PSE/Axiom SHPLONK)](halo2-kzg.md)
 - [Halo2 IPA / BN254 (transparent, no trusted setup)](halo2-ipa.md)
+- [Zakura / Pasta transparent namespace (opt-in; Vesta IPA)](zakura.md) — [ADR-0105](adr/ADR-0105-zakura.md)
 - [Bulletproofs R1CS / Ristretto255](bulletproofs-r1cs.md)
 - [Spartan+WHIR / BN254 Phase 0 調査](spartan-whir.md)
 - [ZKP verifier dependencies / licenses / targets](zkp-dependencies.md)
@@ -86,6 +87,9 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 公開 API の正規ドキュメントではない。
 
 - [Halo2 IPA / Poseidon2 最終性能結果](engineering/halo2-ipa-performance.md)
+- [Zakura native measurement probe](engineering/zakura-performance.md) / [dependency pin/SBOM note](engineering/zakura-dependencies.md)
+- [Zakura Udon FFT/MSM/field PoC](engineering/zakura-udon-poc.md)
+- [Zakura Sinsemilla native evaluation](engineering/zakura-sinsemilla-evaluation.md)
 - [ICP 実測結果](engineering/ic-performance.md)
 - [セキュリティレビュー・非回帰監査](engineering/security-and-regression.md)
 - [Groth16 prover 検証記録](engineering/misc/groth16-prover-validation.md)

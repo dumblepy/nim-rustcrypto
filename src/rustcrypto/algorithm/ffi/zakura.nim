@@ -68,6 +68,9 @@ proc zakuraParamsDigestRaw*(
   outLen: ptr csize_t,
 ): cint {.cdecl, importc: "rustcrypto_zakura_params_digest".}
 
+proc zakuraPrepareZeroChecksRaw*(handle: uint64): cint {.
+  cdecl, importc: "rustcrypto_zakura_prepare_zero_checks".}
+
 proc zakuraProveRaw*(
   handle: uint64,
   witness: ptr uint8,
@@ -135,6 +138,38 @@ proc zakuraPoseidonPreimageDigestRaw*(
   inputLen: csize_t,
   outBytes: ptr uint8,
 ): cint {.cdecl, importc: "rustcrypto_zakura_poseidon_preimage_digest".}
+
+proc zakuraNoteCommitmentRaw*(
+  domain: ptr uint8,
+  domainLen: csize_t,
+  amount: uint64,
+  owner: ptr uint8,
+  ownerLen: csize_t,
+  randomness: ptr uint8,
+  randomnessLen: csize_t,
+  outBytes: ptr uint8,
+): cint {.cdecl, importc: "rustcrypto_zakura_note_commitment".}
+
+proc zakuraNullifierRaw*(
+  domain: ptr uint8,
+  domainLen: csize_t,
+  commitment: ptr uint8,
+  commitmentLen: csize_t,
+  ownerSecret: ptr uint8,
+  ownerSecretLen: csize_t,
+  outBytes: ptr uint8,
+): cint {.cdecl, importc: "rustcrypto_zakura_nullifier".}
+
+proc zakuraArbitraryMerkleRootRaw*(
+  leaf: ptr uint8,
+  leafLen: csize_t,
+  siblings: ptr uint8,
+  siblingsLen: csize_t,
+  directions: ptr uint8,
+  directionsLen: csize_t,
+  depth: uint32,
+  outBytes: ptr uint8,
+): cint {.cdecl, importc: "rustcrypto_zakura_arbitrary_merkle_root".}
 
 proc zakuraMerkleRootRaw*(
   leaf: ptr uint8,

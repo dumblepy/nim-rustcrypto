@@ -31,6 +31,12 @@ cargo test --locked --release --no-default-features --features zakura --lib
 echo "==> Rust verifier-only unit tests"
 cargo test --locked --release --no-default-features --features zakura-verify-only --lib zakura::
 
+echo "==> Rust codec property tests"
+cargo test --locked --no-default-features --features zakura --test zakura_codec_props
+
+echo "==> Rust application-like deposit/spend/withdraw fixture"
+cargo test --locked --no-default-features --features zakura --test zakura_application
+
 echo "==> Rust staging staticlib (full + zakura)"
 cargo build --locked --release --lib --features full,zakura
 test -s "$cargo_target_dir/release/librust_crypto_ffi.a"

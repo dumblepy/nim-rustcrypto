@@ -79,12 +79,15 @@ upstream の `zakura-halo2-proofs` は `halo2_proofs` という lib 名を持ち
    （`PROFILE_VESTA_IPA`）、codec version は `1`。proof は `RCZKURPF`、
    instances は `RCZKURIN`、params digest の domain は `RCZKURPA`、VK/PK pin の
    domain は `RCZKURVK` / `RCZKURPK`。既存 `RCH2IP*` と相互運用しない。
-4. **組み込み回路はコンパイル時固定。** circuit id 1–6（cubic、
+4. **組み込み回路はコンパイル時固定。** circuit id 1–11（cubic、
    poseidon-preimage、range-u64、value-conservation-2x2、
-   merkle-membership-32、range-u128）だけを登録する。
-   外部回路 ID の下限は `0x1_0000` だが、この変更では adapter を実装せず、
-   外部 ID は `UNSUPPORTED_PROFILE` (27) で拒否する。実行時の回路コードロード
-   経路は作らない。
+   merkle-membership-32、range-u128、conditional-select、equality-nonzero、
+   note-commitment、nullifier、arbitrary-depth-merkle）を登録する。
+   外部回路 ID の下限は `0x1_0000`。外部アプリは `external::ApprovedCircuit`
+   + `external_circuit_ffi!` で自 crate の具体型を compile-time 登録できる。
+   raw `rustcrypto_zakura_prepare` は外部 ID を引き続き
+   `UNSUPPORTED_PROFILE` (27) で拒否し、実行時の回路コードロード経路は
+   作らない。
 5. **鍵は bounded なプロセス内 handle とする。** upstream に VK/PK
    serialization がないため、非 upstream の鍵 artifact を発明しない。
    `prepare` は `u64` handle（最大 64 個）を返し、`release` で破棄する。
@@ -131,9 +134,11 @@ Nim app（-d:rustcryptoZakura）
 rustcrypto-ffi/src/zakura/
   ├─ profile.rs   review 済み profile / circuit 形状 / k・長さ上限
   ├─ codec.rs     canonical BE Fp / proof / instances / digest helper
-  ├─ circuits.rs  cubic / poseidon-preimage / range-u64 / u128 / value-conservation / depth-32 Merkle
-  ├─ registry.rs  deterministic keygen / prove / verify / bounded handle / pin
-  └─ ffi.rs       caller-owned buffer / fixed-bound one-shot sizing / catch_unwind
+  ├─ circuits.rs   cubic / poseidon-preimage / range-u64 / u128 / value-conservation / depth-32 Merkle
+  ├─ gadget_circuits.rs conditional-select / equality-nonzero / note-commitment / nullifier / arbitrary-depth Merkle
+  ├─ external.rs   compile-time ApprovedCircuit adapter + external C ABI macro
+  ├─ registry.rs   deterministic keygen / prove / verify / bounded handle / pin
+  └─ ffi.rs        caller-owned buffer / fixed-bound one-shot sizing / catch_unwind
         ↓ upstream API を直接利用
 zakura-halo2-proofs 4.0.0（IPA / transcript / Params / keygen / prove / verify）
   ├─ zakura-halo2-gadgets 4.0.0（range/gadget 部品）
@@ -234,8 +239,12 @@ native と wasm で upstream の feature 選択が異なる。
   変わり得るため、永続的な鍵 identity として使えない。
 - handle はプロセス内リソースであり、Web Worker / canister / 別プロセスへ
   そのまま渡せない。Browser/ICP adapter は別設計が必要。
-- 組み込み回路はデモ／基盤であり、アプリ固有の Note/Merkle/nullifier は
-  含まない。外部回路 adapter と複合回路は未実装。
+- 組み込み回路は汎用 gadget／基盤であり、アプリ固有の ledger/Note protocol は
+  含まない。外部回路は Rust の compile-time adapter で登録できるが、Nim/JS から
+  の実行時登録やライブラリ内への Note semantics の埋め込みは行わない。
+- external profile はプロセス内で最大 64 件の interned `&'static CircuitProfile`
+  として保持する（`Box::leak`、bounded cache）。プロセス lifetime の小さな
+  固定コストであり、鍵や witness は保持しない。
 - upstream 3 crate の API/feature 変更に追随する必要がある。MSRV 1.97 は
   既存ツールチェーンより新しい可能性がある。
 
@@ -247,18 +256,19 @@ native と wasm で upstream の feature 選択が異なる。
 
 ## Phase 3–6 の未実装項目と blocked 状態
 
-本変更は Branch 105 の Phase 1–2（profile/codec/組み込み回路/handle/C ABI/
-Nim API）と、Phase 5 の一部（archive manifest / optional feature /
-verify-only 分離の土台）に相当する。以下は **未実装** であり、実装済みと
-主張しない。
+本変更は Branch 105 の Phase 1–2（profile/codec/組み込み/gadget 回路/外部
+circuit adapter/handle/C ABI/Nim API）、Phase 4 の Udon PoC、Phase 5 の
+archive manifest / optional feature / verify-only / wasm archive / Node/WASM
+smoke / isolation CI に相当する。以下は **未実装** であり、実装済みと主張
+しない。
 
 | Phase | 項目 | 状態 |
 |---|---|---|
-| 3 | 公開 params/VK/PK artifact、canonical key serialization、bounded VK/PK cache、prepared zero-check / orbits、Bento embed PoC、final-MSM instrumentation | **blocked**（upstream に VK/PK serialization がない。Phase 3 の最優先は upstream 拡張または承認済み patch の判断） |
-| 4 | Udon の FFT/MSM/field/curve 直接利用、Bento artifact、Sensei 比較、decoded PK/workspace cache、Browser ST/MT | 未実装 |
-| 4 | Sinsemilla gadget/profile の評価 | 未実装 |
-| 5 | Udon/Bento adapter、Browser wasm-bindgen Worker（ST/MT）、ICP verify-only canister、bindings/release 統合、PocketIC 実測 | 未実装 |
-| 6 | 同一条件の 4 軸ベンチマーク、cold/warm/upgrade・`k` 交互・不正 proof 予算、fuzz、独立 security review、採用判定 | 未実装 |
+| 3 | 公開 params/VK/PK artifact、canonical key serialization、bounded VK/PK cache、prepared zero-check / orbits、Bento embed PoC、final-MSM instrumentation | **blocked**（upstream に VK/PK serialization がない）。upstream `orbits` feature の opt-in PoC、`prepare_zero_checks` arming/API、同等性テストは実装したが、final-MSM instrumentation、prepared cache 再利用測定、reference differential は未実装 |
+| 4 | Udon の FFT/MSM/field/curve 直接利用、Bento artifact、Sensei 比較、decoded PK/workspace cache、Browser ST/MT | Udon field/FFT/MSM PoC は KAT equality 539 checks で実装（proof engine 未統合、速度主張なし）。Bento artifact/Sensei/decoded PK cache/Browser MT は未実装。Browser ST Worker は実装済み |
+| 4 | Sinsemilla gadget/profile の評価 | native hash cost の PoC は実装（32-level chain、Sinsemilla vs Poseidon、`docs/engineering/zakura-sinsemilla-evaluation.md`）。同 statement の Sinsemilla circuit profile は未実装 |
+| 5 | Udon/Bento adapter、Browser wasm-bindgen Worker（ST/MT）、ICP verify-only canister、bindings/release 統合、PocketIC 実測 | 未実装（C ABI/Nim、archive 分離、verify-only symbol closure、minimal isolation CI、wasm32 archive build/split/verify、Node/WASM wasm-bindgen smoke、single-thread Browser Worker smoke、release tarball contract は実装） |
+| 6 | 同一条件の 4 軸ベンチマーク、cold/warm/upgrade・`k` 交互・不正 proof 予算、fuzz、独立 security review、採用判定 | 部分（deterministic codec property test と native probe は実装。4 軸比較・実 browser/ICP 計測・security review は未実装） |
 
 補足:
 

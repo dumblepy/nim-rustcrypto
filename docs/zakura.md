@@ -53,13 +53,16 @@ opt-in の backend として公開する。Nim 側は marker type + type-first A
 提供しないもの（意図的な非目標）:
 
 - 任意の回路記述子、Noir/R1CS frontend、実行時の回路コードロード。
-- 外部アプリ回路の実行時登録。組み込み回路は Rust ソースで固定されている。
+- 外部アプリ回路の**実行時**登録。compile-time の `external::ApprovedCircuit` +
+  `external_circuit_ffi!` は提供するが、回路コードを byte からロードしない。
 - VK/PK の永続 artifact、プロセスをまたぐ鍵の受け渡し、cold-start 配布。
 - BN254 / Zcash Sapling / Orchard / Zcash consensus との互換。
 - Zcash ノード、ウォレット、台帳、コンセンサス、Note/Nullifier/Merkle の
   アプリ固有 semantics。
-- Udon / Bento adapter、Sinsemilla、Browser Worker、ICP canister、
-  4 軸ベンチマーク（[既知の制限](#既知の制限と未実装項目)を参照）。
+- Udon / Bento の proof-engine adapter、Sinsemilla circuit profile、
+  MT Browser Worker、ICP canister、4 軸ベンチマーク
+  （[既知の制限](#既知の制限と未実装項目)を参照）。ST Browser Worker と
+  Udon/ Sinsemilla の native PoC は提供する。
 
 ## upstream pin
 
@@ -110,6 +113,11 @@ vendored patch はない。
 | 4 | `value-conservation-2x2` | 1 | 9..=15 | 32 bytes（LE `u64` × 4: `in0,in1,out0,out1`） | 2 値 `[total_out, domain_tag]` | 4 値すべてが u64。`in0+in1 == out0+out1`、`out0+out1 == total_out` |
 | 5 | `merkle-membership-32` | 1 | 11..=15 | 1056 bytes（`leaf[32] \|\| sibling[32][32] \|\| direction[32]`、direction は 0/1） | 1 値（root） | 固定 depth 32 の Poseidon Merkle membership。`1` は current が右子 |
 | 6 | `range-u128` | 1 | 9..=15 | 16 bytes（little-endian `u128`） | 1 値（amount） | 128-bit boolean decomposition の総和が `amount` に一致 |
+| 7 | `conditional-select` | 1 | 8..=15 | 96 bytes（canonical BE `Fp` × 3: `a,b,bit`） | 1 値（out） | `bit` は boolean。`out = bit ? b : a` |
+| 8 | `equality-nonzero` | 1 | 8..=15 | 96 bytes（`a,b,inv`） | 2 値 `[is_equal, is_nonzero]` | 逆元 witness で `a==b` と `a!=0` を判定 |
+| 9 | `note-commitment` | 1 | 8..=15 | 72 bytes（`amount u64 LE \|\| owner \|\| randomness`） | 3 値 `[owner, domain, commitment]` | `commitment = Poseidon_{ConstantLength<4>}(domain, amount, owner, randomness)` |
+| 10 | `nullifier` | 1 | 8..=15 | 64 bytes（`commitment \|\| owner_secret`） | 2 値 `[domain, nullifier]` | `nullifier = Poseidon_{ConstantLength<3>}(domain, commitment, owner_secret)` |
+| 11 | `arbitrary-depth-merkle` | 1 | 11..=15 | 1089 bytes（`depth \|\| leaf \|\| sibling[32][32] \|\| direction[32]`） | 2 値 `[root, depth]` | depth 1..=32。未使用 level は sibling=0 / direction=0 の canonical zero padding |
 
 補足:
 
@@ -143,7 +151,7 @@ type-first 形式である。raw pointer と長さは公開しない。
 
 | 型 | 内容 |
 |---|---|
-| `ZakuraCircuit` | `zcCubic`(1) / `zcPoseidonPreimage`(2) / `zcRangeU64`(3) / `zcValueConservation`(4) / `zcMerkleMembership`(5) / `zcRangeU128`(6) |
+| `ZakuraCircuit` | `zcCubic`(1) / `zcPoseidonPreimage`(2) / `zcRangeU64`(3) / `zcValueConservation`(4) / `zcMerkleMembership`(5) / `zcRangeU128`(6) / `zcConditionalSelect`(7) / `zcEqualityNonzero`(8) / `zcNoteCommitment`(9) / `zcNullifier`(10) / `zcArbitraryDepthMerkle`(11) |
 | `ZakuraPreparedKeys` | プロセス内 handle（`handle: uint64`）。明示的に `release` する |
 | `ZakuraProof` | canonical `RCZKURPF` envelope（`bytes: seq[byte]`） |
 | `ZakuraInstances` | canonical `RCZKURIN` envelope（`bytes: seq[byte]`） |
@@ -248,6 +256,37 @@ finally:
   keys.release()
 ```
 
+### gadget circuits（conditional / equality / note / nullifier / arbitrary Merkle）
+
+```nim
+# conditional select: out = bit ? b : a
+let csKeys = Zakura.prepare(zcConditionalSelect, 8)
+let csWitness = Zakura.conditionalSelectWitness(a32, b32, 1)
+let csInstances = Zakura.encodeInstances(zcConditionalSelect, 8, [b32])
+discard Zakura.verify(csKeys, Zakura.prove(csKeys, csWitness, csInstances), csInstances)
+
+# note commitment + nullifier
+let domain = Zakura.u64ToField(0x5a4b)
+let commitment = Zakura.noteCommitment(domain, amount, owner32, randomness32)
+let noteWitness = Zakura.noteCommitmentWitness(amount, owner32, randomness32)
+let noteInstances = Zakura.encodeInstances(
+  zcNoteCommitment, 8, [owner32, domain, commitment])
+let nullifierValue = Zakura.nullifier(domain, commitment, ownerSecret32)
+let nullifierWitness = Zakura.nullifierWitness(commitment, ownerSecret32)
+let nullifierInstances = Zakura.encodeInstances(
+  zcNullifier, 8, [domain, nullifierValue])
+
+# arbitrary depth (1..=32) Merkle; unused levels are zero-padded
+let root = Zakura.arbitraryMerkleRoot(leaf32, siblings, directions, uint32(depth))
+let merkleWitness = Zakura.arbitraryMerkleWitness(byte(depth), leaf32, siblings, directions)
+let merkleInstances = Zakura.encodeInstances(
+  zcArbitraryDepthMerkle, 11, [root, Zakura.u64ToField(uint64(depth))])
+```
+
+`zcEqualityNonzero` の公開 instance は `[is_equal, is_nonzero]` で、witness の
+`inv` は `a` の逆元（`a == 0` なら 0）です。`inv` はアプリ側で用意し、回路は
+field inversion を行いません。
+
 ### 主要 proc
 
 | proc | 返り値 | 説明 |
@@ -267,6 +306,11 @@ finally:
 | `Zakura.cubicOutput(x)` / `poseidonPreimageDigest([a, b])` | `array[32, byte]` | 文生成用 helper |
 | `Zakura.merkleRoot(leaf, siblings, directions)` | `array[32, byte]` | depth-32 Poseidon Merkle root |
 | `Zakura.merkleWitness(leaf, siblings, directions)` | `seq[byte]` | Merkle membership witness 組み立て |
+| `Zakura.conditionalSelectWitness(a,b,bit)` / `equalityNonzeroWitness(a,b,inv)` | `array[96, byte]` | gadget witness 組み立て |
+| `Zakura.noteCommitment(domain,amount,owner,randomness)` / `noteCommitmentWitness(...)` | `array[32]/array[72, byte]` | note commitment と witness |
+| `Zakura.nullifier(domain,commitment,ownerSecret)` / `nullifierWitness(...)` | `array[32]/array[64, byte]` | domain-separated nullifier |
+| `Zakura.arbitraryMerkleRoot(...)` / `arbitraryMerkleWitness(depth,...)` | `array[32]/seq[byte]` | depth 1..=32 Merkle（zero padding） |
+| `keys.prepareZeroChecks()` | `bool` | upstream prepared zero-check cache を arm（性能 probe。orbits off/decline は false） |
 | `Zakura.u64ToField(value)` / `fieldToU64(value)` | `array[32, byte]` / `uint64` | 公開値の変換 |
 | `Zakura.u64Witness(value)` / `u128Witness(low, high)` / `fieldWitness(x)` / `preimageWitness(a, b)` | `array[8/16/32/64, byte]` | witness 組み立て helper |
 | `Zakura.fieldLen()` / `digestLen()` | `uint32` | 32 / 32 |
@@ -283,6 +327,35 @@ Nim の `seq`/`array` は呼び出し側の責任であり、自動では消去�
 > 生成せずに固定上限 `MAX_PROOF_LEN`（1 MiB）だけを返す。実 proof は
 > 上限容量を確保した 1 回の呼び出しで生成し、`*proof_len` に実際の長さを
 > 書き戻す。秘密 witness を保持する prover キャッシュは作らない。
+
+### 外部回路（compile-time adapter）
+
+外部アプリは Rust crate 内で `Circuit<Fp>` を実装し、`external::ApprovedCircuit`
+で profile と witness decoder を固定できます。Nim/JS から回路コードを動的ロード
+することはありません。
+
+```rust
+use rust_crypto_ffi::zakura::external::{
+    ApprovedCircuit, ExternalCircuitProfile, prepare_external, prove_external,
+};
+
+#[derive(Default)]
+struct MyCircuit { /* ... */ }
+
+impl ApprovedCircuit for MyCircuit {
+    const PROFILE: ExternalCircuitProfile = ExternalCircuitProfile::new(
+        0x1_0000, 1, "my-circuit", 8, 15, &[1], 32, [0u8; 32]);
+    fn from_witness(witness: &[u8]) -> Result<Self, ZakuraError> { /* strict decode */ }
+}
+
+let handle = prepare_external::<MyCircuit>(8)?;
+let proof = prove_external::<MyCircuit>(handle, witness, instances)?;
+// verification uses registry::verify / verify_pinned with the same handle.
+```
+
+`external_circuit_ffi!` はアプリ側 crate で C ABI entry point を生成します。
+外部 ID は `0x1_0000` 以上で、built-in ID の shadow は拒否されます。独立 crate
+間の ID 重複はアプリが一意性を保証する必要があります（runtime では検出不能）。
 
 ## C ABI
 
@@ -306,7 +379,7 @@ caller 所有で、`out_len` に必要長を書き込む 2 回呼び出し規約
 | `rustcrypto_zakura_instances_validate(instances, len)` | instances envelope 検査 |
 | `rustcrypto_zakura_encode_instances(circuit, version, k, values, vlen, out, cap, &len)` | canonical instances 生成 |
 | `rustcrypto_zakura_field_reencode(input, 32, out, 32)` | canonical field の正規化 |
-| `rustcrypto_zakura_cubic_output(x, 32, out)` / `poseidon_preimage_digest(input, 64, out)` / `merkle_root(leaf,siblings,directions,out)` | helper |
+| `rustcrypto_zakura_cubic_output(x, 32, out)` / `poseidon_preimage_digest(input, 64, out)` / `merkle_root(leaf,siblings,directions,out)` / `prepare_zero_checks(handle)` | helper |
 | `rustcrypto_zakura_u64_to_field(value, out)` / `field_to_u64(input, 32, &value)` | 変換 |
 | `rustcrypto_zakura_field_len()` / `digest_len()` | 32 / 32 |
 | `rustcrypto_zakura_verify_bool(...)` | valid=1 / invalid=0 / その他は負の status |
@@ -534,13 +607,25 @@ cargo build --locked --release --lib --features full,zakura
 # verify-only
 cargo build --locked --release --lib --features full,zakura-verify-only
 
+# wasm archive build/split/verify（compile/archive check。Browser Worker 実行ではない）
+bash ci/test_zakura_wasm_archive.sh
+ZAKURA_WASM_TARGET=wasm32-wasip1 bash ci/test_zakura_wasm_archive.sh
+
+# wasm-bindgen adapter + Node/WASM prove/verify smoke（Browser Worker 実行ではない）
+bash ci/test_zakura_web.sh
+
+# single-thread Browser Web Worker smoke（Chromium/Playwright、COOP/COEP なし）
+bash ci/test_zakura_browser.sh
+
 # 方式別 archive（ADR-0097 の object provenance 分割）
 python3 tools/build_archives.py --target linux-x86_64 --profile release
 python3 tools/build_archives.py --target linux-x86_64 --profile release --check-only
 ```
 
 - `tools/archives.json` に optional ID `zakura` が登録されている。root は
-  `src/zakura/{mod,profile,codec,circuits,registry,ffi}.rs`。
+  `src/zakura/{mod,profile,codec,circuits,gadget_circuits,external,registry,ffi}.rs`
+  のうち `ffi.rs` の `rustcrypto_zakura_*`。`external.rs` の macro はアプリ側
+  crate が生成する。
 - archive 名は `librust_crypto_ffi_zakura.a`。`common.a` と manifest は
   ADR-0097 の共通規則に従う。
 - `zakura` archive は `rustcrypto_halo2_` / `rustcrypto_groth16_` /
@@ -552,6 +637,8 @@ python3 tools/build_archives.py --target linux-x86_64 --profile release --check-
 - Nim の raw module は `linkRustCryptoArchive("zakura")` を使う。consumer が
   手動 `--passL` を書くことはない。bundle に `zakura` archive がない場合、
   resolver は fail closed する。
+- 既存の release tarball 契約で `librust_crypto_ffi_zakura.a` を含む
+  tarball/checksum を stage できる（`ci/test_zakura_release_tarball.sh`）。
 - Nim で使う場合は umbrella を opt-in する。
 
 ```bash
@@ -566,16 +653,35 @@ nim c -d:rustcryptoZakura your_app.nim
   できないため、native target の dependency で `multicore` を明示的に選ぶ。
 - wasm32 では `zakura-halo2-proofs` を `batch` のみ（serial/portable）で
   ビルドする。`full` は `zakura` を含まないため、既定の wasm 配布物は
-  影響を受けない。
+  影響を受けない。`full,zakura` の wasm32 archive は
+  `ci/test_zakura_wasm_archive.sh` で build/split/verify する（zakura 30 roots）。
 - `zakura` と `zakura-verify-only` を同時に有効にしない。verify-only は
   `zakura` を含意する。
+- `zakura-orbits-experimental` は upstream の Pasta GLV/orbit MSM を選ぶ
+  実験 feature。`prepare` は `Params::prepare_zero_checks()` を arm し、
+  `keys.prepareZeroChecks()` / `rustcrypto_zakura_prepare_zero_checks` で
+  結果を確認できる（Pasta k=8 では true、orbits off では false の no-op）。
+  final-MSM の実 instrumentation、prepared cache の再利用測定、reference
+  backend との differential test は未実装で、速度改善は主張しない。
+- `zakura-web` は最小の wasm-bindgen adapter、Node/WASM smoke、single-thread
+  Browser Web Worker smoke 用。`crossOriginIsolated=false` の ST のみで、
+  SharedArrayBuffer / threads / COOP/COEP MT / ICP は未実装・未検証。
+- `zakura-udon-experimental` は Udon の field/FFT/MSM PoC 用で、proof engine
+  への統合ではない。結果は
+  [`engineering/zakura-udon-poc.md`](engineering/zakura-udon-poc.md) に記録する。
+- Sinsemilla は native hash cost のみ評価済み
+  ([`engineering/zakura-sinsemilla-evaluation.md`](engineering/zakura-sinsemilla-evaluation.md))。
+  同 statement の Sinsemilla circuit profile は未実装。
 - 異なる feature 集合でビルドした archive を同一リンクに混ぜない。
 
 ## 検証チェックリスト
 
-この変更に committed fixture file・公開 KAT・ベンチマーク数値は含まれない。
-代わりに `tests/algorithm/test_zakura.nim` が Nim API の roundtrip と負例を、
-`ci/test_zakura.sh` が Rust unit・archive 分割・Nim 実行をまとめて確認する。
+`tests/algorithm/test_zakura.nim` が Nim API の roundtrip と負例を、
+`ci/test_zakura.sh` が Rust unit・codec property・application fixture・archive
+分割・Nim 実行をまとめて確認する。`ci/test_zakura_isolation.sh` は
+minimal zakura-only archive の分離、`ci/test_zakura_verifyonly.sh` は
+verify-only archive の prover symbol closure を確認する。ベンチマークは
+`ci/bench_zakura.sh` / `docs/engineering/zakura-performance.md` に記録する。
 以下は実装の性質に対する検証項目であり、実行結果の記録ではない。
 
 1. **Rust unit / roundtrip**
@@ -585,7 +691,8 @@ nim c -d:rustcryptoZakura your_app.nim
    # full との同時 build も確認する場合
    cargo test --locked --features full,zakura --lib zakura
    ```
-   cubic / Poseidon preimage / range-u64 / u128 / value-conservation / depth-32 Merkle の
+   cubic / Poseidon preimage / range-u64 / u128 / value-conservation / depth-32 Merkle /
+   conditional-select / equality-nonzero / note-commitment / nullifier / arbitrary-depth Merkle の
    prepare→prove→verify と、改ざん instance / 改ざん proof の拒否を確認する。
    既存 CI script は前者の command を使う。
 2. **verifier-only**
@@ -619,9 +726,19 @@ nim c -d:rustcryptoZakura your_app.nim
    ```bash
    bash ci/test_zakura.sh
    ```
-   `tests/algorithm/test_zakura.nim` は profile shape、6 回路の roundtrip、
+   `tests/algorithm/test_zakura.nim` は profile shape、11 回路の roundtrip、
    tampered proof / wrong instance の `false`、pinned digest 不一致の raise、
    release 後 handle の raise、`k=7` の拒否を確認する。
+9. **WASM**: `bash ci/test_zakura_wasm_archive.sh` で unknown-unknown / wasip1
+   の archive を build/split/verify（30 zakura roots）。`bash ci/test_zakura_web.sh`
+   は wasm-bindgen adapter を Node で実行し、cubic の prepare/prove/verify/
+   pinned verify と tamper 負例を確認する。`bash ci/test_zakura_browser.sh`
+   は Playwright/Chromium の **single-thread module Web Worker** で同じ
+   roundtrip と負例を確認する（COOP/COEP なし、SharedArrayBuffer なし）。
+   **MT Worker / threads / ICP ではない。**
+10. **分離**: `bash ci/test_zakura_isolation.sh` で minimal,zakura bundle が
+    zakura/common のみを含み、BN254/Halo2/Groth16/Plonk/Plonky2 archive と
+   foreign C ABI symbol を含まないことを確認する。
 
 ## 既知の制限と未実装項目
 
@@ -642,12 +759,14 @@ nim c -d:rustcryptoZakura your_app.nim
 
 以下はこの変更に含まれず、planned / blocked である。
 
-- 公開 params/VK/PK artifact、bounded VK/PK cache、prepared zero-check /
-  orbits、Bento embed PoC、final-MSM instrumentation（Phase 3）。
-- Udon の FFT/MSM/field/curve 直接利用、Bento artifact、Sensei 比較、
-  decoded PK/workspace cache、Browser ST/MT（Phase 4）。
-- Udon/Bento adapter、Sinsemilla gadget/profile、Browser wasm-bindgen Worker
-  （ST/MT）、ICP verify-only canister、bindings/release 統合（Phase 5）。
+- 公開 params/VK/PK artifact、bounded VK/PK cache、final-MSM instrumentation
+  （Phase 3）。`orbits` feature と `prepare_zero_checks` probe は実装済み。
+- Udon/Bento proof-engine adapter、Bento artifact、Sensei 比較、decoded
+  PK/workspace cache、Browser MT（Phase 4）。Udon native PoC と Browser ST
+  Worker は実装済み。
+- Sinsemilla circuit profile、MT Browser Worker、ICP verify-only canister、
+  bindings/header、完全な release workflow（Phase 5）。Node/WASM と ST
+  Browser smoke、release tarball は実装済み。
 - 同一条件の 4 軸ベンチマーク、cold/warm/upgrade・`k` 交互・不正 proof
   予算、fuzz、独立 security review（Phase 6）。
 
@@ -656,7 +775,9 @@ nim c -d:rustcryptoZakura your_app.nim
 - `zakura-verify-only` は upstream をコンパイルできるが、archive の
   symbol closure を独立に監査したわけではない。CI で確認するまで
   「verify-only closure 検証済み」と主張しない。
-- 外部回路 adapter は未実装。`>= 0x1_0000` はすべて 27。
+- 外部回路 adapter は Rust の compile-time `external::ApprovedCircuit` +
+  `external_circuit_ffi!` として実装済み。Nim/JS からの外部回路の実行時登録はない
+  （`>= 0x1_0000` の raw `rustcrypto_zakura_prepare` は引き続き 27）。
 - circuit 4 の `domain_tag` は in-circuit 拘束されていない。
 - Nim `prove` は sizing 呼び出しで prover を実行しない（固定上限
   `MAX_PROOF_LEN` を返す）。実 proof は 1 回だけ生成する。

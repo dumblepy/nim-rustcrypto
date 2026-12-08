@@ -83,6 +83,31 @@ suite "Zakura":
     check rangeU128.instanceColumns == 1'u32
     check rangeU128.instanceValues == 1'u32
 
+    let conditional = Zakura.circuitInfo(zcConditionalSelect)
+    check conditional.circuitId == 7'u32
+    check conditional.witnessLen == 96'u32
+    check conditional.instanceValues == 1'u32
+
+    let equality = Zakura.circuitInfo(zcEqualityNonzero)
+    check equality.circuitId == 8'u32
+    check equality.witnessLen == 96'u32
+    check equality.instanceValues == 2'u32
+
+    let note = Zakura.circuitInfo(zcNoteCommitment)
+    check note.circuitId == 9'u32
+    check note.witnessLen == 72'u32
+    check note.instanceValues == 3'u32
+
+    let nullifierInfo = Zakura.circuitInfo(zcNullifier)
+    check nullifierInfo.circuitId == 10'u32
+    check nullifierInfo.witnessLen == 64'u32
+    check nullifierInfo.instanceValues == 2'u32
+
+    let arbitraryMerkle = Zakura.circuitInfo(zcArbitraryDepthMerkle)
+    check arbitraryMerkle.circuitId == 11'u32
+    check arbitraryMerkle.witnessLen == 1089'u32
+    check arbitraryMerkle.instanceValues == 2'u32
+
     let merkle = Zakura.circuitInfo(zcMerkleMembership)
     check merkle.circuitId == 5'u32
     check merkle.circuitVersion == 1'u32
@@ -116,6 +141,8 @@ suite "Zakura":
 
     # Params digests are deterministic across the typedesc and handle APIs.
     check keys.paramsDigest() == Zakura.paramsDigest(8)
+    # Without the experimental orbits archive this is a documented no-op.
+    check keys.prepareZeroChecks() == false
 
     # The digest renders as lowercase hex and roundtrips to the raw bytes.
     let vkHex = $keys.vkDigest()
@@ -249,6 +276,90 @@ suite "Zakura":
     badWitness[^1] = badWitness[^1] xor 1'u8
     let badProof = Zakura.prove(keys, badWitness, instances)
     check Zakura.verify(keys, badProof, instances) == false
+
+  test "conditional select and equality/nonzero roundtrip at k=8":
+    let conditionalKeys = Zakura.prepare(zcConditionalSelect, k = 8)
+    defer:
+      conditionalKeys.release()
+    let conditionalWitness = Zakura.conditionalSelectWitness(
+      Zakura.u64ToField(3'u64), Zakura.u64ToField(7'u64), 1'u8
+    )
+    let conditionalInstances = Zakura.encodeInstances(
+      zcConditionalSelect, 8, [Zakura.u64ToField(7'u64)]
+    )
+    let conditionalProof = Zakura.prove(
+      conditionalKeys, conditionalWitness, conditionalInstances
+    )
+    check Zakura.verify(conditionalKeys, conditionalProof, conditionalInstances) == true
+
+    let equalityKeys = Zakura.prepare(zcEqualityNonzero, k = 8)
+    defer:
+      equalityKeys.release()
+    # a = 1, b = 1, inv = 1 -> equal and nonzero.
+    let equalityWitness = Zakura.equalityNonzeroWitness(
+      Zakura.u64ToField(1'u64), Zakura.u64ToField(1'u64), Zakura.u64ToField(1'u64)
+    )
+    let equalityInstances = Zakura.encodeInstances(
+      zcEqualityNonzero, 8, [Zakura.u64ToField(1'u64), Zakura.u64ToField(1'u64)]
+    )
+    let equalityProof = Zakura.prove(equalityKeys, equalityWitness, equalityInstances)
+    check Zakura.verify(equalityKeys, equalityProof, equalityInstances) == true
+
+  test "note commitment and nullifier roundtrip at k=8":
+    let domain = Zakura.u64ToField(0x5a4b'u64)
+    let owner = Zakura.u64ToField(0x1234_5678'u64)
+    let randomness = Zakura.u64ToField(0x99'u64)
+    let amount = 42'u64
+    let commitment = Zakura.noteCommitment(domain, amount, owner, randomness)
+    let noteKeys = Zakura.prepare(zcNoteCommitment, k = 8)
+    defer:
+      noteKeys.release()
+    let noteWitness = Zakura.noteCommitmentWitness(amount, owner, randomness)
+    let noteInstances = Zakura.encodeInstances(
+      zcNoteCommitment, 8, [owner, domain, commitment]
+    )
+    let noteProof = Zakura.prove(noteKeys, noteWitness, noteInstances)
+    check Zakura.verify(noteKeys, noteProof, noteInstances) == true
+
+    let ownerSecret = Zakura.u64ToField(0xabcd'u64)
+    let nullifierValue = Zakura.nullifier(domain, commitment, ownerSecret)
+    let nullifierKeys = Zakura.prepare(zcNullifier, k = 8)
+    defer:
+      nullifierKeys.release()
+    let nullifierWitnessValue = Zakura.nullifierWitness(commitment, ownerSecret)
+    let nullifierInstances = Zakura.encodeInstances(
+      zcNullifier, 8, [domain, nullifierValue]
+    )
+    let nullifierProof = Zakura.prove(
+      nullifierKeys, nullifierWitnessValue, nullifierInstances
+    )
+    check Zakura.verify(nullifierKeys, nullifierProof, nullifierInstances) == true
+
+  test "arbitrary-depth Merkle roundtrip at k=11":
+    let depth = 3'u8
+    let leaf = Zakura.u64ToField(0x77'u64)
+    var siblings: array[32, array[32, byte]]
+    var directions: array[32, byte]
+    for index in 0 ..< 32:
+      siblings[index] = Zakura.u64ToField(uint64(index + 11))
+      directions[index] = 0'u8
+    siblings[0] = Zakura.u64ToField(11'u64)
+    siblings[1] = Zakura.u64ToField(12'u64)
+    siblings[2] = Zakura.u64ToField(13'u64)
+    directions[0] = 1'u8
+    directions[2] = 1'u8
+    let root = Zakura.arbitraryMerkleRoot(leaf, siblings, directions, uint32(depth))
+    let witness = Zakura.arbitraryMerkleWitness(depth, leaf, siblings, directions)
+    check witness.len == 1 + 32 + 32 * 32 + 32
+
+    let keys = Zakura.prepare(zcArbitraryDepthMerkle, k = 11)
+    defer:
+      keys.release()
+    let instances = Zakura.encodeInstances(
+      zcArbitraryDepthMerkle, 11, [root, Zakura.u64ToField(uint64(depth))]
+    )
+    let proof = Zakura.prove(keys, witness, instances)
+    check Zakura.verify(keys, proof, instances) == true
 
   test "released handles raise and invalid k is rejected":
     let keys = Zakura.prepare(zcCubic, k = 8)

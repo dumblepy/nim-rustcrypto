@@ -17,7 +17,9 @@
 
 pub mod circuits;
 pub mod codec;
+pub mod external;
 pub mod ffi;
+pub mod gadget_circuits;
 pub mod profile;
 pub mod registry;
 
@@ -92,6 +94,10 @@ impl ZakuraError {
 pub use codec::{
     CODEC_VERSION, INSTANCES_MAGIC, PARAMS_MAGIC, PK_DIGEST_MAGIC, PROOF_MAGIC, VK_DIGEST_MAGIC,
 };
+pub use external::{
+    ApprovedCircuit, ExternalCircuitProfile, encode_external_instances, prepare_external,
+    prove_external,
+};
 pub use profile::{
     CIRCUIT_CUBIC, CIRCUIT_MERKLE_MEMBERSHIP, CIRCUIT_POSEIDON_PREIMAGE, CIRCUIT_RANGE_U64,
     CIRCUIT_RANGE_U128, CIRCUIT_VALUE_CONSERVATION, EXTERNAL_CIRCUIT_ID_BASE, MAX_K, MAX_PROOF_LEN,
@@ -99,6 +105,6 @@ pub use profile::{
 };
 pub use registry::{
     DigestKind, MAX_HANDLES, PreparedKeys, digest_for_handle, encode_builtin_instances,
-    params_digest, prepare, prepared, prove, release, validate_instances, validate_proof,
-    validate_vk_pinned, verify, verify_pinned,
+    params_digest, prepare, prepare_zero_checks, prepared, prove, release, validate_instances,
+    validate_proof, validate_vk_pinned, verify, verify_pinned,
 };

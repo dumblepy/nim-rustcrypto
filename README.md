@@ -104,7 +104,10 @@ Vesta/IPA, Pasta Poseidon) is available as `rustcrypto/algorithm/zakura` with
 proofs, keys and wire magic are not interchangeable with the BN254 Halo2 IPA
 profile. Prepared keys are bounded process-local handles in this release; the
 canonical VK/PK artifact format is not implemented because upstream 4.0.0 has
-no public key serialization. See [Zakura docs](docs/zakura.md) and
+no public key serialization. The namespace also provides gadget circuits
+(conditional select, equality/non-zero, note commitment, nullifier,
+arbitrary-depth Merkle) and a Rust compile-time `ApprovedCircuit` external
+adapter. See [Zakura docs](docs/zakura.md) and
 [ADR-0105](docs/adr/ADR-0105-zakura.md).
 
 The same profile now exposes a reusable **`Poseidon2Chip`** (pass already-assigned
@@ -176,7 +179,7 @@ per-protocol guides. Per-primitive and per-protocol guides (English):
 - [Plonky2 / Goldilocks / FRI verifier](docs/plonky2.md)
 - [Halo2 KZG / BN254 verifier (PSE/Axiom SHPLONK profile)](docs/halo2-kzg.md)
 - [Halo2 IPA / BN254 (transparent, no trusted setup; circuits, Poseidon gates, wasm/Browser/ICP, params, benchmarks)](docs/halo2-ipa.md)
-- [Zakura / Pasta transparent ZKP namespace (opt-in; Vesta IPA, Poseidon preimage, u64/u128 range, value conservation, depth-32 Merkle; experimental)](docs/zakura.md) — [ADR-0105](docs/adr/ADR-0105-zakura.md)
+- [Zakura / Pasta transparent ZKP namespace (opt-in; Vesta IPA, Poseidon preimage, u64/u128 range, value conservation, depth-32/arbitrary-depth Merkle, conditional/equality, note commitment/nullifier, compile-time external circuits; experimental)](docs/zakura.md) — [ADR-0105](docs/adr/ADR-0105-zakura.md), [native benchmark](docs/engineering/zakura-performance.md), [Udon PoC](docs/engineering/zakura-udon-poc.md), [Sinsemilla evaluation](docs/engineering/zakura-sinsemilla-evaluation.md)
 - [Plonky3 generic AIR framework / application profile / independent fixed v1 legacy package (experimental; Goldilocks, Poseidon2, Merkle/u128 AIRs, native benchmarks, real WASM gate)](docs/plonky3.md) — [ADR-0108](docs/adr/ADR-0108-plonky3-air-framework-boundary.md), [ADR-0109](docs/adr/ADR-0109-plonky3-air-framework-ownership.md)
 - [ZKP verifier dependencies, licenses, and target matrix](docs/zkp-dependencies.md)
 - [Bulletproofs R1CS / Ristretto255 single experimental profile (u128 composite circuits)](docs/bulletproofs-r1cs.md) — [ADR](docs/adr/ADR-0095-bulletproofs-r1cs.md), [benchmarks](docs/engineering/benchmarks-bulletproofs-r1cs.md)

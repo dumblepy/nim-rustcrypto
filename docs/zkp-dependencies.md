@@ -24,6 +24,8 @@ profiles/APIs, not replacements for the existing KZG/Groth16 verifiers.
 | `zakura-halo2-proofs` | 4.0.0 | MIT OR Apache-2.0 | Zakura/Pasta (Vesta) Halo2 IPA prover/verifier (optional `zakura`) | native, wasm compile check |
 | `zakura-halo2-gadgets` / `zakura-halo2-poseidon` | 4.0.0 | MIT OR Apache-2.0 | upstream Poseidon chip/gadgets for the optional `zakura` namespace | native, wasm compile check |
 | `zakura-pasta-curves` | 4.0.0 | MIT OR Apache-2.0 | Pasta fields/curves (transitive of `zakura-halo2-proofs`) | native, wasm compile check |
+| `zakura-udon` | 0.3.0 | MIT OR Apache-2.0 | Phase 4 FFT/MSM/field PoC only (optional `zakura-udon-experimental`, `portable`) | native |
+| `zakura-bento` / `-core` / `-macros` | 0.1.0 | MIT OR Apache-2.0 | transitive of Udon PoC; public POD artifact support not integrated | native |
 | `bincode` | 1.3.3 | MIT | Halo2 protocol encoding / Plonky3 proof body | all |
 | `p3-uni-stark` | 0.8.0 | MIT OR Apache-2.0 | Plonky3 uni-STARK prover/verifier (optional `plonky3`) | native, wasm build |
 | `p3-fri` | 0.8.0 | MIT OR Apache-2.0 | hiding FRI PCS | native, wasm build |

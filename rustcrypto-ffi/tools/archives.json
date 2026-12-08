@@ -308,6 +308,8 @@
         "src/zakura/profile.rs",
         "src/zakura/codec.rs",
         "src/zakura/circuits.rs",
+        "src/zakura/gadget_circuits.rs",
+        "src/zakura/external.rs",
         "src/zakura/registry.rs",
         "src/zakura/ffi.rs"
       ],

@@ -31,6 +31,11 @@ type
     zcValueConservation = 4
     zcMerkleMembership = 5
     zcRangeU128 = 6
+    zcConditionalSelect = 7
+    zcEqualityNonzero = 8
+    zcNoteCommitment = 9
+    zcNullifier = 10
+    zcArbitraryDepthMerkle = 11
 
   ZakuraProfileInfo* = object
     profileId*: uint32
@@ -72,7 +77,7 @@ const
   ZakuraFieldLen* = 32
   ZakuraDigestLen* = 32
   ZakuraMerkleDepth* = 32
-  ZakuraMaxCircuitId* = 5'u32
+  ZakuraMaxCircuitId* = 11'u32
   ZakuraExternalCircuitIdBase* = 0x1_0000'u32
 
 proc statusName(status: cint): string =
@@ -281,6 +286,20 @@ proc encodeInstances*(
   output.setLen(written)
   ZakuraInstances(bytes: output)
 
+proc prepareZeroChecks*(keys: ZakuraPreparedKeys): bool =
+  ## Arms upstream's prepared zero-check cache for this handle.
+  ##
+  ## Returns `true` if upstream built/cached a prepared check, `false` when the
+  ## backend declines or the `orbits` feature is off. Prepared arming is a
+  ## performance probe, not a security or correctness requirement.
+  let status = zakuraPrepareZeroChecksRaw(keys.handle)
+  if status == 1:
+    true
+  elif status == 0:
+    false
+  else:
+    raiseStatus(status)
+
 proc prove*(
     Z: typedesc[Zakura],
     keys: ZakuraPreparedKeys,
@@ -484,6 +503,163 @@ proc merkleWitness*(
 proc u64ToField*(Z: typedesc[Zakura], value: uint64): array[32, byte] =
   ## Encodes a u64 as the canonical public `Fp` value.
   checkStatus(zakuraU64ToFieldRaw(value, cast[ptr uint8](addr result[0])))
+
+proc noteCommitment*(
+    Z: typedesc[Zakura],
+    domain: array[32, byte],
+    amount: uint64,
+    owner: array[32, byte],
+    randomness: array[32, byte],
+  ): array[32, byte] =
+  ## Computes `Poseidon(domain, amount, owner, randomness)` via upstream.
+  var domainBytes = domain
+  var ownerBytes = owner
+  var randomnessBytes = randomness
+  checkStatus(
+    zakuraNoteCommitmentRaw(
+      cast[ptr uint8](addr domainBytes[0]),
+      csize_t(domainBytes.len),
+      amount,
+      cast[ptr uint8](addr ownerBytes[0]),
+      csize_t(ownerBytes.len),
+      cast[ptr uint8](addr randomnessBytes[0]),
+      csize_t(randomnessBytes.len),
+      cast[ptr uint8](addr result[0])
+    )
+  )
+
+proc nullifier*(
+    Z: typedesc[Zakura],
+    domain: array[32, byte],
+    commitment: array[32, byte],
+    ownerSecret: array[32, byte],
+  ): array[32, byte] =
+  ## Computes `Poseidon(domain, commitment, ownerSecret)` via upstream.
+  var domainBytes = domain
+  var commitmentBytes = commitment
+  var secretBytes = ownerSecret
+  checkStatus(
+    zakuraNullifierRaw(
+      cast[ptr uint8](addr domainBytes[0]),
+      csize_t(domainBytes.len),
+      cast[ptr uint8](addr commitmentBytes[0]),
+      csize_t(commitmentBytes.len),
+      cast[ptr uint8](addr secretBytes[0]),
+      csize_t(secretBytes.len),
+      cast[ptr uint8](addr result[0])
+    )
+  )
+
+proc arbitraryMerkleRoot*(
+    Z: typedesc[Zakura],
+    leaf: array[32, byte],
+    siblings: openArray[array[32, byte]],
+    directions: openArray[byte],
+    depth: uint32,
+  ): array[32, byte] =
+  ## Computes a depth-`depth` Merkle root with zero padding up to 32 levels.
+  if siblings.len != ZakuraMerkleDepth or directions.len != ZakuraMerkleDepth:
+    raise newException(ValueError, "zakura: arbitrary Merkle path requires 32 slots")
+  if depth == 0 or depth > uint32(ZakuraMerkleDepth):
+    raise newException(ValueError, "zakura: Merkle depth must be 1..32")
+  for direction in directions:
+    if direction != 0'u8 and direction != 1'u8:
+      raise newException(ValueError, "zakura: Merkle direction must be 0 or 1")
+  var leafBytes = leaf
+  var siblingBytes: array[ZakuraMerkleDepth * ZakuraFieldLen, byte]
+  for index, sibling in siblings:
+    for byteIndex in 0 ..< ZakuraFieldLen:
+      siblingBytes[index * ZakuraFieldLen + byteIndex] = sibling[byteIndex]
+  var directionBytes: array[ZakuraMerkleDepth, byte]
+  for index, direction in directions:
+    directionBytes[index] = direction
+  checkStatus(
+    zakuraArbitraryMerkleRootRaw(
+      cast[ptr uint8](addr leafBytes[0]),
+      csize_t(leafBytes.len),
+      cast[ptr uint8](addr siblingBytes[0]),
+      csize_t(siblingBytes.len),
+      cast[ptr uint8](addr directionBytes[0]),
+      csize_t(directionBytes.len),
+      depth,
+      cast[ptr uint8](addr result[0])
+    )
+  )
+
+proc conditionalSelectWitness*(
+    Z: typedesc[Zakura],
+    a, b: array[32, byte],
+    bit: byte,
+  ): array[96, byte] =
+  ## `a || b || bit` witness for `zcConditionalSelect`.
+  if bit > 1:
+    raise newException(ValueError, "zakura: select bit must be 0 or 1")
+  for index in 0 ..< ZakuraFieldLen:
+    result[index] = a[index]
+    result[ZakuraFieldLen + index] = b[index]
+  # Canonical big-endian encoding: 0/1 lives in the last byte.
+  result[2 * ZakuraFieldLen + ZakuraFieldLen - 1] = bit
+
+proc equalityNonzeroWitness*(
+    Z: typedesc[Zakura],
+    a, b, inverse: array[32, byte],
+  ): array[96, byte] =
+  ## `a || b || inv` witness for `zcEqualityNonzero`.
+  for index in 0 ..< ZakuraFieldLen:
+    result[index] = a[index]
+    result[ZakuraFieldLen + index] = b[index]
+    result[2 * ZakuraFieldLen + index] = inverse[index]
+
+proc noteCommitmentWitness*(
+    Z: typedesc[Zakura],
+    amount: uint64,
+    owner: array[32, byte],
+    randomness: array[32, byte],
+  ): array[72, byte] =
+  ## `amount(LE u64) || owner || randomness` witness for `zcNoteCommitment`.
+  let amountBytes = Zakura.u64Witness(amount)
+  for index in 0 ..< 8:
+    result[index] = amountBytes[index]
+  for index in 0 ..< ZakuraFieldLen:
+    result[8 + index] = owner[index]
+    result[8 + ZakuraFieldLen + index] = randomness[index]
+
+proc nullifierWitness*(
+    Z: typedesc[Zakura],
+    commitment: array[32, byte],
+    ownerSecret: array[32, byte],
+  ): array[64, byte] =
+  ## `commitment || ownerSecret` witness for `zcNullifier`.
+  for index in 0 ..< ZakuraFieldLen:
+    result[index] = commitment[index]
+    result[ZakuraFieldLen + index] = ownerSecret[index]
+
+proc arbitraryMerkleWitness*(
+    Z: typedesc[Zakura],
+    depth: byte,
+    leaf: array[32, byte],
+    siblings: openArray[array[32, byte]],
+    directions: openArray[byte],
+  ): seq[byte] =
+  ## `depth || leaf || 32 siblings || 32 directions` witness.
+  if depth == 0 or depth > byte(ZakuraMerkleDepth):
+    raise newException(ValueError, "zakura: Merkle depth must be 1..32")
+  if siblings.len != ZakuraMerkleDepth or directions.len != ZakuraMerkleDepth:
+    raise newException(ValueError, "zakura: arbitrary Merkle path requires 32 slots")
+  result = newSeq[byte](1 + ZakuraFieldLen + ZakuraMerkleDepth * ZakuraFieldLen + ZakuraMerkleDepth)
+  result[0] = depth
+  for index in 0 ..< ZakuraFieldLen:
+    result[1 + index] = leaf[index]
+  let siblingsStart = 1 + ZakuraFieldLen
+  for pathIndex, sibling in siblings:
+    let start = siblingsStart + pathIndex * ZakuraFieldLen
+    for byteIndex in 0 ..< ZakuraFieldLen:
+      result[start + byteIndex] = sibling[byteIndex]
+  let directionStart = siblingsStart + ZakuraMerkleDepth * ZakuraFieldLen
+  for index, direction in directions:
+    if direction != 0'u8 and direction != 1'u8:
+      raise newException(ValueError, "zakura: Merkle direction must be 0 or 1")
+    result[directionStart + index] = direction
 
 proc u128Witness*(Z: typedesc[Zakura], low, high: uint64): array[16, byte] =
   ## Little-endian u128 witness (`low` is the least-significant 64 bits).

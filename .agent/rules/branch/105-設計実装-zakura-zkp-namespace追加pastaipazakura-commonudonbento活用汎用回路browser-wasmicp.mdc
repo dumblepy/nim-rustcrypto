@@ -184,10 +184,12 @@ ADR-0097 に従い `rustcrypto-ffi/tools/archives.json` に optional ID `zakura`
 - [x] crates.io の最新/stable と feature graph を確認。`zakura-halo2-proofs` / `-gadgets` / `-poseidon` / `-pasta-curves` は **4.0.0**（2026-10-20、MSRV 1.97、MIT OR Apache-2.0）を `Cargo.lock` で固定。Udon 0.3.0、halo2-proofs 5.4.0 / 7.0.0-alpha.5 も存在するが、本実装は branch rule の基準である 4.0.0 に固定。`cargo add` で追加。
 - [x] generic 汎用 backend と Sensei/Orchard 専用実装の境界を ADR-0105 に記録。Sensei は汎用 dispatch に含めない。
 - [x] Ubuntu native の最小 PoC（cubic prepare→prove→verifyPinned）を Rust/Nim で実証。
-- [x] `wasm32-unknown-unknown` / `wasm32-wasip1` の **compile check** 成功（`--no-default-features --features zakura`、portable serial）。実 wasm archive / Browser Worker / PocketIC 実行は未実施。
+- [x] `wasm32-unknown-unknown` / `wasm32-wasip1` の compile check 成功（`--no-default-features --features zakura`、portable serial）。
+- [x] `wasm32-unknown-unknown` / `wasm32-wasip1` の **full,zakura wasm archive** を build/split/verify（`ci/test_zakura_wasm_archive.sh`、各 30 zakura C ABI roots）。Browser Worker / JS runtime / PocketIC 実行は未実施。
 - [x] ADR-0105 と docs/zakura.md を作成。
 - [ ] exact revision の audit 状態、SBOM/NOTICE、性能 gate、リスク表の完成。
-- [ ] 実 browser/ICP の compile-and-run feasibility（compile check のみ）。
+- [x] 実 browser（Chromium single-thread Worker）の compile-and-run feasibility。
+- [ ] ICP（PocketIC/実際の canister）の compile-and-run feasibility。
 
 ### Phase 1（完了）
 - [x] optional Rust module `rustcrypto-ffi/src/zakura/{mod,profile,codec,circuits,registry,ffi}.rs`。
@@ -202,38 +204,53 @@ ADR-0097 に従い `rustcrypto-ffi/tools/archives.json` に optional ID `zakura`
 - [x] u128 range/amount（128-bit boolean decomposition、u128↔Fp helper）。
 - [x] 2-in/2-out value conservation（u64 range + `in0+in1 == out0+out1 == total`、domain tag は public statement）。
 - [x] 固定 depth-32 Poseidon Merkle membership（sibling + direction bit、root を instance に束縛）。
-- [x] 文生成用の upstream 演算 helper（cubic output、Poseidon digest、Merkle root、u64↔Fp）。Nim 側で独自 field 演算を実装しない。
-- [ ] 任意 depth の Merkle、conditional select、nonzero/equality、commitment/nullifier、dummy input 制約、owner binding。
-- [ ] 外部回路 registry / compile-time adapter / application-like 3 操作 fixture。
-- [ ] Sinsemilla profile 比較。
+- [x] 文生成用の upstream 演算 helper（cubic output、Poseidon digest、Merkle root、u64/u128↔Fp、note commitment、nullifier、arbitrary Merkle root）。Nim 側で独自 field 演算を実装しない。
+- [x] conditional select（boolean bit）、equality/nonzero（逆元 witness）、domain-separated note commitment（Poseidon `ConstantLength<4>`、owner binding を instance に束縛）、nullifier（`ConstantLength<3>`）、depth 1..=32 の arbitrary-depth Merkle（canonical zero padding）。
+- [x] 外部回路の compile-time adapter（`external::ApprovedCircuit`、`external_circuit_ffi!`、外部 ID >= 0x10000、built-in shadow 拒否）と Rust unit tests。
+- [x] application-like deposit/spend/withdraw fixture（note commitment → Merkle membership + nullifier → value conservation、負例含む）。
+- [ ] dummy input の明示制約（value circuit の zero limb を dummy として許可する条件の formal 化）。
+- [x] Sinsemilla の native 評価（32-level zero-padded chain、Sinsemilla vs Poseidon の hash cost、`examples/zakura_sinsemilla_poc.rs`、`docs/engineering/zakura-sinsemilla-evaluation.md`）。同 logical statement の Sinsemilla circuit profile は未実装。
+- [ ] Sinsemilla Merkle circuit profile / same-statement proof 比較。
 
 ### Phase 3（未完了・blocked 部分あり）
 - [x] deterministic `Params` の digest と bounded params cache（最大 4 k、公開値のみ）。
 - [x] prepared key の bounded in-process handle cache（最大 64）。
 - [ ] **blocked**: upstream 4.0.0 に `VerifyingKey` / `ProvingKey` の公開 serialization API がないため、canonical VK/PK artifact の load/prepare/配布を実装していない。`vkDigest` は `vk.pinned()` の Debug 表現に基づくプロセス内 pin であり、永続 wire format ではない。upstream serialization extension または承認済み local patch の判断が必要。
-- [ ] prepared zero-check / orbits の ST 最適化、Bento embed PoC、final-MSM instrumentation、reference backend との differential tests。
+- [x] upstream `orbits` feature の opt-in PoC（`zakura-orbits-experimental`、zakura tests green、同一 proof size、速度改善は主張しない）。
+- [x] `Params::prepare_zero_checks()` の arm と `prepareZeroChecks` / C ABI probe（orbits 時 k=8 で true、off 時 false の no-op を確認）。
+- [ ] final-MSM 実 instrumentation、prepared cache の再利用/Cold/Upgrade 測定、Bento embed PoC、reference backend との differential tests。
 - [ ] cache eviction/upgrade/異なる k 交互利用の測定。
 
-### Phase 4（未着手）
-- [ ] Udon の FFT/MSM/field/curve 直接利用 PoC、Bento artifact、Sensei 比較。
-- [ ] Udon/Bento generic adapter の同値性・安全性・性能判定（不能なら根拠付き ADR）。
-- [ ] decoded PK/workspace cache、Browser ST/MT Worker（wasm-bindgen-rayon、COOP/COEP）。
+### Phase 4（部分完了）
+- [x] Udon field/FFT/MSM 直接利用 PoC（`zakura-udon` 0.3.0、`portable`、`zakura-udon-experimental`、`examples/zakura_udon_poc.rs`）。539 equality checks / 0 failures（upstream 4.0.0 KAT バイト比較）。proof engine へは未統合、速度改善・WASM/ICP への外挿は主張しない。詳細 `docs/engineering/zakura-udon-poc.md`。
+- [ ] Udon/Bento generic adapter の同値性・安全性・性能判定（proof engine 接続、transcript/field repr 同値性、prepared table 再利用）。
+- [ ] Bento artifact / Sensei 比較。
+- [ ] decoded PK/workspace cache。
+- [x] Browser single-thread Worker smoke（ST）。MT Worker（wasm-bindgen-rayon、COOP/COEP、SharedArrayBuffer 1/2/4/8）は未実装。
 
 ### Phase 5（部分完了）
 - [x] C ABI `rustcrypto_zakura_*`（panic guard、caller-owned buffer、固定上限の one-shot sizing、既存 status code 再利用）。
 - [x] Nim raw `ffi/zakura.nim` + 高レベル marker type `Zakura` の type-first API、`-d:rustcryptoZakura` の opt-in umbrella export。
 - [x] `rustcrypto-ffi/tools/archives.json` に optional `zakura` を追加。`librust_crypto_ffi_zakura.a` + `common`、forbidden symbol prefix 検証、`linkRustCryptoArchive("zakura")`。
-- [x] `zakura-verify-only` feature（compile 確認、`prove` は明示 unsupported error）。
-- [x] `nimble testZakura` task、`ci/test_zakura.sh`、`tests/algorithm/test_zakura.nim`。native で Rust unit 20 件 + Nim 8 件成功、archive verify 33 archives / 180 roots。
+- [x] `zakura-verify-only` feature（compile 確認、`prove` は明示 unsupported error、32 zakura tests green）。
+- [x] `nimble testZakura` / `testZakuraIsolation` / `testZakuraVerifyOnly` / `testZakuraWasmArchive` / `testZakuraWeb` / `testZakuraBrowser` / `testZakuraOrbits` / `testZakuraReleaseTarball`、`ci/test_zakura.sh`、`ci/test_zakura_isolation.sh`、`ci/test_zakura_verifyonly.sh`、`ci/test_zakura_wasm_archive.sh`、`tests/algorithm/test_zakura.nim`。native で Rust lib 67 件 + verify-only 33 件 + codec property 4 件 + app fixture 1 件 + Nim 11 件成功、archive verify 33 archives / 184 roots。
 - [x] default `full` build に `zakura` archive が混入しないことを確認（32 archives、`optional algorithm zakura not present`）。
 - [x] 既存回帰の spot check: `test_sha256.nim`、`test_halo2_ipa.nim` 成功。
-- [ ] verify-only archive の実 build / 禁止 symbol closure / release tarball / bindings/header / Nimble task 統合。
-- [ ] WASM/WASI 実 archive と Browser/PocketIC 実動作、既存方式との同時 link の網羅検証。
-- [ ] `full,zakura` bundle は既存 `full` の共通 object を含むため、Zakura 単独の最小 profile で Axiom Halo2 IPA/KZG が link されないことの CI 検証。
+- [x] verify-only archive の実 build と内部 prover symbol closure 検査（`ci/test_zakura_verifyonly.sh`）。
+- [x] `minimal,zakura` の物理 archive 分離検査（`ci/test_zakura_isolation.sh`。zakura/common のみ、BN254/Halo2/Groth16/Plonk/Plonky2 archive 不在、foreign C ABI symbol 不在、manifest linkOrder 検査）。Nim link smoke は vendor manifest 固定のため物理 manifest 検査を正とする。
+- [x] release tarball 統合（既存 `stage_rustcrypto_ffi_release.sh` で `librust_crypto_ffi_zakura.a` を含む tarball/checksum を stage、`ci/test_zakura_release_tarball.sh`）。
+- [ ] bindings/header 生成、完全な Nimble release workflow 統合。
+- [x] WASM/WASI 実 archive（unknown-unknown / wasip1）の build/split/verify と zakura root 検証。
+- [x] wasm-bindgen adapter + Node/WASM smoke（`zakura-web`、cubic prepare/prove/verify/pinned、tamper 負例、`ci/test_zakura_web.sh`）。
+- [x] single-thread Browser module Web Worker smoke（Playwright/Chromium、`crossOriginIsolated=false`、prepare/prove/verify/pinned、tamper/wrong-instance/pin-mismatch/post-release 負例、`ci/test_zakura_browser.sh`）。
+- [ ] MT Worker（wasm-bindgen-rayon、COOP/COEP、SharedArrayBuffer 1/2/4/8 threads）、mobile Safari/Android/extension、PocketIC 実動作、既存方式との同時 link の網羅検証。
+- [ ] `full,zakura` bundle で既存方式と同時 link した consumer の網羅検証（spot check は実施済み）。
 
 ### Phase 6（部分完了）
 - [x] codec の基本負例 unit test（truncated / trailing / bad magic / wrong version / noncanonical Fp / wrong shape / digest length）。
-- [ ] codec fuzz（proptest/cargo-fuzz）と WASM trap/DoS。
+- [x] deterministic 20,000 回の疑似乱数入力 + 4,000 回の valid envelope mutation による no-panic/構造上限 property test（`tests/zakura_codec_props.rs`）。
+- [x] native measurement probe（`examples/zakura_bench.rs`、`ci/bench_zakura.sh`、`docs/engineering/zakura-performance.md`）: 全 11 回路の prepare/prove/verify/proof size を記録。orbits 実験の同等性/ノイズも記録（速度改善は主張しない）。
+- [ ] cargo-fuzz / WASM trap/DoS / 実 browser memory 制約。
 - [ ] 4 軸ベンチ（upstream Zcash vs Zakura / orbits・prepared MSM・Udon・Bento ablation / BN254 IPA 比較 / Poseidon vs Sinsemilla）。
 - [ ] cold/warm/upgrade、k 交互、不正 proof budget、peak memory、proof/PK/VK/params/WASM サイズ。
 - [ ] security review、採用/experimental/block 判定。
@@ -247,7 +264,7 @@ Native/Rust/Nim slice は CI (`bash ci/test_zakura.sh`) で green。未完了項
 追加の実装・実機/ツール・承認が必要であり、完了扱いにしない。
 
 - upstream 4.0.0 の VK/PK serialization 不在により Phase 3 の鍵 artifact は blocked。handle ベース API は先に提供済み。
-- Udon/Bento/Sensei、Browser Worker、ICP canister、性能測定は未実装。実装済みと主張しない。
+- Udon は field/FFT/MSM PoC のみ（proof engine 未統合）。Bento/Sensei、MT Browser Worker（wasm-bindgen-rayon/COOP/COEP/SharedArrayBuffer）、mobile Safari/Android、ICP canister、MT/実機性能計測は未実装。ST Browser Worker と Node/WASM smoke は実装済みだが MT と誤称しない。
 - `vkDigest` は Debug 表現依存の暫定 pin。暗号学的な canonical VK digest ではない。
 - 本 namespace は未監査であり、実資産用途は禁止。既存 BN254 IPA との互換・fallback はない。
 
@@ -259,7 +276,7 @@ Native/Rust/Nim slice は CI (`bash ci/test_zakura.sh`) で green。未完了項
 - `Params` は k ごとに決定的生成可能。公開値のみを最大 4 件キャッシュする。
 - proof sizing は「NULL 出力なら固定上限 `MAX_PROOF_LEN` を書いて即戻る」方式に変更し、prover を 2 回実行しない。
 - value-conservation の `domain_tag` は instance 形状には含まれるが、現状の gate は total と range/conservation のみを制約する。domain を witness/commitment に束縛するのは Phase 2 の残作業。
-- 実測結果（2026-12-08、native）: Rust `--features zakura` lib tests 20 passed（`--release` CI は 38 passed）、Nim 8 tests passed、archive verify 33 archives / 180 C ABI roots。数値は性能評価ではない。
+- 実測結果（2026-12-08、native）: Rust `--features zakura` lib tests 67 passed（release）、verify-only 33 passed、codec property 4 passed、application fixture 1 passed、Nim 11 tests passed、archive verify 33 archives / 184 C ABI roots、Node/WASM smoke passed、wasm archive 30 roots。Udon PoC 539 equality checks / 0 failures、Sinsemilla native 32-level comparison 実行成功（circuit 比較ではない）。数値は性能評価ではない。
 
 ## 完了条件
 
