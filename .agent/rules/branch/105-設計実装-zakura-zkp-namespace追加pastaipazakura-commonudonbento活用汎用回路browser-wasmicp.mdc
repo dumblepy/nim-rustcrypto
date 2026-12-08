@@ -285,6 +285,14 @@ Native/Rust/Nim slice は CI (`bash ci/test_zakura.sh`) で green。未完了項
 - value-conservation の `domain_tag` は instance 形状には含まれるが、現状の gate は total と range/conservation のみを制約する。domain を witness/commitment に束縛するのは Phase 2 の残作業。
 - 実測結果（2026-12-08、native）: Rust `--features zakura` lib tests 67 passed（release）、verify-only 33 passed、codec property 4 passed、application fixture 1 passed、Nim 11 tests passed、archive verify 33 archives / 184 C ABI roots、Node/WASM smoke passed、wasm archive 30 roots。Udon PoC 539 equality checks / 0 failures、Sinsemilla native 32-level comparison 実行成功（circuit 比較ではない）。数値は性能評価ではない。
 
+**Benchmark measurements (2026-12-08, native Linux x86_64, AMD EPYC 8 vCPU, rustc 1.99.1, release):**
+- `bash ci/bench_zakura.sh`（runs=5、raw: `docs/engineering/zakura-benchmark-latest.jsonl`）: 11 回路。cubic k8 prove p50 23.63ms / verify 1.58ms / proof 1440B、range-u64 k8 31.89/2.28/1664B、u128 k9 48.66/3.24/1728B、value k9 52.84/3.24/2880B、fixed Merkle k11 186.13/8.91/3072B、arbitrary Merkle k11 199.06/7.20/3744B、note 38.84/2.14/2752B、nullifier 40.64/2.24/2656B。prepare は cubic 37.94ms〜Merkle 293.86ms。
+- `bash ci/bench_zakura_matrix.sh`（runs=5、raw: `docs/engineering/zakura-benchmark-matrix-latest.jsonl`）: 22 measurements / 0 failures。cubic k8 の同一 k 再 prepare は 104.14→14.08ms（in-process params cache observation。cache-hit の保証ではない）。cubic k=12 初回 prepare 404.30ms / prove 203.03ms / verify 18.68ms / 1696B。range-u64 k=12 193.88/20.39/1920B。
+- `zakura-orbits-experimental`（runs=5）: cubic 31.96/2.30ms、fixed Merkle 188.10/12.54ms、arbitrary Merkle 191.01/9.28ms。baseline との明確な改善は観測されず、速度改善は主張しない。
+- Udon PoC（7 runs）: Fp/Fq mixed loop 31.18/31.30µs、FFT n=64 5.12µs、Pallas MSM n=8 5.53µs、n=6 41.94µs（scalar 依存）。539 equality checks / 0 failures。
+- Sinsemilla native 32-level: 1869.21µs min / 1965.95µs median、Poseidon 964.46/1082.01µs。roots は当然不一致。circuit profile 比較ではない。
+- 未測定: 実 browser/ICP、MT、fresh-process cold/OS cache、peak RSS、PK/VK artifact size。
+
 ## 完了条件
 
 Zakura namespace が既存 Halo2 IPA と完全に分離された透明な full-ZK 汎用 API として、承認済み組み込み/外部複合回路を Native/Rust/Nim/Browser で prove、ICP の deterministic verify-only で実検証できる。上流資産ごとの直接利用・間接利用・不採用の根拠、Udon/Bento の実接続可否・性能、prepared MSM の有効化と最終検証、全 target の測定・安全性・依存固定・archive 分離・既存方式の非回帰を記録する。未検証の Udon 統合を実装済みとしない。全必須条件を満たせない場合は blocked とし、採用基準を無断で緩めない。アプリ側の移行・実資産 enable は別 Issue。

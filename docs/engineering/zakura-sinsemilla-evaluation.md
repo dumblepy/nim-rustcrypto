@@ -13,14 +13,14 @@ Sinsemilla is faster in-circuit, in WASM, in a browser, or on ICP.
   two 255-bit field encodings per level.
 - The same 32-level zero-padded chain using the Poseidon path already used by
   the built-in Merkle circuits (`poseidon_preimage_digest`).
-- Host: Linux x86_64 container, release profile, 5 runs after one warmup.
+- Host: Linux x86_64 container, release profile, 7 runs after one warmup (latest measurement 2026-12-08).
 
 ## Observed (single run, 5 iterations)
 
 | chain | min µs | median µs | output |
 |---|---:|---:|---|
-| Sinsemilla 32-level | 2027.56 | 2586.49 | `0x2b10fa3e…6768b` |
-| Poseidon 32-level | 960.93 | 1342.81 | `0x2e525653…9f5cb` |
+| Sinsemilla 32-level | 1869.21 | 1965.95 | `0x2b10fa3e…6768b` |
+| Poseidon 32-level | 964.46 | 1082.01 | `0x2e525653…9f5cb` |
 
 The roots differ, as expected for different hash functions. The Sinsemilla
 path was slower on this host/run for the chosen encoding. These are microbench

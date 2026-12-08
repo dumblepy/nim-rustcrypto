@@ -86,9 +86,9 @@ the `first_for_k` prepare times for those `k` values are the interleave rows.
 - `rustc 1.99.1 (58cf8f9c3 2026-10-13)`, `cargo 1.99.1`.
 - Release profile, `--no-default-features --features zakura`, no CPU pinning,
   no isolation from other container work.
-- This run: 22 `prepare` calls, 22 measurement rows, internal elapsed `9.37 s`.
+- This run: 22 `prepare` calls, 22 measurement rows, summary elapsed `12.13 s`.
   Across repeated runs the internal elapsed ranged from `7.4 s` to `17.2 s`
-  under shared-container contention; the table below is from the `9.37 s` run.
+  under shared-container contention; the table below is from the latest run.
   Shell wall time also includes Cargo build/lock waits (about `9.6 s` warm up
   to roughly `35 s` when a rebuild was needed). Treat individual numbers as
   noisy.
@@ -98,37 +98,36 @@ the `first_for_k` prepare times for those `k` values are the interleave rows.
 Command used for this table:
 
 ```bash
-ZAKURA_MATRIX_OUT=/tmp/zakura-matrix-final.jsonl bash ci/bench_zakura_matrix.sh
+ZAKURA_MATRIX_RUNS=5 ZAKURA_MATRIX_WARM_RUNS=5 bash ci/bench_zakura_matrix.sh
 ```
 
-The run wrote 24 JSONL lines (1 `run`, 22 `measurement`, 1 `summary`). Omit
-`ZAKURA_MATRIX_OUT` to write the default
+The run wrote 24 JSONL lines (1 `run`, 22 `measurement`, 1 `summary`) and
 `docs/engineering/zakura-benchmark-matrix-latest.jsonl`.
 
 | scenario | circuit | k | prepare_for_k | prepare ms | prove p50/min ms | verify p50/min ms | proof B | runs |
-|---|---|---:|---|---:|---:|---:|---:|---:|
-| params_interleave | cubic | 8 | first_for_k | 70.59 | - | - | - | 0 |
-| params_interleave | cubic | 9 | first_for_k | 111.46 | - | - | - | 0 |
-| params_interleave | cubic | 10 | first_for_k | 177.48 | - | - | - | 0 |
-| params_interleave | cubic | 11 | first_for_k | 356.50 | - | - | - | 0 |
-| params_interleave | cubic | 8 | repeat_for_k | 7.50 | - | - | - | 0 |
-| k_sweep | cubic | 8 | repeat_for_k | 4.81 | 32.64 / 32.08 | 2.14 / 1.69 | 1440 | 3 |
-| k_sweep | cubic | 9 | repeat_for_k | 10.10 | 44.58 / 44.33 | 3.16 / 2.44 | 1504 | 3 |
-| k_sweep | cubic | 10 | repeat_for_k | 17.14 | 86.30 / 72.37 | 4.87 / 4.64 | 1568 | 3 |
-| k_sweep | cubic | 11 | repeat_for_k | 56.24 | 107.59 / 101.58 | 5.68 / 4.78 | 1632 | 3 |
-| k_sweep | cubic | 12 | first_for_k | 428.81 | 244.12 / 166.40 | 20.31 / 13.44 | 1696 | 3 |
-| k_sweep | range-u64 | 8 | repeat_for_k | 13.16 | 61.17 / 36.56 | 6.69 / 2.64 | 1664 | 3 |
-| k_sweep | range-u64 | 9 | repeat_for_k | 108.89 | 37.20 / 31.87 | 2.70 / 2.42 | 1728 | 3 |
-| k_sweep | range-u64 | 10 | repeat_for_k | 13.53 | 72.77 / 55.46 | 7.75 / 3.20 | 1792 | 3 |
-| k_sweep | range-u64 | 11 | repeat_for_k | 37.84 | 143.81 / 136.97 | 9.00 / 6.34 | 1856 | 3 |
-| k_sweep | range-u64 | 12 | repeat_for_k | 429.44 | 235.79 / 228.38 | 24.14 / 23.87 | 1920 | 3 |
-| k_sweep | merkle-membership-32 | 11 | repeat_for_k | 207.84 | 194.65 / 167.36 | 8.74 / 7.62 | 3072 | 3 |
-| k_sweep | arbitrary-depth-merkle | 11 | repeat_for_k | 140.55 | 223.06 / 215.70 | 10.60 / 6.41 | 3744 | 3 |
-| warm_repeat | cubic | 8 | repeat_for_k | 12.75 | 38.25 / 30.69 | 2.44 / 1.96 | 1440 | 5 |
-| warm_repeat | range-u64 | 8 | repeat_for_k | 8.81 | 27.32 / 26.16 | 1.92 / 1.61 | 1664 | 5 |
-| multi_handle | cubic | 8 | repeat_for_k | 9.44 | 28.62 / 24.44 | 1.76 / 1.49 | 1440 | 3 |
-| multi_handle | cubic | 8 | repeat_for_k | 11.61 | 39.22 / 30.76 | 2.24 / 2.23 | 1440 | 3 |
-| invalid_proof | cubic | 8 | repeat_for_k | 5.36 | - | 1.68 / 1.42 | 1440 | 3 |
+|---|---|---:|---|---:|---|---|---:|---:|
+| params_interleave | cubic | 8 | first_for_k | 104.14 | - | - | - | 0 |
+| params_interleave | cubic | 9 | first_for_k | 87.65 | - | - | - | 0 |
+| params_interleave | cubic | 10 | first_for_k | 185.33 | - | - | - | 0 |
+| params_interleave | cubic | 11 | first_for_k | 288.25 | - | - | - | 0 |
+| params_interleave | cubic | 8 | repeat_for_k | 14.08 | - | - | - | 0 |
+| k_sweep | cubic | 8 | repeat_for_k | 8.00 | 39.36 / 37.88 | 2.62 / 1.68 | 1440 | 5 |
+| k_sweep | cubic | 9 | repeat_for_k | 10.46 | 44.96 / 42.15 | 2.61 / 2.53 | 1504 | 5 |
+| k_sweep | cubic | 10 | repeat_for_k | 14.16 | 79.53 / 73.04 | 4.88 / 3.79 | 1568 | 5 |
+| k_sweep | cubic | 11 | repeat_for_k | 37.74 | 116.68 / 95.60 | 9.42 / 5.55 | 1632 | 5 |
+| k_sweep | cubic | 12 | first_for_k | 404.30 | 203.03 / 187.41 | 18.68 / 15.20 | 1696 | 5 |
+| k_sweep | range-u64 | 8 | repeat_for_k | 13.17 | 34.73 / 30.88 | 2.28 / 1.74 | 1664 | 5 |
+| k_sweep | range-u64 | 9 | repeat_for_k | 60.71 | 48.81 / 42.54 | 3.32 / 2.33 | 1728 | 5 |
+| k_sweep | range-u64 | 10 | repeat_for_k | 28.73 | 62.79 / 51.37 | 5.47 / 3.42 | 1792 | 5 |
+| k_sweep | range-u64 | 11 | repeat_for_k | 286.53 | 103.72 / 96.93 | 7.70 / 5.08 | 1856 | 5 |
+| k_sweep | range-u64 | 12 | repeat_for_k | 77.49 | 193.88 / 159.52 | 20.39 / 10.37 | 1920 | 5 |
+| k_sweep | merkle-membership-32 | 11 | repeat_for_k | 239.01 | 187.37 / 177.40 | 13.77 / 7.11 | 3072 | 5 |
+| k_sweep | arbitrary-depth-merkle | 11 | repeat_for_k | 193.85 | 231.54 / 177.50 | 8.33 / 7.19 | 3744 | 5 |
+| warm_repeat | cubic | 8 | repeat_for_k | 12.52 | 28.30 / 24.07 | 1.66 / 1.57 | 1440 | 5 |
+| warm_repeat | range-u64 | 8 | repeat_for_k | 7.24 | 32.04 / 29.01 | 2.17 / 1.51 | 1664 | 5 |
+| multi_handle | cubic | 8 | repeat_for_k | 5.96 | 43.46 / 31.14 | 3.98 / 1.63 | 1440 | 5 |
+| multi_handle | cubic | 8 | repeat_for_k | 5.45 | 33.57 / 21.41 | 1.87 / 1.69 | 1440 | 5 |
+| invalid_proof | cubic | 8 | repeat_for_k | 8.22 | - | 3.47 / 1.75 | 1440 | 0 |
 
 Notes on the observed rows:
 

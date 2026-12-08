@@ -134,16 +134,16 @@ is slower than `n=8` because its scalar values are much larger (the small-scalar
 
 | case | n | min µs | median µs |
 |---|---:|---:|---:|
-| `Fp` mixed 4-op loop | 1000 iterations | 33.402 | 35.216 |
-| `Fq` mixed 4-op loop | 1000 iterations | 34.754 | 35.116 |
-| `Fp` FFT | 8 | 0.810 | 0.812 |
-| `Fp` FFT | 16 | 1.383 | 1.462 |
-| `Fp` FFT | 64 | 6.241 | 6.511 |
-| Pallas MSM | 1 | 1.773 | 1.843 |
-| Pallas MSM | 2 | 2.575 | 2.625 |
-| Pallas MSM | 4 | 3.115 | 3.126 |
-| Pallas MSM | 8 | 7.314 | 7.363 |
-| Pallas MSM | 6 | 47.448 | 50.383 |
+| `Fp` mixed 4-op loop | 1000 iterations | 31.177 | 31.359 |
+| `Fq` mixed 4-op loop | 1000 iterations | 31.298 | 31.408 |
+| `Fp` FFT | 8 | 0.641 | 0.651 |
+| `Fp` FFT | 16 | 1.152 | 1.152 |
+| `Fp` FFT | 64 | 5.119 | 5.130 |
+| Pallas MSM | 1 | 1.693 | 1.753 |
+| Pallas MSM | 2 | 1.913 | 2.484 |
+| Pallas MSM | 4 | 2.936 | 3.026 |
+| Pallas MSM | 8 | 5.531 | 5.560 |
+| Pallas MSM | 6 | 41.938 | 42.038 |
 
 Host/toolchain:
 
