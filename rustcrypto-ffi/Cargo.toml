@@ -1,6 +1,6 @@
 [package]
 name = "rustcrypto-ffi"
-version = "0.3.1"
+version = "0.3.2"
 edition = "2024"
 # Build outputs are not part of the published library source. In particular,
 # dist/ may contain example/legacy bundles produced by local CI runs.

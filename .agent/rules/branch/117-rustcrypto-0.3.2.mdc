@@ -1,0 +1,24 @@
+---
+description: 117-rustcrypto-0.3.2 ブランチでの開発時に読み込む
+alwaysApply: false
+---
+# rustcrypto 0.3.2 (Issue #117)
+
+Nim パッケージと Rust FFI crate の patch version を 0.3.1 から 0.3.2 へ更新する。暗号実装・公開 API・外部依存の更新は対象外。
+
+## 進捗
+- [x] Nimble / Cargo の package version を更新
+- [x] rustcrypto-ffi を含む 10 件の Cargo.lock の当該 package version を更新（他の package は変更しない）
+- [x] サンプルの path dependency が >=0.3.0 であり新 version を許容することを確認
+- [x] 配布手順のキャッシュパス・tarball 名・staging/validator コマンド例を更新し、歴史的な 0.3.0 記述は維持
+- [ ] cargo metadata --locked / Rust・Nim ビルド・テストによる検証
+
+## 参考資料
+- https://github.com/dumblepy/nim-rustcrypto/issues/117
+- docs/release-artifacts.md
+
+## 調査結果・設計まとめ
+既存の version requirement を引き上げる必要はない。lockfile は当該 crate の version のみ変更し、依存グラフを維持する。release workflow は入力またはタグから version を解決するため変更不要。
+
+## 未検証事項・再開条件
+GitHub API 経由で変更を作成。実行環境では GitHub への Git 接続が DNS 解決不可で、cargo / nim / nimble も利用できない。環境が利用可能になったら、各 Cargo.toml で cargo metadata --locked、通常の Rust/Nim テストおよび配布検証を実行する。タグ作成・リリース公開は対象外。
