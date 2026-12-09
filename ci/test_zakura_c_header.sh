@@ -97,7 +97,7 @@ if failed:
 print(f"    {len(header_symbols)} zakura symbols match")
 PY
 
-work="$(mktemp -d "${TMPDIR:-/tmp/opencode}/zakura-c-smoke.XXXXXX")"
+work="$(mktemp -d "${TMPDIR:-/tmp}/zakura-c-smoke.XXXXXX")"
 cleanup() {
   local status=$?
   rm -rf "$work"
