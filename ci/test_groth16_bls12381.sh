@@ -292,7 +292,11 @@ if not required <= symbols:
     raise SystemExit(f"verifier manifest missing roots: {sorted(required - symbols)}")
 for symbol in sorted(symbols):
     if symbol.startswith("rustcrypto_groth16_bls12381_") and (
-        "_prove" in symbol or "_setup" in symbol or "_keygen" in symbol
+        "_prove" in symbol
+        or "_setup" in symbol
+        or "_keygen" in symbol
+        or "_key_prepare" in symbol
+        or "_key_release" in symbol
     ):
         raise SystemExit(f"verifier manifest exports prover root: {symbol}")
 print("manifest ok: verifier archives=", sorted(archives), "roots=", sorted(required))
@@ -448,7 +452,13 @@ if "common" not in prover.get("linkOrder", []):
     raise SystemExit("prover archive linkOrder does not contain common")
 
 prover_symbols = set(prover.get("symbols", []))
-for root in ("rustcrypto_groth16_bls12381_prove", "rustcrypto_groth16_bls12381_setup"):
+for root in (
+    "rustcrypto_groth16_bls12381_prove",
+    "rustcrypto_groth16_bls12381_setup",
+    "rustcrypto_groth16_bls12381_key_prepare",
+    "rustcrypto_groth16_bls12381_key_release",
+    "rustcrypto_groth16_bls12381_prove_prepared",
+):
     if root not in prover_symbols:
         raise SystemExit(f"prover manifest missing root {root}")
 
@@ -456,7 +466,12 @@ verifier_symbols = set(archives["groth16_bls12381"].get("symbols", []))
 if "rustcrypto_groth16_bls12381_verify" not in verifier_symbols:
     raise SystemExit("verifier manifest missing rustcrypto_groth16_bls12381_verify")
 for root in verifier_symbols:
-    if "_prove" in root or "_setup" in root:
+    if (
+        "_prove" in root
+        or "_setup" in root
+        or "_key_prepare" in root
+        or "_key_release" in root
+    ):
         raise SystemExit(f"verifier archive manifest exports prover root {root}")
 print("manifest ok: prover linkOrder contains groth16_bls12381 and ends with common")
 PY
@@ -465,7 +480,10 @@ defined_symbols "$dist_dir/librust_crypto_ffi_groth16_bls12381_prover.a" \
   > "$tmp/nm-prover-groth16-bls12381.txt"
 for root in \
   rustcrypto_groth16_bls12381_prove \
-  rustcrypto_groth16_bls12381_setup; do
+  rustcrypto_groth16_bls12381_setup \
+  rustcrypto_groth16_bls12381_key_prepare \
+  rustcrypto_groth16_bls12381_key_release \
+  rustcrypto_groth16_bls12381_prove_prepared; do
   grep -Fxq "$root" "$tmp/nm-prover-groth16-bls12381.txt" \
     || fail "prover archive does not define $root"
 done

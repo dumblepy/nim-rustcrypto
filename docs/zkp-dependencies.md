@@ -99,7 +99,7 @@ roots in `rustcrypto-ffi/tools/archives.json` and validated by
 | `bulletproofs_r1cs` (optional) | Bulletproofs R1CS/Ristretto255 | Separate optional bundle/profile. Not part of the standard bundle. |
 | `lean_sphincs` / `lean_xmss` / `lean_vm` (optional) | leanEthereum PQ signatures and aggregation | Separate optional native-only bundle pinned to leanVM `bindings-v0.20.0`. XMSS needs a durable state store; leanVM is experimental. Not part of the standard bundle. |
 | `groth16_bls12381` (optional) | Groth16/BLS12-381 verifier (`verify`, `vk_validate`, `proof_validate`, `vk_digest`, `profile_id`, `codec_version`) | Optional `groth16-bls12381` bundle. `_prove` / `_setup` are forbidden. Not part of the standard bundle. |
-| `groth16_bls12381_prover` (optional) | Groth16/BLS12-381 setup/prover (`setup`, `prove`) | Optional `groth16-bls12381-prover` bundle, additive to `groth16_bls12381`. Development single-party setup only. Not part of the standard bundle. |
+| `groth16_bls12381_prover` (optional) | Groth16/BLS12-381 setup/prover (`setup`, `prove`, `key_prepare`, `key_release`, `prove_prepared`) | Optional `groth16-bls12381-prover` bundle, additive to `groth16_bls12381`. Development single-party setup only. Not part of the standard bundle. |
 
 The `poseidon2` and `groth16` boundaries are enforced physically, not only by
 documentation:
@@ -169,7 +169,7 @@ bundle are unchanged. See [ADR-0110](adr/ADR-0110-groth16-bls12381.md) and
 | Feature | Archive ID | Roots | Separation |
 |---|---|---|---|
 | `groth16-bls12381` | `groth16_bls12381` | `verify`, `vk_validate`, `proof_validate`, `vk_digest`, `profile_id`, `codec_version` | Verify-only. `_prove` / `_setup` forbidden. Links `-lm`. |
-| `groth16-bls12381-prover` | `groth16_bls12381_prover` | `setup`, `prove` | Additive to the verifier archive. Pulls `ark-r1cs-std`, `ark-relations`, `chacha20`, `rand_core`. |
+| `groth16-bls12381-prover` | `groth16_bls12381_prover` | `setup`, `prove`, `key_prepare`, `key_release`, `prove_prepared` | Additive to the verifier archive. Pulls `ark-r1cs-std`, `ark-relations`, `chacha20`, `rand_core`. |
 
 Build a dedicated bundle by enabling the feature explicitly, for example:
 

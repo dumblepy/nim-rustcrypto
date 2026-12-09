@@ -77,7 +77,7 @@ JSON-style record:
   "proof_bytes": 276,
   "vk_bytes": 484,
   "pk_bytes": 1250642,
-  "icp_instructions": "MEASURED in separate G2 smokes (261,265,498 and 261,269,233; see section 4)",
+  "icp_instructions": "MEASURED in separate G2 smokes (261,254,176–261,399,467; see section 4)",
   "icp_heap": "wasm linear memory high-water 1310720 bytes (separate G2 smoke)",
   "icp_cycles": "268,824,298 and 268,828,033 update cycles debited (separate G2 smokes; includes fees)",
   "browser_node_wasi": "MEASURED in a separate G2 smoke (see section 5)",
@@ -85,13 +85,39 @@ JSON-style record:
 }
 ```
 
+## 2.1 H1 prepared-key benchmark（2026-12-09 追加）
+
+同一 circuit / fixture で、checked decode を 1 回だけ行う
+`prepare` + `prove_prepared` を追加測定した。固定 seed、20 runs、warmup 2。
+
+```csv
+metric,value,unit,notes
+setup_ms,1028.550028,ms,single-party development setup
+prepare_ms,3307.350983,ms,cold checked decode + circuit/PK binding
+prove_prepared_ms_p50,389.378624,ms,warm; includes witness synthesis + proof
+prove_prepared_ms_p95,477.589116,ms,warm; 20 samples
+prove_prepared_ms_mean,400.827105,ms,warm; 20 samples
+prove_with_key_bytes_ms_mean_3runs,4004.066909,ms,compatibility path; 3 samples only
+verify_ms_p50,6.710281,ms,includes proof/public decode
+verify_ms_p95,8.604110,ms,20 samples
+proof_bytes,276,bytes,RCG16B1P
+vk_bytes,484,bytes,IC count 2
+pk_bytes,1250642,bytes,RCG16B1K
+```
+
+`prepare` は cold の 3.3 s を一度だけ払い、その後の warm `prove` は
+p50 389 ms / p95 478 ms。旧 API（毎回 key bytes を checked decode）は
+3 sample 平均 4.0 s で、固定コストの支配が裏付けられた。これは profiling の
+代替ではなく、API 分離による実測改善である。`prove_prepared` も witness
+satisfaction、query 長、proof の自己検証、circuit/PK binding を維持する。
+
 ## 3. Target status
 
 | 目標 | 状態 |
 |---|---|
-| desktop warm p95 `prove` <= 5 s | **EXCEEDED**（この synthetic circuit では p95 10.042 s） |
+| desktop warm p95 `prove` <= 5 s | **MET with prepared handle**（p95 0.478 s）。旧 bytes API は **EXCEEDED**（3 sample 平均 4.0 s）。 |
 | mobile | **NOT MEASURED** |
-| ICP instructions / heap / cycles | **MEASURED**（別 run の G2 smoke。verifier 261,265,498–261,274,383 instructions（3 run）、update cycles debited 268,824,298–268,833,183（3 run）、wasm memory high-water 1,310,720 bytes。mainnet quote ではない） |
+| ICP instructions / heap / cycles | **MEASURED**（別 run の G2 smoke。verifier 261,254,176–261,399,467 instructions（複数 smoke）、update cycles debited 268,797,579–268,838,617、wasm memory high-water 1,310,720 bytes。mainnet quote ではない） |
 | browser / Node / WASI | **MEASURED**（別 run の G2 smoke。Chromium 158.0.8127.18 / Node v24.22.1。詳細は section 5） |
 | mobile | **NOT MEASURED** |
 
@@ -117,24 +143,26 @@ bytes）を使う。したがって section 2 の native 数値と直接比較�
 | WASI verify | 40.34–47.64 ms（Node driver）/ 46.77–55.68 ms（browser driver、3 run） | ICP instruction ではない |
 | wasm linear memory high-water | 1,310,720 bytes | browser / ICP / Node で同じ値 |
 | PocketIC runtime | `@dfinity/pic` 0.25.0 | local PocketIC update |
-| ICP verifier instructions | 261,265,498–261,274,383（3 run） | 5B design target 内（この smoke のみ） |
-| ICP update cycles debited | 268,824,298–268,833,183（3 run） | ingress/execution fees を含む。mainnet quote ではない |
+| ICP verifier instructions | 261,254,176–261,399,467（複数 smoke） | 5B design target 内（この smoke のみ） |
+| ICP update cycles debited | 268,797,579–268,838,617（複数 smoke） | ingress/execution fees を含む。mainnet quote ではない |
 | ICP negative checks | PASS | malformed / tampered を拒否 |
 
-この smoke は **単一 machine・single run** であり、p50/p95 の統計測定ではない。
+この smoke は **単一 machine の少 run** であり、p50/p95 の統計測定ではない。
+H3 の cold/warm 統計は [target benchmark](groth16-bls12381-target-benchmark.md) に記録した。
 browser / ICP の数値を native の p95 目標へ読み替えない。mobile は
 **NOT MEASURED**。独立監査は引き続き **NONE**。
 
-## 5. 考察（仮説。proven ではない）
+## 5. 考察
 
-prover の C ABI は `prove` 呼び出しごとに caller-owned の proving key を
-parse / checked decode する。BLS12-381 の compressed point は on-curve /
-subgroup 検査を含み、1,250,642 bytes の PK では query point の再 decode が
-相対的に大きな固定コストになり得る。
+旧 bytes API は `prove` 呼び出しごとに caller-owned の proving key を
+parse / checked decode する。H1 で `prepare`（cold 3.3 s）と
+`prove_prepared`（warm p95 0.478 s）を分離した結果、固定 decode コストが
+旧 API の支配要因であることを API level で確認した。BLS12-381 の compressed
+point は on-curve / subgroup 検査を含み、1,250,642 bytes の PK では query
+point の再 decode が大きな固定コストになる。
 
-これは **仮説** であり、profiling で確認していない。`prove` 全体に含まれる
-要素（PK parse、circuit parse、R1CS synthesis、MSM / FFT、乱数、proof
-serialize）の内訳は **NOT MEASURED**。
+`prove` 全体の CPU profile（PK parse、circuit parse、R1CS synthesis、
+MSM / FFT、乱数、proof serialize の内訳）は **NOT MEASURED**。
 
 必要な follow-up:
 
@@ -202,3 +230,4 @@ cargo run --locked --release --no-default-features \
 - [dependency / ABI / fixture inventory](groth16-bls12381-inventory.md)
 - [security review checklist（未実施）](groth16-bls12381-security-review.md)
 - [snarkjs/Circom 外部実装ベクトル](groth16-bls12381-snarkjs-vector.md)
+- [browser/ICP cold/warm target benchmark](groth16-bls12381-target-benchmark.md)

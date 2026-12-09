@@ -61,10 +61,33 @@ use ark_relations::r1cs::{
 };
 use ark_serialize::CanonicalSerialize;
 use rand_core::{CryptoRng, RngCore};
+use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use zeroize::Zeroize;
 
 const INVALID: i32 = crate::RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA;
+
+/// Maximum number of live prepared keys. Prepared keys are public proving
+/// material, but the registry is bounded so an application cannot grow
+/// unbounded memory by repeatedly calling `prepare`.
+pub const MAX_PREPARED_KEYS: usize = 8;
+
+struct PreparedKey {
+    circuit: Circuit,
+    pk: ProvingKey<Bls12_381>,
+}
+
+fn prepared_registry() -> &'static Mutex<HashMap<u64, Arc<PreparedKey>>> {
+    static REGISTRY: OnceLock<Mutex<HashMap<u64, Arc<PreparedKey>>>> = OnceLock::new();
+    REGISTRY.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn next_handle() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
 
 fn materialize(value: FpVar<Fr>) -> core::result::Result<FpVar<Fr>, SynthesisError> {
     if value.is_constant() {
@@ -343,10 +366,81 @@ fn load_key(bytes: &[u8], circuit: &Circuit) -> Result<ProvingKey<Bls12_381>> {
     Ok(pk)
 }
 
+/// Parses and checked-decodes a proving key once and binds it to `circuit`.
+///
+/// The returned handle is process-local, opaque and never reused. Call
+/// [`release_prepared`] when the key is no longer needed. A handle is not a
+/// wire artifact and must not cross a process boundary.
+pub fn prepare(circuit: &Circuit, key: &[u8]) -> Result<u64> {
+    let pk = load_key(key, circuit)?;
+    let mut registry = prepared_registry()
+        .lock()
+        .map_err(|_| crate::RUSTCRYPTO_ERR_PANIC)?;
+    if registry.len() >= MAX_PREPARED_KEYS {
+        return Err(crate::RUSTCRYPTO_ERR_RESOURCE_LIMIT);
+    }
+    let handle = next_handle();
+    registry.insert(
+        handle,
+        Arc::new(PreparedKey {
+            circuit: circuit.clone(),
+            pk,
+        }),
+    );
+    Ok(handle)
+}
+
+/// Releases a prepared key handle. Unknown or already-released handles are
+/// rejected; a release never affects another handle.
+pub fn release_prepared(handle: u64) -> Result<()> {
+    let mut registry = prepared_registry()
+        .lock()
+        .map_err(|_| crate::RUSTCRYPTO_ERR_PANIC)?;
+    registry
+        .remove(&handle)
+        .map(|_| ())
+        .ok_or(crate::RUSTCRYPTO_ERR_INVALID_PARAMETER)
+}
+
+/// Proves with an already prepared key. The circuit is taken from the handle,
+/// so the caller cannot mix a key with a different circuit definition.
+pub fn prove_prepared<R: RngCore + CryptoRng>(
+    handle: u64,
+    public: &[u8],
+    private: &[u8],
+    rng: &mut R,
+) -> Result<Vec<u8>> {
+    let prepared = {
+        let registry = prepared_registry()
+            .lock()
+            .map_err(|_| crate::RUSTCRYPTO_ERR_PANIC)?;
+        registry
+            .get(&handle)
+            .cloned()
+            .ok_or(crate::RUSTCRYPTO_ERR_INVALID_PARAMETER)?
+    };
+    prove_with_key(&prepared.circuit, &prepared.pk, public, private, rng)
+}
+
 /// Checks the full witness before proving; returns a profile-v1 proof envelope.
+///
+/// This compatibility entry point re-parses and checked-decodes the caller-owned
+/// proving key on every call. Performance-sensitive callers should use
+/// [`prepare`] plus [`prove_prepared`].
 pub fn prove<R: RngCore + CryptoRng>(
     circuit: &Circuit,
     key: &[u8],
+    public: &[u8],
+    private: &[u8],
+    rng: &mut R,
+) -> Result<Vec<u8>> {
+    let pk = load_key(key, circuit)?;
+    prove_with_key(circuit, &pk, public, private, rng)
+}
+
+fn prove_with_key<R: RngCore + CryptoRng>(
+    circuit: &Circuit,
+    pk: &ProvingKey<Bls12_381>,
     public: &[u8],
     private: &[u8],
     rng: &mut R,
@@ -375,7 +469,6 @@ pub fn prove<R: RngCore + CryptoRng>(
     if !satisfied {
         return Err(RUSTCRYPTO_ERR_VERIFICATION_FAILED);
     }
-    let pk = load_key(key, circuit)?;
     let domain = (constraints + instances).next_power_of_two();
     if pk.a_query.len() != instances + witness
         || pk.b_g1_query.len() != instances + witness
@@ -386,7 +479,7 @@ pub fn prove<R: RngCore + CryptoRng>(
         return Err(INVALID);
     }
     let inputs = assigned.public.clone();
-    let proof = Groth16::<Bls12_381>::create_random_proof_with_reduction(assigned, &pk, rng)
+    let proof = Groth16::<Bls12_381>::create_random_proof_with_reduction(assigned, pk, rng)
         .map_err(|_| INVALID)?;
     if !Groth16::<Bls12_381>::verify_proof(&prepare_verifying_key(&pk.vk), &proof, &inputs)
         .map_err(|_| INVALID)?
@@ -499,6 +592,66 @@ pub extern "C" fn rustcrypto_groth16_bls12381_prove(
     })
 }
 
+/// Prepares a checked proving key once and returns an opaque process-local
+/// handle. Handles are bounded by [`MAX_PREPARED_KEYS`] and never reused.
+#[unsafe(no_mangle)]
+pub extern "C" fn rustcrypto_groth16_bls12381_key_prepare(
+    circuit: *const u8,
+    circuit_len: usize,
+    key: *const u8,
+    key_len: usize,
+    out_handle: *mut u64,
+) -> i32 {
+    ffi_result(|| {
+        if out_handle.is_null() {
+            return Err(RUSTCRYPTO_ERR_NULL_OUTPUT);
+        }
+        if circuit_len > MAX_CIRCUIT_BYTES || key_len > MAX_KEY_BYTES {
+            return Err(INVALID);
+        }
+        let definition =
+            Circuit::from_bytes(crate::aead_common::optional_input(circuit, circuit_len)?)?;
+        let key = aead_common::optional_input(key, key_len)?;
+        let handle = prepare(&definition, key)?;
+        unsafe {
+            *out_handle = handle;
+        }
+        Ok(())
+    })
+}
+
+/// Releases a prepared key handle. Unknown/released handles return
+/// `RUSTCRYPTO_ERR_INVALID_PARAMETER`.
+#[unsafe(no_mangle)]
+pub extern "C" fn rustcrypto_groth16_bls12381_key_release(handle: u64) -> i32 {
+    ffi_result(|| release_prepared(handle))
+}
+
+/// Proves with a prepared key handle. The circuit is fixed by the handle.
+#[unsafe(no_mangle)]
+pub extern "C" fn rustcrypto_groth16_bls12381_prove_prepared(
+    handle: u64,
+    public: *const u8,
+    public_len: usize,
+    private: *const u8,
+    private_len: usize,
+    random: Option<RandomCallback>,
+    output: *mut u8,
+    output_len: usize,
+) -> i32 {
+    ffi_result(|| {
+        if public_len > MAX_INPUTS * FR_LEN || private_len > MAX_INPUTS * FR_LEN {
+            return Err(INVALID);
+        }
+        let public = aead_common::optional_input(public, public_len)?;
+        let private = aead_common::optional_input(private, private_len)?;
+        let output = aead_common::output_buffer(output, output_len, PROOF_V1_LEN)?;
+        let proof = prove_prepared(handle, public, private, &mut host_rng(random)?)?;
+        output.copy_from_slice(&proof);
+        Ok(())
+    })
+}
+
 /// Development single-party setup. Writes caller-owned PK/VK buffers and
 /// lengths. If a buffer is too short the required lengths are still written so
 /// the caller can retry with a fresh setup.
@@ -577,6 +730,8 @@ mod tests {
     use super::*;
     use crate::groth16_bls12381::{PROOF_V1_LEN, parse_vk};
     use ark_std::rand::SeedableRng;
+
+    static PREPARE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     fn rng(seed: u64) -> impl RngCore + CryptoRng {
         let mut r = ark_std::rand::rngs::StdRng::seed_from_u64(seed);
@@ -836,6 +991,56 @@ mod tests {
             verify(&vk, &proof, &input_bytes(&[fr(19), fr(18)]), 2),
             RUSTCRYPTO_ERR_VERIFICATION_FAILED
         );
+    }
+
+    #[test]
+    fn prepared_key_handle_roundtrip_and_lifecycle() {
+        let _guard = PREPARE_TEST_LOCK.lock().unwrap();
+        let mut circuit = Circuit::new(1, 1).unwrap();
+        let s = circuit.private(0).unwrap();
+        let sq = circuit.mul(s, s).unwrap();
+        circuit.equal(sq, circuit.public(0).unwrap()).unwrap();
+        let (pk, vk) = setup(&circuit, &mut rng(81)).unwrap();
+        let handle = prepare(&circuit, &pk).unwrap();
+        for seed in [82, 83] {
+            let proof = prove_prepared(
+                handle,
+                &input_bytes(&[fr(9)]),
+                &input_bytes(&[fr(3)]),
+                &mut rng(seed),
+            )
+            .unwrap();
+            assert_eq!(
+                verify(&vk, &proof, &input_bytes(&[fr(9)]), 1),
+                RUSTCRYPTO_OK
+            );
+        }
+        release_prepared(handle).unwrap();
+        assert_eq!(
+            prove_prepared(
+                handle,
+                &input_bytes(&[fr(9)]),
+                &input_bytes(&[fr(3)]),
+                &mut rng(84)
+            ),
+            Err(crate::RUSTCRYPTO_ERR_INVALID_PARAMETER)
+        );
+        assert_eq!(
+            release_prepared(handle),
+            Err(crate::RUSTCRYPTO_ERR_INVALID_PARAMETER)
+        );
+
+        let mut handles = Vec::new();
+        for _ in 0..MAX_PREPARED_KEYS {
+            handles.push(prepare(&circuit, &pk).unwrap());
+        }
+        assert_eq!(
+            prepare(&circuit, &pk),
+            Err(crate::RUSTCRYPTO_ERR_RESOURCE_LIMIT)
+        );
+        for handle in handles {
+            release_prepared(handle).unwrap();
+        }
     }
 
     #[test]

@@ -480,4 +480,5 @@ toolchain、target、features、fixture/digest、runs>=20、p50/p95、bytes 等�
 - `examples/plonky3-external-air/src/deposit.rs` — range u128 / commitment
 - `examples/plonky3-external-air/src/merkle_pair.rs` — depth-32 Merkle
 - `examples/plonky3-external-air/src/spend.rs` — 2-in/2-out composite
+- `docs/engineering/groth16-to-plonky3-performance.md` — H2 性能比較測定
 - `.agent/rules/branch/119-security-設計実装-groth16bn254-の廃止と-bls12-381-互換-profilefri-移行設計.mdc` — G3 要件

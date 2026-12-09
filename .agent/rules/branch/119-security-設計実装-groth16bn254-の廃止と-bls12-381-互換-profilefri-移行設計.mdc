@@ -15,7 +15,7 @@ alwaysApply: false
 - [x] P1 generic backend spike、BLS12-381 verifier/prover の小回路相互検証、独立実装とのベクトル検証、鍵生成 provenance。（2026-12-09 完了。provenance は開発用 single-party のみ）
 - [ ] P1 cubic / range u128 / Merkle32 / 2-input value-conservation composite で新 field/gadgets、無効 witness、鍵/curve mismatch、overflow を検証。
 - [x] P2 browser ST + ICP verifier benchmark、監査表、adopt/reject ADR。採用の場合のみ配布・移行ガイド。（2026-12-09 完了。browser/ICP は single-run smoke、formal adoption は未承認）
-- [ ] Plonky3 external AIR への等価 statement 移行例と性能比較（#107 等の既存 boundary を維持）。旧 proof を新 proof として認可しない。
+- [x] Plonky3 external AIR への等価 statement 移行例と性能比較（#107 等の既存 boundary を維持）。旧 proof を新 proof として認可しない。（2026-12-09 完了）
 
 ## 共通方針（親 Issue #115）
 2026-12-06 の [Ethereum Foundation BN254 security warning](https://blog.ethereum.org/en/2026/12/06/bn254-security-warning) を受けた予防的移行。公開された警告は古典攻撃も対象とするが、AIによる具体的な攻撃手法・完全解読の公開実証を意味しない。[CFRG pairing-friendly curves draft-16](https://datatracker.ietf.org/doc/draft-irtf-cfrg-pairing-friendly-curves/16/) の従来推定も参照し、別曲線を無条件に安全としない。長期の新規資産用途は EC-DLP 非依存の full-ZK FRI を優先し、Pasta IPA / BLS12-381 は従来型の条件付き候補とする。既存 API を別方式へ暗黙切替しない。
@@ -131,9 +131,10 @@ bash ci/test_release_consumer.sh
     tamper / wrong input / malformed / entropy failure / witness zeroize を確認。
   - native benchmark（20 runs, fixed seed, hardware NOT RECORDED）を
     `docs/engineering/groth16-bls12381-benchmark.md` に記録。
-    desktop warm p95 <=5s は 4-private synthetic circuit で **EXCEEDED**
-    （prove p50 6.55s / p95 10.04s、verify p50 10.87ms）。
-    PK の checked decode 再実行が仮説原因。security 検査は緩和しない。
+    初回測定では 4-private synthetic circuit の desktop warm p95 <=5s が
+    **EXCEEDED**（prove p50 6.55s / p95 10.04s）。H1 の prepared-key API 追加後は
+    warm p95 0.478s で **MET**、旧 bytes API は 3 sample 平均 4.0s の互換経路。
+    security 検査は緩和しない。
   - ADR-0110（adopt ではなく experimental / conditional）、security review checklist、
     release-artifacts / zkp-dependencies / README / docs index を更新。
 - **G3 Plonky3**
@@ -151,8 +152,8 @@ bash ci/test_release_consumer.sh
     Rust verifier-only / prover / full+prover cross-reject、Nim verifier/prover。
 - `bash ci/test_groth16_bls12381_web.sh`: **PASS**（Browser/Node/WASI/PocketIC smoke）。
 - `bash ci/bench_groth16_bls12381.sh ... 20`: 実行済み、上記 benchmark doc に記録。
-- Rust unit: verifier-only 10 / prover-enabled 18 / full+prover 19（cross-reject 含む）。
-- Nim: verifier 13 / prover 10。
+- Rust unit: verifier-only 10 / prover-enabled 19 / full+prover 20（cross-reject 含む）。
+- Nim: verifier 13 / prover 12。
 - legacy regression: `test_groth16.nim`, `test_groth16_prover.nim`, Rust `groth16` tests PASS。
 
 ### 未完了 / BLOCKED（正常終了条件を満たさない理由）
@@ -165,10 +166,62 @@ bash ci/test_release_consumer.sh
   実 ceremony と独立検証済み provenance の提供。
 - **Merkle32 / Poseidon / PRF hash gadget** = BLOCKED（#123 の field/hash 契約待ち）。
   revision 1 では明示エラー。BN254 Poseidon 定数を移植しない。
-- **desktop warm p95 <=5s** = 4-private synthetic circuit で EXCEEDED。
-  profiling と cached/opaque key-handle API の設計評価が必要。security 制約は緩和しない。
+- **desktop warm p95 <=5s** = prepared-key API では **MET**（p95 0.478 s）。
+  旧 bytes API は依然 EXCEEDED（3 sample 平均 4.0 s）だが、互換経路として残す。
+  security 制約は緩和していない。
 - **macOS arm64 / mobile 実端末 / 他 hardware** = NOT MEASURED。
 - **`cargo audit` / RUSTSEC / SBOM** = NOT MEASURED（`cargo-audit` 未導入）。
 - **fuzz / resource-exhaustion の大規模 gate / fresh external consumer の一部** = 未実施または部分。
-- **Plonky3 性能比較** = NOT MEASURED（等価 statement の実装・テストは PASS）。
+- **Plonky3 性能比較** = **MEASURED**（H2。等価 statement の実装・テストも PASS）。
 - **Groth16/Pasta IPA の中間候補設計** は本 Issue の実装対象外（#122）。
+
+---
+
+## 優先度: 高 残タスク（2026-12-09 追加指示）
+
+依存関係:
+- H1 は core/Rust/Nim の変更を含むため単独で実装し、H2/H3 とファイルを分離する。
+- H2（Plonky3 性能比較）と H3（browser/ICP 統計測定）は互いに独立。
+- H1 完了後に H3 の browser prover 測定を再実行できる（H3 は既存 ABI を使うため
+  H1 の追加 API に依存しない）。
+- すべての測定は single machine / development fixture と明記し、production の
+  性能承認や監査完了として扱わない。
+
+- [x] **H1 prover 性能改善と profiling**（2026-12-09 完了）
+  - `prove` の PK checked decode 再実行を分離する cached/opaque key-handle API を
+    Rust C ABI / Nim に additive で追加する。既存 `prove(circuit,key,...)` は互換のため残す。
+  - handle 作成時に circuit digest / curve / profile / 全 query 長 / checked decode を検証し、
+    handle は circuit と PK に束縛する。stale/unknown handle、cap 超過、wrong profile は
+    fail closed。verify-only archive に `_prove`/`_setup`/handle roots を含めない。
+  - `prepare`（cold）と `prove_prepared`（warm）を分離して計測し、20 runs / warmup 2 で
+    p50/p95 を記録する。desktop warm p95 <=5s の達成可否を再評価する。
+  - witness / secret を handle・ログ・fixture・benchmark 出力へ保存しない。
+  - acceptance: Rust/Nim の prepare/prove/release/stale/cap テスト PASS、
+    isolation gate PASS、benchmark 再記録、security 検査を緩和していない。
+  - 結果: `prepare` cold 3,307 ms、`prove_prepared` warm p50 389 ms / p95 478 ms
+    （20 runs、warmup 2）。旧 bytes API は 3 sample 平均 4,004 ms。
+    warm p95 <=5s を **MET**。`ci/test_groth16_bls12381.sh` PASS（verifier-only 隔離、
+    wasm、Rust/Nim、新 root の非リンクを含む）。
+- [x] **H2 Plonky3 性能比較**（2026-12-09 完了）
+  - `examples/plonky3-external-air` の cubic / range u128（deposit_v2）/ Merkle32
+    （spend / merkle_pair）/ 2-in/2-out composite（spend）を 20 runs / warmup 2 で
+    測定し、proof size / public size / prove p50/p95 / verify p50/p95 を記録する。
+  - #107 の既存 boundary（AIR descriptor / profile identity / proof envelope）を
+    維持していることを確認する。
+  - acceptance: 再現コマンド、実測値、NOT MEASURED の明示、旧 proof 非認可の確認。
+  - 結果: cubic / range u128 / Merkle32 + 2-in/2-out composite を 20 runs / warmup 2 で測定。
+    cubic proof 163,787B、prove p50 1,207 ms / p95 1,942 ms。range u128 441,147B、
+    p50 3,319 / p95 4,122 ms。composite 481,211B、p50 3,492 / p95 3,884 ms。
+    v1→v2 layout で proof 約 0.48×、prove 約 0.46–0.50×。
+    `docs/engineering/groth16-to-plonky3-performance.md`。descriptor provenance 6 PASS、
+    cubic_air 3 PASS、cubic 4 PASS。
+- [x] **H3 browser / ICP cold/warm 統計測定**（2026-12-09 完了）
+  - Chromium single-thread Worker と local PocketIC で、既存 fixture を使い
+    warmup 2 / runs >=20 の p50/p95 を記録する。cold は最初の実行として分離する。
+  - browser prove、WASI/Node verify、ICP verifier instructions / cycles / memory を記録する。
+  - acceptance: 実行ログ・JSON/CSV evidence、p50/p95 算出方法、失敗時の NOT MEASURED 理由。
+  - 結果: Chromium 158.0.8127.18 / Node 24 / PocketIC 0.25.0。
+    browser warm prove p50 48.65 ms / p95 53.11 ms、WASI verify p50 24.49 ms /
+    p95 27.74 ms、cold wall 206.5 ms。ICP warm instructions p50/p95
+    261,399,467、cycles p50/p95 268,797,579、memory 1,310,720 bytes。
+    tampered / wrong input / truncated は拒否。`docs/engineering/groth16-bls12381-target-benchmark.md`。

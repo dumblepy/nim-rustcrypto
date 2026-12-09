@@ -24,6 +24,38 @@ suite "Groth16 BLS12-381 prover":
         circuit, keys.provingKey, [fr(9)], [fr(4)]
       )
 
+  test "prepared key handles avoid repeated key decode":
+    var circuit = Groth16Bls12381Prover.circuit(1, 1)
+    let secret = circuit.privateInput(0)
+    let squared = circuit.mul(secret, secret)
+    circuit.enforceEqual(squared, circuit.publicInput(0))
+    let keys = Groth16Bls12381Prover.setup(circuit)
+    var prepared = Groth16Bls12381Prover.prepare(circuit, keys.provingKey)
+    let proofA = Groth16Bls12381Prover.prove(prepared, [fr(9)], [fr(3)])
+    let proofB = Groth16Bls12381Prover.prove(prepared, [fr(9)], [fr(3)])
+    check Groth16Bls12381.verify(keys.verifyingKey, proofA, [fr(9)])
+    check Groth16Bls12381.verify(keys.verifyingKey, proofB, [fr(9)])
+    Groth16Bls12381Prover.release(prepared)
+    check prepared.handle == 0
+    expect ValueError:
+      discard Groth16Bls12381Prover.prove(prepared, [fr(9)], [fr(3)])
+    expect ValueError:
+      Groth16Bls12381Prover.release(prepared)
+
+  test "prepared key registry is bounded":
+    var circuit = Groth16Bls12381Prover.circuit(1, 1)
+    let secret = circuit.privateInput(0)
+    let squared = circuit.mul(secret, secret)
+    circuit.enforceEqual(squared, circuit.publicInput(0))
+    let keys = Groth16Bls12381Prover.setup(circuit)
+    var prepared: array[Groth16Bls12381MaxPreparedKeys, Groth16Bls12381PreparedKey]
+    for i in 0 ..< prepared.len:
+      prepared[i] = Groth16Bls12381Prover.prepare(circuit, keys.provingKey)
+    expect ValueError:
+      discard Groth16Bls12381Prover.prepare(circuit, keys.provingKey)
+    for i in 0 ..< prepared.len:
+      Groth16Bls12381Prover.release(prepared[i])
+
   test "cubic statement y = x^3 + x + 5 is constrained":
     var circuit = Groth16Bls12381Prover.circuit(1, 1)
     let x = circuit.privateInput(0)

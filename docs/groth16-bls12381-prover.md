@@ -157,7 +157,10 @@ circuit digest と照合する。外部 Circom artifacts は再コンパイル�
 | `circuit.select(selector, yes, no)` / `boundedSum(values, bits)` | 合成 gadget |
 | `circuit.toBytes()` | canonical `RCCIRB1` bytes |
 | `Groth16Bls12381Prover.setup(circuit)` | 開発用 single-party setup。`provingKey` / `verifyingKey` を返す |
-| `Groth16Bls12381Prover.prove(circuit, pk, publicInputs, witness)` | 276-byte proof envelope を返す |
+| `Groth16Bls12381Prover.prove(circuit, pk, publicInputs, witness)` | 276-byte proof envelope を返す（互換・毎回 checked decode） |
+| `Groth16Bls12381Prover.prepare(circuit, pk)` | PK を一度だけ checked decode し、回路に束縛した不透明 handle を返す |
+| `Groth16Bls12381Prover.prove(prepared, publicInputs, witness)` | prepared handle で証明する。回路は handle 固定 |
+| `Groth16Bls12381Prover.release(prepared)` | handle を解放する。stale handle は `ValueError` |
 | `Groth16Bls12381Prover.clearWitness(witness)` | caller-owned witness 配列を消去 |
 
 ### C ABI
@@ -178,12 +181,31 @@ int rustcrypto_groth16_bls12381_prove(
     const uint8_t *witness, size_t witness_len,
     Groth16Bls12381RandomCallback random,
     uint8_t *output, size_t output_len);
+
+int rustcrypto_groth16_bls12381_key_prepare(
+    const uint8_t *circuit, size_t circuit_len,
+    const uint8_t *key, size_t key_len,
+    uint64_t *out_handle);
+
+int rustcrypto_groth16_bls12381_key_release(uint64_t handle);
+
+int rustcrypto_groth16_bls12381_prove_prepared(
+    uint64_t handle,
+    const uint8_t *public_inputs, size_t public_len,
+    const uint8_t *witness, size_t witness_len,
+    Groth16Bls12381RandomCallback random,
+    uint8_t *output, size_t output_len);
 ```
 
 - `setup` は caller-owned buffer に PK / VK を書き、必要長を `key_len` /
   `vk_len` に書き戻す。buffer が不足する場合は `OUTPUT_TOO_SHORT`（2）を返し、
   呼び出し元は新しい setup で再試行する。
 - `prove` は成功時だけ 276-byte proof を書く。失敗時に部分 proof を残さない。
+- `key_prepare` は PK を一度だけ checked decode し、回路 digest と束縛した
+  process-local handle を返す。live handle は最大 8。`key_release` 後の
+  handle や未知の handle は `INVALID_PARAMETER`（15）。`prove_prepared` は
+  handle の回路を使うため、呼び出し元が別 circuit を混在できない。
+- prepared handle は wire artifact ではなく、プロセス境界を越えない。
 - `random` callback は要求された全 byte を埋め、成功で `0` を返す。OS
   `getrandom` / Web Crypto を使う。固定 seed・時刻・`Math.random` への
   fallback は禁止。callback 不在 / 失敗は `RANDOM_FAILED`（19）。
@@ -251,9 +273,10 @@ committed fixture: `tests/fixtures/groth16_bls12381_v1.hex`
 
 native 単一 machine の開発用測定（fixed seed、hardware NOT RECORDED）では、
 1 public + 4 private の range-u64 value conservation synthetic circuit で
-`prove` p50 6,549.864543 ms / p95 10,042.174438 ms、`verify` p50
-10.865597 ms / p95 27.826618 ms であった。desktop warm p95 `<= 5 s` は
-この条件で **EXCEEDED**。測定は production の性能承認ではない。詳細・
+旧 bytes API の `prove` は p95 10,042 ms、prepared-key API は
+`prepare` cold 3,307 ms + warm `prove` p50 389 ms / p95 478 ms、`verify`
+p95 8.60 ms であった。desktop warm p95 `<= 5 s` は prepared-key API で
+**MET**、旧 bytes API では **EXCEEDED**。測定は production の性能承認ではない。詳細・
 再現コマンド・NOT MEASURED は
 [benchmark doc](engineering/groth16-bls12381-benchmark.md) を参照する。
 

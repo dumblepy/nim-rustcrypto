@@ -81,6 +81,8 @@ extern "C" {
 #define RUSTCRYPTO_GROTH16_BLS12381_MAX_CONSTRAINTS 32768u
 #define RUSTCRYPTO_GROTH16_BLS12381_MAX_CIRCUIT_BYTES 65536u
 #define RUSTCRYPTO_GROTH16_BLS12381_MAX_KEY_BYTES (16u * 1024u * 1024u)
+/* Maximum live prepared-key handles per process. */
+#define RUSTCRYPTO_GROTH16_BLS12381_MAX_PREPARED_KEYS 8u
 
 /* ------------------------------------------------------------------------- */
 /* Status codes used by this profile (frozen copies from status.rs).         */
@@ -91,6 +93,7 @@ extern "C" {
 #define RUSTCRYPTO_ERR_NULL_INPUT_WITH_DATA 3
 #define RUSTCRYPTO_ERR_VERIFICATION_FAILED 8
 #define RUSTCRYPTO_ERR_INVALID_LENGTH 9
+#define RUSTCRYPTO_ERR_INVALID_PARAMETER 15
 #define RUSTCRYPTO_ERR_RANDOM_FAILED 19
 #define RUSTCRYPTO_ERR_INVALID_FIELD_ELEMENT 20
 #define RUSTCRYPTO_ERR_INVALID_CURVE_POINT 21
@@ -100,6 +103,7 @@ extern "C" {
 #define RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA 25
 #define RUSTCRYPTO_ERR_INVALID_WITNESS 26
 #define RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE 27
+#define RUSTCRYPTO_ERR_RESOURCE_LIMIT 28
 #define RUSTCRYPTO_ERR_VERSION_MISMATCH 32
 #define RUSTCRYPTO_ERR_PANIC (-1)
 
@@ -173,6 +177,28 @@ int rustcrypto_groth16_bls12381_setup(
 int rustcrypto_groth16_bls12381_prove(
     const uint8_t *circuit, size_t circuit_len,
     const uint8_t *key, size_t key_len,
+    const uint8_t *public_inputs, size_t public_len,
+    const uint8_t *witness, size_t witness_len,
+    rustcrypto_groth16_bls12381_random_cb random,
+    uint8_t *output, size_t output_len);
+
+/* Prepares a checked proving key once and returns an opaque process-local
+ * handle bound to the circuit digest. Handles are never reused and at most
+ * RUSTCRYPTO_GROTH16_BLS12381_MAX_PREPARED_KEYS may be live. A full registry
+ * returns RESOURCE_LIMIT (28); a NULL out_handle returns NULL_OUTPUT (1). */
+int rustcrypto_groth16_bls12381_key_prepare(
+    const uint8_t *circuit, size_t circuit_len,
+    const uint8_t *key, size_t key_len,
+    uint64_t *out_handle);
+
+/* Releases a prepared key. Unknown or already-released handles return
+ * INVALID_PARAMETER (15). */
+int rustcrypto_groth16_bls12381_key_release(uint64_t handle);
+
+/* Proves with a prepared key. The circuit is taken from the handle, so a
+ * caller cannot mix it with a different circuit definition. */
+int rustcrypto_groth16_bls12381_prove_prepared(
+    uint64_t handle,
     const uint8_t *public_inputs, size_t public_len,
     const uint8_t *witness, size_t witness_len,
     rustcrypto_groth16_bls12381_random_cb random,

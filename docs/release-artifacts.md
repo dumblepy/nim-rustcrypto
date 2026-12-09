@@ -66,7 +66,7 @@ groth16 groth16_prover plonk_bn254 plonky2 halo2_kzg halo2_ipa
 | archive ID | Cargo feature | 内容 |
 |---|---|---|
 | `groth16_bls12381` | `groth16-bls12381` | verify-only。`verify` / `vk_validate` / `proof_validate` / `vk_digest` / `profile_id` / `codec_version` を所有し、`_prove` / `_setup` を含めない |
-| `groth16_bls12381_prover` | `groth16-bls12381-prover` | `setup` / `prove`。verify-only archive に additive。開発用 single-party setup のみ |
+| `groth16_bls12381_prover` | `groth16-bls12381-prover` | `setup` / `prove` / `key_prepare` / `key_release` / `prove_prepared`。verify-only archive に additive。開発用 single-party setup のみ |
 
 ```sh
 cd /application/rustcrypto-ffi

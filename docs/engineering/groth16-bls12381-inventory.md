@@ -71,9 +71,13 @@ prover archive:
 
 - `rustcrypto_groth16_bls12381_setup`
 - `rustcrypto_groth16_bls12381_prove`
+- `rustcrypto_groth16_bls12381_key_prepare`
+- `rustcrypto_groth16_bls12381_key_release`
+- `rustcrypto_groth16_bls12381_prove_prepared`
 
 `groth16_bls12381` の forbidden prefixes は `rustcrypto_groth16_bn254_`、
 `rustcrypto_groth16_bls12381_prove`、`rustcrypto_groth16_bls12381_setup`、
+`rustcrypto_groth16_bls12381_key_`、`rustcrypto_groth16_bls12381_prove_prepared`、
 `rustcrypto_halo2_`、`rustcrypto_bn254_`。`groth16_bls12381_prover` は
 `rustcrypto_groth16_bn254_`、`rustcrypto_halo2_`、`rustcrypto_bn254_` を禁止する。
 symbol closure は `ci/test_groth16_bls12381.sh` で **PASS**（2026-12-09、Linux x86_64）。
@@ -123,6 +127,7 @@ prove seed は `0x24`（生成 example 内）。本番鍵・ceremony transcript 
 | Rust unit tests | `groth16_bls12381.rs` / `groth16_circuit.rs` / `groth16_bls12381_prover.rs` の `#[cfg(test)]` |
 | wasm / WASI / ICP / browser smoke | `ci/test_groth16_bls12381_web.sh` |
 | native benchmark driver | `ci/bench_groth16_bls12381.sh` |
+| browser/ICP statistics driver | `ci/bench_groth16_bls12381_targets.sh` |
 | Browser/Node prover adapter | `web/groth16-bls12381-prover/` |
 | ICP verify-only example | `examples/groth16-bls12381-ic-verifier/` |
 
@@ -133,7 +138,7 @@ prove seed は `0x24`（生成 example 内）。本番鍵・ceremony transcript 
 ### Native benchmark（measured, 2026-12-09）
 
 `bash ci/bench_groth16_bls12381.sh /tmp/opencode/groth16-bls12381-bench.json 20`
-をこの環境で 1 回実行した。Linux x86_64、rustc 1.99.1、release、runs 20、
+をこの環境で実行した（H1 再測定を含む）。Linux x86_64、rustc 1.99.1、release、runs 20、
 warmup 2、fixed seed、hardware model は **NOT RECORDED**。1 public + 4 private の
 range-u64 value conservation synthetic circuit。
 
@@ -149,10 +154,14 @@ range-u64 value conservation synthetic circuit。
 | proof | 276 bytes |
 | VK | 484 bytes |
 | PK | 1,250,642 bytes |
+| prepare (cold) | 3,307.350983 ms |
+| prove_prepared p50 / p95 | 389.378624 / 477.589116 ms |
+| compatibility prove (key bytes) mean | 4,004.066909 ms（3 samples） |
 
-desktop warm p95 `prove <= 5 s` はこの条件で **EXCEEDED**。別 run の G2 smoke では
+desktop warm p95 `prove <= 5 s` は prepared-key API で **MET**（0.478 s）、
+旧 bytes API では **EXCEEDED**（3 sample 平均 4.0 s）。別 run の G2 smoke では
 browser Worker / Node / WASI / local PocketIC を実行し、ICP verifier は
-261,265,498–261,274,383 instructions（3 run smoke、5B target 内）。mobile は **NOT MEASURED**。
+261,254,176–261,399,467 instructions（複数 smoke、5B target 内）。mobile は **NOT MEASURED**。
 詳細、仮説、再現性の限界は
 [benchmark doc](groth16-bls12381-benchmark.md) を参照する。数値は production
 承認ではなく、security 制約を緩めた結果でもない。

@@ -98,8 +98,10 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [Groth16 prover 検証記録](engineering/misc/groth16-prover-validation.md)
 - [Groth16/BLS12-381 dependency / ABI / fixture inventory](engineering/groth16-bls12381-inventory.md)
 - [Groth16/BLS12-381 native development benchmark](engineering/groth16-bls12381-benchmark.md)
+- [Groth16/BLS12-381 browser/ICP target benchmark](engineering/groth16-bls12381-target-benchmark.md)
 - [Groth16/BLS12-381 security review checklist（未実施）](engineering/groth16-bls12381-security-review.md)
 - [Groth16/BLS12-381 snarkjs/Circom 外部実装ベクトル](engineering/groth16-bls12381-snarkjs-vector.md)
 - [Groth16/R1CS → Plonky3 external AIR statement 移行ガイド](engineering/groth16-to-plonky3-migration.md)
+- [R1CS→Plonky3 移行の性能比較](engineering/groth16-to-plonky3-performance.md)
 
 設計判断は [`adr/`](adr) を参照する。
