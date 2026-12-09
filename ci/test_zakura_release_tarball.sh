@@ -30,7 +30,7 @@ print(json.load(open(sys.argv[1]))["packageVersion"])
 PY
 )"
 
-work="$(mktemp -d "${TMPDIR:-/tmp/opencode}/zakura-release.XXXXXX")"
+work="$(mktemp -d "${TMPDIR:-/tmp}/zakura-release.XXXXXX")"
 cleanup() { local status=$?; rm -rf "$work"; exit "$status"; }
 trap cleanup EXIT
 

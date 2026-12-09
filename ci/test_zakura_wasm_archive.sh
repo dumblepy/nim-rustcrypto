@@ -8,6 +8,12 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 crate_dir="$repo_root/rustcrypto-ffi"
 cd "$crate_dir"
 
+# Use the same shared Cargo target directory as the native CI steps.
+cargo_target_dir="${CARGO_TARGET_DIR:-$crate_dir/target}"
+mkdir -p "$cargo_target_dir"
+cargo_target_dir="$(cd "$cargo_target_dir" && pwd)"
+export CARGO_TARGET_DIR="$cargo_target_dir"
+
 find_llvm_tool() {
   local base="$1"
   for candidate in "$base" "$base"-21 "$base"-20 "$base"-19 "$base"-18 "$base"-17; do
@@ -29,16 +35,20 @@ if [[ -z "$NM" || -z "$AR" ]]; then
 fi
 
 target="${ZAKURA_WASM_TARGET:-wasm32-unknown-unknown}"
-out="${ZAKURA_WASM_OUT:-/tmp/opencode/zakura-wasm-$target}"
+out="${ZAKURA_WASM_OUT:-}"
 
 rustup target add "$target" >/dev/null 2>&1 || true
 echo "==> Rust staging staticlib (full + zakura, $target)" >&2
 cargo build --locked --release --lib --target "$target" --features full,zakura
-staging="$crate_dir/target/$target/release/librust_crypto_ffi.a"
+staging="$cargo_target_dir/$target/release/librust_crypto_ffi.a"
 test -s "$staging"
 
-rm -rf "$out"
-echo "==> Split per-algorithm archives ($target)" >&2
+if [[ -z "$out" ]]; then
+  out="$(mktemp -d "${TMPDIR:-/tmp}/zakura-wasm-$target.XXXXXX")"
+else
+  rm -rf "$out"
+fi
+echo "==> Split per-algorithm archives ($target): $out" >&2
 NM="$NM" AR="$AR" python3 tools/build_archives.py \
   --target "$target" --profile release --staging "$staging" --output "$out"
 NM="$NM" AR="$AR" python3 tools/build_archives.py \
