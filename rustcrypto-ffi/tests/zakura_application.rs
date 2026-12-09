@@ -10,6 +10,9 @@
 //! cargo test --locked --no-default-features --features zakura --test zakura_application
 //! ```
 
+// This fixture creates proofs, so it requires the opt-in prover profile.
+#![cfg(all(feature = "zakura", not(feature = "zakura-verify-only")))]
+
 use halo2_proofs::arithmetic::Field;
 use halo2_proofs::pasta::Fp;
 use rust_crypto_ffi::zakura::codec::{EnvelopeHeader, encode_field, encode_instances};
