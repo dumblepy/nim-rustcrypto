@@ -3,7 +3,9 @@
 This repository adds independent proof-verification backends. They do not share
 proof formats. The versions below are pinned in `rustcrypto-ffi/Cargo.lock`.
 The `zakura` namespace is opt-in (`--features zakura`) and is not part of the
-default `full` build or default release bundle.
+default `full` build or default release bundle. The experimental
+`groth16-bls12381` / `groth16-bls12381-prover` profile is also opt-in and is not
+part of `full`; see [ADR-0110](adr/ADR-0110-groth16-bls12381.md).
 
 Branch 85 additionally defines a transparent IPA profile and a Poseidon2 hash
 API. Both are implemented and exercised by native unit/Nim tests and by runtime
@@ -14,7 +16,9 @@ profiles/APIs, not replacements for the existing KZG/Groth16 verifiers.
 |---|---|---|---|---|
 | `ark-bn254` | 0.5.0 | MIT OR Apache-2.0 | BN254 Fr/Fq/G1/G2 | all |
 | `ark-ff` / `ark-ec` / `ark-serialize` | 0.5.0 | MIT OR Apache-2.0 | field/curve/serialization primitives | all |
-| `ark-groth16` | 0.5.0 | MIT OR Apache-2.0 | Groth16 verifier | all |
+| `ark-groth16` | 0.5.0 | MIT OR Apache-2.0 | Groth16 verifier (BN254; optional BLS12-381) | all |
+| `ark-bls12-381` | 0.5.0 | MIT OR Apache-2.0 | BLS12-381 Fr/G1/G2/pairing (optional `groth16-bls12381`) | native / wasm32 (optional profile) |
+| `ark-r1cs-std` / `ark-relations` | 0.5.0 / 0.5.1 | MIT OR Apache-2.0 | BLS12-381 R1CS frontend (`ark-r1cs-std` is prover-only; `ark-relations` also arrives via `ark-groth16` in verify-only) | native / wasm32 (optional profile) |
 | `light-poseidon` | 0.4.1 | Apache-2.0 | Poseidon/BN254 (bn254_x5) | all |
 | `genshi-core` / `genshi-math` | 0.3.0 | MIT OR Apache-2.0 | fixed PLONKish/KZG/BN254 verifier | all |
 | `qp-plonky2` (crate name `plonky2`) | 1.6.0 | MIT OR Apache-2.0 | Plonky2/Goldilocks verifier | all |
@@ -64,6 +68,7 @@ your own threat model.
 | PLONK/BN254 (genshi) | build + test | build + test | build | build |
 | Plonky2 | build + test | build + test | build | build |
 | Halo2 KZG/BN254 | build + test | build + test | build + test (Node `WebAssembly`) | build + test (Node WASI) |
+| Groth16/BLS12-381 (optional) | NOT MEASURED | NOT MEASURED | NOT MEASURED | NOT MEASURED |
 
 "build" means the Rust staticlib compiles. For Halo2, the committed v1 fixture is also
 verified through the C ABI on both wasm targets (`ci/test_halo2_wasm.sh`). Other wasm
@@ -93,6 +98,8 @@ roots in `rustcrypto-ffi/tools/archives.json` and validated by
 | `plonky3` (optional) | Plonky3 transparent STARK (prove/verify) | Separate optional bundle/profile. `plonky3-verify-only` omits the prove root. Not part of the standard bundle. |
 | `bulletproofs_r1cs` (optional) | Bulletproofs R1CS/Ristretto255 | Separate optional bundle/profile. Not part of the standard bundle. |
 | `lean_sphincs` / `lean_xmss` / `lean_vm` (optional) | leanEthereum PQ signatures and aggregation | Separate optional native-only bundle pinned to leanVM `bindings-v0.20.0`. XMSS needs a durable state store; leanVM is experimental. Not part of the standard bundle. |
+| `groth16_bls12381` (optional) | Groth16/BLS12-381 verifier (`verify`, `vk_validate`, `proof_validate`, `vk_digest`, `profile_id`, `codec_version`) | Optional `groth16-bls12381` bundle. `_prove` / `_setup` are forbidden. Not part of the standard bundle. |
+| `groth16_bls12381_prover` (optional) | Groth16/BLS12-381 setup/prover (`setup`, `prove`) | Optional `groth16-bls12381-prover` bundle, additive to `groth16_bls12381`. Development single-party setup only. Not part of the standard bundle. |
 
 The `poseidon2` and `groth16` boundaries are enforced physically, not only by
 documentation:
@@ -143,6 +150,46 @@ runtime measurements are out of scope for this branch. `plonky3-verify-only` omi
 Upstream advisory follow-up (GHSA-vj64-rjf3-w3v7, #2590/#2591) is recorded in
 `docs/adr/ADR-0091-plonky3.md`. Batch-stark, lookups, WHIR, recursion and
 aggregation are deliberately not used by this profile.
+
+## Branch 119: Groth16 / BLS12-381 (experimental, optional, 2026-12-09)
+
+An experimental Groth16/BLS12-381 profile is opt-in through two Cargo features.
+Neither is part of `full`, so the default static archive and standard release
+bundle are unchanged. See [ADR-0110](adr/ADR-0110-groth16-bls12381.md) and
+[docs/groth16-bls12381.md](groth16-bls12381.md).
+
+| Crate | Version | License | Role | Notes |
+|---|---|---|---|---|
+| `ark-bls12-381` | 0.5.0 | MIT OR Apache-2.0 | BLS12-381 `Fr`/G1/G2/pairing | Lock checksum `3df4dcc01ff89867cd86b0da835f23c3f02738353aaee7dde7495af71363b8d5` |
+| `ark-groth16` | 0.5.0 | MIT OR Apache-2.0 | Groth16 setup/prove/verify | Shared with the BN254 profile; lock checksum `88f1d0f3a534bb54188b8dcc104307db6c56cdae574ddc3212aec0625740fc7e` |
+| `ark-ec` / `ark-ff` / `ark-serialize` | 0.5.0 | MIT OR Apache-2.0 | group/field/serialization | Existing 0.5 generation |
+| `ark-r1cs-std` | 0.5.0 | MIT OR Apache-2.0 | prover R1CS gadget | Only `groth16-bls12381-prover` |
+| `ark-relations` | 0.5.1 | MIT OR Apache-2.0 | R1CS constraint system | `ark-groth16` dependency (both profiles); `Cargo.toml` requirement is `0.5` |
+
+| Feature | Archive ID | Roots | Separation |
+|---|---|---|---|
+| `groth16-bls12381` | `groth16_bls12381` | `verify`, `vk_validate`, `proof_validate`, `vk_digest`, `profile_id`, `codec_version` | Verify-only. `_prove` / `_setup` forbidden. Links `-lm`. |
+| `groth16-bls12381-prover` | `groth16_bls12381_prover` | `setup`, `prove` | Additive to the verifier archive. Pulls `ark-r1cs-std`, `ark-relations`, `chacha20`, `rand_core`. |
+
+Build a dedicated bundle by enabling the feature explicitly, for example:
+
+```sh
+cd rustcrypto-ffi
+cargo build --locked --release --lib --no-default-features \
+  --features "minimal,groth16-bls12381"
+python3 tools/build_archives.py --target linux-x86_64 --profile release
+```
+
+Use `groth16-bls12381-prover` instead of `groth16-bls12381` for the prover
+bundle. Do not add either feature to a verify-only canister build that also
+needs the prover roots. Consuming both profiles in one process is allowed at the
+wire level because the magic/profile/marker differ, but the archives must not be
+confused.
+
+Audit status: **NONE**. No independent review of the upstream arkworks 0.5
+generation, the wrapper, the circuit IR, or the codec has been performed.
+BLS12-381 is not claimed to satisfy a strict 128-bit target or PQ safety. The
+profile is experimental and not production-approved.
 
 ## Branch 85: transparent IPA / Poseidon2 (2026-11-27)
 

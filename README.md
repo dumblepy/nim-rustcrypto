@@ -123,6 +123,17 @@ there is no runtime circuit descriptor or arbitrary code loading. Everything her
 is still **un-audited**; see
 [Halo2 IPA docs](docs/halo2-ipa.md) and [Poseidon2 docs](docs/poseidon2-bn254.md).
 
+An **experimental Groth16/BLS12-381** profile is opt-in via the Cargo features
+`groth16-bls12381` (verify-only) and `groth16-bls12381-prover`. Neither is part
+of `full`, so the default archive bundle does not contain them. The verifier uses
+arkworks checked compressed G1/G2 encoding, which is **not** interchangeable with
+`bls.nim`/`blst` signatures. Legacy Groth16/BN254 remains available but is
+deprecated; there is no silent BN254→BLS12-381 migration. The profile is
+un-audited and not production-approved. See
+[verifier](docs/groth16-bls12381.md),
+[prover / circuit IR](docs/groth16-bls12381-prover.md), and
+[ADR-0110](docs/adr/ADR-0110-groth16-bls12381.md).
+
 公開鍵による非対話暗号化: [RFC 9180 HPKE Base mode](docs/hpke.md) (`Hpke.generateSecretKey/publicKey/seal/open`)。
 
 ## Documentation
@@ -176,7 +187,9 @@ per-protocol guides. Per-primitive and per-protocol guides (English):
 - [BN254 fields and curve encodings](docs/bn254.md)
 - [Poseidon / BN254](docs/poseidon-bn254.md)
 - [Poseidon2 / BN254 (Noir/Barretenberg-compatible)](docs/poseidon2-bn254.md)
-- [Groth16 / BN254 verifier](docs/groth16-bn254.md)
+- [Groth16 / BN254 verifier](docs/groth16-bn254.md)（deprecated legacy）
+- [Groth16 / BLS12-381 verifier (experimental, opt-in)](docs/groth16-bls12381.md) — [ADR-0110](docs/adr/ADR-0110-groth16-bls12381.md)
+- [Groth16 / BLS12-381 prover / circuit IR RCCIRB1 (experimental, opt-in)](docs/groth16-bls12381-prover.md)
 - [PLONK / BN254 verifier (genshi-core profile)](docs/plonk-bn254.md)
 - [Plonky2 / Goldilocks / FRI verifier](docs/plonky2.md)
 - [Halo2 KZG / BN254 verifier (PSE/Axiom SHPLONK profile)](docs/halo2-kzg.md)

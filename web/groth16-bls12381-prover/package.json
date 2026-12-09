@@ -1,0 +1,12 @@
+{
+  "name": "groth16-bls12381-client-integration",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@dfinity/pic": "0.25.0",
+    "playwright": "1.65.0"
+  }
+}

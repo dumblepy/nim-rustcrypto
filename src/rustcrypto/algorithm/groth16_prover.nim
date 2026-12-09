@@ -132,7 +132,7 @@ proc hostRandom(output: ptr uint8; length: csize_t): cint {.cdecl.} =
   except:
     RustCryptoErrRandomFailed
 
-proc setup*(T: type Groth16Bn254Prover; circuit: Groth16Circuit): Groth16KeyPair =
+proc setup*(T: type Groth16Bn254Prover; circuit: Groth16Circuit): Groth16KeyPair {.deprecated: "Groth16/BN254 proving is legacy and development-only; see ADR-0110.".} =
   ## Single-party setup for development. Production needs reviewed key provenance.
   let definition = circuit.toBytes()
   result.provingKey = newSeq[byte](Groth16ProverMaxKeyBytes)
@@ -149,7 +149,7 @@ proc encodeFields(values: openArray[Bn254Fr]): seq[byte] =
   for value in values: result.add(value)
 
 proc prove*(T: type Groth16Bn254Prover; circuit: Groth16Circuit;
-    provingKey: openArray[byte]; publicInputs, witness: openArray[Bn254Fr]): array[256, byte] =
+    provingKey: openArray[byte]; publicInputs, witness: openArray[Bn254Fr]): array[256, byte] {.deprecated: "Groth16/BN254 proving is legacy and development-only; see ADR-0110.".} =
   if publicInputs.len != circuit.publicCount or witness.len != circuit.privateCount or
       provingKey.len == 0 or provingKey.len > Groth16ProverMaxKeyBytes:
     raise newException(ValueError, "Groth16 prover: invalid input/key length")

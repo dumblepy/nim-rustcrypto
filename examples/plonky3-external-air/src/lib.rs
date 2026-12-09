@@ -12,6 +12,7 @@ use rust_crypto_ffi::plonky3::{
 
 include!(concat!(env!("OUT_DIR"), "/manifest_inputs.rs"));
 
+pub mod cubic;
 pub mod deposit;
 pub mod deposit_v2;
 pub mod ffi;

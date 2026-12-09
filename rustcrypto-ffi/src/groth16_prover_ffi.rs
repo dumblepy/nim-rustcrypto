@@ -19,6 +19,7 @@ fn ffi_result(f: impl FnOnce() -> Result<()>) -> i32 {
         .map_or(crate::RUSTCRYPTO_ERR_PANIC, |r| r.err().unwrap_or(0))
 }
 /// All input and output buffers must be valid and non-overlapping. No ownership transfer.
+#[deprecated(note = "Groth16/BN254 proving is legacy and development-only; see ADR-0110 and docs/adr/0070-groth16-prover.md.")]
 #[unsafe(no_mangle)]
 pub extern "C" fn rustcrypto_groth16_bn254_prove(
     circuit: *const u8,
@@ -54,6 +55,7 @@ pub extern "C" fn rustcrypto_groth16_bn254_prove(
 }
 /// Setup writes caller-owned PK/VK buffers and lengths. Insufficient capacity returns 2.
 /// Length pointers must be valid; caller may retry with returned capacities (fresh setup).
+#[deprecated(note = "Groth16/BN254 proving is legacy and development-only; see ADR-0110 and docs/adr/0070-groth16-prover.md.")]
 #[unsafe(no_mangle)]
 pub extern "C" fn rustcrypto_groth16_bn254_setup(
     circuit: *const u8,

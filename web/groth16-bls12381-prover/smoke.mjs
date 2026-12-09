@@ -1,0 +1,191 @@
+// Browser Worker smoke for the experimental Groth16/BLS12-381 prover.
+//
+// Serves index.html / page.mjs / worker.mjs / pkg/* and the CI artifact
+// directory over a plain HTTP origin **without** COOP/COEP, then drives
+// headless Chromium. The page proves in a single-thread module Worker; this
+// script then verifies the Worker proof and the committed fixture proof with
+// the pinned WASI verifier.
+//
+// This does not test threads, SharedArrayBuffer, multi-threaded proving,
+// mobile browsers, or ICP. If Playwright/Chromium is unavailable, the CI script
+// prints NOT MEASURED instead of running this file.
+//
+// Usage: node smoke.mjs <artifact-dir> <wasi-verifier.wasm> <report.json>
+import assert from "node:assert/strict";
+import { readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { createRequire } from "node:module";
+import { openSync, closeSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { performance } from "node:perf_hooks";
+import { WASI } from "node:wasi";
+
+const webDir = fileURLToPath(new URL(".", import.meta.url));
+const [artifactDir, wasiPath, reportPath] = process.argv.slice(2);
+if (!artifactDir || !wasiPath || !reportPath) {
+  throw new Error("usage: node smoke.mjs <artifact-dir> <wasi-verifier.wasm> <report.json>");
+}
+const pkgDir = join(webDir, "pkg");
+
+const [indexHtml, pageMjs, workerMjs, pkgJs, wasm] = await Promise.all([
+  readFile(join(webDir, "index.html")),
+  readFile(join(webDir, "page.mjs")),
+  readFile(join(webDir, "worker.mjs")),
+  readFile(join(pkgDir, "groth16_bls12381_browser.js")),
+  readFile(join(pkgDir, "groth16_bls12381_browser_bg.wasm")),
+]);
+
+const artifactRoutes = new Map();
+async function artifact(name) {
+  if (!artifactRoutes.has(name)) artifactRoutes.set(name, await readFile(join(artifactDir, name)));
+  return artifactRoutes.get(name);
+}
+
+const routes = new Map([
+  ["/", ["text/html; charset=utf-8", indexHtml]],
+  ["/index.html", ["text/html; charset=utf-8", indexHtml]],
+  ["/page.mjs", ["text/javascript; charset=utf-8", pageMjs]],
+  ["/worker.mjs", ["text/javascript; charset=utf-8", workerMjs]],
+  ["/pkg/groth16_bls12381_browser.js", ["text/javascript; charset=utf-8", pkgJs]],
+  ["/pkg/groth16_bls12381_browser_bg.wasm", ["application/wasm", wasm]],
+]);
+
+// Deliberately no Cross-Origin-Opener-Policy / Cross-Origin-Embedder-Policy:
+// the single-thread Worker must work without cross-origin isolation.
+const server = createServer(async (request, response) => {
+  try {
+    const pathname = new URL(request.url, "http://127.0.0.1").pathname;
+    let route = routes.get(pathname);
+    if (!route && pathname.startsWith("/artifacts/")) {
+      const name = pathname.slice("/artifacts/".length);
+      if (!/^[\w.-]+$/.test(name)) throw new Error("bad artifact name");
+      route = ["application/octet-stream", await artifact(name)];
+    }
+    if (!route) {
+      response.writeHead(404, { "content-type": "text/plain" }).end("not found");
+      return;
+    }
+    response
+      .writeHead(200, {
+        "content-type": route[0],
+        "cache-control": "no-store",
+      })
+      .end(route[1]);
+  } catch {
+    response.writeHead(404, { "content-type": "text/plain" }).end("not found");
+  }
+});
+await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+const origin = `http://127.0.0.1:${server.address().port}`;
+console.log(`Groth16/BLS12-381 browser smoke origin: ${origin} (no COOP/COEP)`);
+
+const require = createRequire(new URL("./package.json", import.meta.url));
+const { chromium } = require("playwright");
+
+function fixtureField(text, key) {
+  const prefix = `${key}=`;
+  const line = text.split("\n").find(candidate => candidate.startsWith(prefix));
+  if (!line) throw new Error(`fixture is missing ${key}=`);
+  return line.slice(prefix.length);
+}
+
+function decodeHex(text) {
+  if (text.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(text)) throw new Error("invalid fixture hex");
+  return Buffer.from(text, "hex");
+}
+
+async function wasiVerify(proof, inputs) {
+  assert.equal(proof.length, 276, "proof envelope length");
+  const file = join(artifactDir, "verify-input.txt");
+  writeFileSync(file, `${Buffer.from(proof).toString("hex")}\n${Buffer.from(inputs).toString("hex")}\n`);
+  const fd = openSync(file, "r");
+  try {
+    const wasi = new WASI({ version: "preview1", args: [], env: {}, preopens: {}, stdin: fd, returnOnExit: true });
+    const module = await WebAssembly.compile(await readFile(wasiPath));
+    const instance = await WebAssembly.instantiate(module, { wasi_snapshot_preview1: wasi.wasiImport });
+    const start = performance.now();
+    const code = wasi.start(instance);
+    return {
+      code,
+      ms: performance.now() - start,
+      wasmLinearMemoryHighWaterBytes: instance.exports.memory.buffer.byteLength,
+    };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+const fixtureText = (await artifact("fixture.hex")).toString("utf8");
+const fixtureInputs = decodeHex(fixtureField(fixtureText, "INPUTS"));
+const fixtureProof = decodeHex(fixtureField(fixtureText, "PROOF"));
+
+let browser;
+let browserVersion = null;
+let result;
+try {
+  browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
+  browserVersion = browser.version();
+  const page = await browser.newPage();
+  const pageErrors = [];
+  page.on("pageerror", error => pageErrors.push(String(error?.stack ?? error)));
+  await page.goto(origin, { waitUntil: "load", timeout: 60_000 });
+  await page.waitForFunction(() => window.__bls12381Result !== undefined, null, { timeout: 600_000 });
+  result = await page.evaluate(() => window.__bls12381Result);
+  assert.deepEqual(pageErrors, [], `page errors: ${pageErrors.join("\n")}`);
+} finally {
+  await browser?.close();
+  await new Promise(resolve => server.close(resolve));
+}
+
+assert.equal(result.error, undefined, result.error);
+assert.equal(result.ok, true, "Worker prove roundtrip did not succeed");
+assert.equal(result.inWorker, true, "prove did not run in a Worker");
+assert.equal(result.crossOriginIsolated, false, "expected a non-isolated origin");
+assert.equal(result.profile, 1);
+assert.equal(result.codecVersion, 1);
+assert.equal(result.proofBytes, 276);
+assert.equal(result.proof.length, 276);
+assert.equal(result.proofsDiffer, true, "two proofs were identical");
+assert.equal(result.rejectsBadWitness, true, "bad witness was accepted");
+assert.equal(result.rejectsEntropyFailure, true, "entropy failure did not fail closed");
+assert.equal(result.witnessZeroized, true, "Worker witness buffer was not zeroized");
+
+const browserProof = Buffer.from(result.proof);
+await writeFile(join(artifactDir, "browser-proof.bin"), browserProof);
+await writeFile(join(artifactDir, "public-inputs.bin"), Buffer.from(result.inputs));
+const browserVerify = await wasiVerify(browserProof, Buffer.from(result.inputs));
+assert.equal(browserVerify.code, 0, "WASI verifier rejected the browser Worker proof");
+const fixtureVerify = await wasiVerify(fixtureProof, fixtureInputs);
+assert.equal(fixtureVerify.code, 0, "WASI verifier rejected the committed fixture proof");
+const tampered = Buffer.from(browserProof);
+tampered[tampered.length - 1] ^= 1;
+const tamperedVerify = await wasiVerify(tampered, Buffer.from(result.inputs));
+assert.equal(tamperedVerify.code, 1, "WASI verifier accepted a tampered browser proof");
+
+const report = {
+  browserVersion,
+  nodeVersion: process.version,
+  browser: {
+    proveMs: result.metrics.proveMs,
+    secondProveMs: result.metrics.secondProveMs,
+    wasmLinearMemoryHighWaterBytes: result.metrics.memoryBytes,
+    inWorker: result.inWorker,
+    crossOriginIsolated: result.crossOriginIsolated,
+    sharedArrayBufferAvailable: result.sharedArrayBufferAvailable,
+    proofsDiffer: result.proofsDiffer,
+    rejectsBadWitness: result.rejectsBadWitness,
+    rejectsEntropyFailure: result.rejectsEntropyFailure,
+    witnessZeroized: result.witnessZeroized,
+  },
+  wasi: {
+    browserProofVerifies: browserVerify.code === 0,
+    committedFixtureVerifies: fixtureVerify.code === 0,
+    tamperedRejected: tamperedVerify.code === 1,
+    ms: browserVerify.ms,
+    wasmLinearMemoryHighWaterBytes: browserVerify.wasmLinearMemoryHighWaterBytes,
+  },
+  note: "Single-thread Browser Worker smoke with no COOP/COEP or SharedArrayBuffer claim. WASI timing is not an ICP instruction/cycle measurement.",
+};
+await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`);
+console.log(JSON.stringify(report));

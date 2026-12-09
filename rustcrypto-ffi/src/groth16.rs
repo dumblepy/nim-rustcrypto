@@ -225,6 +225,7 @@ fn validate_proof_impl(proof_ptr: *const u8, proof_len: usize) -> c_int {
 /// Returns [`crate::RUSTCRYPTO_OK`] when the proof is valid, or
 /// [`crate::RUSTCRYPTO_ERR_VERIFICATION_FAILED`] when the proof is structurally valid but
 /// does not verify. Malformed inputs return a distinct error code.
+#[deprecated(note = "Groth16/BN254 is legacy; do not use it for new asset issuance or authorization. Use the opt-in Groth16/BLS12-381 profile or a FRI profile, and see ADR-0110.")]
 #[unsafe(no_mangle)]
 pub extern "C" fn rustcrypto_groth16_bn254_verify(
     vk_ptr: *const u8,
@@ -250,6 +251,7 @@ pub extern "C" fn rustcrypto_groth16_bn254_verify(
 }
 
 /// Validates the v1 verifying key encoding without performing a pairing check.
+#[deprecated(note = "Groth16/BN254 is legacy; do not use it for new asset issuance or authorization. Use the opt-in Groth16/BLS12-381 profile or a FRI profile, and see ADR-0110.")]
 #[unsafe(no_mangle)]
 pub extern "C" fn rustcrypto_groth16_bn254_vk_validate(vk_ptr: *const u8, vk_len: usize) -> c_int {
     catch_unwind(AssertUnwindSafe(|| validate_vk_impl(vk_ptr, vk_len)))
@@ -257,6 +259,7 @@ pub extern "C" fn rustcrypto_groth16_bn254_vk_validate(vk_ptr: *const u8, vk_len
 }
 
 /// Validates the v1 proof encoding without performing a pairing check.
+#[deprecated(note = "Groth16/BN254 is legacy; do not use it for new asset issuance or authorization. Use the opt-in Groth16/BLS12-381 profile or a FRI profile, and see ADR-0110.")]
 #[unsafe(no_mangle)]
 pub extern "C" fn rustcrypto_groth16_bn254_proof_validate(proof_ptr: *const u8, proof_len: usize) -> c_int {
     catch_unwind(AssertUnwindSafe(|| validate_proof_impl(proof_ptr, proof_len)))
@@ -424,6 +427,17 @@ mod tests {
                 1,
             ),
             crate::RUSTCRYPTO_ERR_INVALID_FIELD_ELEMENT
+        );
+    }
+
+    #[cfg(feature = "groth16-bls12381")]
+    #[test]
+    fn bls_profile_wire_is_not_accepted_as_bn254() {
+        // 276-byte BLS12-381 profile proof is not a 256-byte BN254 v1 proof.
+        let bls = vec![0u8; crate::groth16_bls12381::PROOF_V1_LEN];
+        assert_eq!(
+            validate_proof_impl(bls.as_ptr(), bls.len()),
+            RUSTCRYPTO_ERR_INVALID_PROOF_FORMAT
         );
     }
 

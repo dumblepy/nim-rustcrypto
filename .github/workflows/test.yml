@@ -777,6 +777,127 @@ jobs:
       - name: Test Groth16 across browser, Node, WASI and ICP
         run: ./ci/test_groth16_web.sh
 
+  # 実験的な Groth16/BLS12-381 profile。verifier-only を --no-default-features
+  # でビルドし、prover は full,groth16-bls12381-prover でローカル vendor へ
+  # 同期する。Node / Browser / Worker は不要。
+  zkp-groth16-bls12381:
+    name: ZKP Groth16 BLS12-381 experimental (native + WASM)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    env:
+      CC_wasm32_unknown_unknown: clang
+      CC_wasm32_wasip1: clang
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown, wasm32-wasip1
+
+      - name: Install LLVM tools for archive symbol checks
+        run: rustup component add llvm-tools-preview
+
+      - name: Install Nim toolchain
+        uses: jiro4989/setup-nim-action@v2
+        with:
+          nim-version: "2.2.x"
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache Cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-registry-${{ runner.os }}-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
+          restore-keys: |
+            cargo-registry-${{ runner.os }}-
+
+      - name: Set shared Cargo build directory
+        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/groth16-bls12381-cargo-target" >> "$GITHUB_ENV"
+
+      - name: Run Groth16/BLS12-381 isolation and test gate
+        env:
+          GROTH16_BLS12381_REPORT_DIR: ${{ runner.temp }}/groth16-bls12381
+        run: bash ci/test_groth16_bls12381.sh
+
+      - name: Upload Groth16/BLS12-381 reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: groth16-bls12381
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/groth16-bls12381/**
+
+  # 実験的な Groth16/BLS12-381 の Browser Worker / Node / WASI / PocketIC。
+  # 既存 Groth16/BN254 の adapter と script は変更しない。
+  zkp-groth16-bls12381-web:
+    name: ZKP Groth16 BLS12-381 browser / Node / WASI / ICP
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    env:
+      ZKP_RUST_WASM_TARGETS_INSTALLED: "1"
+      BLS12381_BROWSER_DEPS_INSTALLED: "1"
+      CC_wasm32_unknown_unknown: clang
+      CC_wasm32_wasip1: clang
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown, wasm32-wasip1
+
+      - name: Install Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/groth16-bls12381-prover/package-lock.json
+
+      - name: Install wasm-bindgen CLI
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.129
+
+      - name: Cache Cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-registry-${{ runner.os }}-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
+          restore-keys: |
+            cargo-registry-${{ runner.os }}-
+
+      - name: Set shared Cargo build directory
+        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/groth16-bls12381-web-cargo-target" >> "$GITHUB_ENV"
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('web/groth16-bls12381-prover/package-lock.json') }}
+
+      - name: Install browser and PocketIC dependencies
+        working-directory: web/groth16-bls12381-prover
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Run experimental Groth16/BLS12-381 web/WASI/ICP smoke
+        run: ./ci/test_groth16_bls12381_web.sh
+
   # Halo2 IPA のブラウザ Web Worker 検証（COOP/COEP 無し）。
   zkp-halo2-ipa-web:
     name: ZKP Halo2 IPA browser Worker

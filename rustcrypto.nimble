@@ -111,3 +111,20 @@ task benchZakuraMatrix, "Run the cold/warm/k and params-cache matrix probe":
 
 task testZakuraBento, "Run the Bento Pod layout/embedding PoC for Udon values":
   exec "cd rustcrypto-ffi && cargo run --locked --release --no-default-features --features zakura-bento-poc --example zakura_bento_poc"
+
+# Experimental Groth16/BLS12-381 profile. This bundle is opt-in and overwrites
+# the default native/wasm vendor bundle under src/rustcrypto/vendor. Restore the
+# default bundle afterwards with `nimble fetchRustFfi` or
+# `nimble buildRustFfiLocal` when needed.
+task testGroth16Bls12381, "Run the opt-in Groth16/BLS12-381 isolation and Rust/Nim test gate":
+  exec "bash ci/test_groth16_bls12381.sh"
+
+task buildRustFfiGroth16Bls12381, "Build and sync the opt-in Groth16/BLS12-381 native/wasm bundle (overwrites the default vendor bundle)":
+  exec "rustup target add wasm32-unknown-unknown wasm32-wasip1"
+  exec "cd rustcrypto-ffi && cargo build --locked --release --lib --features full,groth16-bls12381-prover"
+  when defined(linux) and defined(amd64):
+    exec "cd rustcrypto-ffi && cargo build --locked --release --lib --features full,groth16-bls12381-prover --target wasm32-unknown-unknown"
+    exec "cd rustcrypto-ffi && cargo build --locked --release --lib --features full,groth16-bls12381-prover --target wasm32-wasip1"
+  for target in localArchiveTargets():
+    exec buildArchivesCommand(target)
+  exec syncLocalRustFfiCommand()

@@ -75,6 +75,7 @@ zakura-halo2-gadgets = { version = "4.0.0", optional = true }
 zakura-halo2-poseidon = { version = "4.0.0", optional = true }
 zakura-udon = { version = "0.3.0", default-features = false, features = ["portable"], optional = true }
 zakura-bento = { version = "0.1.0", optional = true }
+ark-bls12-381 = { version = "0.5.0", optional = true }
 
 [patch.crates-io]
 # halo2-axiom 0.5.3 enables `multicore` by default, which is a hard compile
@@ -288,6 +289,26 @@ zakura-orbits-experimental = ["zakura", "zakura-halo2-proofs/orbits"]
 zakura-web = ["zakura", "dep:wasm-bindgen", "dep:getrandom"]
 zakura-udon = ["dep:zakura-udon"]
 zakura-bento = ["dep:zakura-bento"]
+# Experimental Groth16/BLS12-381 profile (verifier only). This is deliberately
+# independent of `full`: enabling it must not pull ark-bn254 or any legacy
+# Groth16/BN254 module. See docs/adr/ADR-0110-groth16-bls12381.md.
+groth16-bls12381 = [
+  "dep:ark-bls12-381",
+  "dep:ark-ec",
+  "dep:ark-ff",
+  "dep:ark-groth16",
+  "dep:ark-serialize",
+]
+# Adds the circuit-bound setup/prover half. Never include this feature in a
+# verify-only canister build: it pulls the R1CS frontend, entropy and prover
+# roots that `groth16-bls12381` intentionally does not contain.
+groth16-bls12381-prover = [
+  "groth16-bls12381",
+  "dep:ark-r1cs-std",
+  "dep:ark-relations",
+  "dep:chacha20",
+  "dep:rand_core",
+]
 
 [[example]]
 name = "bulletproofs_r1cs_web"
@@ -330,6 +351,18 @@ required-features = ["zakura-bento-poc"]
 [[example]]
 name = "halo2_verify_web"
 crate-type = ["cdylib"]
+
+[[example]]
+name = "groth16_bls12381_fixture"
+required-features = ["groth16-bls12381-prover"]
+
+[[example]]
+name = "groth16_bls12381_bench"
+required-features = ["groth16-bls12381-prover"]
+
+[[example]]
+name = "groth16_bls12381_external_vector"
+required-features = ["groth16-bls12381"]
 
 # Per-algorithm archive distribution relies on module-level object provenance.
 # Keep dependency objects at their normal release settings and emit the FFI

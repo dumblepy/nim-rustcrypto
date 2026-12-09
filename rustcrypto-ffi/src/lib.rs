@@ -44,6 +44,15 @@ mod groth16;
 pub mod groth16_prover;
 #[cfg(feature = "full")]
 pub mod groth16_prover_ffi;
+// Experimental Groth16/BLS12-381 profile. These modules are deliberately not
+// behind `full`: a verify-only build must compile from `minimal` plus
+// `groth16-bls12381` and must not pull any legacy BN254 module.
+#[cfg(feature = "groth16-bls12381")]
+pub mod groth16_bls12381;
+#[cfg(feature = "groth16-bls12381")]
+pub mod groth16_circuit;
+#[cfg(feature = "groth16-bls12381-prover")]
+pub mod groth16_bls12381_prover;
 // Public (hidden) so the native/WASI fixture smoke example can call the same
 // C ABI entry points that the Nim wrapper links against.
 #[cfg(feature = "full")]
@@ -240,6 +249,18 @@ pub const GROTH16_BN254_VK_V1_HEADER_LEN: usize = groth16::GROTH16_BN254_VK_V1_H
 pub const GROTH16_BN254_MAX_IC_LEN: usize = groth16::GROTH16_BN254_MAX_IC_LEN;
 #[cfg(feature = "full")]
 pub const GROTH16_BN254_MAX_PUBLIC_INPUTS: usize = groth16::GROTH16_BN254_MAX_PUBLIC_INPUTS;
+#[cfg(feature = "groth16-bls12381")]
+pub const GROTH16_BLS12381_PROFILE_ID: u32 = groth16_bls12381::PROFILE_ID;
+#[cfg(feature = "groth16-bls12381")]
+pub const GROTH16_BLS12381_CODEC_VERSION: u32 = groth16_bls12381::CODEC_VERSION;
+#[cfg(feature = "groth16-bls12381")]
+pub const GROTH16_BLS12381_PROOF_V1_LEN: usize = groth16_bls12381::PROOF_V1_LEN;
+#[cfg(feature = "groth16-bls12381")]
+pub const GROTH16_BLS12381_MAX_IC_LEN: usize = groth16_bls12381::MAX_IC_LEN;
+#[cfg(feature = "groth16-bls12381")]
+pub const GROTH16_BLS12381_MAX_PUBLIC_INPUTS: usize = groth16_bls12381::MAX_PUBLIC_INPUTS;
+#[cfg(feature = "groth16-bls12381")]
+pub const GROTH16_BLS12381_VK_MAX_LEN: usize = groth16_bls12381::VK_MAX_LEN;
 #[cfg(feature = "full")]
 pub const POSEIDON_BN254_MAX_INPUTS: usize = poseidon::POSEIDON_BN254_MAX_INPUTS;
 #[cfg(feature = "full")]

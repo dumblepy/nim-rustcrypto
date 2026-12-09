@@ -16,7 +16,7 @@ proc publicInputsBuffer(publicInputs: openArray[Bn254Fr]): seq[byte] =
     for j in 0 ..< Bn254FrLen:
       result[i * Bn254FrLen + j] = publicInputs[i][j]
 
-proc validateVerifyingKey*(T: type Groth16Bn254; verifyingKey: openArray[byte]): bool =
+proc validateVerifyingKey*(T: type Groth16Bn254; verifyingKey: openArray[byte]): bool {.deprecated: "Groth16/BN254 is legacy; see ADR-0110. Do not use for new asset issuance/authorization.".} =
   ## Validates the v1 Groth16/BN254 verifying-key encoding without a pairing check.
   if verifyingKey.len < Groth16Bn254VkV1HeaderLen or verifyingKey.len > groth16VkMaxLen():
     return false
@@ -24,7 +24,7 @@ proc validateVerifyingKey*(T: type Groth16Bn254; verifyingKey: openArray[byte]):
     bytesPtr(verifyingKey), csize_t(verifyingKey.len)
   ) == RustCryptoOk
 
-proc validateProof*(T: type Groth16Bn254; proof: openArray[byte]): bool =
+proc validateProof*(T: type Groth16Bn254; proof: openArray[byte]): bool {.deprecated: "Groth16/BN254 is legacy; see ADR-0110. Do not use for new asset issuance/authorization.".} =
   ## Validates the v1 Groth16/BN254 proof encoding without a pairing check.
   if proof.len != Groth16Bn254ProofV1Len:
     return false
@@ -37,7 +37,7 @@ proc verify*(
     verifyingKey: openArray[byte];
     proof: openArray[byte];
     publicInputs: openArray[Bn254Fr];
-  ): bool =
+  ): bool {.deprecated: "Groth16/BN254 is legacy; see ADR-0110. Do not use for new asset issuance/authorization.".} =
   ## Verifies a Groth16/BN254 proof against a v1 verifying key and ordered public inputs.
   ##
   ## - Returns `true` when the proof verifies.

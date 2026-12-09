@@ -237,6 +237,32 @@
       "systemLinkFlags": ["-lm"]
     },
     {
+      "id": "groth16_bls12381",
+      "title": "Groth16 BLS12-381 verifier (experimental)",
+      "files": ["src/groth16_bls12381.rs"],
+      "optional": true,
+      "forbiddenSymbolPrefixes": [
+        "rustcrypto_groth16_bn254_",
+        "rustcrypto_groth16_bls12381_prove",
+        "rustcrypto_groth16_bls12381_setup",
+        "rustcrypto_halo2_",
+        "rustcrypto_bn254_"
+      ],
+      "systemLinkFlags": ["-lm"]
+    },
+    {
+      "id": "groth16_bls12381_prover",
+      "title": "Groth16 BLS12-381 circuit-bound prover (experimental)",
+      "files": ["src/groth16_bls12381_prover.rs"],
+      "optional": true,
+      "forbiddenSymbolPrefixes": [
+        "rustcrypto_groth16_bn254_",
+        "rustcrypto_halo2_",
+        "rustcrypto_bn254_"
+      ],
+      "systemLinkFlags": ["-lm"]
+    },
+    {
       "id": "plonk_bn254",
       "title": "PLONK BN254 verifier",
       "files": ["src/plonk_bn254.rs"],
