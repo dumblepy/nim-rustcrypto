@@ -265,7 +265,7 @@
       "title": "Halo2 IPA BN254 verifier/prover",
       "files": ["src/halo2_ipa.rs"],
       "optional": false,
-      "forbiddenSymbolPrefixes": ["rustcrypto_groth16_bn254_prove"],
+      "forbiddenSymbolPrefixes": ["rustcrypto_groth16_bn254_prove", "rustcrypto_zakura_"],
       "systemLinkFlags": ["-lm"]
     },
     {
@@ -299,6 +299,33 @@
       "optional": true,
       "forbiddenSymbolPrefixes": ["rustcrypto_lean_sphincs_", "rustcrypto_lean_xmss_"],
       "systemLinkFlags": ["-lpthread"]
+    },
+    {
+      "id": "zakura",
+      "title": "Zakura transparent Halo2/Pasta ZKP namespace (optional)",
+      "files": [
+        "src/zakura/mod.rs",
+        "src/zakura/profile.rs",
+        "src/zakura/codec.rs",
+        "src/zakura/circuits.rs",
+        "src/zakura/gadget_circuits.rs",
+        "src/zakura/external.rs",
+        "src/zakura/registry.rs",
+        "src/zakura/ffi.rs"
+      ],
+      "optional": true,
+      "forbiddenSymbolPrefixes": [
+        "rustcrypto_halo2_",
+        "rustcrypto_groth16_",
+        "rustcrypto_plonk_",
+        "rustcrypto_plonky2_",
+        "rustcrypto_plonky3_",
+        "rustcrypto_bn254_",
+        "rustcrypto_poseidon",
+        "rustcrypto_bulletproofs_",
+        "rustcrypto_lean_"
+      ],
+      "systemLinkFlags": ["-lm", "-lpthread"]
     }
   ]
 }

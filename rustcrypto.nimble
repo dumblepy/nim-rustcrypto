@@ -39,6 +39,9 @@ proc localArchiveTargets(): seq[string] =
 task fetchRustFfi, "Download the per-algorithm Rust FFI bundle from GitHub Release":
   exec fetchRustFfiCommand()
 
+task fetchRustFfiZakura, "Download the opt-in Zakura Rust FFI bundle from GitHub Release":
+  exec "nim r --hints:off --warnings:off src/rustcrypto/tools/fetch_zakura_ffi.nim"
+
 when (defined(linux) and defined(amd64)) or (defined(macosx) and defined(arm64)):
   before install:
     exec fetchRustFfiCommand()
@@ -71,3 +74,40 @@ task buildPlonky3ExampleBundle, "Build the example/consumer Plonky3 bundle via t
 
 task testLean, "Build the opt-in leanSPHINCS/leanXMSS/leanVM archives and run the Nim tests":
   exec "bash ci/test_lean.sh"
+
+task testZakura, "Build the opt-in Zakura/Pasta archive and run the Rust/Nim tests":
+  exec "bash ci/test_zakura.sh"
+
+task testZakuraIsolation, "Verify the minimal zakura-only archive is isolated from other ZK backends":
+  exec "bash ci/test_zakura_isolation.sh"
+
+task testZakuraVerifyOnly, "Build the zakura verify-only archive and check its prover symbol closure":
+  exec "bash ci/test_zakura_verifyonly.sh"
+
+task testZakuraWasmArchive, "Build and split the wasm32 zakura archive (compile/archive check only)":
+  exec "bash ci/test_zakura_wasm_archive.sh"
+  exec "ZAKURA_WASM_TARGET=wasm32-wasip1 bash ci/test_zakura_wasm_archive.sh"
+
+task testZakuraOrbits, "Run the Zakura tests with the experimental upstream orbit/MSM feature":
+  exec "cd rustcrypto-ffi && cargo test --locked --release --no-default-features --features zakura-orbits-experimental --lib zakura::"
+
+task testZakuraWeb, "Build the wasm-bindgen adapter and run the Node/WASM smoke (not a Browser Worker test)":
+  exec "bash ci/test_zakura_web.sh"
+
+task testZakuraReleaseTarball, "Stage the built zakura bundle through the release tarball contract":
+  exec "bash ci/test_zakura_release_tarball.sh"
+
+task testZakuraConsumer, "Compile and run a standalone Zakura consumer against the vendor bundle":
+  exec "bash ci/test_zakura_consumer.sh"
+
+task testZakuraCHeader, "Compile/link/run the C header smoke and compare it to the archive manifest":
+  exec "bash ci/test_zakura_c_header.sh"
+
+task testZakuraBrowser, "Run the single-thread Browser Web Worker smoke (no MT/COOP/SharedArrayBuffer)":
+  exec "bash ci/test_zakura_browser.sh"
+
+task benchZakuraMatrix, "Run the cold/warm/k and params-cache matrix probe":
+  exec "bash ci/bench_zakura_matrix.sh"
+
+task testZakuraBento, "Run the Bento Pod layout/embedding PoC for Udon values":
+  exec "cd rustcrypto-ffi && cargo run --locked --release --no-default-features --features zakura-bento-poc --example zakura_bento_poc"

@@ -70,3 +70,9 @@ when defined(rustcryptoLean):
 when defined(rustcryptoBulletproofsR1csPoc):
   import ./rustcrypto/algorithm/bulletproofs_r1cs
   export bulletproofs_r1cs
+
+# Independent Zakura/Pasta transparent ZKP namespace.  Opt-in: it needs the
+# separately built `zakura` archive (`--features full,zakura`).
+when defined(rustcryptoZakura):
+  import ./rustcrypto/algorithm/zakura
+  export zakura

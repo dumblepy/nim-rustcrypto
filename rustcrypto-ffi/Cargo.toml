@@ -70,6 +70,11 @@ p3-uni-stark = { version = "=0.8.0", default-features = false, optional = true }
 p3-util = { version = "=0.8.0", default-features = false, optional = true }
 p3-security = { version = "=0.8.0", default-features = false, optional = true }
 rand10 = { version = "=0.10.1", package = "rand", features = ["std", "std_rng", "sys_rng"], optional = true }
+zakura-halo2-proofs = { version = "4.0.0", default-features = false, features = ["batch"], optional = true }
+zakura-halo2-gadgets = { version = "4.0.0", optional = true }
+zakura-halo2-poseidon = { version = "4.0.0", optional = true }
+zakura-udon = { version = "0.3.0", default-features = false, features = ["portable"], optional = true }
+zakura-bento = { version = "0.1.0", optional = true }
 
 [patch.crates-io]
 # halo2-axiom 0.5.3 enables `multicore` by default, which is a hard compile
@@ -83,6 +88,11 @@ crate-type = ["staticlib", "rlib"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 bcrypt = { version = "0.19.1", optional = true }
+# Feature unification: native halo2-axiom enables `maybe-rayon/threads`, and
+# zakura-halo2-proofs' serial path does not compile when maybe-rayon is in
+# parallel mode.  Select its `multicore` feature only on native targets; wasm
+# keeps the portable serial build.
+zakura-halo2-proofs = { version = "4.0.0", default-features = false, features = ["batch", "multicore"], optional = true }
 # Re-enable halo2-axiom's parallel path on native targets. The vendored
 # halo2-axiom patch removes `multicore` from its default features so that
 # wasm32 (without atomics) can build; native keeps the same behaviour as
@@ -246,6 +256,38 @@ lean-vm = ["lean-sphincs", "lean-xmss", "dep:lean_vm"]
 # Reserved for a verifier-only distribution. It currently keeps the same
 # dependency graph as `lean-vm`; the Cargo/Nim surface is identical.
 lean-vm-verify-only = ["lean-vm"]
+zakura-halo2-proofs = ["dep:zakura-halo2-proofs"]
+zakura-halo2-gadgets = ["dep:zakura-halo2-gadgets"]
+zakura-halo2-poseidon = ["dep:zakura-halo2-poseidon"]
+# Independent Zakura/Pasta ZKP namespace.  This is intentionally not part of
+# `full`: default archives and existing algorithms stay unchanged.  Add
+# `full,zakura` to build the namespace, or `full,zakura-verify-only` for the
+# verifier-only profile.
+zakura = [
+  "dep:zakura-halo2-proofs",
+  "dep:zakura-halo2-gadgets",
+  "dep:zakura-halo2-poseidon",
+  "dep:rand10",
+]
+# Verifier-only profile: prepare/keygen and prove symbols return an explicit
+# unsupported error and no prover path is reachable from the C ABI roots.
+zakura-verify-only = ["zakura"]
+# Phase 4 experimental PoC: direct Udon field/FFT/MSM use without wiring it
+# into the proof engine or claiming generic backend integration.
+zakura-udon-experimental = ["dep:zakura-udon"]
+# Phase 3 public-artifact PoC: Bento Pod layout/embedding for Udon values.
+# This is not a proof-key artifact format.
+zakura-bento-poc = ["dep:zakura-udon", "dep:zakura-bento"]
+# Phase 3 experimental optimization: upstream Pasta GLV/orbit MSM selection.
+# This changes performance only in the upstream backend; it does not add a new
+# profile or wire format. Prepared zero-check instrumentation/cache is not yet
+# implemented by the wrapper.
+zakura-orbits-experimental = ["zakura", "zakura-halo2-proofs/orbits"]
+# Minimal wasm-bindgen adapter for a Node/WASM smoke. This is NOT the Browser
+# Worker ST/MT profile and makes no browser-thread/COOP claim.
+zakura-web = ["zakura", "dep:wasm-bindgen", "dep:getrandom"]
+zakura-udon = ["dep:zakura-udon"]
+zakura-bento = ["dep:zakura-bento"]
 
 [[example]]
 name = "bulletproofs_r1cs_web"
@@ -259,6 +301,31 @@ required-features = ["bulletproofs-r1cs-poc"]
 [[example]]
 name = "bulletproofs_r1cs_sweep"
 required-features = ["bulletproofs-r1cs-poc"]
+
+[[example]]
+name = "zakura_bench"
+required-features = ["zakura"]
+
+[[example]]
+name = "zakura_udon_poc"
+required-features = ["zakura-udon-experimental"]
+
+[[example]]
+name = "zakura_web"
+crate-type = ["cdylib"]
+required-features = ["zakura-web"]
+
+[[example]]
+name = "zakura_sinsemilla_poc"
+required-features = ["zakura"]
+
+[[example]]
+name = "zakura_matrix_bench"
+required-features = ["zakura"]
+
+[[example]]
+name = "zakura_bento_poc"
+required-features = ["zakura-bento-poc"]
 
 [[example]]
 name = "halo2_verify_web"

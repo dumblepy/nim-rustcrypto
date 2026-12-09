@@ -107,6 +107,73 @@ jobs:
       - name: Build lean archives and run Rust/Nim integration tests
         run: bash ci/test_lean.sh
 
+  # Opt-in Zakura/Pasta transparent ZKP surface. This is a separate native gate:
+  # `full` does not enable `zakura`, so default archives are unchanged. The wasm
+  # archive checks only produce/split the portable archive; they are not Browser
+  # Worker runtime tests.
+  zakura:
+    name: Zakura / Pasta transparent ZKP (native + wasm, opt-in)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    env:
+      CC_wasm32_unknown_unknown: clang
+      CC_wasm32_wasip1: clang
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown, wasm32-wasip1
+
+      - name: Install LLVM tools for archive symbol checks
+        run: rustup component add llvm-tools-preview
+
+      - name: Install Nim toolchain
+        uses: jiro4989/setup-nim-action@v2
+        with:
+          nim-version: "2.2.x"
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Cache Cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-registry-${{ runner.os }}-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
+          restore-keys: |
+            cargo-registry-${{ runner.os }}-
+
+      - name: Set shared Cargo build directory
+        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/zakura-cargo-target" >> "$GITHUB_ENV"
+
+      - name: Run Zakura native Rust/Nim tests
+        run: bash ci/test_zakura.sh
+
+      - name: Run Zakura minimal archive isolation
+        run: bash ci/test_zakura_isolation.sh
+
+      - name: Run Zakura verify-only archive closure
+        run: bash ci/test_zakura_verifyonly.sh
+
+      - name: Run Zakura C header smoke
+        run: bash ci/test_zakura_c_header.sh
+
+      - name: Run Zakura standalone consumer smoke
+        run: bash ci/test_zakura_consumer.sh
+
+      - name: Stage Zakura release tarball
+        run: bash ci/test_zakura_release_tarball.sh
+
+      - name: Build Zakura wasm32-unknown-unknown archive
+        run: bash ci/test_zakura_wasm_archive.sh
+
+      - name: Build Zakura wasm32-wasip1 archive
+        run: ZAKURA_WASM_TARGET=wasm32-wasip1 bash ci/test_zakura_wasm_archive.sh
+
   # default feature の native / wasm32 アーカイブを使う Halo2 KZG + IPA 検証。
   zkp-halo2:
     name: ZKP Halo2 KZG / IPA (native + WASM)

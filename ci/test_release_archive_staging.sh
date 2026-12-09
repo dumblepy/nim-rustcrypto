@@ -61,7 +61,7 @@ verify_sha256() {
   fi
 }
 
-temp_base="${TMPDIR:-/tmp/opencode}"
+temp_base="${TMPDIR:-/tmp}"
 mkdir -p "$temp_base"
 work_root="$(mktemp -d "$temp_base/rustcrypto-release-staging.XXXXXX")"
 

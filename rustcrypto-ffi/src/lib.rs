@@ -68,6 +68,9 @@ mod oid;
 mod plonk_bn254;
 #[cfg(feature = "plonky3")]
 pub mod plonky3;
+// Independent Zakura/Pasta transparent ZKP namespace.  Opt-in only.
+#[cfg(feature = "zakura")]
+pub mod zakura;
 #[cfg(feature = "full")]
 mod plonky2;
 #[cfg(feature = "full")]

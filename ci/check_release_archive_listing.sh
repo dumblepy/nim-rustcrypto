@@ -52,7 +52,7 @@ fi
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-temp_base="${TMPDIR:-/tmp/opencode}"
+temp_base="${TMPDIR:-/tmp}"
 mkdir -p "$temp_base"
 work_dir="$(mktemp -d "$temp_base/release-archive-listing.XXXXXX")"
 cleanup() {

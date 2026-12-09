@@ -1,0 +1,703 @@
+## Zakura: an independent transparent ZKP namespace.
+##
+## This is the high-level, type-first API.  It never exposes raw pointers,
+## lengths, or the upstream key representation.  The Rust side owns the
+## canonical Pasta `Fp` encoding, circuits, transcript and IPA verification;
+## Nim only marshals bounded byte buffers.
+##
+## **Scope:** the first integration is the Vesta/IPA profile with four reviewed
+## built-in circuits (cubic, private Poseidon preimage, u64 range, 2-in/2-out
+## value conservation).  Prepared keys live in process-local handles because
+## upstream `zakura-halo2-proofs` 4.0.0 has no public VK/PK wire format.  The
+## canonical key artifact format, browser WASM adapter, Udon/Bento adapters and
+## ICP verifier packaging are tracked in `docs/adr/ADR-0105-zakura.md`.
+##
+## **Not the BN254 Halo2 IPA API:** proofs, keys, fields and wire magic are not
+## interchangeable with `rustcrypto/algorithm/halo2_ipa`.
+
+import ./ffi/types
+import ./ffi/zakura
+import ./common
+
+type
+  Zakura* = object
+    ## Marker namespace type.  Use `Zakura.prepare(...)` etc.
+
+  ZakuraCircuit* = enum
+    ## Reviewed built-in circuits.  Ids are part of the wire format.
+    zcCubic = 1
+    zcPoseidonPreimage = 2
+    zcRangeU64 = 3
+    zcValueConservation = 4
+    zcMerkleMembership = 5
+    zcRangeU128 = 6
+    zcConditionalSelect = 7
+    zcEqualityNonzero = 8
+    zcNoteCommitment = 9
+    zcNullifier = 10
+    zcArbitraryDepthMerkle = 11
+
+  ZakuraProfileInfo* = object
+    profileId*: uint32
+    codecVersion*: uint32
+    minK*: uint32
+    maxK*: uint32
+    maxWitnessLen*: uint32
+    maxProofLen*: uint32
+    capabilities*: uint32
+
+  ZakuraCircuitInfo* = object
+    circuitId*: uint32
+    circuitVersion*: uint32
+    minK*: uint32
+    maxK*: uint32
+    witnessLen*: uint32
+    instanceColumns*: uint32
+    instanceValues*: uint32
+
+  ZakuraPreparedKeys* = object
+    ## Opaque process-local prepared keys.  Call `release` explicitly.
+    handle*: uint64
+
+  ZakuraProof* = object
+    ## Canonical `RCZKURPF` proof envelope.
+    bytes*: seq[byte]
+
+  ZakuraInstances* = object
+    ## Canonical `RCZKURIN` public-instances envelope.
+    bytes*: seq[byte]
+
+  ZakuraDigest* = distinct array[32, byte]
+
+  ZakuraError* = object of CatchableError
+    ## Raised for malformed envelopes, unsupported profiles and backend errors.
+    code*: cint
+
+const
+  ZakuraFieldLen* = 32
+  ZakuraDigestLen* = 32
+  ZakuraMerkleDepth* = 32
+  ZakuraMaxCircuitId* = 11'u32
+  ZakuraExternalCircuitIdBase* = 0x1_0000'u32
+
+proc statusName(status: cint): string =
+  case status
+  of RustCryptoOk: "ok"
+  of RustCryptoErrVerificationFailed: "verification failed"
+  of RustCryptoErrInvalidLength: "invalid length"
+  of RustCryptoErrInvalidWitness: "invalid witness"
+  of RustCryptoErrInvalidProofFormat: "invalid proof format"
+  of RustCryptoErrInvalidPublicInputCount: "invalid public input count"
+  of RustCryptoErrInvalidFieldElement: "invalid field element"
+  of RustCryptoErrInvalidVerifyingKey: "verifying key pin mismatch"
+  of RustCryptoErrVersionMismatch: "version mismatch"
+  of RustCryptoErrUnsupportedProfile: "unsupported capability or profile"
+  of RustCryptoErrInvalidParameter: "invalid parameter or stale handle"
+  of RustCryptoErrInvalidCircuitData: "invalid circuit data"
+  of RustCryptoErrResourceLimit: "resource limit"
+  of RustCryptoErrRandomFailed: "entropy failure"
+  of RustCryptoErrPanic: "internal panic"
+  else: "error " & $status
+
+proc raiseStatus(status: cint) {.noreturn.} =
+  var error = newException(ZakuraError, "zakura: " & statusName(status))
+  error.code = status
+  raise error
+
+proc checkStatus(status: cint) =
+  if status != RustCryptoOk:
+    raiseStatus(status)
+
+proc `$`*(digest: ZakuraDigest): string =
+  bytesToHexString(array[32, byte](digest))
+
+proc toBytes*(digest: ZakuraDigest): array[32, byte] =
+  array[32, byte](digest)
+
+proc `==`*(left, right: ZakuraDigest): bool =
+  array[32, byte](left) == array[32, byte](right)
+
+proc `$`*(proof: ZakuraProof): string =
+  bytesToHexString(proof.bytes)
+
+proc toBytes*(proof: ZakuraProof): seq[byte] =
+  proof.bytes
+
+proc `==`*(left, right: ZakuraProof): bool =
+  left.bytes == right.bytes
+
+proc `$`*(instances: ZakuraInstances): string =
+  bytesToHexString(instances.bytes)
+
+proc toBytes*(instances: ZakuraInstances): seq[byte] =
+  instances.bytes
+
+proc `==`*(left, right: ZakuraInstances): bool =
+  left.bytes == right.bytes
+
+proc fieldLen*(): uint32 =
+  zakuraFieldLenRaw()
+
+proc digestLen*(): uint32 =
+  zakuraDigestLenRaw()
+
+proc profileInfo*(Z: typedesc[Zakura]): ZakuraProfileInfo =
+  ## Returns the compiled profile metadata and capability bitmask.
+  var raw: ZakuraProfileInfoRaw
+  checkStatus(zakuraProfileInfoRaw(addr raw))
+  ZakuraProfileInfo(
+    profileId: raw.profileId,
+    codecVersion: raw.codecVersion,
+    minK: raw.minK,
+    maxK: raw.maxK,
+    maxWitnessLen: raw.maxWitnessLen,
+    maxProofLen: raw.maxProofLen,
+    capabilities: raw.capabilities
+  )
+
+proc circuitInfo*(Z: typedesc[Zakura], circuit: ZakuraCircuit): ZakuraCircuitInfo =
+  ## Returns the reviewed shape for a built-in circuit.
+  var raw: ZakuraCircuitInfoRaw
+  checkStatus(zakuraCircuitInfoRaw(uint32(ord(circuit)), addr raw))
+  ZakuraCircuitInfo(
+    circuitId: raw.circuitId,
+    circuitVersion: raw.circuitVersion,
+    minK: raw.minK,
+    maxK: raw.maxK,
+    witnessLen: raw.witnessLen,
+    instanceColumns: raw.instanceColumns,
+    instanceValues: raw.instanceValues
+  )
+
+proc prepare*(
+    Z: typedesc[Zakura],
+    circuit: ZakuraCircuit,
+    k: uint32,
+    circuitVersion: uint32 = 0,
+  ): ZakuraPreparedKeys =
+  ## Deterministic key generation for a reviewed built-in circuit.
+  ##
+  ## `circuitVersion = 0` selects the profile's reviewed version (currently 1).
+  ## The returned handle is process-local and must be released explicitly.
+  var version = circuitVersion
+  if version == 0:
+    version = Z.circuitInfo(circuit).circuitVersion
+  var handle: uint64
+  checkStatus(
+    zakuraPrepareRaw(uint32(ord(circuit)), version, k, addr handle)
+  )
+  ZakuraPreparedKeys(handle: handle)
+
+proc release*(keys: ZakuraPreparedKeys) =
+  ## Releases a prepared-key handle.  Releasing twice raises.
+  checkStatus(zakuraReleaseRaw(keys.handle))
+
+proc handleDigest(keys: ZakuraPreparedKeys, kind: uint32): ZakuraDigest =
+  var length: csize_t
+  let first = zakuraHandleDigestRaw(keys.handle, kind, nil, 0, addr length)
+  if first != RustCryptoErrNullOutput:
+    checkStatus(first)
+  if length != csize_t(ZakuraDigestLen):
+    raise newException(ZakuraError, "zakura: unexpected digest length")
+  var digest: array[32, byte]
+  var written: csize_t
+  checkStatus(
+    zakuraHandleDigestRaw(
+      keys.handle, kind, cast[ptr uint8](addr digest[0]), length, addr written
+    )
+  )
+  if written != csize_t(ZakuraDigestLen):
+    raise newException(ZakuraError, "zakura: digest write mismatch")
+  ZakuraDigest(digest)
+
+proc vkDigest*(keys: ZakuraPreparedKeys): ZakuraDigest =
+  ## Pinned verifying-key digest for `verifyPinned`.
+  keys.handleDigest(1)
+
+proc paramsDigest*(keys: ZakuraPreparedKeys): ZakuraDigest =
+  ## Deterministic URS/params digest.
+  keys.handleDigest(0)
+
+proc pkDigest*(keys: ZakuraPreparedKeys): ZakuraDigest =
+  ## Proving-key descriptor digest.
+  keys.handleDigest(2)
+
+proc paramsDigest*(Z: typedesc[Zakura], k: uint32): ZakuraDigest =
+  ## Deterministic URS/params digest for `k` (may generate params).
+  var length: csize_t
+  let first = zakuraParamsDigestRaw(k, nil, 0, addr length)
+  if first != RustCryptoErrNullOutput:
+    checkStatus(first)
+  var digest: array[32, byte]
+  var written: csize_t
+  checkStatus(
+    zakuraParamsDigestRaw(
+      k, cast[ptr uint8](addr digest[0]), csize_t(ZakuraDigestLen), addr written
+    )
+  )
+  ZakuraDigest(digest)
+
+proc encodeInstances*(
+    Z: typedesc[Zakura],
+    circuit: ZakuraCircuit,
+    k: uint32,
+    values: openArray[array[32, byte]],
+    circuitVersion: uint32 = 0,
+  ): ZakuraInstances =
+  ## Encodes canonical public instances for a built-in circuit.
+  ##
+  ## `values` are canonical 32-byte big-endian `Fp` encodings.  Use
+  ## `Zakura.cubicOutput`, `Zakura.poseidonPreimageDigest` or
+  ## `Zakura.u64ToField` to build them without implementing field arithmetic.
+  var version = circuitVersion
+  if version == 0:
+    version = Z.circuitInfo(circuit).circuitVersion
+  var packed = newSeq[byte](values.len * ZakuraFieldLen)
+  for index, value in values:
+    for byteIndex in 0 ..< ZakuraFieldLen:
+      packed[index * ZakuraFieldLen + byteIndex] = value[byteIndex]
+  var length: csize_t
+  let first = zakuraEncodeInstancesRaw(
+    uint32(ord(circuit)),
+    version,
+    k,
+    if packed.len == 0: nil else: cast[ptr uint8](addr packed[0]),
+    csize_t(packed.len),
+    nil,
+    0,
+    addr length,
+  )
+  if first != RustCryptoErrNullOutput:
+    checkStatus(first)
+  var output = newSeq[byte](length)
+  var written: csize_t
+  checkStatus(
+    zakuraEncodeInstancesRaw(
+      uint32(ord(circuit)),
+      version,
+      k,
+      if packed.len == 0: nil else: cast[ptr uint8](addr packed[0]),
+      csize_t(packed.len),
+      if output.len == 0: nil else: cast[ptr uint8](addr output[0]),
+      csize_t(output.len),
+      addr written,
+    )
+  )
+  output.setLen(written)
+  ZakuraInstances(bytes: output)
+
+proc prepareZeroChecks*(keys: ZakuraPreparedKeys): bool =
+  ## Arms upstream's prepared zero-check cache for this handle.
+  ##
+  ## Returns `true` if upstream built/cached a prepared check, `false` when the
+  ## backend declines or the `orbits` feature is off. Prepared arming is a
+  ## performance probe, not a security or correctness requirement.
+  let status = zakuraPrepareZeroChecksRaw(keys.handle)
+  if status == 1:
+    true
+  elif status == 0:
+    false
+  else:
+    raiseStatus(status)
+
+proc prove*(
+    Z: typedesc[Zakura],
+    keys: ZakuraPreparedKeys,
+    witness: openArray[byte],
+    instances: ZakuraInstances,
+  ): ZakuraProof =
+  ## Creates a zero-knowledge proof for the prepared circuit.
+  ##
+  ## The witness is secret.  It is copied into the Rust boundary and zeroized
+  ## there; this Nim sequence remains the caller's responsibility.
+  var length: csize_t
+  let first = zakuraProveRaw(
+    keys.handle,
+    if witness.len == 0: nil else: cast[ptr uint8](unsafeAddr witness[0]),
+    csize_t(witness.len),
+    if instances.bytes.len == 0: nil else: cast[ptr uint8](unsafeAddr instances.bytes[0]),
+    csize_t(instances.bytes.len),
+    nil,
+    0,
+    addr length,
+  )
+  if first != RustCryptoErrNullOutput:
+    checkStatus(first)
+  var output = newSeq[byte](length)
+  var written: csize_t
+  checkStatus(
+    zakuraProveRaw(
+      keys.handle,
+      if witness.len == 0: nil else: cast[ptr uint8](unsafeAddr witness[0]),
+      csize_t(witness.len),
+      if instances.bytes.len == 0: nil else: cast[ptr uint8](unsafeAddr instances.bytes[0]),
+      csize_t(instances.bytes.len),
+      if output.len == 0: nil else: cast[ptr uint8](addr output[0]),
+      csize_t(output.len),
+      addr written,
+    )
+  )
+  output.setLen(written)
+  ZakuraProof(bytes: output)
+
+proc verify*(
+    Z: typedesc[Zakura],
+    keys: ZakuraPreparedKeys,
+    proof: ZakuraProof,
+    instances: ZakuraInstances,
+  ): bool =
+  ## Verifies with a trusted prepared key.  Returns `false` for an invalid
+  ## proof and raises for malformed input or backend errors.
+  let status = zakuraVerifyRaw(
+    keys.handle,
+    if proof.bytes.len == 0: nil else: cast[ptr uint8](unsafeAddr proof.bytes[0]),
+    csize_t(proof.bytes.len),
+    if instances.bytes.len == 0: nil else: cast[ptr uint8](unsafeAddr instances.bytes[0]),
+    csize_t(instances.bytes.len),
+  )
+  if status == RustCryptoOk:
+    true
+  elif status == RustCryptoErrVerificationFailed:
+    false
+  else:
+    raiseStatus(status)
+
+proc verifyPinned*(
+    Z: typedesc[Zakura],
+    keys: ZakuraPreparedKeys,
+    approvedVkDigest: ZakuraDigest,
+    proof: ZakuraProof,
+    instances: ZakuraInstances,
+  ): bool =
+  ## Recommended verifier entry point: the VK digest must match the
+  ## independently approved value before any proof work is accepted.
+  let digest = approvedVkDigest.toBytes()
+  let status = zakuraVerifyPinnedRaw(
+    keys.handle,
+    cast[ptr uint8](unsafeAddr digest[0]),
+    csize_t(digest.len),
+    if proof.bytes.len == 0: nil else: cast[ptr uint8](unsafeAddr proof.bytes[0]),
+    csize_t(proof.bytes.len),
+    if instances.bytes.len == 0: nil else: cast[ptr uint8](unsafeAddr instances.bytes[0]),
+    csize_t(instances.bytes.len),
+  )
+  if status == RustCryptoOk:
+    true
+  elif status == RustCryptoErrVerificationFailed:
+    false
+  else:
+    raiseStatus(status)
+
+proc validateVkPinned*(
+    Z: typedesc[Zakura],
+    keys: ZakuraPreparedKeys,
+    approvedVkDigest: ZakuraDigest,
+  ) =
+  ## Validates the VK pin without verifying a proof.
+  let digest = approvedVkDigest.toBytes()
+  checkStatus(
+    zakuraVkValidatePinnedRaw(
+      keys.handle, cast[ptr uint8](unsafeAddr digest[0]), csize_t(digest.len)
+    )
+  )
+
+proc validateProof*(Z: typedesc[Zakura], proof: ZakuraProof) =
+  ## Validates the proof envelope structure only.
+  checkStatus(
+    zakuraProofValidateRaw(
+      if proof.bytes.len == 0: nil else: cast[ptr uint8](unsafeAddr proof.bytes[0]),
+      csize_t(proof.bytes.len),
+    )
+  )
+
+proc validateInstances*(Z: typedesc[Zakura], instances: ZakuraInstances) =
+  ## Validates the instances envelope structure only.
+  checkStatus(
+    zakuraInstancesValidateRaw(
+      if instances.bytes.len == 0: nil else: cast[ptr uint8](unsafeAddr instances.bytes[0]),
+      csize_t(instances.bytes.len),
+    )
+  )
+
+proc cubicOutput*(
+    Z: typedesc[Zakura], x: array[32, byte]
+  ): array[32, byte] =
+  ## Computes the public cubic output `x^3 + x + 5` using the upstream field.
+  var input = x
+  checkStatus(
+    zakuraCubicOutputRaw(
+      cast[ptr uint8](addr input[0]), csize_t(input.len), cast[ptr uint8](addr result[0])
+    )
+  )
+
+proc poseidonPreimageDigest*(
+    Z: typedesc[Zakura], preimage: openArray[array[32, byte]]
+  ): array[32, byte] =
+  ## Computes the upstream Pasta Poseidon digest of a two-field preimage.
+  if preimage.len != 2:
+    raise newException(ValueError, "zakura: Poseidon preimage requires 2 fields")
+  var input: array[64, byte]
+  for index, value in preimage:
+    for byteIndex in 0 ..< ZakuraFieldLen:
+      input[index * ZakuraFieldLen + byteIndex] = value[byteIndex]
+  checkStatus(
+    zakuraPoseidonPreimageDigestRaw(
+      cast[ptr uint8](addr input[0]), csize_t(input.len), cast[ptr uint8](addr result[0])
+    )
+  )
+
+proc merkleRoot*(
+    Z: typedesc[Zakura],
+    leaf: array[32, byte],
+    siblings: openArray[array[32, byte]],
+    directions: openArray[byte],
+  ): array[32, byte] =
+  ## Computes the depth-32 Poseidon Merkle root using the upstream hash.
+  if siblings.len != ZakuraMerkleDepth or directions.len != ZakuraMerkleDepth:
+    raise newException(ValueError, "zakura: Merkle path requires depth 32")
+  for direction in directions:
+    if direction != 0'u8 and direction != 1'u8:
+      raise newException(ValueError, "zakura: Merkle direction must be 0 or 1")
+  var leafBytes = leaf
+  var siblingBytes: array[ZakuraMerkleDepth * ZakuraFieldLen, byte]
+  for index, sibling in siblings:
+    for byteIndex in 0 ..< ZakuraFieldLen:
+      siblingBytes[index * ZakuraFieldLen + byteIndex] = sibling[byteIndex]
+  var directionBytes: array[ZakuraMerkleDepth, byte]
+  for index, direction in directions:
+    directionBytes[index] = direction
+  checkStatus(
+    zakuraMerkleRootRaw(
+      cast[ptr uint8](addr leafBytes[0]),
+      csize_t(leafBytes.len),
+      cast[ptr uint8](addr siblingBytes[0]),
+      csize_t(siblingBytes.len),
+      cast[ptr uint8](addr directionBytes[0]),
+      csize_t(directionBytes.len),
+      cast[ptr uint8](addr result[0])
+    )
+  )
+
+proc merkleWitness*(
+    Z: typedesc[Zakura],
+    leaf: array[32, byte],
+    siblings: openArray[array[32, byte]],
+    directions: openArray[byte],
+  ): seq[byte] =
+  ## Builds the `leaf || siblings || directions` witness for depth 32.
+  if siblings.len != ZakuraMerkleDepth or directions.len != ZakuraMerkleDepth:
+    raise newException(ValueError, "zakura: Merkle path requires depth 32")
+  result = newSeq[byte](ZakuraFieldLen + ZakuraMerkleDepth * ZakuraFieldLen + ZakuraMerkleDepth)
+  for index in 0 ..< ZakuraFieldLen:
+    result[index] = leaf[index]
+  for pathIndex, sibling in siblings:
+    let start = ZakuraFieldLen + pathIndex * ZakuraFieldLen
+    for byteIndex in 0 ..< ZakuraFieldLen:
+      result[start + byteIndex] = sibling[byteIndex]
+  let directionStart = ZakuraFieldLen + ZakuraMerkleDepth * ZakuraFieldLen
+  for index, direction in directions:
+    if direction != 0'u8 and direction != 1'u8:
+      raise newException(ValueError, "zakura: Merkle direction must be 0 or 1")
+    result[directionStart + index] = direction
+
+proc u64ToField*(Z: typedesc[Zakura], value: uint64): array[32, byte] =
+  ## Encodes a u64 as the canonical public `Fp` value.
+  checkStatus(zakuraU64ToFieldRaw(value, cast[ptr uint8](addr result[0])))
+
+proc noteCommitment*(
+    Z: typedesc[Zakura],
+    domain: array[32, byte],
+    amount: uint64,
+    owner: array[32, byte],
+    randomness: array[32, byte],
+  ): array[32, byte] =
+  ## Computes `Poseidon(domain, amount, owner, randomness)` via upstream.
+  var domainBytes = domain
+  var ownerBytes = owner
+  var randomnessBytes = randomness
+  checkStatus(
+    zakuraNoteCommitmentRaw(
+      cast[ptr uint8](addr domainBytes[0]),
+      csize_t(domainBytes.len),
+      amount,
+      cast[ptr uint8](addr ownerBytes[0]),
+      csize_t(ownerBytes.len),
+      cast[ptr uint8](addr randomnessBytes[0]),
+      csize_t(randomnessBytes.len),
+      cast[ptr uint8](addr result[0])
+    )
+  )
+
+proc nullifier*(
+    Z: typedesc[Zakura],
+    domain: array[32, byte],
+    commitment: array[32, byte],
+    ownerSecret: array[32, byte],
+  ): array[32, byte] =
+  ## Computes `Poseidon(domain, commitment, ownerSecret)` via upstream.
+  var domainBytes = domain
+  var commitmentBytes = commitment
+  var secretBytes = ownerSecret
+  checkStatus(
+    zakuraNullifierRaw(
+      cast[ptr uint8](addr domainBytes[0]),
+      csize_t(domainBytes.len),
+      cast[ptr uint8](addr commitmentBytes[0]),
+      csize_t(commitmentBytes.len),
+      cast[ptr uint8](addr secretBytes[0]),
+      csize_t(secretBytes.len),
+      cast[ptr uint8](addr result[0])
+    )
+  )
+
+proc arbitraryMerkleRoot*(
+    Z: typedesc[Zakura],
+    leaf: array[32, byte],
+    siblings: openArray[array[32, byte]],
+    directions: openArray[byte],
+    depth: uint32,
+  ): array[32, byte] =
+  ## Computes a depth-`depth` Merkle root with zero padding up to 32 levels.
+  if siblings.len != ZakuraMerkleDepth or directions.len != ZakuraMerkleDepth:
+    raise newException(ValueError, "zakura: arbitrary Merkle path requires 32 slots")
+  if depth == 0 or depth > uint32(ZakuraMerkleDepth):
+    raise newException(ValueError, "zakura: Merkle depth must be 1..32")
+  for direction in directions:
+    if direction != 0'u8 and direction != 1'u8:
+      raise newException(ValueError, "zakura: Merkle direction must be 0 or 1")
+  var leafBytes = leaf
+  var siblingBytes: array[ZakuraMerkleDepth * ZakuraFieldLen, byte]
+  for index, sibling in siblings:
+    for byteIndex in 0 ..< ZakuraFieldLen:
+      siblingBytes[index * ZakuraFieldLen + byteIndex] = sibling[byteIndex]
+  var directionBytes: array[ZakuraMerkleDepth, byte]
+  for index, direction in directions:
+    directionBytes[index] = direction
+  checkStatus(
+    zakuraArbitraryMerkleRootRaw(
+      cast[ptr uint8](addr leafBytes[0]),
+      csize_t(leafBytes.len),
+      cast[ptr uint8](addr siblingBytes[0]),
+      csize_t(siblingBytes.len),
+      cast[ptr uint8](addr directionBytes[0]),
+      csize_t(directionBytes.len),
+      depth,
+      cast[ptr uint8](addr result[0])
+    )
+  )
+
+proc conditionalSelectWitness*(
+    Z: typedesc[Zakura],
+    a, b: array[32, byte],
+    bit: byte,
+  ): array[96, byte] =
+  ## `a || b || bit` witness for `zcConditionalSelect`.
+  if bit > 1:
+    raise newException(ValueError, "zakura: select bit must be 0 or 1")
+  for index in 0 ..< ZakuraFieldLen:
+    result[index] = a[index]
+    result[ZakuraFieldLen + index] = b[index]
+  # Canonical big-endian encoding: 0/1 lives in the last byte.
+  result[2 * ZakuraFieldLen + ZakuraFieldLen - 1] = bit
+
+proc equalityNonzeroWitness*(
+    Z: typedesc[Zakura],
+    a, b, inverse: array[32, byte],
+  ): array[96, byte] =
+  ## `a || b || inv` witness for `zcEqualityNonzero`.
+  for index in 0 ..< ZakuraFieldLen:
+    result[index] = a[index]
+    result[ZakuraFieldLen + index] = b[index]
+    result[2 * ZakuraFieldLen + index] = inverse[index]
+
+proc noteCommitmentWitness*(
+    Z: typedesc[Zakura],
+    amount: uint64,
+    owner: array[32, byte],
+    randomness: array[32, byte],
+  ): array[72, byte] =
+  ## `amount(LE u64) || owner || randomness` witness for `zcNoteCommitment`.
+  let amountBytes = Zakura.u64Witness(amount)
+  for index in 0 ..< 8:
+    result[index] = amountBytes[index]
+  for index in 0 ..< ZakuraFieldLen:
+    result[8 + index] = owner[index]
+    result[8 + ZakuraFieldLen + index] = randomness[index]
+
+proc nullifierWitness*(
+    Z: typedesc[Zakura],
+    commitment: array[32, byte],
+    ownerSecret: array[32, byte],
+  ): array[64, byte] =
+  ## `commitment || ownerSecret` witness for `zcNullifier`.
+  for index in 0 ..< ZakuraFieldLen:
+    result[index] = commitment[index]
+    result[ZakuraFieldLen + index] = ownerSecret[index]
+
+proc arbitraryMerkleWitness*(
+    Z: typedesc[Zakura],
+    depth: byte,
+    leaf: array[32, byte],
+    siblings: openArray[array[32, byte]],
+    directions: openArray[byte],
+  ): seq[byte] =
+  ## `depth || leaf || 32 siblings || 32 directions` witness.
+  if depth == 0 or depth > byte(ZakuraMerkleDepth):
+    raise newException(ValueError, "zakura: Merkle depth must be 1..32")
+  if siblings.len != ZakuraMerkleDepth or directions.len != ZakuraMerkleDepth:
+    raise newException(ValueError, "zakura: arbitrary Merkle path requires 32 slots")
+  result = newSeq[byte](1 + ZakuraFieldLen + ZakuraMerkleDepth * ZakuraFieldLen + ZakuraMerkleDepth)
+  result[0] = depth
+  for index in 0 ..< ZakuraFieldLen:
+    result[1 + index] = leaf[index]
+  let siblingsStart = 1 + ZakuraFieldLen
+  for pathIndex, sibling in siblings:
+    let start = siblingsStart + pathIndex * ZakuraFieldLen
+    for byteIndex in 0 ..< ZakuraFieldLen:
+      result[start + byteIndex] = sibling[byteIndex]
+  let directionStart = siblingsStart + ZakuraMerkleDepth * ZakuraFieldLen
+  for index, direction in directions:
+    if direction != 0'u8 and direction != 1'u8:
+      raise newException(ValueError, "zakura: Merkle direction must be 0 or 1")
+    result[directionStart + index] = direction
+
+proc u128Witness*(Z: typedesc[Zakura], low, high: uint64): array[16, byte] =
+  ## Little-endian u128 witness (`low` is the least-significant 64 bits).
+  for index in 0 ..< 8:
+    result[index] = byte((low shr (8 * index)) and 0xff'u64)
+    result[8 + index] = byte((high shr (8 * index)) and 0xff'u64)
+
+proc u128ToField*(Z: typedesc[Zakura], low, high: uint64): array[32, byte] =
+  ## Encodes a u128 given as two 64-bit halves as the canonical public `Fp`.
+  var input = Zakura.u128Witness(low, high)
+  checkStatus(
+    zakuraU128ToFieldRaw(
+      cast[ptr uint8](addr input[0]), csize_t(input.len), cast[ptr uint8](addr result[0])
+    )
+  )
+
+proc fieldToU64*(Z: typedesc[Zakura], value: array[32, byte]): uint64 =
+  ## Decodes a canonical `Fp` value if it fits in u64.
+  var input = value
+  checkStatus(
+    zakuraFieldToU64Raw(
+      cast[ptr uint8](addr input[0]), csize_t(input.len), addr result
+    )
+  )
+
+proc u64Witness*(Z: typedesc[Zakura], value: uint64): array[8, byte] =
+  ## Little-endian u64 witness for the range/value circuits.
+  for index in 0 ..< 8:
+    result[index] = byte((value shr (8 * index)) and 0xff'u64)
+
+proc fieldWitness*(Z: typedesc[Zakura], value: array[32, byte]): array[32, byte] =
+  ## Canonical field witness for the cubic circuit.
+  value
+
+proc preimageWitness*(
+    Z: typedesc[Zakura], first, second: array[32, byte]
+  ): array[64, byte] =
+  ## Canonical two-field witness for the Poseidon preimage circuit.
+  for index in 0 ..< ZakuraFieldLen:
+    result[index] = first[index]
+    result[ZakuraFieldLen + index] = second[index]

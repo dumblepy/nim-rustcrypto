@@ -1,0 +1,24 @@
+# generated 2026-12-08T23:37:34Z host=Linux-x86_64 rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13)
+circuit                     k   prepare_ms    prove_p50   verify_p50    proof_B
+cubic                       8        37.94        23.63         1.58       1440
+  {"circuit":"cubic","circuit_id":1,"k":8,"prepare_ms":37.939,"prove_p50_ms":23.630,"prove_min_ms":15.593,"verify_p50_ms":1.585,"verify_min_ms":1.466,"proof_bytes":1440,"params_digest":"d8f7f29d5d81a0195cbbb72ac40cad4bdd4e2a501d946635d2e986603c676f64","vk_digest":"0b2bc6d0df84f81d43119bac6dffcbd04ce591bce171bafaccf7ad6fc39bfcd9"}
+poseidon-preimage           8        23.46        35.17         2.35       2240
+  {"circuit":"poseidon-preimage","circuit_id":2,"k":8,"prepare_ms":23.458,"prove_p50_ms":35.165,"prove_min_ms":23.827,"verify_p50_ms":2.349,"verify_min_ms":1.933,"proof_bytes":2240,"params_digest":"d8f7f29d5d81a0195cbbb72ac40cad4bdd4e2a501d946635d2e986603c676f64","vk_digest":"ff8e7e2397b0fbf79d3af879dd8acc74ac2929449fd7a9b65ecfc3654f1e18f7"}
+range-u64                   8        11.81        31.89         2.28       1664
+  {"circuit":"range-u64","circuit_id":3,"k":8,"prepare_ms":11.806,"prove_p50_ms":31.887,"prove_min_ms":26.628,"verify_p50_ms":2.283,"verify_min_ms":1.921,"proof_bytes":1664,"params_digest":"d8f7f29d5d81a0195cbbb72ac40cad4bdd4e2a501d946635d2e986603c676f64","vk_digest":"75174196b3959cb31afc3e732524f92669f7a3efeb30e2057b2b2b3f343e1a1b"}
+range-u128                  9        89.10        48.66         3.24       1728
+  {"circuit":"range-u128","circuit_id":6,"k":9,"prepare_ms":89.101,"prove_p50_ms":48.662,"prove_min_ms":37.840,"verify_p50_ms":3.236,"verify_min_ms":2.861,"proof_bytes":1728,"params_digest":"6bb978302285e92849d21d11a87fcad80ed54c70b7cfec5c071effd180aeebbf","vk_digest":"b81e1ec634eb3ab1f547071ff526dc714ecdc0cec01877873e89281c31bcfe93"}
+value-conservation          9        29.97        52.84         3.24       2880
+  {"circuit":"value-conservation","circuit_id":4,"k":9,"prepare_ms":29.973,"prove_p50_ms":52.840,"prove_min_ms":49.572,"verify_p50_ms":3.243,"verify_min_ms":2.320,"proof_bytes":2880,"params_digest":"6bb978302285e92849d21d11a87fcad80ed54c70b7cfec5c071effd180aeebbf","vk_digest":"83059beb340439c4b76b5cf682bd7c20c603927b8dad567f81cbb8609eabd9f5"}
+merkle-membership-32       11       293.86       186.14         8.91       3072
+  {"circuit":"merkle-membership-32","circuit_id":5,"k":11,"prepare_ms":293.857,"prove_p50_ms":186.135,"prove_min_ms":165.203,"verify_p50_ms":8.912,"verify_min_ms":6.815,"proof_bytes":3072,"params_digest":"4fe9362e86474beabc681dfafb752b40e1745a0534251d0bcb349c33413deaca","vk_digest":"39d823b7fa4b11cb7fc0601d1ba62bce643dfdc094900366f4efbce039fca57c"}
+conditional-select          8         9.41        29.01         3.04       1984
+  {"circuit":"conditional-select","circuit_id":7,"k":8,"prepare_ms":9.408,"prove_p50_ms":29.009,"prove_min_ms":17.472,"verify_p50_ms":3.043,"verify_min_ms":1.665,"proof_bytes":1984,"params_digest":"d8f7f29d5d81a0195cbbb72ac40cad4bdd4e2a501d946635d2e986603c676f64","vk_digest":"a3d22735357b6275b975c94f8a3ada6257b77bf109d7f41d314088e7af0bcebe"}
+equality-nonzero            8        13.19        35.72         1.63       2432
+  {"circuit":"equality-nonzero","circuit_id":8,"k":8,"prepare_ms":13.190,"prove_p50_ms":35.719,"prove_min_ms":32.237,"verify_p50_ms":1.627,"verify_min_ms":1.353,"proof_bytes":2432,"params_digest":"d8f7f29d5d81a0195cbbb72ac40cad4bdd4e2a501d946635d2e986603c676f64","vk_digest":"47661c282d274fc89d781d22aecd7b0ab591e13b2681cb19cb1e3754de1a6084"}
+note-commitment             8        19.68        38.84         2.14       2752
+  {"circuit":"note-commitment","circuit_id":9,"k":8,"prepare_ms":19.679,"prove_p50_ms":38.840,"prove_min_ms":32.568,"verify_p50_ms":2.141,"verify_min_ms":1.804,"proof_bytes":2752,"params_digest":"d8f7f29d5d81a0195cbbb72ac40cad4bdd4e2a501d946635d2e986603c676f64","vk_digest":"d1787491c207793b135b711bcd03d9642cb5db8b42aba935759e9a800f05b07c"}
+nullifier                   8        21.22        40.64         2.24       2656
+  {"circuit":"nullifier","circuit_id":10,"k":8,"prepare_ms":21.224,"prove_p50_ms":40.642,"prove_min_ms":31.601,"verify_p50_ms":2.240,"verify_min_ms":1.775,"proof_bytes":2656,"params_digest":"d8f7f29d5d81a0195cbbb72ac40cad4bdd4e2a501d946635d2e986603c676f64","vk_digest":"1c7296aeb375fd32ef73093cf1d71a71ed3c026e8c23b1f387908ffee404b13b"}
+arbitrary-depth-merkle     11       215.43       199.06         7.20       3744
+  {"circuit":"arbitrary-depth-merkle","circuit_id":11,"k":11,"prepare_ms":215.429,"prove_p50_ms":199.057,"prove_min_ms":196.120,"verify_p50_ms":7.203,"verify_min_ms":5.402,"proof_bytes":3744,"params_digest":"4fe9362e86474beabc681dfafb752b40e1745a0534251d0bcb349c33413deaca","vk_digest":"b2291a9f9bc9569bd4f7f40bf11fb504b21249f687d674ccbcb490295d528c6f"}

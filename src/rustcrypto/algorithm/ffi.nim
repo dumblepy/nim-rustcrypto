@@ -44,7 +44,12 @@ when defined(rustcryptoLean):
   import ./ffi/lean_xmss
   import ./ffi/lean_vm
 
+when defined(rustcryptoZakura):
+  import ./ffi/zakura
+
 export types
+when defined(rustcryptoZakura):
+  export zakura
 export aes_gcm
 export aes_gcm_siv
 export argon2

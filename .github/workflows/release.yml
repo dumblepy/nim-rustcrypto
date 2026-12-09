@@ -192,6 +192,52 @@ jobs:
               > "rustcrypto-ffi-lean-v${VERSION}-linux-x86_64.tar.gz.sha256"
           )
 
+      # Zakura も opt-in の別 bundle として公開する。標準 bundle には含めない。
+      # lean と同様に target ごとに独立した CARGO_TARGET_DIR を使い、生成した
+      # per-algorithm bundle を target 別 tar.gz + sha256 にする。
+      - name: Build opt-in Zakura archives (native + wasm)
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd rustcrypto-ffi
+          export NM="$LLVM_BINDIR/llvm-nm"
+          export AR="$LLVM_BINDIR/llvm-ar"
+          for target in linux-x86_64 wasm32-unknown-unknown wasm32-wasip1; do
+            target_dir="target/zakura-$target"
+            if [ "$target" = "linux-x86_64" ]; then
+              CARGO_TARGET_DIR="$target_dir" cargo build --locked --release --lib \
+                --features full,zakura
+              staging="$target_dir/release/librust_crypto_ffi.a"
+            else
+              CARGO_TARGET_DIR="$target_dir" cargo build --locked --release --lib \
+                --target "$target" --features full,zakura
+              staging="$target_dir/$target/release/librust_crypto_ffi.a"
+            fi
+            test -s "$staging"
+            rm -rf "dist/zakura/$target/release"
+            python3 tools/build_archives.py \
+              --target "$target" \
+              --profile release \
+              --staging "$staging" \
+              --output "dist/zakura/$target/release"
+          done
+          cd ..
+          for target in linux-x86_64 wasm32-unknown-unknown wasm32-wasip1; do
+            bash ci/validate_rustcrypto_ffi_bundle.sh \
+              "rustcrypto-ffi/dist/zakura/$target/release" \
+              "$target" "$VERSION" release
+            tar -C rustcrypto-ffi/dist/zakura -czf \
+              "rustcrypto-ffi/dist/rustcrypto-ffi-zakura-v${VERSION}-${target}.tar.gz" \
+              "$target/release"
+            (
+              cd rustcrypto-ffi/dist
+              sha256sum "rustcrypto-ffi-zakura-v${VERSION}-${target}.tar.gz" \
+                > "rustcrypto-ffi-zakura-v${VERSION}-${target}.tar.gz.sha256"
+            )
+          done
+
       # manifest の schema / version / checksum / symbol ownership / 旧集約 .a の不在を検証する。
       - name: Validate per-algorithm manifests
         shell: bash
@@ -329,6 +375,12 @@ jobs:
             rustcrypto-ffi/dist/rustcrypto-ffi-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz.sha256
             rustcrypto-ffi/dist/rustcrypto-ffi-lean-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz
             rustcrypto-ffi/dist/rustcrypto-ffi-lean-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz.sha256
+            rustcrypto-ffi/dist/rustcrypto-ffi-zakura-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz
+            rustcrypto-ffi/dist/rustcrypto-ffi-zakura-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz.sha256
+            rustcrypto-ffi/dist/rustcrypto-ffi-zakura-v${{ steps.version.outputs.version }}-wasm32-unknown-unknown.tar.gz
+            rustcrypto-ffi/dist/rustcrypto-ffi-zakura-v${{ steps.version.outputs.version }}-wasm32-unknown-unknown.tar.gz.sha256
+            rustcrypto-ffi/dist/rustcrypto-ffi-zakura-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz
+            rustcrypto-ffi/dist/rustcrypto-ffi-zakura-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz.sha256
           generate_release_notes: true
 
       # 失敗時にも release 前 boundary audit のレポート/ログを取得できるようにする。
