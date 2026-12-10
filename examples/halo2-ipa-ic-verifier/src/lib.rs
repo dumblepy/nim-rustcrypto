@@ -20,6 +20,9 @@ mod aead_common;
 #[path = "../../../rustcrypto-ffi/src/bn254.rs"]
 #[allow(dead_code)]
 mod bn254;
+#[path = "../../../rustcrypto-ffi/src/bn254_field.rs"]
+#[allow(dead_code)]
+mod bn254_field;
 // The circuit registry decodes the built-in Poseidon2 hash circuits
 // (`0x100 + arity`) with `Poseidon2HashCircuit`, so the verifier compiles the
 // Poseidon2 hash module and its constants. No C ABI entry point of those

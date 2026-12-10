@@ -18,7 +18,7 @@
 //! permutation.
 
 use crate::aead_common::output_buffer;
-use crate::bn254::{fr_from_be, fr_to_be};
+use crate::bn254_field::{fr_from_be, fr_to_be};
 use crate::{
     RUSTCRYPTO_ERR_INVALID_LENGTH, RUSTCRYPTO_ERR_INVALID_PARAMETER,
     RUSTCRYPTO_ERR_NULL_INPUT_WITH_DATA, RUSTCRYPTO_ERR_NULL_OUTPUT,

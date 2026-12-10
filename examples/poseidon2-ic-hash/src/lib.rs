@@ -16,6 +16,9 @@ mod aead_common;
 #[path = "../../../rustcrypto-ffi/src/bn254.rs"]
 #[allow(dead_code)]
 mod bn254;
+#[path = "../../../rustcrypto-ffi/src/bn254_field.rs"]
+#[allow(dead_code)]
+mod bn254_field;
 #[path = "../../../rustcrypto-ffi/src/poseidon2.rs"]
 #[allow(dead_code)]
 mod poseidon2;

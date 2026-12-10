@@ -34,6 +34,8 @@ mod bls;
 mod blake2;
 #[cfg(feature = "full")]
 mod bn254;
+#[cfg(any(feature = "full", feature = "bn254-field-only"))]
+mod bn254_field;
 #[cfg(feature = "full")]
 mod chacha20poly1305;
 #[cfg(feature = "full")]
@@ -66,6 +68,9 @@ pub mod halo2_ipa_params;
 pub mod halo2_ipa_registry;
 #[cfg(feature = "full")]
 pub mod halo2_range_lookup;
+// Field-specific checked canonical codec. Always compiled and independent of
+// any curve/proof backend, including `full`.
+pub mod field_profile;
 mod hash;
 #[cfg(feature = "full")]
 mod hkdf;
@@ -82,9 +87,12 @@ pub mod plonky3;
 pub mod zakura;
 #[cfg(feature = "full")]
 mod plonky2;
-#[cfg(feature = "full")]
-mod poseidon;
-#[cfg(feature = "full")]
+// Public (hidden) so the native/WASI Poseidon1 smoke example can call the same
+// C ABI entry point that the Nim wrapper links against.
+#[cfg(any(feature = "full", feature = "bn254-field-only"))]
+#[doc(hidden)]
+pub mod poseidon;
+#[cfg(any(feature = "full", feature = "bn254-field-only"))]
 pub mod poseidon2;
 #[cfg(feature = "full")]
 pub mod poseidon2_chip;
@@ -235,8 +243,8 @@ pub const BLS12_381_G1_UNCOMPRESSED_LEN: usize = bls::BLS12_381_G1_UNCOMPRESSED_
 pub const BLS12_381_G2_COMPRESSED_LEN: usize = bls::BLS12_381_G2_COMPRESSED_LEN;
 #[cfg(feature = "full")]
 pub const BLS12_381_G2_UNCOMPRESSED_LEN: usize = bls::BLS12_381_G2_UNCOMPRESSED_LEN;
-#[cfg(feature = "full")]
-pub const BN254_FR_LEN: usize = bn254::BN254_FR_LEN;
+#[cfg(any(feature = "full", feature = "bn254-field-only"))]
+pub const BN254_FR_LEN: usize = bn254_field::BN254_FR_LEN;
 #[cfg(feature = "full")]
 pub const BN254_G1_LEN: usize = bn254::BN254_G1_LEN;
 #[cfg(feature = "full")]
@@ -261,13 +269,13 @@ pub const GROTH16_BLS12381_MAX_IC_LEN: usize = groth16_bls12381::MAX_IC_LEN;
 pub const GROTH16_BLS12381_MAX_PUBLIC_INPUTS: usize = groth16_bls12381::MAX_PUBLIC_INPUTS;
 #[cfg(feature = "groth16-bls12381")]
 pub const GROTH16_BLS12381_VK_MAX_LEN: usize = groth16_bls12381::VK_MAX_LEN;
-#[cfg(feature = "full")]
+#[cfg(any(feature = "full", feature = "bn254-field-only"))]
 pub const POSEIDON_BN254_MAX_INPUTS: usize = poseidon::POSEIDON_BN254_MAX_INPUTS;
-#[cfg(feature = "full")]
+#[cfg(any(feature = "full", feature = "bn254-field-only"))]
 pub const POSEIDON2_BN254_WIDTH: usize = poseidon2::POSEIDON2_BN254_WIDTH;
-#[cfg(feature = "full")]
+#[cfg(any(feature = "full", feature = "bn254-field-only"))]
 pub const POSEIDON2_BN254_RATE: usize = poseidon2::POSEIDON2_BN254_RATE;
-#[cfg(feature = "full")]
+#[cfg(any(feature = "full", feature = "bn254-field-only"))]
 pub const POSEIDON2_BN254_MAX_INPUTS: usize = poseidon2::POSEIDON2_BN254_MAX_INPUTS;
 #[cfg(feature = "full")]
 pub const PLONK_BN254_VK_V1_LEN: usize = plonk_bn254::PLONK_BN254_VK_V1_LEN;

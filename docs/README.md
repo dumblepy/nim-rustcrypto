@@ -58,6 +58,11 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 ## ゼロ知識証明
 
 - [BN254 fields and curve encodings](bn254.md)
+- [Field profiles（canonical codec / profile ID）](field-profiles.md)
+- [Hash profiles（Poseidon / Poseidon2 / Pasta / Goldilocks）](hash-profiles.md)
+- [BN254 field/hash profile 移行ガイド](migration-bn254-field-profiles.md)
+- [ADR-0111: BN254 field-only と hash profile registry](adr/ADR-0111-bn254-field-only-and-hash-profiles.md)
+- [ADR-0112: FRI external hash separation PoC（research BLOCKED）](adr/ADR-0112-fri-external-hash-separation.md)
 - [Groth16 / BN254 verifier](groth16-bn254.md)（deprecated legacy）
 - [Groth16 / BN254 prover](groth16-prover.md)（deprecated legacy）
 - [Groth16 / BLS12-381 verifier (experimental, opt-in)](groth16-bls12381.md) — [ADR-0110](adr/ADR-0110-groth16-bls12381.md), [C header](groth16-bls12381.h)
@@ -103,5 +108,9 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [Groth16/BLS12-381 snarkjs/Circom 外部実装ベクトル](engineering/groth16-bls12381-snarkjs-vector.md)
 - [Groth16/R1CS → Plonky3 external AIR statement 移行ガイド](engineering/groth16-to-plonky3-migration.md)
 - [R1CS→Plonky3 移行の性能比較](engineering/groth16-to-plonky3-performance.md)
+- [BN254 field/hash inventory（H0 棚卸し）](engineering/bn254-field-hash-inventory.md)
+- [Hash profile KAT schema / 実行状態](engineering/hash-profile-kat.md)
+- [BN254 field-only / hash profile evidence](engineering/bn254-field-only-evidence.md)
+- [FRI external hash separation PoC 調査（BLOCKED）](engineering/fri-external-hash-poc.md)
 
 設計判断は [`adr/`](adr) を参照する。

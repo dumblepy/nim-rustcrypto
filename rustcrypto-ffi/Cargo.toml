@@ -188,6 +188,9 @@ full = [
 # Small shared surface: SHA-256/SHA3 + status helpers. Combine with algorithm
 # features such as `plonky3` to build a narrow module (e.g. browser Worker).
 minimal = []
+# BN254 field-only surface: canonical Fr codec plus Poseidon/Poseidon2 hashing.
+# Deliberately excludes ark-ec, the G1/G2 curve module and every proof backend.
+bn254-field-only = ["dep:ark-bn254", "dep:ark-ff", "dep:light-poseidon"]
 bulletproofs-r1cs-poc = ["dep:bulletproofs", "dep:curve25519-dalek", "dep:merlin"]
 bulletproofs-r1cs-web-poc = ["bulletproofs-r1cs-poc", "dep:wasm-bindgen"]
 # Verifier-only build: excludes the prover/keygen code paths and the

@@ -37,10 +37,10 @@ rustcrypto-ffi/dist/<target>/<profile>/
   librust_crypto_ffi_sha3.a
   librust_crypto_ffi_blake2.a
   librust_crypto_ffi_hmac.a
-  ... （標準 31 方式）
+  ... （標準 33 方式）
 ```
 
-標準 bundle の方式 ID は次の 31 個である。
+標準 bundle の方式 ID は次の 33 個である。
 
 ```text
 sha256 sha3 blake2
@@ -48,11 +48,11 @@ hmac hkdf pbkdf2 scrypt argon2 password_hash bcrypt
 aes_gcm aes_gcm_siv chacha20poly1305
 secp256k1 schnorr p256 p384 ed25519 rsa hpke
 x509
-bls bn254 poseidon poseidon2
+bls bn254 bn254_field field_profile poseidon poseidon2
 groth16 groth16_prover plonk_bn254 plonky2 halo2_kzg halo2_ipa
 ```
 
-これに `common` を加えた 32 archive が標準 bundle である。`plonky3` と
+これに `common` を加えた 34 archive が標準 bundle である。`plonky3` と
 `bulletproofs_r1cs` は optional であり、標準 bundle には含めない。それぞれ
 別の Cargo feature / 別 bundle としてビルドし、consumer が明示した場合だけ
 リンクする。Halo2 IPA の verify-only も full とは別 profile の bundle とし、
@@ -203,6 +203,20 @@ link し、section GC が未使用 section を落とす。
 | `librust_crypto_ffi_plonk_bn254.a` | 504,578 | 0.48 |
 | `librust_crypto_ffi_plonky2.a` | 1,153,364 | 1.10 |
 | `librust_crypto_ffi_halo2_kzg.a` | 39,760 | 0.04 |
+
+### Branch 123 で追加された field-only archive（2026-12-10、Linux x86_64、release）
+
+`bn254-field-only` feature と field-only 分離で追加された archive の実測サイズ。
+既存 `bn254` / `poseidon` / `poseidon2` は再ビルド後の値も併記する。数値は
+archive サイズであり、最終バイナリサイズではない。
+
+| archive | size (bytes) | MiB | 用途 |
+|---|---:|---:|---|
+| `librust_crypto_ffi_bn254_field.a` | 10,942 | 0.01 | BN254 `Fr` field-only canonical codec |
+| `librust_crypto_ffi_field_profile.a` | 4,674 | 0.00 | 複数 field の canonical length/validate |
+| `librust_crypto_ffi_bn254.a` | 12,998 | 0.01 | G1/G2 curve validation（`bn254_field` に依存） |
+| `librust_crypto_ffi_poseidon.a` | 32,900 | 0.03 | Poseidon1/BN254（`bn254_field` に依存） |
+| `librust_crypto_ffi_poseidon2.a` | 44,084 | 0.04 | Poseidon2/BN254（`bn254_field` に依存） |
 | `librust_crypto_ffi_halo2_ipa.a` | 122,304 | 0.12 |
 | `librust_crypto_ffi_common.a` | 48,956,680 | 46.69 |
 | **合計** | **53,657,416** | **51.17** |

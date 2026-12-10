@@ -10,6 +10,8 @@ import ./algorithm/test_hmac
 import ./algorithm/test_p256
 import ./algorithm/test_bls
 import ./algorithm/test_bn254
+import ./algorithm/test_bn254_field
+import ./algorithm/test_field_profile
 import ./algorithm/test_groth16
 import ./algorithm/test_poseidon
 import ./algorithm/test_poseidon2

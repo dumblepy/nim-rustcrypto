@@ -68,6 +68,12 @@ jobs:
       - name: Run native unused-code archive split gate
         run: ./ci/test_archive_split.sh
 
+      - name: Run BN254 field-only / field profile separation gate
+        run: ./ci/test_field_profiles.sh
+
+      - name: Run BN254 field-only C header / archive smoke
+        run: ./ci/test_field_profiles_c_header.sh
+
       - name: Run release archive staging gate
         env:
           RUSTCRYPTO_STAGE_REAL_TARGETS: linux-x86_64
@@ -287,6 +293,9 @@ jobs:
       - name: Test Poseidon2/BN254 native and WASM KAT smoke
         id: poseidon2
         run: ./ci/test_poseidon2_wasm.sh "$RUNNER_TEMP/poseidon2-bn254"
+
+      - name: Test Poseidon1/BN254 native and WASM KAT smoke
+        run: ./ci/test_poseidon1_wasm.sh "$RUNNER_TEMP/poseidon1-bn254"
 
       - name: Upload Poseidon2/BN254 smoke report
         if: ${{ !cancelled() && steps.poseidon2.outcome == 'success' }}

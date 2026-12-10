@@ -94,6 +94,42 @@ output = state[0]
 domain separation（例: 最初の field 要素に domain tag を置く）は呼出側の責務で
 あり、本モジュールは付加しない。
 
+## archive 境界（field-only）
+
+Poseidon2/BN254 の native permute/hash は field-only の hash である。Branch 123 の
+契約では `poseidon2` archive は `bn254_field` に依存し、**`bn254`（G1/G2）curve
+archive、Groth16、Halo2、prover/proof archive をリンクしない**。field-only ビルドは
+次で選択する。
+
+```sh
+cd rustcrypto-ffi
+cargo build --locked --release --lib --no-default-features \
+  --features bn254-field-only
+```
+
+Poseidon2 の Halo2 circuit（`poseidon2_halo2.rs`）は `halo2_ipa` archive が所有し、
+`poseidon2` archive には含めない。circuit を使う consumer は明示的に Halo2 IPA
+profile を選ぶ。
+
+基準 commit `d44f2c3` では `poseidon2` が `bn254` archive の `Fr` helper を共有した。
+本ブランチでは manifest の dependencies/linkOrder と fresh consumer の final symbols
+を `ci/test_field_profiles.sh` で検証済みである。baseline の closure がすでに
+field-only であったと仮定しない。
+
+profile identity:
+
+- 文書上の HashProfile ID: **2**（[hash-profiles.md](hash-profiles.md)）、revision **1**。
+- field profile ID: **1**（BN254 `Fr` legacy、32B BE）、codec version **1**。
+- HashProfile ID は文書 registry の識別子であり、現在の C ABI は field profile
+  ID/codec version を公開する。hash profile ID の C ABI は本契約に含めない。
+
+cross-profile 非互換:
+
+- Poseidon1/BN254（HP-1）、Pasta `P128Pow5T3`（HP-3）、Poseidon2/Goldilocks
+  （HP-4）の digest と相互運用しない。同じ 32 byte でも別 profile である。
+- 他 profile の digest を BN254 `Fr` に cast/truncate/reduce しない。
+- domain separation は呼出側の責務。domain/arity が違えば別 statement として扱う。
+
 ## C ABI
 
 ```c

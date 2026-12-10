@@ -12,7 +12,7 @@
 //! The parameter set and encoding are part of the API compatibility contract. A Poseidon
 //! implementation with different constants or a different domain tag is **not** interchangeable.
 
-use crate::bn254::{fr_from_be, fr_to_be};
+use crate::bn254_field::{fr_from_be, fr_to_be};
 use crate::{
     RUSTCRYPTO_ERR_INVALID_LENGTH, RUSTCRYPTO_ERR_INVALID_PARAMETER,
     RUSTCRYPTO_ERR_NULL_INPUT_WITH_DATA, RUSTCRYPTO_OK, aead_common,
@@ -91,7 +91,7 @@ pub extern "C" fn rustcrypto_poseidon_bn254_hash(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bn254::{fr_from_be, fr_to_be};
+    use crate::bn254_field::{fr_from_be, fr_to_be};
 
     fn hash_fields(values: &[Fr]) -> Fr {
         let mut bytes = Vec::new();

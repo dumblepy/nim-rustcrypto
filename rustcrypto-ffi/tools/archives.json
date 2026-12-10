@@ -349,7 +349,40 @@
         "rustcrypto_halo2_ipa_",
         "rustcrypto_groth16_",
         "rustcrypto_plonk_",
+        "rustcrypto_bls12_",
+        "rustcrypto_bn254_field_"
+      ],
+      "systemLinkFlags": []
+    },
+    {
+      "id": "bn254_field",
+      "title": "BN254 Fr field-only canonical codec",
+      "files": [
+        "src/bn254_field.rs"
+      ],
+      "optional": false,
+      "forbiddenSymbolPrefixes": [
+        "rustcrypto_bn254_g1_",
+        "rustcrypto_bn254_g2_",
+        "rustcrypto_halo2_",
+        "rustcrypto_groth16_",
+        "rustcrypto_plonk_",
         "rustcrypto_bls12_"
+      ],
+      "systemLinkFlags": []
+    },
+    {
+      "id": "field_profile",
+      "title": "Field-specific checked canonical codec",
+      "files": [
+        "src/field_profile.rs"
+      ],
+      "optional": false,
+      "forbiddenSymbolPrefixes": [
+        "rustcrypto_poseidon",
+        "rustcrypto_bn254_",
+        "rustcrypto_halo2_",
+        "rustcrypto_groth16_"
       ],
       "systemLinkFlags": []
     },
@@ -363,7 +396,9 @@
       "forbiddenSymbolPrefixes": [
         "rustcrypto_halo2_",
         "rustcrypto_groth16_",
-        "rustcrypto_plonk_"
+        "rustcrypto_plonk_",
+        "rustcrypto_bn254_g1_",
+        "rustcrypto_bn254_g2_"
       ],
       "systemLinkFlags": []
     },
@@ -377,7 +412,9 @@
       "forbiddenSymbolPrefixes": [
         "rustcrypto_halo2_",
         "rustcrypto_groth16_",
-        "rustcrypto_plonk_"
+        "rustcrypto_plonk_",
+        "rustcrypto_bn254_g1_",
+        "rustcrypto_bn254_g2_"
       ],
       "systemLinkFlags": []
     },

@@ -6,6 +6,9 @@ mod aead_common;
 #[allow(dead_code)]
 #[path = "../../../rustcrypto-ffi/src/bn254.rs"]
 mod bn254;
+#[path = "../../../rustcrypto-ffi/src/bn254_field.rs"]
+#[allow(dead_code)]
+mod bn254_field;
 #[allow(dead_code)]
 #[path = "../../../rustcrypto-ffi/src/groth16.rs"]
 mod groth16;

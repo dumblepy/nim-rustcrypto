@@ -7,8 +7,11 @@ import { readFile } from "node:fs/promises";
 import { WASI } from "node:wasi";
 
 const wasmPath = process.argv[2];
+const exportName = process.argv[3] ?? "poseidon2_smoke";
 if (!wasmPath) {
-  console.error("usage: node ci/poseidon2_wasm_smoke.mjs <poseidon2_smoke*.wasm>");
+  console.error(
+    "usage: node ci/poseidon2_wasm_smoke.mjs <poseidon_smoke*.wasm> [export_name]",
+  );
   process.exit(2);
 }
 
@@ -48,14 +51,14 @@ const instance = await WebAssembly.instantiate(
 let status;
 if (typeof instance.exports._start === "function") {
   status = wasi.start(instance);
-} else if (typeof instance.exports.poseidon2_smoke === "function") {
-  status = instance.exports.poseidon2_smoke();
+} else if (typeof instance.exports[exportName] === "function") {
+  status = instance.exports[exportName]();
   if (status !== 0) {
-    console.error(`poseidon2_smoke failed with status ${status}`);
+    console.error(`${exportName} failed with status ${status}`);
     process.exit(1);
   }
 } else {
-  console.error("wasm module exports neither _start nor poseidon2_smoke");
+  console.error(`wasm module exports neither _start nor ${exportName}`);
   process.exit(2);
 }
 
@@ -63,4 +66,4 @@ if (status !== 0) {
   console.error(`wasm smoke failed with exit status ${status}`);
   process.exit(status);
 }
-console.log(`${wasmPath}: poseidon2 wasm smoke: ok`);
+console.log(`${wasmPath}: ${exportName} wasm smoke: ok`);
