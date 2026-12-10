@@ -679,7 +679,7 @@ assert_no_expansion_error
 finish_case
 
 # ---------------------------------------------------------------------------
-# T12: isolated checkout with a forbidden algorithm id/source in archives.json.
+# T12: isolated checkout with a forbidden algorithm id/source and v1 identity.
 # The real checkout (including the real archives.json) is never modified.
 # ---------------------------------------------------------------------------
 start_case T12
@@ -716,19 +716,26 @@ if ! (
   cfail "failed to symlink root entries into the isolated repo"
 fi
 
-# rustcrypto-ffi entries except tools.
+# rustcrypto-ffi entries except tools and src. Copy src so the forbidden
+# identity fixture never changes the real checkout.
 if ! (
   set -e
   shopt -s nullglob dotglob
   for entry in "$repo_root"/rustcrypto-ffi/*; do
     name="$(basename "$entry")"
-    if [[ "$name" == "tools" ]]; then
+    if [[ "$name" == "tools" || "$name" == "src" ]]; then
       continue
     fi
     ln -s "$entry" "$iso_library/$name"
   done
 ); then
   cfail "failed to symlink rustcrypto-ffi entries into the isolated repo"
+fi
+
+if cp -R "$repo_root/rustcrypto-ffi/src" "$iso_library/src"; then
+  printf '\nconst PROFILE_ID: u32 = 0x5033_0001;\n' >> "$iso_library/src/plonky3/boundary_forbidden_fixture.rs" || cfail "failed to write forbidden identity fixture"
+else
+  cfail "failed to copy Rust source for forbidden identity fixture"
 fi
 
 # tools entries except archives.json.
@@ -781,6 +788,12 @@ else
 fi
 assert_exit_nonzero "$audit_status"
 assert_report_exists
+assert_report_contains "FAIL static-fixed-identity"
+assert_report_lacks "PASS static-fixed-identity"
+assert_file_matches "$current_audit_dir/fixed-identity-scan.txt" \
+  'src/plonky3/boundary_forbidden_fixture\.rs:[0-9]+: v1_profile_constant: PROFILE_ID'
+assert_file_matches "$current_audit_dir/fixed-identity-scan.txt" \
+  'src/plonky3/boundary_forbidden_fixture\.rs:[0-9]+: v1_profile_hex: 0x5033_0001'
 assert_report_contains "FAIL standard-archives"
 assert_report_lacks "PASS standard-archives"
 assert_file_contains "$current_audit_dir/archive-audit.txt" \

@@ -363,6 +363,22 @@ for path in sorted((library_dir / "src").rglob("*.rs")):
     for pattern_name, pattern in patterns:
         for match in pattern.finditer(text):
             snippet = text[match.start():match.end()]
+            # PROFILE_ID is also a public Groth16 BLS12-381 constant.
+            # Preserve its Rust API without exempting these files from the
+            # other Plonky3 v1 checks or ignoring PROFILE_ID in other modules.
+            if pattern_name == "v1_profile_constant" and snippet == "PROFILE_ID":
+                prefix = text[:match.start()]
+                if (
+                    relative in {
+                        "src/groth16_bls12381.rs",
+                        "src/groth16_bls12381_prover.rs",
+                    }
+                    and not prefix.rstrip().endswith("::")
+                ) or (
+                    relative == "src/lib.rs"
+                    and re.search(r"\bgroth16_bls12381::$", prefix)
+                ):
+                    continue
             if any(
                 relative == allowed_path and allowed_pattern.search(snippet)
                 for allowed_path, allowed_pattern, _ in allow
