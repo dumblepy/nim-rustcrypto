@@ -159,6 +159,9 @@ jobs:
       - name: Run Zakura native Rust/Nim tests
         run: bash ci/test_zakura.sh
 
+      - name: Run Zakura external-circuit example
+        run: cd examples/zakura-external-circuit && cargo test --locked
+
       - name: Run Zakura minimal archive isolation
         run: bash ci/test_zakura_isolation.sh
 

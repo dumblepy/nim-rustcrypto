@@ -143,8 +143,16 @@ approval of any profile.
   compatibility; removing it from the default bundle is a later major-release
   step (ADR-0114 Stage C).
 - BLS12-381 hash gadgets remain unsupported (ADR-0113).
+- H0a/H0b evaluated Goldilocks/Pasta and BLS hash candidates; H0c
+  [ADR-0115](adr/ADR-0115-bls12381-hash-profile-review.md) approves **no** BLS
+  hash profile. Neptune/Filecoin Poseidon is the leading future-review candidate,
+  but the type bridge, independent KAT, audit mapping, and maintainer approval
+  remain open.
 
-See [ADR-0114](adr/ADR-0114-migration-priority.md) and
+See [ADR-0114](adr/ADR-0114-migration-priority.md),
+[ADR-0115](adr/ADR-0115-bls12381-hash-profile-review.md),
+[H0a](engineering/h0a-goldilocks-pasta-evaluation.md),
+[H0b](engineering/h0b-bls-hash-candidates.md), and
 [migration-priority evidence](engineering/migration-priority-evidence.md).
 
 ## Branch 123: BN254 field-only / hash profiles (implemented, 2026-12-10)

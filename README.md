@@ -142,9 +142,13 @@ hash-dependent or transparent statements, prefer **Goldilocks / Plonky3** first,
 then **Pasta / Zakura**, and use **BLS12-381 / Groth16 only as the fallback** when
 neither fits. New BN254 coupling is blocked by CI. Stage A/B of the staged
 removal are implemented; removing BN254 from the default `full` bundle is a
-separate major-release step. See
-[ADR-0114](docs/adr/ADR-0114-migration-priority.md) and the
-[evidence report](docs/engineering/migration-priority-evidence.md).
+separate major-release step. H0a/H0b evaluated the preferred profiles and BLS
+hash candidates; **no BLS12-381 hash profile is approved** (H0c, pending
+maintainer approval), so BLS hash-dependent circuits remain blocked. See
+[ADR-0114](docs/adr/ADR-0114-migration-priority.md),
+[ADR-0115](docs/adr/ADR-0115-bls12381-hash-profile-review.md), and the
+[H0a](docs/engineering/h0a-goldilocks-pasta-evaluation.md) /
+[H0b](docs/engineering/h0b-bls-hash-candidates.md) evidence.
 
 公開鍵による非対話暗号化: [RFC 9180 HPKE Base mode](docs/hpke.md) (`Hpke.generateSecretKey/publicKey/seal/open`)。
 

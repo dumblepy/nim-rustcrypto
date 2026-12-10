@@ -1,0 +1,18 @@
+[package]
+name = "zakura-external-circuit"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Experimental external Pasta circuit example for the rustcrypto-ffi Zakura namespace"
+
+[lib]
+name = "zakura_external_circuit"
+path = "src/lib.rs"
+
+[dependencies]
+rustcrypto-ffi = { path = "../../rustcrypto-ffi", default-features = false, features = ["zakura"] }
+# The library imports the upstream fork as `halo2_proofs`; the crates.io
+# package is `zakura-halo2-proofs` (lib target `halo2_proofs`).  Keep the same
+# version/features so this consumer and `rustcrypto-ffi` share one crate
+# instance for `Circuit`, `Fp`, keys and transcripts.
+zakura-halo2-proofs = { version = "4.0.0", default-features = false, features = ["batch", "multicore"] }

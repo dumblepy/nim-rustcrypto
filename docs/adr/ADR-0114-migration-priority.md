@@ -115,11 +115,17 @@ Stage B の実装:
 | BN254 legacy | Groth16 / PLONK / Halo2 KZG / Halo2 IPA / Poseidon | deprecated legacy | **廃止対象（P0）** | 履歴検証のみ。新規資産に使わない |
 | Goldilocks (Plonky3) | FRI / Poseidon2 / Merkle / AIR | implemented（opt-in） | **P1** | HP-4。BN254 非依存。監査・128-bit は独立評価 |
 | Pasta (Zakura) | Halo2 IPA / Poseidon `P128Pow5T3` | implemented（opt-in） | **P2** | HP-3。BN254 非依存。Pasta IPA の security は別評価 |
-| BLS12-381 (Groth16) | pairing / Groth16 | experimental（opt-in） | **P3 fallback** | HP-5 hash は unsupported。ADR-0113 |
+| BLS12-381 (Groth16) | pairing / Groth16 | experimental（opt-in） | **P3 fallback** | HP-5 hash は unsupported。ADR-0113 / ADR-0115 |
+
+H0c の [ADR-0115](ADR-0115-bls12381-hash-profile-review.md) は、H0a/H0b の結果から
+**どの BLS12-381 hash profile も承認していない**と記録した。HP-5 は unsupported の
+ままであり、Neptune / Filecoin Poseidon は将来レビューの最有力候補だが、型橋渡し・
+独立 KAT・audit mapping・maintainer 承認が未了である。
 
 ## Non-goals / non-claims
 
-- 本 ADR は BN254 の完全削除が完了したことを主張しない。Stage B–D は未完了である。
+- 本 ADR は BN254 の完全削除が完了したことを主張しない。Stage C–D は未完了であり、
+  #115 の major release 判断に引き渡す。
 - Goldilocks / Pasta の production 採用、監査完了、128-bit security を主張しない。
 - BLS12-381 の採用・本番承認、hash gadget の提供を主張しない。
 - 旧 BN254 資産・note・root・nullifier の移行を本ライブラリで実行しない。
@@ -143,11 +149,15 @@ Stage B の実装:
 ## References
 
 - [ADR 0113](ADR-0113-bls12381-hash-gadget-blocked.md)
+- [ADR 0115](ADR-0115-bls12381-hash-profile-review.md)（H0c: BLS hash profile は未承認）
 - [ADR 0111](ADR-0111-bn254-field-only-and-hash-profiles.md)
 - [ADR 0110](ADR-0110-groth16-bls12381.md)
 - [docs/hash-profiles.md](../hash-profiles.md)
 - [docs/zkp-dependencies.md](../zkp-dependencies.md)
 - [docs/migration-bn254-field-profiles.md](../migration-bn254-field-profiles.md)
+- [docs/engineering/h0a-goldilocks-pasta-evaluation.md](../engineering/h0a-goldilocks-pasta-evaluation.md)
+- [docs/engineering/h0b-bls-hash-candidates.md](../engineering/h0b-bls-hash-candidates.md)
 - [docs/engineering/migration-priority-evidence.md](../engineering/migration-priority-evidence.md)
+- [docs/engineering/groth16-to-plonky3-migration.md](../engineering/groth16-to-plonky3-migration.md)
 - `ci/test_migration_priority.sh`
 - `ci/bn254_legacy_files.txt`

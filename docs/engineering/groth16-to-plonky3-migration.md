@@ -378,6 +378,9 @@ cargo test --locked merkle --lib
 
 # descriptor provenance / profile identity
 cargo test --locked --test descriptor_provenance
+
+# H-FRI hash-bearing composite（2x2 / u128 range / PRF 非公開）
+cargo test --locked --test hash_bearing_composite
 ```
 
 - 上記は `--locked` を付け、committed `Cargo.lock` を尊重する。
@@ -403,6 +406,65 @@ cargo test --locked --test descriptor_provenance
   - wrong public / wrong witness / malformed / non-canonical の reject
   - 同一 shape の別 identity への relabel が `VerificationFailed` になること
     （transcript が descriptor digest に束縛されるため）
+
+### 10.3 H-FRI: Goldilocks hash-bearing example status
+
+H-FRI workstream は BLS HP-5 を待たず、承認済み HP-4/Goldilocks scope で
+external AIR 移行例の利用可能 capability を固定する。library の AIR/gadget は
+変更せず、consumer/example のみで検証する。
+
+**利用可能（example で end-to-end 検証）**
+
+- 2-path Merkle32 membership と 2-in/2-out value conservation:
+  `Spend`（rev 1）/`SpendV2`（rev 2）。shared public root、tag distinctness、
+  output commitment、fee を公開値へ束縛する。
+- u128 amount range: `DepositLike`（rev 1）/`DepositV2`（rev 2）。amount は
+  8 × 16-bit limb として AIR の range 制約で拘束する。
+- public root/digest binding と negative test: 誤った root / tag / fee / amount、
+  proof tamper を reject する。
+
+**未提供・gap（実装していない）**
+
+- u128 amount を用いた単一の 2-in/2-out composite は存在しない。
+  `Spend`/`SpendV2` の amount は u64（4 limbs）、`DepositLike`/`DepositV2` は
+  u128 だが 2-in/2-out の value conservation を持たない。この gap を埋める
+  新 AIR は本作業で追加していない（既存 capability を個別に試験する）。
+- PRF は **unsupported / unapproved**。H3 の独立承認 gate が未了のため、
+  example descriptor に PRF field/symbol を追加しない。example の tag /
+  commitment は domain-separated hash 出力であり PRF ではない。
+  key derivation や nullifier PRF に流用してはならない。
+- Groth16 interop は提供しない。旧 Groth16 proof/VK/PK と新 application
+  envelope の相互変換・silent fallback はない（§0、§7.4）。
+
+**Pasta / Zakura**
+
+Pasta/Zakura 側の既存 gadget/registry test は Merkle/range/value conservation を
+負例込みで確認している（`rustcrypto-ffi/src/zakura/gadget_circuits.rs` の
+`arbitrary_merkle_accepts_depth_three`、
+`arbitrary_merkle_rejects_wrong_root_depth_and_direction`、
+`note_commitment_accepts_honest_opening`、`nullifier_accepts_honest_witness`、
+`rustcrypto-ffi/src/zakura/registry.rs` の `range_u64_roundtrip` /
+`value_conservation_roundtrip`、`rustcrypto-ffi/tests/zakura_application.rs` の
+`deposit_spend_withdraw_fixture`）。さらに standalone の
+`examples/zakura-external-circuit/` は `y = x^2` を compile-time
+`ApprovedCircuit` で登録し、`prepare_external` / `prove_external` /
+`registry::verify` の往復と負例を公開 API だけで確認する（PRF なし）。
+ただしこれは Merkle32 + u128 2-in/2-out の hash-bearing composite ではなく、
+P2 の hash-bearing composite 実装完了を主張しない。
+
+**Test**
+
+- 新規: `examples/plonky3-external-air/tests/hash_bearing_composite.rs`
+  - `spend_v2_two_memberships_and_value_conservation_reject_wrong_publics`
+  - `deposit_u128_range_rejects_wrong_and_inflated_amounts`
+  - `example_descriptors_expose_no_prf_capability`
+- 実行: `cd examples/plonky3-external-air && cargo test --locked --test hash_bearing_composite`
+
+**NOT MEASURED**
+
+この subsection は performance / security / audit の結果ではない。proof bytes、
+prove/verify 時間（p50/p95）、browser/WASM/ICP、第三者監査、security proof、
+production 採用は **NOT MEASURED / NOT CLAIMED**。数値を捏造しない。
 
 ---
 

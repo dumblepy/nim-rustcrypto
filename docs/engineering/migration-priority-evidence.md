@@ -129,6 +129,37 @@ RUN_PROFILE_TESTS=1 ./ci/test_migration_priority.sh
 確認であり、production 採用・監査完了・128-bit security の主張ではない。
 BLS は fallback であり、hash gadget は引き続き unsupported である。
 
+## 4b. H0a / H0b / H0c / H-FRI（2026-12-10）
+
+| 作業 | 結果 | 証跡 |
+|---|---|---|
+| H0a: Goldilocks / Pasta の hash-bearing statement 評価 | Goldilocks は 2-path Merkle32 + u64 value conservation + secret witness + WASM、u128 range は Deposit。Pasta は single-path Merkle32 + u128 range + u64 conservation。**u128 2-in/2-out composite と PRF は両者に無い** | [H0a](h0a-goldilocks-pasta-evaluation.md) |
+| H0b: BLS hash 候補比較 | Neptune/Filecoin Poseidon が最有力（native + bellpepper R1CS、2020 audit）だが型橋渡し・独立 KAT・audit mapping が未了。ark-crypto-primitives は exact BLS parameter なし / 0.5.0 yank。HorizenLabs は R1CS なし。Dusk は PLONK-only。SHA-256 は別 profile | [H0b](h0b-bls-hash-candidates.md) |
+| H0c: profile 承認 | **どの BLS hash profile も未承認**。HP-5 は unsupported のまま。maintainer 承認まで H1–H3 は BLOCKED | [ADR-0115](../adr/ADR-0115-bls12381-hash-profile-review.md) |
+| H-FRI: Plonky3 hash-bearing example | 2-path Merkle32 + value conservation、u128 range、PRF 非公開の end-to-end test 3 件 PASS。Pasta は `examples/zakura-external-circuit/` の compile-time external circuit example（`y=x^2`、PRF なし）を追加。u128 2-in/2-out composite は未提供 | [migration guide](groth16-to-plonky3-migration.md#103-h-fri-goldilocks-hash-bearing-example-status), [Pasta example](../../examples/zakura-external-circuit/README.md), `examples/plonky3-external-air/tests/hash_bearing_composite.rs` |
+
+実行結果（2026-12-10、Linux x86_64）:
+
+| 検証 | 結果 |
+|---|---|
+| `cd examples/plonky3-external-air && cargo test --locked spend --lib` | **20 passed / 0 failed** |
+| `cargo test --locked deposit --lib`（同 example） | **11 passed / 0 failed** |
+| `cargo test --locked merkle --lib`（同 example） | **5 passed / 0 failed** |
+| `cargo test --locked --no-default-features --features plonky3 --lib plonky3` | **45 passed / 0 failed** |
+| `cargo test --locked --no-default-features --features zakura --lib zakura` | **49 passed / 0 failed** |
+| `cargo test --locked --release --test hash_bearing_composite`（同 example） | **3 passed / 0 failed**（6.94s） |
+| `cd examples/zakura-external-circuit && cargo test --locked` | **2 passed / 0 failed**（0.76s。`prepare_prove_verify_roundtrip_and_negative_paths`、`from_witness_rejects_wrong_length_and_noncanonical_values`） |
+
+新規 test:
+
+- `spend_v2_two_memberships_and_value_conservation_reject_wrong_publics`
+- `deposit_u128_range_rejects_wrong_and_inflated_amounts`
+- `example_descriptors_expose_no_prf_capability`
+
+これらは H-FRI の example 検証であり、production 採用・監査・性能の記録ではない。
+PRF は H3 の独立 gate まで unsupported である。H0c の承認がないため H1–H3 は
+BLOCKED のままである。
+
 ## 5. BN254 legacy inventory（Stage A 時点）
 
 `ark_bn254` / `crate::bn254` / Halo2 `bn256` / BN254 Poseidon / genshi /

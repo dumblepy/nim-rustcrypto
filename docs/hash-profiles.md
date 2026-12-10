@@ -149,6 +149,13 @@ Goldilocks       0xffffffff00000001  (2^64 - 2^32 + 1)
   な H1–H3（Poseidon / Merkle32 / PRF）は blocked であり、再開には承認済み
   profile / gadget / KAT / security gate が必要である。BN254 定数の変換や独自
   parameter は引き続き禁止し、実装・KAT は提供しない。
+- #124 H0a/H0b の評価は
+  [H0a](engineering/h0a-goldilocks-pasta-evaluation.md) /
+  [H0b](engineering/h0b-bls-hash-candidates.md) に記録した。H0c の
+  [ADR-0115](adr/ADR-0115-bls12381-hash-profile-review.md) は **どの BLS hash
+  profile も承認していない**。Neptune / Filecoin Poseidon が将来レビューの
+  最有力候補だが、型橋渡し・独立 KAT・audit mapping・maintainer 承認が未了である。
+  P1 Goldilocks / P2 Pasta を先に評価する。
 
 ## 3. Cross-profile rules
 

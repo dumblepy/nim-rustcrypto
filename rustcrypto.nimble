@@ -78,6 +78,9 @@ task testLean, "Build the opt-in leanSPHINCS/leanXMSS/leanVM archives and run th
 task testZakura, "Build the opt-in Zakura/Pasta archive and run the Rust/Nim tests":
   exec "bash ci/test_zakura.sh"
 
+task testZakuraExternalCircuit, "Run the standalone Pasta external-circuit example":
+  exec "cd examples/zakura-external-circuit && cargo test --locked"
+
 task testZakuraIsolation, "Verify the minimal zakura-only archive is isolated from other ZK backends":
   exec "bash ci/test_zakura_isolation.sh"
 

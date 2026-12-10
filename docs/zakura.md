@@ -357,6 +357,24 @@ let proof = prove_external::<MyCircuit>(handle, witness, instances)?;
 外部 ID は `0x1_0000` 以上で、built-in ID の shadow は拒否されます。独立 crate
 間の ID 重複はアプリが一意性を保証する必要があります（runtime では検出不能）。
 
+#### External circuit example（実験的・未監査）
+
+最小の consumer 例は
+[`examples/zakura-external-circuit/`](../examples/zakura-external-circuit/README.md)
+にあります。`Fp` 上の `y = x^2` を `ApprovedCircuit` で compile-time 登録し、
+`prepare_external` / `encode_external_instances` / `prove_external` /
+`registry::verify` の往復と負例（公開出力不一致、relation を満たさない
+witness、改ざん proof、release 後の stale handle）を公開 API だけで確認します。
+
+```sh
+cd examples/zakura-external-circuit
+cargo test --locked
+```
+
+実験的な consumer example であり、監査済み・本番利用可能という主張はありません。
+upstream 4.0.0 に VK/PK の公開 serialization がないため、鍵はプロセス内 handle
+のみで、永続 artifact や cross-process の鍵受け渡しは扱いません。PRF は含みません。
+
 ## C ABI
 
 C ヘッダは [`zakura.h`](zakura.h)。C smoke は `bash ci/test_zakura_c_header.sh`
