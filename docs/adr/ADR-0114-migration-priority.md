@@ -1,5 +1,8 @@
 # ADR 0114 — ZKP 移行の優先順位: BN254 廃止 → Goldilocks / Pasta → BLS12-381 fallback
 
+> **2026-12-11 規範的追補:** P0–P3 は維持する。[ADR-0115](ADR-0115-bls12381-hash-profile-review.md) に従い監査済み → 広く利用・継続保守 → 技術的採用可能の順で選定し experimental 実装・統合・試験を進める。P3 は並行整備可。外部監査/個別承認待ちによる停止は廃止する。Gate D と BN254 廃止は独立。
+
+
 状態: **Accepted direction（Stage A / Stage B 実装済み。Stage C–D は未完了。production 承認ではない）**
 
 日付: 2026-12-10
@@ -8,7 +11,7 @@
 
 - 親 Issue #115（BN254 廃止・移行の共通方針）
 - #119（Groth16/BLS12-381 の hash-free profile）、#123（field / hash 契約）
-- #124（BLS12-381 の hash-dependent gadget。blocked）
+- #124（BLS12-381 の hash-dependent gadget。experimental 実装許可）
 - [ADR 0110](ADR-0110-groth16-bls12381.md)（Groth16/BLS12-381 experimental profile）
 - [ADR 0111](ADR-0111-bn254-field-only-and-hash-profiles.md)（BN254 field-only と hash profile registry）
 - [ADR 0113](ADR-0113-bls12381-hash-gadget-blocked.md)（BLS12-381 hash gadget の条件付き不採用）
@@ -65,9 +68,7 @@ legacy の依存と配布を段階的に縮小する**ことである。
 
 - BLS12-381 / Groth16 は、Goldilocks / Pasta が statement・target・security の
   要件を満たせない場合の fallback とする。実験的・opt-in の位置づけを維持する。
-- BLS12-381 の hash-dependent gadget（Poseidon / Merkle32 / PRF）は、#123 の
-  承認済み profile / gadget / KAT / security review が揃うまで実装しない
-  （[ADR-0113](ADR-0113-bls12381-hash-gadget-blocked.md)）。
+- BLS12-381 の hash-dependent gadget は ADR-0115 に従い experimental 実装を進める。監査・独立 KAT の残検証は並行、production は別 gate。
 - BLS12-381 を採用する場合も、BN254 legacy を暗黙に有効化しない。
 
 ### 4. 相互運用と変換の禁止
@@ -117,10 +118,7 @@ Stage B の実装:
 | Pasta (Zakura) | Halo2 IPA / Poseidon `P128Pow5T3` | implemented（opt-in） | **P2** | HP-3。BN254 非依存。Pasta IPA の security は別評価 |
 | BLS12-381 (Groth16) | pairing / Groth16 | experimental（opt-in） | **P3 fallback** | HP-5 hash は unsupported。ADR-0113 / ADR-0115 |
 
-H0c の [ADR-0115](ADR-0115-bls12381-hash-profile-review.md) は、H0a/H0b の結果から
-**どの BLS12-381 hash profile も承認していない**と記録した。HP-5 は unsupported の
-ままであり、Neptune / Filecoin Poseidon は将来レビューの最有力候補だが、型橋渡し・
-独立 KAT・audit mapping・maintainer 承認が未了である。
+ADR-0115 の改訂で experimental 実装を包括承認した。HP-5 は現行 runtime 未実装。PoC 実装済み、独立 KAT・audit mapping・runtime/FFI/性能は残検証。
 
 ## Non-goals / non-claims
 

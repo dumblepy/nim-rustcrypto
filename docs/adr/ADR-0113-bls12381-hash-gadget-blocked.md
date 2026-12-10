@@ -1,6 +1,9 @@
 # ADR 0113 — Groth16/BLS12-381 の hash-dependent gadget（Poseidon / Merkle32 / PRF）: 条件付き不採用（blocked、#124）
 
-状態: **Blocked / 条件付き不採用（未承認）。production・実資産用途は不可。maintainer のスコープ再承認が必要。**
+> **2026-12-11 規範的追補:** [ADR-0115](ADR-0115-bls12381-hash-profile-review.md) の包括承認が旧停止条件・AND gate・phase status を置換する。以下は当時の判断と evidence。H1–H6/H-FRI は個別承認・外部監査待ちで止めない。revision 1 fail-closed と production gate、安全性要件は維持する。
+
+
+状態: **Superseded for experimental implementation by ADR-0115（2026-12-11）**。旧 blocked 判断は履歴。production・実資産用途は不可。
 
 日付: 2026-12-10
 
@@ -89,7 +92,7 @@ Branch 124 の Phase H0 は、#123 の採用結果と #119 の arithmetic core �
 profile・contract・gadget・KAT・security review という前提そのものであり、本ブランチが
 仮値で補完してよい種類のものではない。
 
-## Decision
+## Decision（旧判断、ADR-0115 で置換）
 
 1. **BLS12-381 `Fr` 用の Poseidon / Merkle32 / PRF gadget、builder、native helper、
    IR opcode、ABI、archive、fixture、KAT を本ブランチで実装しない。** 未承認の
@@ -108,7 +111,7 @@ profile・contract・gadget・KAT・security review という前提そのもの�
    keyed construction、key entropy / encoding、domain separation、用途分離の独立評価が
    ない限り、`prf` を提供しない。
 
-## Re-open / restart conditions
+## Re-open / restart conditions（旧 gate、ADR-0115 で置換）
 
 Branch 124 を再開するには、以下を **すべて（AND）** 満たす必要がある。一つでも欠ける
 場合は blocked を維持する。
@@ -133,7 +136,7 @@ Branch 124 を再開するには、以下を **すべて（AND）** 満たす必
 7. **#119 の arithmetic core が利用可能かつ変更されていない。** core の仕様変更が
    ある場合は、本 ADR の前提を再評価する。
 
-## Capability / phase status
+## Capability / phase status（旧時点）
 
 | Phase | 内容 | 状態 |
 |---|---|---|

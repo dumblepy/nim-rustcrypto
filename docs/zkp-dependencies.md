@@ -1,5 +1,8 @@
 # ZKP verifier dependencies and licenses
 
+> **2026-12-11 policy:** [ADR-0115](adr/ADR-0115-bls12381-hash-profile-review.md) authorizes #124 experimental implementation: audited relevant version/scope > widely used and maintained > technically suitable upstream/standard implementation. Unsupported refers to current runtime, not a development stop. Missing evidence remains open; production is not approved. Older blocked statements below describe previous status.
+
+
 This repository adds independent proof-verification backends. They do not share
 proof formats. The versions below are pinned in `rustcrypto-ffi/Cargo.lock`.
 The `zakura` namespace is opt-in (`--features zakura`) and is not part of the

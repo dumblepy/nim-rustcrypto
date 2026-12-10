@@ -1,5 +1,8 @@
 # Groth16 / BLS12-381 prover と circuit IR `RCCIRB1`（experimental, opt-in）
 
+> **2026-12-11 開発方針:** 現行 RCCIRB1 revision 1 は hash-free。本文の unsupported は現行 API の状態。新 revision/capability の experimental 開発は [ADR-0115](adr/ADR-0115-bls12381-hash-profile-review.md) に従い着手可能。旧承認待ちは履歴。production 未承認。
+
+
 Module: `rustcrypto/algorithm/groth16_bls12381_prover`
 （marker types `Groth16Bls12381Prover` / `Groth16Bls12381Circuit`）
 

@@ -1,5 +1,8 @@
 # Groth16/R1CS から Plonky3 external AIR への statement 移行ガイド
 
+> **2026-12-11 規範的追補:** H-FRI は [ADR-0115](../adr/ADR-0115-bls12381-hash-profile-review.md) に従い P1 Goldilocks の単一 u128 2-in/2-out + 2 Merkle32 shared-root AIR、P2 Pasta の同等 compile-time external circuit を実装する。既存の個別試験で完了としない。PRF は標準 keyed construction を独立実装し H-FRI を止めない。以下は旧実装実績。新 descriptor/profile、全制約・負例・target 検証を追加する。
+
+
 - 日付: 2026-12-10
 - 対象 branch rule: #119（G3 必須成果物）
 - 位置づけ: **設計・移行手順と参照実装の記録**。監査済み・本番保証の資料ではない。
@@ -429,8 +432,8 @@ external AIR 移行例の利用可能 capability を固定する。library の A
   `Spend`/`SpendV2` の amount は u64（4 limbs）、`DepositLike`/`DepositV2` は
   u128 だが 2-in/2-out の value conservation を持たない。この gap を埋める
   新 AIR は本作業で追加していない（既存 capability を個別に試験する）。
-- PRF は **unsupported / unapproved**。H3 の独立承認 gate が未了のため、
-  example descriptor に PRF field/symbol を追加しない。example の tag /
+- PRF は **unsupported / unapproved**。旧実装時点では H3 未実装のため、
+  既存 descriptor に PRF field/symbol はない。新規 profile/descriptor で実装する。example の tag /
   commitment は domain-separated hash 出力であり PRF ではない。
   key derivation や nullifier PRF に流用してはならない。
 - Groth16 interop は提供しない。旧 Groth16 proof/VK/PK と新 application

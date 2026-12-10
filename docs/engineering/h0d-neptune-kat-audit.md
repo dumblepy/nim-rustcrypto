@@ -1,5 +1,8 @@
 # H0d: Neptune / Filecoin Poseidon の独立 KAT・監査 mapping・残リスク
 
+> **2026-12-11 方針更新:** 以下は調査時点の evidence。NOT FOUND / NOT VERIFIED / NOT MEASURED は変更しない。[ADR-0115](../adr/ADR-0115-bls12381-hash-profile-review.md) により外部 KAT・現版監査 mapping 未了は experimental 実装の停止条件ではない。公表仕様から独立参照 KAT を作り監査差分・安全性評価・runtime 試験を並行継続する。Gate D まで実資産利用禁止。
+
+
 対象: Branch 124 / ADR-0115 H0d（隔離した技術検証）。日付: 2026-12-10。
 状態: **調査・evidence のみ。profile の承認、実装採用、production 利用可否の判断ではない。**
 

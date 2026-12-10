@@ -1,5 +1,8 @@
 # ADR 0111 — BN254 field-only 境界と hash profile registry
 
+> **2026-12-11 追補:** #123 の HP-5 unsupported は現行 runtime の状態であり開発禁止ではない。[ADR-0115](ADR-0115-bls12381-hash-profile-review.md) が #124 の experimental 選定・実装を許可する。既存 field/profile ID・codec・legacy 安全性境界は不変。
+
+
 状態: **Experimental（実装済み。production / 実資産用途は未承認、Gate D 未了、独立監査なし）**
 
 日付: 2026-12-10
@@ -158,12 +161,7 @@ exponent/rounds、定数 provenance、padding/arity/domain separation、byte→f
 単射性、security assumption、native/circuit adapter、version を固定する。
 同じ field でも profile が異なれば digest は相互運用できない。
 
-BLS12-381 `Fr` の hash は、上流のレビュー済み parameter set と対応 gadget が
-確認できる場合だけ採用する。確認できない現時点では **unsupported** とし、
-BN254 の定数を BLS field に変換する、round を削減する、独自 sponge を作る、
-といった代替を禁止する。#119 はこの未提供を前提に採否を判断する。#124 はこの
-判断を受けて blocked / 条件付き不採用を
-[ADR-0113](ADR-0113-bls12381-hash-gadget-blocked.md) に記録した。
+BLS12-381 `Fr` hash は現行 runtime で unsupported。#124 は ADR-0115 に従い上流 profile を選定して experimental 実装する。BN254 定数の変換、round 削減、独自 sponge は禁止。
 
 ### 4. Legacy の維持
 

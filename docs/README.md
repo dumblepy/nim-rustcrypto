@@ -63,13 +63,13 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [BN254 field/hash profile 移行ガイド](migration-bn254-field-profiles.md)
 - [ADR-0111: BN254 field-only と hash profile registry](adr/ADR-0111-bn254-field-only-and-hash-profiles.md)
 - [ADR-0112: FRI external hash separation PoC（research BLOCKED）](adr/ADR-0112-fri-external-hash-separation.md)
-- [ADR-0113: BLS12-381 hash gadget blocked（#124）](adr/ADR-0113-bls12381-hash-gadget-blocked.md)
+- [ADR-0113: BLS12-381 hash gadget 旧 blocked 判断（ADR-0115 で置換）](adr/ADR-0113-bls12381-hash-gadget-blocked.md)
 - [ADR-0114: 移行優先順位（BN254 廃止 → Goldilocks / Pasta → BLS fallback）](adr/ADR-0114-migration-priority.md)
-- [ADR-0115: BLS12-381 hash profile review（H0c、承認なし / maintainer 待ち）](adr/ADR-0115-bls12381-hash-profile-review.md)
+- [ADR-0115: BLS12-381 hash/PRF experimental 実装方針（着手許可）](adr/ADR-0115-bls12381-hash-profile-review.md)
 - [Groth16 / BN254 verifier](groth16-bn254.md)（deprecated legacy）
 - [Groth16 / BN254 prover](groth16-prover.md)（deprecated legacy）
 - [Groth16 / BLS12-381 verifier (experimental, opt-in)](groth16-bls12381.md) — [ADR-0110](adr/ADR-0110-groth16-bls12381.md), [C header](groth16-bls12381.h)
-- [Groth16 / BLS12-381 prover / circuit IR RCCIRB1 (experimental, opt-in)](groth16-bls12381-prover.md) — hash gadget は #124 で blocked: [ADR-0113](adr/ADR-0113-bls12381-hash-gadget-blocked.md), [evidence](engineering/bls12381-hash-gadget-evidence.md)
+- [Groth16 / BLS12-381 prover / circuit IR RCCIRB1 (experimental, opt-in)](groth16-bls12381-prover.md) — 現行 revision 1 は hash unsupported、新 revision は実装許可: [ADR-0113](adr/ADR-0113-bls12381-hash-gadget-blocked.md), [evidence](engineering/bls12381-hash-gadget-evidence.md)
 - [PLONK / BN254 verifier (genshi-core profile)](plonk-bn254.md)
 - [Plonky2 / Goldilocks / FRI verifier](plonky2.md)
 - [Halo2 KZG / BN254 verifier (PSE/Axiom SHPLONK)](halo2-kzg.md)
@@ -119,7 +119,7 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [H0b: BLS12-381 scalar hash 候補比較](engineering/h0b-bls-hash-candidates.md)
 - [H0d: Neptune / Filecoin Poseidon 隔離 PoC（bridge evidence）](engineering/h0d-neptune-poc.md)
 - [H0d: Neptune 独立 KAT・監査 mapping・残リスク](engineering/h0d-neptune-kat-audit.md)
-- [H3: PRF / keyed construction 評価（実装未承認）](engineering/h3-prf-construction-evaluation.md)
+- [H3: PRF / keyed construction 評価（実装方針は ADR-0115）](engineering/h3-prf-construction-evaluation.md)
 - [Migration priority evidence（BN254 境界 / Goldilocks / Pasta）](engineering/migration-priority-evidence.md)
 - [FRI external hash separation PoC 調査（BLOCKED）](engineering/fri-external-hash-poc.md)
 

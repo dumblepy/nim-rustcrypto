@@ -135,30 +135,12 @@ Goldilocks       0xffffffff00000001  (2^64 - 2^32 + 1)
 - BN254 Poseidon2 とは別 profile であり、digest を相互変換しない。
 - p3-security の STARK/PCS 評価を hash の collision/preimage 保証として流用しない。
 
-### HP-5 — BLS12-381 `Fr` hash（unsupported）
+### HP-5 — BLS12-381 Fr hash（現行 runtime unsupported、experimental 実装許可）
 
-- BLS12-381 scalar field `Fr` 上の hash は、上流の reviewed parameter set と
-  対応する circuit gadget が確認できないため **unsupported** とする。
-- BN254 の round constants を BLS field の modulus に変換する、round を削減する、
-  独自 sponge を設計する、といった代替を禁止する。
-- BLS12-381 の field arithmetic は Groth16/BLS12-381 profile（#119）で利用するが、
-  それは hash の提供を意味しない。
-- #119 の採否は、この hash opcode が unsupported であることを前提に判断する。
-- #124 の H0 evidence は
-  [ADR-0113](adr/ADR-0113-bls12381-hash-gadget-blocked.md) に記録した。hash-dependent
-  な H1–H3（Poseidon / Merkle32 / PRF）は blocked であり、再開には承認済み
-  profile / gadget / KAT / security gate が必要である。BN254 定数の変換や独自
-  parameter は引き続き禁止し、実装・KAT は提供しない。
-- #124 H0a/H0b の評価は
-  [H0a](engineering/h0a-goldilocks-pasta-evaluation.md) /
-  [H0b](engineering/h0b-bls-hash-candidates.md) に記録した。H0c の
-  [ADR-0115](adr/ADR-0115-bls12381-hash-profile-review.md) は **どの BLS hash
-  profile も承認していない**。Neptune / Filecoin Poseidon が将来レビューの
-  最有力候補であり、[H0d PoC](engineering/h0d-neptune-poc.md) で native /
-  bellpepper / arkworks bridge（238 constraints）と wrong-output rejection を確認した。
-  ただし独立第三者 KAT は **NOT FOUND**、ADBK audit mapping は **NOT VERIFIED**、
-  WASM/FFI・性能は **NOT MEASURED** であり、HP-5 は unsupported のままである。
-  P1 Goldilocks / P2 Pasta を先に評価する。
+- [ADR-0115](adr/ADR-0115-bls12381-hash-profile-review.md) に従い L1/L2/L3 順で選定・実装する。現行 runtime の unsupported は実装禁止ではない。実装検証後に registry と同期する。
+- Neptune/Filecoin PoC の 238 constraints、wrong-output rejection は既存 evidence。独立第三者 KAT NOT FOUND、audit mapping NOT VERIFIED、runtime WASM/FFI/性能 NOT MEASURED は残検証。未監査を監査済みと表示しない。
+- H1–H6 は着手可能。独立参照 KAT、native/circuit equality、negative tests、canonical 境界、cross-runtime を検証する。Gate D 未了の実資産利用は禁止。
+- BN254 定数の変換、独自 parameter/round 削減、silent fallback、旧 proof/root の再解釈は禁止。PRF は別 construction、必要なら HMAC-SHA-256 を別 typed digest/API として実装する。
 
 ## 3. Cross-profile rules
 
