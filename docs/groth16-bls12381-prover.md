@@ -118,6 +118,14 @@ hash を含む statement は、共有 field/hash 契約（#123）の承認後、
 revision と circuit IR version で追加する。既存 BN254 の Poseidon / Merkle
 parameter を暗黙に再利用しない。
 
+#123 は BLS12-381 `Fr` の hash profile（HP-5）を unsupported としたため、#124 は
+**blocked / 条件付き不採用** であり、hash-dependent gadget は追加していない。判断は
+[ADR-0113](adr/ADR-0113-bls12381-hash-gadget-blocked.md)、evidence は
+[engineering/bls12381-hash-gadget-evidence.md](engineering/bls12381-hash-gadget-evidence.md)
+を参照する。revision 1 は hash-free のまま維持し、tag 4 / `merkleRoot` / `prf` は
+引き続き fail closed（`UNSUPPORTED_PROFILE` = 27 / `ValueError`）であり、BN254
+parameter への fallback は行わない。hash 対応を主張しない。
+
 ### Limits
 
 | 項目 | 上限 |
@@ -317,6 +325,8 @@ bash ci/bench_groth16_bls12381.sh /tmp/opencode/groth16-bls12381-bench.json 20
 ## 関連
 
 - [ADR-0110: Groth16/BLS12-381 experimental profile](adr/ADR-0110-groth16-bls12381.md)
+- [ADR-0113: BLS12-381 hash gadget blocked（#124）](adr/ADR-0113-bls12381-hash-gadget-blocked.md)
+- [hash gadget evidence（#124）](engineering/bls12381-hash-gadget-evidence.md)
 - [Groth16/BLS12-381 verifier](groth16-bls12381.md)
 - [legacy Groth16/BN254 prover（deprecated）](groth16-prover.md)
 - [dependencies / licenses / targets](zkp-dependencies.md)

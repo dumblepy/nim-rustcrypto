@@ -63,10 +63,11 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [BN254 field/hash profile 移行ガイド](migration-bn254-field-profiles.md)
 - [ADR-0111: BN254 field-only と hash profile registry](adr/ADR-0111-bn254-field-only-and-hash-profiles.md)
 - [ADR-0112: FRI external hash separation PoC（research BLOCKED）](adr/ADR-0112-fri-external-hash-separation.md)
+- [ADR-0113: BLS12-381 hash gadget blocked（#124）](adr/ADR-0113-bls12381-hash-gadget-blocked.md)
 - [Groth16 / BN254 verifier](groth16-bn254.md)（deprecated legacy）
 - [Groth16 / BN254 prover](groth16-prover.md)（deprecated legacy）
 - [Groth16 / BLS12-381 verifier (experimental, opt-in)](groth16-bls12381.md) — [ADR-0110](adr/ADR-0110-groth16-bls12381.md), [C header](groth16-bls12381.h)
-- [Groth16 / BLS12-381 prover / circuit IR RCCIRB1 (experimental, opt-in)](groth16-bls12381-prover.md)
+- [Groth16 / BLS12-381 prover / circuit IR RCCIRB1 (experimental, opt-in)](groth16-bls12381-prover.md) — hash gadget は #124 で blocked: [ADR-0113](adr/ADR-0113-bls12381-hash-gadget-blocked.md), [evidence](engineering/bls12381-hash-gadget-evidence.md)
 - [PLONK / BN254 verifier (genshi-core profile)](plonk-bn254.md)
 - [Plonky2 / Goldilocks / FRI verifier](plonky2.md)
 - [Halo2 KZG / BN254 verifier (PSE/Axiom SHPLONK)](halo2-kzg.md)
@@ -111,6 +112,7 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [BN254 field/hash inventory（H0 棚卸し）](engineering/bn254-field-hash-inventory.md)
 - [Hash profile KAT schema / 実行状態](engineering/hash-profile-kat.md)
 - [BN254 field-only / hash profile evidence](engineering/bn254-field-only-evidence.md)
+- [BLS12-381 hash gadget evidence（#124 blocked）](engineering/bls12381-hash-gadget-evidence.md)
 - [FRI external hash separation PoC 調査（BLOCKED）](engineering/fri-external-hash-poc.md)
 
 設計判断は [`adr/`](adr) を参照する。

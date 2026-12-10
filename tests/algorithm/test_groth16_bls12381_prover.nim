@@ -172,17 +172,32 @@ suite "Groth16 BLS12-381 prover":
 
   test "hash gadgets are explicitly unsupported in profile revision 1":
     var circuit = Groth16Bls12381Prover.circuit(1, 1)
+    let before = circuit.toBytes()
     expect ValueError:
       discard circuit.poseidon([circuit.privateInput(0)])
+    # A failed capability lookup must not leave a partial operation behind.
+    check circuit.toBytes() == before
     expect ValueError:
       discard circuit.merkleRoot(
         circuit.privateInput(0), [circuit.privateInput(0)],
         [circuit.publicInput(0)]
       )
+    check circuit.toBytes() == before
     expect ValueError:
       discard circuit.prf(
         fr(1), circuit.privateInput(0), circuit.publicInput(0)
       )
+    check circuit.toBytes() == before
+
+    # The same circuit remains usable for hash-free arithmetic statements.
+    let secret = circuit.privateInput(0)
+    let squared = circuit.mul(secret, secret)
+    circuit.enforceEqual(squared, circuit.publicInput(0))
+    let keys = Groth16Bls12381Prover.setup(circuit)
+    let proof = Groth16Bls12381Prover.prove(
+      circuit, keys.provingKey, [fr(9)], [fr(3)]
+    )
+    check Groth16Bls12381.verify(keys.verifyingKey, proof, [fr(9)])
 
   test "builder validates bounds":
     expect ValueError:

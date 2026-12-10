@@ -163,6 +163,9 @@ digest が変わる。したがって、少なくとも次の値が変わる。
 - field codec は提供するが、**BLS12-381 `Fr` の hash は unsupported** である。
 - field codec があることを hash の提供と誤認しない。BN254 の定数を変換しない。
 - #119 の Groth16/BLS12-381 の採否と、hash opcode の未提供は別項目である。
+- #124 は hash-dependent gadget（Poseidon / Merkle32 / PRF）を blocked とし、
+  [ADR-0113](adr/ADR-0113-bls12381-hash-gadget-blocked.md) に記録した。BN254
+  parameter の変換や独自 parameter は行わない。
 
 ### Goldilocks（field profile 4、HP-4）
 

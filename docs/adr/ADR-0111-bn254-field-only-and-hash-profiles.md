@@ -161,7 +161,9 @@ exponent/rounds、定数 provenance、padding/arity/domain separation、byte→f
 BLS12-381 `Fr` の hash は、上流のレビュー済み parameter set と対応 gadget が
 確認できる場合だけ採用する。確認できない現時点では **unsupported** とし、
 BN254 の定数を BLS field に変換する、round を削減する、独自 sponge を作る、
-といった代替を禁止する。#119 はこの未提供を前提に採否を判断する。
+といった代替を禁止する。#119 はこの未提供を前提に採否を判断する。#124 はこの
+判断を受けて blocked / 条件付き不採用を
+[ADR-0113](ADR-0113-bls12381-hash-gadget-blocked.md) に記録した。
 
 ### 4. Legacy の維持
 

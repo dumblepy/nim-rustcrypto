@@ -49,7 +49,7 @@ Goldilocks       0xffffffff00000001  (2^64 - 2^32 + 1)
 | HP-2 | `pso-poseidon` 0.5.0 が Noir tag `v1.0.0-beta.22` から verbatim 取得した 64×4 round constants、4 要素 internal diagonal、linear layer。16 進値を編集しない | Noir/Barretenberg sponge: `iv = Fr(len) * Fr(1 << 64)`、state `[0,0,0,iv]`、rate 3。`len` が rate の非ゼロ倍数のとき最終 permutation を行わない。入力 0..12。アプリ domain は呼出側 | 各入力は canonical 32B BE で単射。長さ IV と sponge framing により arity を分離するが、任意長 byte 列の単射を主張しない | Poseidon2 / BN254 `Fr`。capacity 1。単一約 255-bit digest の generic collision は約 127.5-bit。128-bit 厳格要件は独立評価。代数解析・監査なし | native Rust、Nim FFI、WASM、R1CS gadget（`poseidon2_gadget.rs`）、Halo2 circuit（`poseidon2_halo2.rs`、`halo2_ipa` archive） | implemented（既存）。未監査 |
 | HP-3 | upstream `P128Pow5T3` / `zakura-halo2-poseidon` 4.0.0。定数を独自生成しない | `ConstantLength<2>` による固定 arity 2 の preimage circuit。upstream の length padding を使い、アプリ固有 domain tag は付加しない。note/nullifier 用の `ConstantLength<3>` / `<4>` は別 circuit であり、この fixed-arity profile と混同しない | 各入力は canonical 32B BE `Fp` で単射。arity は `ConstantLength` で固定。任意長 byte 列の単射を主張しない | Pasta `Fp` 上の Poseidon `P128Pow5T3`。capacity 1。単一約 255-bit digest の generic collision は約 127.5-bit。Pasta IPA の security は別評価。代数解析・監査なし | native Rust（`zakura::circuits::poseidon_preimage_digest`）、Halo2 circuit（upstream Poseidon chip）、Nim FFI digest。opt-in `zakura` | implemented（既存、opt-in）。未監査 |
 | HP-4 | Plonky3 p3 0.8.0 の `default_goldilocks_poseidon2_12`、round constants / linear layers。定数を独自生成しない | 用途で framing が異なる。(a) application sponge は upstream `Pad10Sponge` + per-domain `Increment`（normal domain `d` は `d + 1`）。(b) Merkle compression は sentinel `p - 1` を使う ordered binary compression。(c) preimage profile は `state = [input[0..8], domain, 0, 0, 0]`（12 要素への連結）、`digest = permute(state)[0..4]`。capacity IV は置かない。domain は padding increment で運ぶ | 各 Goldilocks element は canonical 8B LE で単射。digest は 4 element の固定長。任意長 byte 列の吸収は profile の framing に従い、generic な byte→field 単射を主張しない | Goldilocks（64-bit field）上の Poseidon2。4 element = 256-bit output だが、collision/preimage bound は permutation・framing・algebraic attack を含めて独立評価する。p3-security の数値は STARK/PCS のモデル内評価であり hash の監査ではない。128-bit を自動的に主張しない | native Rust（`plonky3/hash.rs`）、constraint core（`plonky3/poseidon2_constraints.rs`）、application sponge/Merkle（`plonky3/application_hash.rs`）、Nim `plonky3_app` digest。opt-in `plonky3` | implemented（既存、opt-in）。未監査 |
-| HP-5 | 未確認。BN254 の定数を変換しない | 未定義 | — | — | — | **unsupported**（#119 の採否に反映） |
+| HP-5 | 未確認。BN254 の定数を変換しない | 未定義 | — | — | — | **unsupported**（#119 の採否に反映）。#124 の blocked / 条件付き不採用は [ADR-0113](adr/ADR-0113-bls12381-hash-gadget-blocked.md) に記録 |
 
 ### 1.3 digest / encoding の要約
 
@@ -127,6 +127,11 @@ Goldilocks       0xffffffff00000001  (2^64 - 2^32 + 1)
 - BLS12-381 の field arithmetic は Groth16/BLS12-381 profile（#119）で利用するが、
   それは hash の提供を意味しない。
 - #119 の採否は、この hash opcode が unsupported であることを前提に判断する。
+- #124 の H0 evidence は
+  [ADR-0113](adr/ADR-0113-bls12381-hash-gadget-blocked.md) に記録した。hash-dependent
+  な H1–H3（Poseidon / Merkle32 / PRF）は blocked であり、再開には承認済み
+  profile / gadget / KAT / security gate が必要である。BN254 定数の変換や独自
+  parameter は引き続き禁止し、実装・KAT は提供しない。
 
 ## 3. Cross-profile rules
 
@@ -178,6 +183,7 @@ Goldilocks       0xffffffff00000001  (2^64 - 2^32 + 1)
 ## 6. 関連
 
 - [ADR-0111](adr/ADR-0111-bn254-field-only-and-hash-profiles.md)
+- [ADR-0113](adr/ADR-0113-bls12381-hash-gadget-blocked.md)
 - [field-profiles.md](field-profiles.md)
 - [migration-bn254-field-profiles.md](migration-bn254-field-profiles.md)
 - [engineering/hash-profile-kat.md](engineering/hash-profile-kat.md)

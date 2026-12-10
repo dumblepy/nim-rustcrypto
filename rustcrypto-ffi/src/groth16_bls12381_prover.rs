@@ -1127,6 +1127,59 @@ mod tests {
         );
     }
 
+    #[test]
+    fn hash_bearing_definition_is_rejected_before_setup() {
+        // A hash-free square definition is valid profile-revision-1 data.
+        let mut circuit = Circuit::new(1, 1).unwrap();
+        let secret = circuit.private(0).unwrap();
+        let square = circuit.mul(secret, secret).unwrap();
+        circuit.equal(square, circuit.public(0).unwrap()).unwrap();
+        let square_bytes = circuit.to_bytes();
+        assert_eq!(Circuit::from_bytes(&square_bytes).unwrap(), circuit);
+
+        // Append one legacy Poseidon (tag 4) operation to a canonical header.
+        let mut hash_bearing = Circuit::new(1, 1).unwrap().to_bytes();
+        let len = hash_bearing.len();
+        hash_bearing[len - 4..].copy_from_slice(&1u32.to_be_bytes());
+        hash_bearing.extend_from_slice(&[4, 0, 0]);
+
+        let mut key_len = 0usize;
+        let mut vk_len = 0usize;
+        let status = rustcrypto_groth16_bls12381_setup(
+            hash_bearing.as_ptr(),
+            hash_bearing.len(),
+            None,
+            core::ptr::null_mut(),
+            0,
+            &mut key_len,
+            core::ptr::null_mut(),
+            0,
+            &mut vk_len,
+        );
+        assert_eq!(status, crate::RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE);
+        assert_eq!(status, 27);
+        assert_eq!((key_len, vk_len), (0, 0));
+
+        // The legacy BN254 container is rejected as invalid circuit data.
+        let mut legacy = b"RCCIR01\0".to_vec();
+        legacy.extend_from_slice(&1u32.to_be_bytes());
+        legacy.extend_from_slice(&1u32.to_be_bytes());
+        legacy.extend_from_slice(&0u32.to_be_bytes());
+        let status = rustcrypto_groth16_bls12381_setup(
+            legacy.as_ptr(),
+            legacy.len(),
+            None,
+            core::ptr::null_mut(),
+            0,
+            &mut key_len,
+            core::ptr::null_mut(),
+            0,
+            &mut vk_len,
+        );
+        assert_eq!(status, crate::RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA);
+        assert_eq!((key_len, vk_len), (0, 0));
+    }
+
     unsafe extern "C" fn test_random(output: *mut u8, length: usize) -> i32 {
         if output.is_null() || length != 32 {
             return 1;

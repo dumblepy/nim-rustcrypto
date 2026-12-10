@@ -129,7 +129,10 @@ of `full`, so the default archive bundle does not contain them. The verifier use
 arkworks checked compressed G1/G2 encoding, which is **not** interchangeable with
 `bls.nim`/`blst` signatures. Legacy Groth16/BN254 remains available but is
 deprecated; there is no silent BN254→BLS12-381 migration. The profile is
-un-audited and not production-approved. See
+un-audited and not production-approved. Hash-dependent Poseidon/Merkle/PRF gadgets
+are unsupported: #124 recorded the blocked / conditionally-not-adopted decision in
+[ADR-0113](docs/adr/ADR-0113-bls12381-hash-gadget-blocked.md) (evidence:
+[hash gadget evidence](docs/engineering/bls12381-hash-gadget-evidence.md)). See
 [verifier](docs/groth16-bls12381.md),
 [prover / circuit IR](docs/groth16-bls12381-prover.md), and
 [ADR-0110](docs/adr/ADR-0110-groth16-bls12381.md).
@@ -189,7 +192,7 @@ per-protocol guides. Per-primitive and per-protocol guides (English):
 - [Poseidon2 / BN254 (Noir/Barretenberg-compatible)](docs/poseidon2-bn254.md)
 - [Groth16 / BN254 verifier](docs/groth16-bn254.md)（deprecated legacy）
 - [Groth16 / BLS12-381 verifier (experimental, opt-in)](docs/groth16-bls12381.md) — [ADR-0110](docs/adr/ADR-0110-groth16-bls12381.md)
-- [Groth16 / BLS12-381 prover / circuit IR RCCIRB1 (experimental, opt-in)](docs/groth16-bls12381-prover.md)
+- [Groth16 / BLS12-381 prover / circuit IR RCCIRB1 (experimental, opt-in)](docs/groth16-bls12381-prover.md) — [ADR-0113: hash gadget blocked](docs/adr/ADR-0113-bls12381-hash-gadget-blocked.md), [hash gadget evidence](docs/engineering/bls12381-hash-gadget-evidence.md)
 - [PLONK / BN254 verifier (genshi-core profile)](docs/plonk-bn254.md)
 - [Plonky2 / Goldilocks / FRI verifier](docs/plonky2.md)
 - [Halo2 KZG / BN254 verifier (PSE/Axiom SHPLONK profile)](docs/halo2-kzg.md)

@@ -352,6 +352,17 @@ mod tests {
             ),
             Err(RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE)
         );
+        assert_eq!(
+            circuit.prf(
+                [0u8; 32],
+                circuit.private(0).unwrap(),
+                circuit.public(0).unwrap()
+            ),
+            Err(RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE)
+        );
+
+        // A raw definition carrying the legacy Poseidon opcode is rejected by
+        // the profile-revision-1 reader before any synthesis.
         let mut encoded = Circuit::new(1, 0).unwrap().to_bytes();
         // Replace the empty op count (last 4 bytes) with one poseidon op.
         let len = encoded.len();
@@ -360,6 +371,26 @@ mod tests {
         assert_eq!(
             Circuit::from_bytes(&encoded),
             Err(RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE)
+        );
+
+        // Unknown opcodes are invalid data, not an unsupported capability.
+        let mut unknown = Circuit::new(1, 0).unwrap().to_bytes();
+        let len = unknown.len();
+        unknown[len - 4..].copy_from_slice(&1u32.to_be_bytes());
+        unknown.extend_from_slice(&[7, 0, 0]);
+        assert_eq!(
+            Circuit::from_bytes(&unknown),
+            Err(crate::RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
+        );
+
+        // The legacy BN254 container magic is never accepted by RCCIRB1.
+        let mut legacy = b"RCCIR01\0".to_vec();
+        legacy.extend_from_slice(&1u32.to_be_bytes()); // public slots
+        legacy.extend_from_slice(&1u32.to_be_bytes()); // private slots
+        legacy.extend_from_slice(&0u32.to_be_bytes()); // operations
+        assert_eq!(
+            Circuit::from_bytes(&legacy),
+            Err(crate::RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
         );
     }
 

@@ -204,6 +204,11 @@ Nim 層の代表例:
 | 入力長の overflow / 不整合 | `ValueError`（status 9） |
 | CSPRNG（prover のみ）失敗 | `ValueError`（status 19） |
 
+hash-dependent な Poseidon / Merkle32 / PRF は unsupported（status 27）である。
+#124 は #123 の HP-5 unsupported 判断を受けて blocked / 条件付き不採用を
+[ADR-0113](adr/ADR-0113-bls12381-hash-gadget-blocked.md) に記録した。revision 1 は
+hash-free のままであり、hash 対応を主張しない。
+
 ## Security notes
 
 - **未監査。** upstream arkworks と本 wrapper / codec に独立監査はない。
@@ -230,6 +235,7 @@ Nim 層の代表例:
 ## 関連
 
 - [ADR-0110: Groth16/BLS12-381 experimental profile](adr/ADR-0110-groth16-bls12381.md)
+- [ADR-0113: BLS12-381 hash gadget blocked（#124）](adr/ADR-0113-bls12381-hash-gadget-blocked.md)
 - [Groth16/BLS12-381 prover / circuit IR](groth16-bls12381-prover.md)
 - [legacy Groth16/BN254 verifier（deprecated）](groth16-bn254.md)
 - [ZKP dependencies / licenses / targets](zkp-dependencies.md)
