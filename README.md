@@ -137,6 +137,15 @@ are unsupported: #124 recorded the blocked / conditionally-not-adopted decision 
 [prover / circuit IR](docs/groth16-bls12381-prover.md), and
 [ADR-0110](docs/adr/ADR-0110-groth16-bls12381.md).
 
+**Migration priority:** BN254 abolition is the highest priority. For new
+hash-dependent or transparent statements, prefer **Goldilocks / Plonky3** first,
+then **Pasta / Zakura**, and use **BLS12-381 / Groth16 only as the fallback** when
+neither fits. New BN254 coupling is blocked by CI. Stage A/B of the staged
+removal are implemented; removing BN254 from the default `full` bundle is a
+separate major-release step. See
+[ADR-0114](docs/adr/ADR-0114-migration-priority.md) and the
+[evidence report](docs/engineering/migration-priority-evidence.md).
+
 公開鍵による非対話暗号化: [RFC 9180 HPKE Base mode](docs/hpke.md) (`Hpke.generateSecretKey/publicKey/seal/open`)。
 
 ## Documentation

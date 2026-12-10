@@ -829,7 +829,7 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "full")]
+    #[cfg(feature = "bn254-legacy")]
     #[test]
     fn legacy_bn254_wire_is_not_accepted_as_bls12381() {
         // A 256-byte BN254 v1 proof is not a 276-byte BLS12-381 envelope.

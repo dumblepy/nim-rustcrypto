@@ -167,6 +167,20 @@ full = [
   "dep:pem-rfc7468",
   "dep:x509-cert",
   # ZK / SNARK / STARK backends
+  # BN254 legacy is a named sub-feature so a future major release can drop it
+  # from `full` (ADR-0114 Stage C). `full` keeps it for compatibility today.
+  "bn254-legacy",
+  "dep:plonky2",
+  "dep:qp-plonky2-verifier",
+  # Legacy RNG path and wasm entropy (getrandom 0.2; 0.4 belongs to plonky3)
+  "dep:rand_core",
+  "dep:getrandom",
+]
+# BN254 legacy surface (ADR-0114 Stage B). This is included by `full` today so
+# the default build and existing wire/tests are unchanged. The feature boundary
+# makes the legacy dependency set explicit; Stage C can remove it from `full`
+# and the default Nim bundle without rewriting module cfg gates.
+bn254-legacy = [
   "dep:ark-bn254",
   "dep:ark-ec",
   "dep:ark-ff",
@@ -178,10 +192,9 @@ full = [
   "dep:genshi-math",
   "dep:halo2-axiom",
   "dep:light-poseidon",
-  "dep:plonky2",
-  "dep:qp-plonky2-verifier",
   "dep:snark-verifier",
-  # Legacy RNG path and wasm entropy (getrandom 0.2; 0.4 belongs to plonky3)
+  # Legacy RNG path used by the Groth16/Halo2 prover modules.
+  "dep:chacha20",
   "dep:rand_core",
   "dep:getrandom",
 ]

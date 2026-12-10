@@ -64,6 +64,7 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [ADR-0111: BN254 field-only と hash profile registry](adr/ADR-0111-bn254-field-only-and-hash-profiles.md)
 - [ADR-0112: FRI external hash separation PoC（research BLOCKED）](adr/ADR-0112-fri-external-hash-separation.md)
 - [ADR-0113: BLS12-381 hash gadget blocked（#124）](adr/ADR-0113-bls12381-hash-gadget-blocked.md)
+- [ADR-0114: 移行優先順位（BN254 廃止 → Goldilocks / Pasta → BLS fallback）](adr/ADR-0114-migration-priority.md)
 - [Groth16 / BN254 verifier](groth16-bn254.md)（deprecated legacy）
 - [Groth16 / BN254 prover](groth16-prover.md)（deprecated legacy）
 - [Groth16 / BLS12-381 verifier (experimental, opt-in)](groth16-bls12381.md) — [ADR-0110](adr/ADR-0110-groth16-bls12381.md), [C header](groth16-bls12381.h)
@@ -113,6 +114,7 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [Hash profile KAT schema / 実行状態](engineering/hash-profile-kat.md)
 - [BN254 field-only / hash profile evidence](engineering/bn254-field-only-evidence.md)
 - [BLS12-381 hash gadget evidence（#124 blocked）](engineering/bls12381-hash-gadget-evidence.md)
+- [Migration priority evidence（BN254 境界 / Goldilocks / Pasta）](engineering/migration-priority-evidence.md)
 - [FRI external hash separation PoC 調査（BLOCKED）](engineering/fri-external-hash-poc.md)
 
 設計判断は [`adr/`](adr) を参照する。

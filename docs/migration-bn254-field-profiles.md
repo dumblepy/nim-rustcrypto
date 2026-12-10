@@ -15,6 +15,13 @@ fail-closed verification までを提供する。**資産・台帳・note の移
 - 旧 proof の再帰ラップ、旧 VK の再利用、旧 root の cast/reduce で安全性は回復しない。
 - 本ガイドは特定の asset/note 仕様を標準化しない。consumer の仕様が優先する。
 
+**移行先の優先順位（ADR-0114）:** BN254 廃止を最優先とし、新規 statement は
+**Goldilocks / Plonky3（HP-4）** を第一候補、**Pasta / Zakura（HP-3）** を第二候補、
+**BLS12-381（HP-5）** を fallback とする。BLS12-381 の hash-dependent gadget は
+#123 未承認のため [ADR-0113](adr/ADR-0113-bls12381-hash-gadget-blocked.md) で
+blocked である。優先順位は無条件採用ではなく、statement / target / security の
+個別評価を要求する。詳細は [ADR-0114](adr/ADR-0114-migration-priority.md) を参照する。
+
 ## 1. 何が変わるか
 
 field profile または hash profile を変えると、同じ「入力値」から得られる

@@ -12,6 +12,7 @@
 - #119（Groth16/BLS12-381 の hash-free profile）、#123（field / hash 契約）
 - [ADR 0110](ADR-0110-groth16-bls12381.md)（Groth16/BLS12-381 の experimental profile）
 - [ADR 0111](ADR-0111-bn254-field-only-and-hash-profiles.md)（BN254 field-only 境界と hash profile registry）
+- [ADR 0114](ADR-0114-migration-priority.md)（BN254 廃止 → Goldilocks / Pasta → BLS12-381 fallback。BLS は fallback）
 - [docs/hash-profiles.md](../hash-profiles.md)（hash profile matrix。HP-5 は unsupported）
 - [docs/field-profiles.md](../field-profiles.md)（field profile の規範表。BLS12-381 scalar は ID 3）
 - [docs/groth16-bls12381-prover.md](../groth16-bls12381-prover.md)（回路 IR・setup / prove）

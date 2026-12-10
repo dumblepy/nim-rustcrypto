@@ -127,6 +127,26 @@ documentation:
   verify-only IPA archives must not be linked into the same program; the
   verify-only variant intentionally lacks `prepare` and `prove`.
 
+## Branch 124: migration priority — BN254 abolition → Goldilocks / Pasta → BLS fallback
+
+Branch 124 records the backend priority after the #123/#124 hash-profile review:
+BN254 abolition is the highest priority; **Goldilocks / Plonky3** is the first
+migration candidate, **Pasta / Zakura** is second, and **BLS12-381 / Groth16** is
+the fallback. This is an ordering for evaluation, not an adoption or production
+approval of any profile.
+
+- `minimal,plonky3`, `minimal,zakura`, and `minimal,groth16-bls12381` dependency
+  graphs must not contain `ark-bn254` (`ci/test_migration_priority.sh`).
+- New BN254 coupling outside the checked-in legacy allowlist
+  (`ci/bn254_legacy_files.txt`) fails the gate.
+- `bn254-legacy` is a named Cargo feature. `full` still includes it for
+  compatibility; removing it from the default bundle is a later major-release
+  step (ADR-0114 Stage C).
+- BLS12-381 hash gadgets remain unsupported (ADR-0113).
+
+See [ADR-0114](adr/ADR-0114-migration-priority.md) and
+[migration-priority evidence](engineering/migration-priority-evidence.md).
+
 ## Branch 123: BN254 field-only / hash profiles (implemented, 2026-12-10)
 
 Branch 123 separates the BN254 `Fr` field codec and Poseidon/Poseidon2 hashing from

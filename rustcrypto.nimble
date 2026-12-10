@@ -119,6 +119,9 @@ task testZakuraBento, "Run the Bento Pod layout/embedding PoC for Udon values":
 task testGroth16Bls12381, "Run the opt-in Groth16/BLS12-381 isolation and Rust/Nim test gate":
   exec "bash ci/test_groth16_bls12381.sh"
 
+task testMigrationPriority, "Run the ADR-0114 BN254 boundary / preferred-profile gate":
+  exec "bash ci/test_migration_priority.sh"
+
 task buildRustFfiGroth16Bls12381, "Build and sync the opt-in Groth16/BLS12-381 native/wasm bundle (overwrites the default vendor bundle)":
   exec "rustup target add wasm32-unknown-unknown wasm32-wasip1"
   exec "cd rustcrypto-ffi && cargo build --locked --release --lib --features full,groth16-bls12381-prover"

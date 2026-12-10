@@ -17,6 +17,23 @@ arity、domain separation、定数 provenance、出力長、実装 adapter を�
   production-ready ではない。
 - 既存実装を維持する。本 registry のために新しい独自ハッシュを追加しない。
 
+## 0. 選択優先順位（ADR-0114）
+
+BN254 廃止を最優先とし、hash-dependent / transparent な新規 statement の移行先は
+次の順で評価する。
+
+1. **Goldilocks / Plonky3（HP-4）** — FRI、Poseidon2、application sponge / Merkle。
+   実装済み（opt-in）。BN254 非依存。
+2. **Pasta / Zakura（HP-3）** — Halo2 IPA、Poseidon `P128Pow5T3`。実装済み（opt-in）。
+   BN254 非依存。
+3. **BLS12-381（HP-5）** — Groth16 fallback。hash は **unsupported** であり、
+   [ADR-0113](adr/ADR-0113-bls12381-hash-gadget-blocked.md) で blocked。
+   Goldilocks / Pasta が要件を満たせない場合だけ評価する。
+
+優先順位は無条件の採用ではない。statement、field、hash、proof size、target、
+監査・性能 gate を個別に評価する。profile 間の digest / proof / root の変換は
+行わない。詳細は [ADR-0114](adr/ADR-0114-migration-priority.md) を参照する。
+
 ## 1. Matrix
 
 `HP-n` の `n` は [KAT schema](engineering/hash-profile-kat.md) の `profile_id` と
