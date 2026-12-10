@@ -87,8 +87,11 @@ pub mod plonky3;
 pub mod zakura;
 #[cfg(feature = "full")]
 mod plonky2;
+// Public (hidden) so the native/WASI Poseidon1 smoke example can call the same
+// C ABI entry point that the Nim wrapper links against.
 #[cfg(any(feature = "full", feature = "bn254-field-only"))]
-mod poseidon;
+#[doc(hidden)]
+pub mod poseidon;
 #[cfg(any(feature = "full", feature = "bn254-field-only"))]
 pub mod poseidon2;
 #[cfg(feature = "full")]

@@ -18,7 +18,7 @@ alwaysApply: false
 - [x] P1 Pasta/BLS/Goldilocks の hash profile matrix と KAT（native Rust/Nim/WASM/circuit）、domain/arity/padding、canonical edge case、wrong field/profile rejection。
   - field profile canonical codec（BN254 Fr / Pasta Fp / BLS12-381 scalar / Goldilocks）の Rust C ABI / Nim API を実装。0,1,p-1,p,p+1、wrong length/endian/profile、未知 profile をテスト。
   - 実行: `cargo test --locked --lib` 327 passed、`--features bn254-field-only` 42 passed、`--features plonky3` 45 passed、`--features zakura` 49 passed、`nimble test -y` 全成功、`ci/test_field_profiles.sh` / `ci/test_archive_split.sh` passed。
-  - WASM: `--features bn254-field-only --target wasm32-unknown-unknown` の compile check 成功。`ci/test_poseidon2_wasm.sh` の結果を KAT 文書に記録。
+  - WASM: `--features bn254-field-only` の wasm32-unknown-unknown check と wasm32-wasip1 build 成功。`ci/test_poseidon1_wasm.sh` / `ci/test_poseidon2_wasm.sh` の native / Node WASI / WebAssembly KAT 成功。
   - BLS Fr hash は reviewed parameter set + gadget 不在のため **unsupported**。独自パラメータは実装しない。
   - 未測定: macOS arm64 / wasm32-wasip1 runtime / ICP / browser Worker / fuzz。HP-3 の Nim と HP-4 の Nim/WASM は NOT RUN として文書化。
 - [x] P1 全 ZKP Issue から利用できる field-specific gadget/API 文書を公開。既存 hash KAT と legacy 互換を保全。
@@ -44,14 +44,18 @@ alwaysApply: false
   G1/G2/Groth16/Halo2/PLONK root なし。
 - archive: `ci/test_archive_split.sh` passed（linux-x86_64 / wasm32-unknown-unknown /
   wasm32-wasip1、34 archives / 159 roots）。vendor の native/wasm bundle を同期。
-- WASM: `--features bn254-field-only --target wasm32-unknown-unknown` compile check 成功。
-  `ci/test_poseidon2_wasm.sh` で native / Node WASI / WebAssembly の Poseidon2 smoke 成功。
+- WASM: `--features bn254-field-only` の wasm32-unknown-unknown check と
+  wasm32-wasip1 build 成功。`ci/test_poseidon2_wasm.sh` と
+  `ci/test_poseidon1_wasm.sh` で native / Node WASI / WebAssembly の KAT 成功。
+- 追加ゲート: `ci/test_zakura_isolation.sh` passed（minimal,zakura 5 archives、
+  foreign ZK root 不在）。`docs/field-profiles.h` と
+  `docs/engineering/bn254-field-only-evidence.md` を追加。
 - docs: ADR-0111、ADR-0112、field-profiles、hash-profiles、migration guide、inventory、
   KAT、zkp-dependencies、release-artifacts、docs index を更新。リンク切れ・
   whitespace エラーなし。
-- 未測定（PASS と表示しない）: macOS arm64 / wasm32-wasip1 runtime（field-only）/
-  ICP verify-only / mobile / browser Worker、HP-1 WASM runtime、HP-3 Nim、
-  HP-4 Nim/WASM、fuzz / resource exhaustion、独立暗号レビュー・第三者監査・Gate D、
+- 未測定（PASS と表示しない）: macOS arm64 / ICP verify-only / mobile /
+  browser Worker、HP-3 Nim、HP-4 Nim/WASM、`ci/test_release_consumer.sh`、
+  fuzz / resource exhaustion、独立暗号レビュー・第三者監査・Gate D、
   FRI 外部 hash の end-to-end 実装（research BLOCKED）。
 - 資産移行、旧 root の cast/reduce、旧 proof の新規発行・支出認可への転用は実装しない。
 

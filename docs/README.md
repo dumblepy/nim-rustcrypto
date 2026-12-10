@@ -110,6 +110,7 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [R1CS→Plonky3 移行の性能比較](engineering/groth16-to-plonky3-performance.md)
 - [BN254 field/hash inventory（H0 棚卸し）](engineering/bn254-field-hash-inventory.md)
 - [Hash profile KAT schema / 実行状態](engineering/hash-profile-kat.md)
+- [BN254 field-only / hash profile evidence](engineering/bn254-field-only-evidence.md)
 - [FRI external hash separation PoC 調査（BLOCKED）](engineering/fri-external-hash-poc.md)
 
 設計判断は [`adr/`](adr) を参照する。

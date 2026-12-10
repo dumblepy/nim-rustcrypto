@@ -291,6 +291,9 @@ jobs:
         id: poseidon2
         run: ./ci/test_poseidon2_wasm.sh "$RUNNER_TEMP/poseidon2-bn254"
 
+      - name: Test Poseidon1/BN254 native and WASM KAT smoke
+        run: ./ci/test_poseidon1_wasm.sh "$RUNNER_TEMP/poseidon1-bn254"
+
       - name: Upload Poseidon2/BN254 smoke report
         if: ${{ !cancelled() && steps.poseidon2.outcome == 'success' }}
         uses: actions/upload-artifact@v4

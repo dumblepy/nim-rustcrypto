@@ -15,6 +15,7 @@
 - [docs/migration-bn254-field-profiles.md](../migration-bn254-field-profiles.md)（consumer 向け移行ガイド）
 - [docs/engineering/bn254-field-hash-inventory.md](../engineering/bn254-field-hash-inventory.md)（H0 棚卸し）
 - [docs/engineering/hash-profile-kat.md](../engineering/hash-profile-kat.md)（KAT schema と実行状態）
+- [docs/engineering/bn254-field-only-evidence.md](../engineering/bn254-field-only-evidence.md)（コマンド・結果 evidence）
 - [docs/bn254.md](../bn254.md) / [docs/poseidon-bn254.md](../poseidon-bn254.md) / [docs/poseidon2-bn254.md](../poseidon2-bn254.md)
 - [docs/zkp-dependencies.md](../zkp-dependencies.md)
 - [ADR 0097](ADR-0097-per-algorithm-ffi-archives.md)（方式別 archive 分割）
@@ -314,7 +315,9 @@ dependencies/linkOrder と final symbols（`nm` / `llvm-nm`）の両方で確認
 - `cargo test --locked --no-default-features --features bn254-field-only --lib`:
   **42 passed / 0 failed**。
 - `cargo check --locked --lib --no-default-features --features bn254-field-only
-  --target wasm32-unknown-unknown`: **成功**（実行 KAT ではない）。
+  --target wasm32-unknown-unknown`: **成功**。
+- `cargo build --locked --release --lib --no-default-features
+  --features bn254-field-only --target wasm32-wasip1`: **成功**。
 - `nimble test -y`: **全 suite 成功**。
 - `bash ci/test_archive_split.sh`: **passed**（native / wasm manifests、
   sha256-only / multi-algorithm / umbrella consumers）。
@@ -327,7 +330,10 @@ dependencies/linkOrder と final symbols（`nm` / `llvm-nm`）の両方で確認
   **45 passed / 0 failed**（HP-4 の native / constraint）。
 - `bash ci/test_poseidon2_wasm.sh`: **passed**（HP-2 の native smoke、
   `wasm32-wasip1` Node WASI、`wasm32-unknown-unknown` WebAssembly）。
-- HP-1 の WASM runtime KAT、HP-3 の Nim、HP-4 の Nim/WASM、macOS/ICP は NOT RUN。
+- `bash ci/test_poseidon1_wasm.sh`: **passed**（HP-1 の native / WASI /
+  `wasm32-unknown-unknown`）。
+- `bash ci/test_zakura_isolation.sh`: **passed**（minimal,zakura の archive 分離）。
+- HP-3 の Nim、HP-4 の Nim/WASM、macOS/ICP は NOT RUN。
   実行していない target を PASS としない。既存文書の過去の測定を今回の PASS として
   流用しない。
 

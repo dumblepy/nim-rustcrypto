@@ -59,7 +59,8 @@ profile とは別の層であり、field profile を切り替えても hash や 
 
 ## 3. C ABI
 
-新 field-only の C ABI は次の 5 本である。既存 status 番号を再利用せず、必要な
+宣言は [field-profiles.h](field-profiles.h) にもある。新 field-only の C ABI は
+次の 5 本である。既存 status 番号を再利用せず、必要な
 status を追加する。未知 profile は既存の `RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE`
 （27）で fail closed する。
 
