@@ -36,8 +36,43 @@ lock checksum（確認済み）:
 | `ark-r1cs-std` 0.5.0 | `941551ef1df4c7a401de7068758db6503598e6f01850bdb2cfdb614a1f9dbea1` |
 | `ark-relations` 0.5.1 | `ec46ddc93e7af44bcab5230937635b06fb5744464dd6a7e7b083e80ebd274384` |
 
-advisory / RUSTSEC 確認、`cargo audit`、SBOM 生成は **NOT MEASURED**。
-上流 crate の監査を wrapper / circuit / FFI / codec に流用しない。
+advisory / RUSTSEC 確認は 2026-12-09 に `cargo audit` を実行済み（下記）。
+SBOM 生成は **NOT MEASURED**。上流 crate の監査を wrapper / circuit / FFI /
+codec に流用しない。
+
+### 1.1 cargo audit（2026-12-10 修正後）
+
+`cargo-audit 0.23.0`。`rustcrypto-ffi` の初回結果は 9 vulnerabilities /
+7 warnings だった。2026-12-10 に以下を更新し、**2 vulnerabilities / 6 warnings**
+まで削減した（exit 1。残りは upstream 制約）。
+
+修正済み:
+
+| crate | before | after | 対応 |
+|---|---|---|---|
+| `bcrypt` | 0.19.1 | 0.19.3 | RUSTSEC-2026-0199 |
+| `ctutils` | 0.4.2 | 0.4.9 | RUSTSEC-2026-0385 |
+| `serde_json` | 1.0.149 | 1.0.157 | RUSTSEC-2026-0650 / 0659 / 0649 |
+| `crypto-bigint` | 0.5.5 | 0.7.12 | `k256` / `p256` / `p384` を 0.14 へ更新し RUSTSEC-2026-0387 を解消 |
+| `rsa` | 0.9.10 | 0.10.0 | RUSTSEC-2023-0071（Marvin attack）。API を rsa 0.10 へ移行 |
+
+残存:
+
+| crate | version | advisory | 理由 |
+|---|---|---|---|
+| `curve25519-dalek` | 4.1.3 | RUSTSEC-2026-0620 | patched は 5.1.0（major）。`bulletproofs` git pin が 4.1.1 を要求し、`ed25519-dalek` 2 / `x25519-dalek` 2 / `hpke` 0.13 も 4 系。全同時更新と bulletproofs の upstream 対応が必要 |
+| `tracing-subscriber` | 0.2.25 | RUSTSEC-2025-0055 | `ark-relations 0.5` の optional std dependency。`ark-groth16` / `ark-r1cs-std` の std feature を無効化し default build ではリンクしないが、Cargo.lock には残る。恒久修正は arkworks 0.6 系への移行 |
+
+warning（vulnerability ではない）:
+- unmaintained: `bincode`, `clear_on_drop`, `derivative`, `paste`
+- yanked: `ark-crypto-primitives 0.5.0`, `spin 0.9.8`
+- `pin-project-lite` は 0.2.19 に更新して yanked を解消
+
+新 profile の standalone lockfile（BLS verifier / browser）は各 1 vulnerability
+（`tracing-subscriber`、`ark-relations` 経由）。`plonky3-external-air` は別
+lockfile のため今回の更新対象外。SBOM は **NOT MEASURED**。
+依存更新後、`cargo test --features full --lib` 314 PASS、RSA/P-256/P-384/
+secp256k1/Schnorr の Rust/Nim tests、BLS isolation gate を確認済み。
 
 ## 2. Feature / archive / ABI inventory
 
@@ -201,7 +236,7 @@ bash ci/test_groth16_bls12381_web.sh
 # native setup/prove/verify 計測（2026-12-09 に 1 回実行済み。結果は benchmark doc）
 bash ci/bench_groth16_bls12381.sh /tmp/opencode/groth16-bls12381-bench.json 20
 
-# advisory（NOT MEASURED）
+# advisory（2026-12-09 実行済み。結果は 1.1）
 cargo audit
 ```
 
@@ -209,12 +244,14 @@ cargo audit
 
 - External implementation vector: [groth16-bls12381-snarkjs-vector.md](groth16-bls12381-snarkjs-vector.md) (snarkjs 0.7.6 / circom 2.2.3, PASS).
 
-- CI workflow / archive isolation gate に BLS profile 固有の検査が未配線。
+- CI workflow / archive isolation gate は配線済み（`zkp-groth16-bls12381` /
+  `zkp-groth16-bls12381-web`）。
 - macOS / mobile / 他 hardware の build・test・性能は未測定。wasm32（unknown/wasip1）の
   build/check と browser/ICP smoke は 2026-12-09 に実施済み。
 - native の性能は単一 machine・fixed seed・hardware NOT RECORDED の開発用測定のみ。
-  desktop warm p95 `<= 5 s` はこの synthetic circuit で EXCEEDED。
-- `cargo audit` / RUSTSEC / SBOM は未測定。
+  prepared-key API の warm p95 は `<= 5 s`、旧 bytes API は EXCEEDED。
+- `cargo audit` は 2 vulnerabilities まで削減済み（残りは upstream 制約）。
+  SBOM は未測定。
 - 独立監査・第三者レビューは **NONE**。
 - 本番 ceremony / 承認済み鍵 provenance は **NONE**。
 - `ark-relations` は lock で 0.5.1。ADR / docs では 0.5 系として扱う。

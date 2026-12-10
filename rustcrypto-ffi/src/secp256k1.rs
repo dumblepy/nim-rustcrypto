@@ -11,7 +11,7 @@ use ::digest::Digest;
 use ::k256::SecretKey;
 use ::k256::ecdsa::signature::hazmat::{PrehashSigner, PrehashVerifier};
 use ::k256::ecdsa::{RecoveryId, Signature, SigningKey, VerifyingKey};
-use ::k256::elliptic_curve::sec1::ToEncodedPoint;
+use ::k256::elliptic_curve::sec1::ToSec1Point;
 use ::sha2::Sha256;
 use ::sha3::{Keccak256, Sha3_256};
 use core::ffi::c_int;
@@ -63,7 +63,7 @@ pub(crate) fn public_key_from_secret_key_impl(
     };
 
     let public_key = secret_key.public_key();
-    let encoded_point = public_key.to_encoded_point(compressed);
+    let encoded_point = public_key.to_sec1_point(compressed);
     let encoded_bytes = encoded_point.as_bytes();
     let output = unsafe { core::slice::from_raw_parts_mut(output, required_len) };
 
@@ -232,10 +232,7 @@ fn secp256k1_ecdsa_sign_recoverable_prehash_impl(
         Err(_) => return RUSTCRYPTO_ERR_INVALID_SECRET_KEY,
     };
 
-    let (signature, recovery_id) = match signing_key.sign_prehash_recoverable(message_digest) {
-        Ok(result) => result,
-        Err(_) => return RUSTCRYPTO_ERR_INVALID_MESSAGE_DIGEST,
-    };
+    let (signature, recovery_id) = signing_key.sign_prehash_recoverable(message_digest);
 
     let output = unsafe { core::slice::from_raw_parts_mut(output, SECP256K1_SIGNATURE_LEN + 1) };
     let signature_bytes = signature.to_bytes();
@@ -370,7 +367,7 @@ fn secp256k1_ecdsa_recover_public_key_impl(
             Err(_) => return RUSTCRYPTO_ERR_VERIFICATION_FAILED,
         };
 
-    let encoded_point = verifying_key.to_encoded_point(compressed);
+    let encoded_point = verifying_key.to_sec1_point(compressed);
     let encoded_bytes = encoded_point.as_bytes();
     let output = unsafe { core::slice::from_raw_parts_mut(output, required_len) };
     output.copy_from_slice(encoded_bytes);

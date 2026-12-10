@@ -8,13 +8,10 @@ use crate::{
 };
 use core::ffi::c_int;
 #[cfg(not(target_arch = "wasm32"))]
-use rand_core::OsRng;
-#[cfg(not(target_arch = "wasm32"))]
 use rsa::pss::SigningKey as PssSigningKey;
-#[cfg(not(target_arch = "wasm32"))]
-use rsa::signature::hazmat::RandomizedPrehashSigner;
 use rsa::{
-    Oaep, Pkcs1v15Encrypt, RsaPrivateKey, RsaPublicKey,
+    PrivateKey, PublicKey,
+    oaep::{DecryptingKey, EncryptingKey},
     pkcs1v15::{
         Signature as Pkcs1v15Signature, SigningKey as Pkcs1v15SigningKey,
         VerifyingKey as Pkcs1v15VerifyingKey,
@@ -26,7 +23,7 @@ use rsa::{
         SignatureEncoding,
         hazmat::{PrehashSigner, PrehashVerifier},
     },
-    traits::PublicKeyParts,
+    traits::{Decryptor, PublicKeyParts, RandomizedEncryptor},
 };
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -62,42 +59,26 @@ fn public_key_bytes<'a>(der: *const u8, der_len: usize) -> Result<&'a [u8], c_in
     aead_common::optional_input(der, der_len)
 }
 
-fn parse_private_key(der: *const u8, der_len: usize) -> Result<RsaPrivateKey, c_int> {
+fn parse_private_key(der: *const u8, der_len: usize) -> Result<PrivateKey, c_int> {
     let der = private_key_bytes(der, der_len)?;
-    RsaPrivateKey::from_pkcs8_der(der).map_err(|_| RUSTCRYPTO_ERR_INVALID_PARAMETER)
+    PrivateKey::from_pkcs8_der(der).map_err(|_| RUSTCRYPTO_ERR_INVALID_PARAMETER)
 }
 
-fn parse_public_key(der: *const u8, der_len: usize) -> Result<RsaPublicKey, c_int> {
+fn parse_public_key(der: *const u8, der_len: usize) -> Result<PublicKey, c_int> {
     let der = public_key_bytes(der, der_len)?;
-    RsaPublicKey::from_public_key_der(der).map_err(|_| RUSTCRYPTO_ERR_INVALID_PARAMETER)
+    PublicKey::from_public_key_der(der).map_err(|_| RUSTCRYPTO_ERR_INVALID_PARAMETER)
 }
 
 fn map_sign_verify_error(err: rsa::errors::Error) -> c_int {
     match err {
         rsa::errors::Error::Verification => RUSTCRYPTO_ERR_VERIFICATION_FAILED,
         rsa::errors::Error::MessageTooLong => RUSTCRYPTO_ERR_INVALID_LENGTH,
-        rsa::errors::Error::InvalidArguments
-        | rsa::errors::Error::InvalidPadLen
-        | rsa::errors::Error::LabelTooLong
-        | rsa::errors::Error::Pkcs1(_)
-        | rsa::errors::Error::Pkcs8(_)
-        | rsa::errors::Error::InvalidPrime
-        | rsa::errors::Error::InvalidModulus
-        | rsa::errors::Error::InvalidExponent
-        | rsa::errors::Error::InvalidCoefficient
-        | rsa::errors::Error::ModulusTooLarge
-        | rsa::errors::Error::PublicExponentTooSmall
-        | rsa::errors::Error::PublicExponentTooLarge
-        | rsa::errors::Error::NprimesTooSmall
-        | rsa::errors::Error::TooFewPrimes
-        | rsa::errors::Error::Internal => RUSTCRYPTO_ERR_INVALID_PARAMETER,
         rsa::errors::Error::InputNotHashed => RUSTCRYPTO_ERR_INVALID_PARAMETER,
         rsa::errors::Error::Decryption => RUSTCRYPTO_ERR_DECRYPTION_FAILED,
         _ => RUSTCRYPTO_ERR_INVALID_PARAMETER,
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn map_encrypt_error(err: rsa::errors::Error) -> c_int {
     match err {
         rsa::errors::Error::MessageTooLong => RUSTCRYPTO_ERR_INVALID_LENGTH,
@@ -124,7 +105,7 @@ fn digest_message(message: *const u8, message_len: usize) -> Result<[u8; 32], c_
     Ok(output)
 }
 
-fn derive_pss_signature(private_key: &RsaPrivateKey, digest: &[u8]) -> Result<PssSignature, c_int> {
+fn derive_pss_signature(private_key: &PrivateKey, digest: &[u8]) -> Result<PssSignature, c_int> {
     #[cfg(target_arch = "wasm32")]
     {
         let _ = (private_key, digest);
@@ -135,13 +116,13 @@ fn derive_pss_signature(private_key: &RsaPrivateKey, digest: &[u8]) -> Result<Ps
     {
         let signing_key = PssSigningKey::<Sha256>::new(private_key.clone());
         signing_key
-            .sign_prehash_with_rng(&mut OsRng, digest)
+            .sign_prehash(digest)
             .map_err(|_| RUSTCRYPTO_ERR_INVALID_PARAMETER)
     }
 }
 
 fn verify_pss_signature(
-    public_key: &RsaPublicKey,
+    public_key: &PublicKey,
     digest: &[u8],
     signature: &PssSignature,
 ) -> Result<(), c_int> {
@@ -152,7 +133,7 @@ fn verify_pss_signature(
 }
 
 fn derive_pkcs1v15_signature(
-    private_key: &RsaPrivateKey,
+    private_key: &PrivateKey,
     digest: &[u8],
 ) -> Result<Pkcs1v15Signature, c_int> {
     let signing_key = Pkcs1v15SigningKey::<Sha256>::new(private_key.clone());
@@ -162,7 +143,7 @@ fn derive_pkcs1v15_signature(
 }
 
 fn verify_pkcs1v15_signature(
-    public_key: &RsaPublicKey,
+    public_key: &PublicKey,
     digest: &[u8],
     signature: &Pkcs1v15Signature,
 ) -> Result<(), c_int> {
@@ -189,14 +170,14 @@ fn write_der(output: *mut u8, output_len: usize, written_len: *mut usize, der: &
     RUSTCRYPTO_OK
 }
 
-fn normalize_private_key_der(private_key: &RsaPrivateKey) -> Result<Vec<u8>, c_int> {
+fn normalize_private_key_der(private_key: &PrivateKey) -> Result<Vec<u8>, c_int> {
     private_key
         .to_pkcs8_der()
         .map(|doc| doc.as_bytes().to_vec())
         .map_err(|_| RUSTCRYPTO_ERR_INVALID_PARAMETER)
 }
 
-fn normalize_public_key_der(public_key: &RsaPublicKey) -> Result<Vec<u8>, c_int> {
+fn normalize_public_key_der(public_key: &PublicKey) -> Result<Vec<u8>, c_int> {
     public_key
         .to_public_key_der()
         .map(|doc| doc.as_ref().to_vec())
@@ -450,11 +431,14 @@ pub(crate) fn rsa_oaep_sha256_encrypt_impl(
 
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let padding = match label {
-            Some(label) => Oaep::new_with_label::<Sha256, _>(label),
-            None => Oaep::new::<Sha256>(),
+        let encrypting = match label {
+            Some(label) => EncryptingKey::<Sha256>::new_with_label(
+                public_key,
+                label.as_bytes().to_vec().into_boxed_slice(),
+            ),
+            None => EncryptingKey::<Sha256>::new(public_key),
         };
-        let ciphertext = match public_key.encrypt(&mut OsRng, padding, plaintext) {
+        let ciphertext = match encrypting.encrypt_with_rng(&mut getrandom04::SysRng, plaintext) {
             Ok(ciphertext) => ciphertext,
             Err(err) => return map_encrypt_error(err),
         };
@@ -501,11 +485,14 @@ pub(crate) fn rsa_oaep_sha256_decrypt_impl(
         Ok(label) => label,
         Err(err) => return err,
     };
-    let padding = match label {
-        Some(label) => Oaep::new_with_label::<Sha256, _>(label),
-        None => Oaep::new::<Sha256>(),
+    let decrypting = match label {
+        Some(label) => DecryptingKey::<Sha256>::new_with_label(
+            private_key,
+            label.as_bytes().to_vec().into_boxed_slice(),
+        ),
+        None => DecryptingKey::<Sha256>::new(private_key),
     };
-    let plaintext = match private_key.decrypt(padding, ciphertext) {
+    let plaintext = match decrypting.decrypt(ciphertext) {
         Ok(plaintext) => plaintext,
         Err(err) => return map_decrypt_error(err),
     };
@@ -552,7 +539,7 @@ pub(crate) fn rsa_pkcs1v15_encrypt_impl(
 
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let ciphertext = match public_key.encrypt(&mut OsRng, Pkcs1v15Encrypt, plaintext) {
+        let ciphertext = match public_key.pkcs1v15_encrypt(plaintext) {
             Ok(ciphertext) => ciphertext,
             Err(err) => return map_encrypt_error(err),
         };
@@ -592,7 +579,7 @@ pub(crate) fn rsa_pkcs1v15_decrypt_impl(
         Ok(private_key) => private_key,
         Err(err) => return err,
     };
-    let plaintext = match private_key.decrypt(Pkcs1v15Encrypt, ciphertext) {
+    let plaintext = match private_key.pkcs1v15_decrypt(ciphertext) {
         Ok(plaintext) => plaintext,
         Err(err) => return map_decrypt_error(err),
     };
