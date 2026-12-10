@@ -18,6 +18,9 @@ H3 は独立した PRF 承認待ち。production 利用は未承認。
 - [ADR 0114](ADR-0114-migration-priority.md)（BN254 廃止 → Goldilocks / Pasta → BLS fallback）
 - [H0a: Goldilocks / Pasta 評価](../engineering/h0a-goldilocks-pasta-evaluation.md)
 - [H0b: BLS12-381 hash 候補比較](../engineering/h0b-bls-hash-candidates.md)
+- [H0d: Neptune / Filecoin Poseidon 隔離 PoC](../engineering/h0d-neptune-poc.md)
+- [H0d: Neptune 独立 KAT・監査 mapping・残リスク](../engineering/h0d-neptune-kat-audit.md)
+- [H3: PRF / keyed construction 評価](../engineering/h3-prf-construction-evaluation.md)
 - [docs/hash-profiles.md](../hash-profiles.md)（HP-5 は unsupported）
 - [docs/engineering/groth16-to-plonky3-migration.md](../engineering/groth16-to-plonky3-migration.md)（H-FRI）
 
@@ -110,20 +113,34 @@ H0d は H0c の exact profile 承認に必要な evidence を作る作業であ�
 採用実装とは区別する。ADR-0113 の製品実装停止条件を解除するものではない。
 候補調査・テスト用検証として、以下を実施する。
 
-- [ ] P1/P2 では満たせない要件と P3 の採用理由を記録する（PoC と並行可）。
-- [ ] Neptune/Filecoin の version/commit、仕様、license/MSRV、parameter provenance、
+- [x] P1/P2 では満たせない要件と P3 の採用理由を記録する（PoC と並行可）。
+      H0a の gap（u128 2-in/2-out composite、PRF、Groth16/pairing interop）を
+      P3 評価の条件として記録した。現時点で specific consumer の Groth16 interop
+      要件は未提示であり、P3 はその要件がある場合に限る。
+- [x] Neptune/Filecoin の version/commit、仕様、license/MSRV、parameter provenance、
       exact arity/domain/padding/encoding、出力長を固定する。
-- [ ] 隔離した test/example で native と bellpepper R1CS の挙動を確認し、
+      → [H0d PoC evidence](../engineering/h0d-neptune-poc.md)
+- [x] 隔離した test/example で native と bellpepper R1CS の挙動を確認し、
       arkworks R1CS への安全な接続・制約の完全性を検証する。型変換だけで制約系が
       共有できるとは仮定せず、host-only witness/hash check を採用しない。
+      → `examples/bls12381-hash-poc/`（238 constraints、wrong output rejection）
 - [ ] 独立 KAT、canonical field 境界、native/circuit equality、wrong output /
       adversarial witness の rejection を検証する。
+      canonical 境界・native/circuit equality・wrong output rejection は PoC で確認済み。
+      **独立第三者 KAT は NOT FOUND**（[KAT/audit evidence](../engineering/h0d-neptune-kat-audit.md)）。
 - [ ] ADBK 2020 監査の対象 commit/profile と pinned version の差分、最新解析、
       collision/preimage security bound、未監査箇所と残リスクを記録する。
+      → 調査は [KAT/audit evidence](../engineering/h0d-neptune-kat-audit.md) に記録。
+      ADBK は 2020 の `f08cc42` と fix commit のみで、13.0.0/HEAD への mapping は
+      **NOT VERIFIED**。
 - [ ] WASM/FFI の隔離した互換性検証、constraint count、性能・資源上限を実測し、
       再現コマンド、toolchain、commit、結果、未測定項目を engineering evidence に残す。
+      constraint count は PoC で実測（238 / 237）。WASM は
+      `cargo check --target wasm32-unknown-unknown` 成功。FFI、runtime WASM、
+      性能・資源上限は **NOT MEASURED**。
 - [ ] H0c checklist に基づき capability ごとの採用候補・不採用理由を提示し、
       maintainer による exact profile の承認を記録する。条件未達なら別候補を評価する。
+      **未承認**。独立 KAT・audit mapping・WASM/FFI・性能が残 blocker。
 
 PoC では synthetic/test fixture のみを使用し、製品 API・配布 archive・既定 feature・
 公開 profile registry・正式 IR/wire・本番鍵・資産認可へ組み込まない。
@@ -155,10 +172,10 @@ H1 以降の実装 gate（H0c 承認前には設計・検証のみ。正式実�
 | H0b | BLS12-381 hash 候補比較 | **完了**（[evidence](../engineering/h0b-bls-hash-candidates.md)） |
 | 方針 | ADR-0114 の P3 条件付き採用・PoC 許可 | **ACCEPTED / AUTHORIZED** |
 | H0c | exact profile の承認 | **レビュー完了 / 未承認**。H0d の evidence と maintainer 承認待ち |
-| H0d | Neptune/Filecoin を第一対象とする隔離 PoC・技術検証 | **AUTHORIZED / 未完了**。着手可能 |
+| H0d | Neptune/Filecoin を第一対象とする隔離 PoC・技術検証 | **PoC 完了 / evidence 一部**。native / bellpepper / arkworks bridge・境界・wrong-output rejection は確認済み。独立 KAT、ADBK audit mapping、WASM/FFI、性能は未完了 |
 | H1 | 承認済み hash の native / R1CS gadget / builder / IR / KAT | **BLOCKED** |
 | H2 | Merkle32 gadget | **BLOCKED**（H1 の node hash に依存） |
-| H3 | PRF | 調査・評価は着手可能。実装は **BLOCKED**（独立 gate） |
+| H3 | PRF | **評価完了 / 実装 BLOCKED**（独立 gate。`prf` は unsupported のまま） |
 | H-FRI | Plonky3 external AIR の hash-bearing example | **一部完了**（2-path Merkle32 + value conservation、u128 range、PRF 非公開。u128 2-in/2-out composite は未提供） |
 | H4–H6 | cross-runtime / 性能 / T01–T14 の hash-dependent 部分 | **BLOCKED / PARTIAL**（H1–H3 未承認） |
 
@@ -195,6 +212,9 @@ H1 以降の実装 gate（H0c 承認前には設計・検証のみ。正式実�
 
 - [H0a: Goldilocks / Pasta 評価](../engineering/h0a-goldilocks-pasta-evaluation.md)
 - [H0b: BLS12-381 hash 候補比較](../engineering/h0b-bls-hash-candidates.md)
+- [H0d: Neptune / Filecoin Poseidon 隔離 PoC](../engineering/h0d-neptune-poc.md)
+- [H0d: Neptune 独立 KAT・監査 mapping・残リスク](../engineering/h0d-neptune-kat-audit.md)
+- [H3: PRF / keyed construction 評価](../engineering/h3-prf-construction-evaluation.md)
 - [ADR-0113](ADR-0113-bls12381-hash-gadget-blocked.md)
 - [ADR-0114](ADR-0114-migration-priority.md)
 - [docs/hash-profiles.md](../hash-profiles.md)

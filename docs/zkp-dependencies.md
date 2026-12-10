@@ -145,14 +145,18 @@ approval of any profile.
 - BLS12-381 hash gadgets remain unsupported (ADR-0113).
 - H0a/H0b evaluated Goldilocks/Pasta and BLS hash candidates; H0c
   [ADR-0115](adr/ADR-0115-bls12381-hash-profile-review.md) approves **no** BLS
-  hash profile. Neptune/Filecoin Poseidon is the leading future-review candidate,
-  but the type bridge, independent KAT, audit mapping, and maintainer approval
-  remain open.
+  hash profile. H0d isolated PoC verified the Neptune/Filecoin profile's native /
+  bellpepper / arkworks bridge (238 constraints, wrong-output rejection), but an
+  independent third-party KAT is NOT FOUND and the ADBK audit mapping to 13.0.0
+  is NOT VERIFIED. H3 PRF evaluation completed; `prf` remains unsupported.
 
 See [ADR-0114](adr/ADR-0114-migration-priority.md),
 [ADR-0115](adr/ADR-0115-bls12381-hash-profile-review.md),
 [H0a](engineering/h0a-goldilocks-pasta-evaluation.md),
-[H0b](engineering/h0b-bls-hash-candidates.md), and
+[H0b](engineering/h0b-bls-hash-candidates.md),
+[H0d PoC](engineering/h0d-neptune-poc.md),
+[H0d KAT/audit](engineering/h0d-neptune-kat-audit.md),
+[H3](engineering/h3-prf-construction-evaluation.md), and
 [migration-priority evidence](engineering/migration-priority-evidence.md).
 
 ## Branch 123: BN254 field-only / hash profiles (implemented, 2026-12-10)

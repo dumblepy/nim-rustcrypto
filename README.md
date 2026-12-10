@@ -144,11 +144,17 @@ neither fits. New BN254 coupling is blocked by CI. Stage A/B of the staged
 removal are implemented; removing BN254 from the default `full` bundle is a
 separate major-release step. H0a/H0b evaluated the preferred profiles and BLS
 hash candidates; **no BLS12-381 hash profile is approved** (H0c, pending
-maintainer approval), so BLS hash-dependent circuits remain blocked. See
+maintainer approval), so BLS hash-dependent circuits remain blocked. An isolated
+H0d PoC verified the Neptune/Filecoin native / bellpepper / arkworks R1CS bridge
+(238 constraints, wrong-output rejection), but an independent KAT and audit
+mapping are still missing. PRF remains unsupported (H3 evaluation only). See
 [ADR-0114](docs/adr/ADR-0114-migration-priority.md),
-[ADR-0115](docs/adr/ADR-0115-bls12381-hash-profile-review.md), and the
+[ADR-0115](docs/adr/ADR-0115-bls12381-hash-profile-review.md),
 [H0a](docs/engineering/h0a-goldilocks-pasta-evaluation.md) /
-[H0b](docs/engineering/h0b-bls-hash-candidates.md) evidence.
+[H0b](docs/engineering/h0b-bls-hash-candidates.md),
+[H0d PoC](docs/engineering/h0d-neptune-poc.md) /
+[KAT/audit](docs/engineering/h0d-neptune-kat-audit.md), and
+[H3](docs/engineering/h3-prf-construction-evaluation.md).
 
 公開鍵による非対話暗号化: [RFC 9180 HPKE Base mode](docs/hpke.md) (`Hpke.generateSecretKey/publicKey/seal/open`)。
 

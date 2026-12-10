@@ -117,6 +117,9 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [BLS12-381 hash gadget evidence（#124 blocked）](engineering/bls12381-hash-gadget-evidence.md)
 - [H0a: Goldilocks / Pasta hash-bearing statement 評価](engineering/h0a-goldilocks-pasta-evaluation.md)
 - [H0b: BLS12-381 scalar hash 候補比較](engineering/h0b-bls-hash-candidates.md)
+- [H0d: Neptune / Filecoin Poseidon 隔離 PoC（bridge evidence）](engineering/h0d-neptune-poc.md)
+- [H0d: Neptune 独立 KAT・監査 mapping・残リスク](engineering/h0d-neptune-kat-audit.md)
+- [H3: PRF / keyed construction 評価（実装未承認）](engineering/h3-prf-construction-evaluation.md)
 - [Migration priority evidence（BN254 境界 / Goldilocks / Pasta）](engineering/migration-priority-evidence.md)
 - [FRI external hash separation PoC 調査（BLOCKED）](engineering/fri-external-hash-poc.md)
 

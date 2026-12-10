@@ -122,6 +122,9 @@ task testZakuraBento, "Run the Bento Pod layout/embedding PoC for Udon values":
 task testGroth16Bls12381, "Run the opt-in Groth16/BLS12-381 isolation and Rust/Nim test gate":
   exec "bash ci/test_groth16_bls12381.sh"
 
+task testBls12381HashPoc, "Run the isolated H0d Neptune/Filecoin Poseidon R1CS bridge PoC":
+  exec "cd examples/bls12381-hash-poc && cargo test --locked"
+
 task testMigrationPriority, "Run the ADR-0114 BN254 boundary / preferred-profile gate":
   exec "bash ci/test_migration_priority.sh"
 

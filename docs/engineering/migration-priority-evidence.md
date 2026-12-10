@@ -160,6 +160,27 @@ BLS は fallback であり、hash gadget は引き続き unsupported である�
 PRF は H3 の独立 gate まで unsupported である。H0c の承認がないため H1–H3 は
 BLOCKED のままである。
 
+## 4c. H0d / H3（2026-12-10）
+
+| 作業 | 結果 | 証跡 |
+|---|---|---|
+| H0d: Neptune / Filecoin Poseidon 隔離 PoC | native / bellpepper / arkworks bridge は 238 constraints で一致。wrong output は arkworks R1CS で unsatisfied。canonical 0/1/p-1 は accept、p/p+1 は reject。WASM は type check 成功 | [H0d PoC](h0d-neptune-poc.md), `examples/bls12381-hash-poc/` |
+| H0d: 独立 KAT / audit mapping | 独立第三者 KAT は **NOT FOUND**。ADBK 2020 は `f08cc42` と fix commit のみで 13.0.0/HEAD への mapping は **NOT VERIFIED** | [H0d KAT/audit](h0d-neptune-kat-audit.md) |
+| H3: PRF 評価 | keyed Poseidon / Poseidon2 / Pedersen / HMAC-SHA-256 を評価。承認済み construction はなく `prf` は **unsupported** | [H3](h3-prf-construction-evaluation.md) |
+
+実行結果:
+
+| 検証 | 結果 |
+|---|---|
+| `cd examples/bls12381-hash-poc && cargo test --locked` | **4 passed / 0 failed**（0.17s） |
+| bellpepper `poseidon_hash_allocated` | 238 constraints / satisfied |
+| bellpepper `poseidon_hash_num` | 237 constraints / satisfied |
+| arkworks bridge gadget | 238 constraints / satisfied、native と一致 |
+| expected output binding | 239 constraints、正しい値は satisfied、誤った値は unsatisfied |
+
+H0d は PoC の範囲を超えて承認されていない。独立 KAT・audit mapping・
+WASM/FFI・性能・maintainer 承認が残る。H3 の評価は PRF の承認ではない。
+
 ## 5. BN254 legacy inventory（Stage A 時点）
 
 `ark_bn254` / `crate::bn254` / Halo2 `bn256` / BN254 Poseidon / genshi /

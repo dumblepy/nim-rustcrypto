@@ -154,7 +154,10 @@ Goldilocks       0xffffffff00000001  (2^64 - 2^32 + 1)
   [H0b](engineering/h0b-bls-hash-candidates.md) に記録した。H0c の
   [ADR-0115](adr/ADR-0115-bls12381-hash-profile-review.md) は **どの BLS hash
   profile も承認していない**。Neptune / Filecoin Poseidon が将来レビューの
-  最有力候補だが、型橋渡し・独立 KAT・audit mapping・maintainer 承認が未了である。
+  最有力候補であり、[H0d PoC](engineering/h0d-neptune-poc.md) で native /
+  bellpepper / arkworks bridge（238 constraints）と wrong-output rejection を確認した。
+  ただし独立第三者 KAT は **NOT FOUND**、ADBK audit mapping は **NOT VERIFIED**、
+  WASM/FFI・性能は **NOT MEASURED** であり、HP-5 は unsupported のままである。
   P1 Goldilocks / P2 Pasta を先に評価する。
 
 ## 3. Cross-profile rules
