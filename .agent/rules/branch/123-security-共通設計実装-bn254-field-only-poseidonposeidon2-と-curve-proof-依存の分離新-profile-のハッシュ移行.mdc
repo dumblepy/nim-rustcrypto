@@ -20,7 +20,9 @@ alwaysApply: false
   - 実行: `cargo test --locked --lib` 327 passed、`--features bn254-field-only` 42 passed、`--features plonky3` 45 passed、`--features zakura` 49 passed、`nimble test -y` 全成功、`ci/test_field_profiles.sh` / `ci/test_archive_split.sh` passed。
   - WASM: `--features bn254-field-only` の wasm32-unknown-unknown check と wasm32-wasip1 build 成功。`ci/test_poseidon1_wasm.sh` / `ci/test_poseidon2_wasm.sh` の native / Node WASI / WebAssembly KAT 成功。
   - BLS Fr hash は reviewed parameter set + gadget 不在のため **unsupported**。独自パラメータは実装しない。
-  - 未測定: macOS arm64 / wasm32-wasip1 runtime / ICP / browser Worker / fuzz。HP-3 の Nim と HP-4 の Nim/WASM は NOT RUN として文書化。
+  - HP-3 は `ci/test_zakura.sh` で Rust 74+33+4+1、Nim 11/11、Poseidon preimage prove/verify が PASS。
+  - HP-4 は `ci/test_plonky3_application.sh` 20 PASS / 0 FAIL / 1 SKIP（real Web Worker / PocketIC / WASM / Nim 含む）、`ci/test_plonky3_minimal_deps.sh` 17 PASS。HP-4 native 46 tests、Nim 恒久固定 KAT（`tests/algorithm/test_plonky3_app.nim`、fixture あり/なし）も PASS。
+  - 未測定: macOS arm64 / wasm32-wasip1 runtime / 性能値（p50/p95、instructions、cycles）/ fuzz。
 - [x] P1 全 ZKP Issue から利用できる field-specific gadget/API 文書を公開。既存 hash KAT と legacy 互換を保全。
   - `docs/adr/ADR-0111-bn254-field-only-and-hash-profiles.md`、`docs/field-profiles.md`、`docs/hash-profiles.md`、migration guide、inventory、KAT schema を追加。
   - 既存 Poseidon/Noir/Circom KAT と既存 wire は不変。legacy `rustcrypto_bn254_fr_validate` も維持。
@@ -48,15 +50,26 @@ alwaysApply: false
   wasm32-wasip1 build 成功。`ci/test_poseidon2_wasm.sh` と
   `ci/test_poseidon1_wasm.sh` で native / Node WASI / WebAssembly の KAT 成功。
 - 追加ゲート: `ci/test_zakura_isolation.sh` passed（minimal,zakura 5 archives、
-  foreign ZK root 不在）。`docs/field-profiles.h` と
-  `docs/engineering/bn254-field-only-evidence.md` を追加。
+  foreign ZK root 不在）。`ci/test_zakura.sh` passed（Rust 74+33+4+1、
+  Nim 11/11、Poseidon preimage prove/verify）。`field_profile_boundaries` 9 tests、
+  `ci/test_field_profiles_c_header.sh`（C11/C++17 + link + symbol closure）passed。
+  HP-4 は `ci/test_plonky3_application.sh` 20 PASS / 0 FAIL / 1 SKIP、
+  `ci/test_plonky3_minimal_deps.sh` 17 PASS / 0 FAIL、恒久 Nim 固定 KAT も PASS。
+  field-only wasm32-wasip1 の HP-1 runtime KAT も PASS。
+  `ci/test_release_consumer.sh` passed（3 target、isolated Nimble install、
+  `sha256 + halo2` consumer `verification: true`）。
+  `docs/field-profiles.h` と `docs/engineering/bn254-field-only-evidence.md` を追加。
 - docs: ADR-0111、ADR-0112、field-profiles、hash-profiles、migration guide、inventory、
   KAT、zkp-dependencies、release-artifacts、docs index を更新。リンク切れ・
   whitespace エラーなし。
-- 未測定（PASS と表示しない）: macOS arm64 / ICP verify-only / mobile /
-  browser Worker、HP-3 Nim、HP-4 Nim/WASM、`ci/test_release_consumer.sh`、
+- 未測定（PASS と表示しない）: macOS arm64 / mobile、performance 値
+  （desktop/mobile/ICP の p50/p95、instructions、heap、cycles、proof/public bytes）、
   fuzz / resource exhaustion、独立暗号レビュー・第三者監査・Gate D、
   FRI 外部 hash の end-to-end 実装（research BLOCKED）。
+  PocketIC / Chromium Worker の機能 PASS は性能保証ではない。
+  field-only wasm32-wasip1 は HP-1 runtime KAT のみ実行済み。
+- `ci/test_release_consumer.sh` は passed（3 target、isolated Nimble install、
+  `sha256 + halo2` consumer が `verification: true`）。
 - 資産移行、旧 root の cast/reduce、旧 proof の新規発行・支出認可への転用は実装しない。
 
 ## 共通方針（親 Issue #115）

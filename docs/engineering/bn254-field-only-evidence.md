@@ -58,6 +58,9 @@ cargo check --locked --lib --no-default-features --features bn254-field-only \
   --target wasm32-unknown-unknown
 cargo build --locked --release --lib --no-default-features \
   --features bn254-field-only --target wasm32-wasip1
+cargo test --locked --test field_profile_boundaries
+cargo test --locked --no-default-features --features bn254-field-only \
+  --test field_profile_boundaries
 ```
 
 | command | result |
@@ -68,6 +71,8 @@ cargo build --locked --release --lib --no-default-features \
 | plonky3 lib | 45 passed / 0 failed |
 | field-only wasm32-unknown-unknown | check 成功 |
 | field-only wasm32-wasip1 | build 成功 |
+| `field_profile_boundaries`（default / field-only） | 9 passed / 0 failed（各） |
+| C header smoke（`ci/test_field_profiles_c_header.sh`） | passed（C11 + C++17 header、link、symbol closure） |
 
 field profile の negative test は BN254 Fr / Pasta Fp / BLS12-381 scalar /
 Goldilocks の `0, 1, p-1, p, p+1`、31/33 byte、Goldilocks 7/9 byte、
@@ -82,7 +87,12 @@ bash ci/test_field_profiles.sh
 bash ci/test_archive_split.sh
 bash ci/test_poseidon2_wasm.sh
 bash ci/test_poseidon1_wasm.sh
+bash ci/test_field_profiles_c_header.sh
+bash ci/test_zakura.sh
 bash ci/test_zakura_isolation.sh
+bash ci/test_plonky3_application.sh
+bash ci/test_plonky3_minimal_deps.sh
+bash ci/test_release_consumer.sh
 ```
 
 | gate | result |
@@ -91,8 +101,14 @@ bash ci/test_zakura_isolation.sh
 | `ci/test_field_profiles.sh` | passed。manifest deps、archive symbols、Nim 5 suites、fresh consumer の final symbols |
 | `ci/test_archive_split.sh` | passed（linux-x86_64 / wasm32-unknown-unknown / wasm32-wasip1、34 archives / 159 roots） |
 | `ci/test_poseidon2_wasm.sh` | passed（native / Node WASI / WebAssembly） |
-| `ci/test_poseidon1_wasm.sh` | passed（HP-1 native / Node WASI / WebAssembly） |
+| `ci/test_poseidon1_wasm.sh` | passed（HP-1 native / Node WASI / WebAssembly + field-only wasm32-wasip1） |
+| `ci/test_field_profiles_c_header.sh` | passed（docs/field-profiles.h を C11/C++17 で compile、archive link、symbol closure） |
+| `ci/test_zakura.sh` | passed（Rust 74 + 33 + 4 + 1、Nim `test_zakura.nim` 11/11、Poseidon preimage prove/verify） |
 | `ci/test_zakura_isolation.sh` | passed（minimal,zakura の 5 archives、foreign ZK root 不在） |
+| `ci/test_plonky3_application.sh` | 20 PASS / 0 FAIL / 1 SKIP（Nim application、real Web Worker、PocketIC、WASM、fresh consumer。SKIP は external Git SHA 未設定） |
+| `ci/test_plonky3_minimal_deps.sh` | 17 PASS / 0 FAIL / 0 SKIP（tree 194 lines / 62 packages、web wasm 2.124 MiB） |
+| `tests/algorithm/test_plonky3_app.nim` 恒久固定 KAT | PASS（sponge domain 42、Merkle、domain 43 分離。fixture あり/なし） |
+| `ci/test_release_consumer.sh` | passed（3 target を isolated Nimble install し、`sha256 + halo2` consumer が `verification: true` で実行） |
 
 fresh field-only consumer は `bn254_field` / `field_profile` / `poseidon2` だけを
 import し、最終 executable に G1/G2・Groth16・Halo2・PLONK root がないことを
@@ -101,11 +117,12 @@ unsupported 判定も実行した。
 
 ## 5. NOT RUN / NOT MEASURED
 
-- macOS arm64 build / runtime
-- ICP canister（PocketIC / local IC）の instructions / heap / cycles
-- mobile、実 Browser Worker（COOP/COEP/SharedArrayBuffer）
-- HP-3 Pasta の Nim KAT（`ci/test_zakura.sh`）と HP-4 Goldilocks の Nim/WASM KAT
-  （application bundle）。Rust native / circuit は実行済み
+- macOS arm64 build / runtime。field-only wasm32-wasip1 は HP-1 の runtime KAT を
+  実行済みだが、他 operation の field-only runtime は未実行
+- ICP canister の性能値（instructions / heap / cycles）。PocketIC の機能 PASS は
+  `ci/test_plonky3_application.sh` で確認済みだが、性能目標の測定は未実施
+- mobile。real Browser Worker の機能 PASS は application CI で確認済みだが、
+  COOP/COEP/SharedArrayBuffer の MT 性能は未測定
 - fuzz / resource exhaustion / 長時間 adversarial test
 - 独立暗号レビュー、第三者監査、Gate D
 - FRI 外部 hash/transcript 分離の end-to-end 実装（ADR-0112 で research BLOCKED）

@@ -7,7 +7,8 @@
 ##
 ## Fixture-based positive/negative tests run only when `PLONKY3_APP_FIXTURES`
 ## points at a directory containing `deposit.proof`, `deposit.public`,
-## `spend.proof` and `spend.public`.
+## `spend.proof` and `spend.public`. The fixed application-hash KATs do not
+## depend on fixtures and always run.
 
 import std/os
 import unittest
@@ -25,6 +26,12 @@ const
   DepositPublicLen = 62 + 17 * 8
   SpendPublicLen = 62 + 27 * 8
   GoldilocksModulus = 0xFFFF_FFFF_0000_0001'u64
+  ## HP-4 fixed application-hash regression vectors; see the
+  ## `application hash fixed digests` suite for provenance and profile.
+  SpongeDomain42Message1Digest =
+    "35e70326dad40ad4c0c51060e1dcc41616fc8b7168c3c86227b162c527acdfdc"
+  MerkleLeft1234Right5678Digest =
+    "a92ddf7b77eedfb64429f42e96990e09c73c151ee95ce556af63ea7f86a3b888"
 
 let descriptorDigest = newSeq[byte](DescriptorDigestLen)
 
@@ -52,6 +59,15 @@ proc appendU32Le(output: var seq[byte]; value: uint32) =
   output.add byte((value shr 8) and 0xFF'u32)
   output.add byte((value shr 16) and 0xFF'u32)
   output.add byte((value shr 24) and 0xFF'u32)
+
+proc appendU64Le(output: var seq[byte]; value: uint64) =
+  for index in 0 ..< 8:
+    output.add byte((value shr (8 * index)) and 0xFF'u64)
+
+proc goldilocksElements(values: openArray[uint64]): seq[byte] =
+  ## Canonical little-endian Goldilocks transport used by the application KATs.
+  for value in values:
+    result.appendU64Le(value)
 
 proc fakeProofEnvelope(
     airId, revision: uint32; body: openArray[byte]
@@ -107,6 +123,40 @@ suite "application profile constants":
     check Plonky3SpendLikePublicFieldCount == 27
     check Plonky3DepositLikeWitnessLen == 48
     check Plonky3SpendLikeWitnessLen == 2210
+
+suite "application hash fixed digests":
+  ## Self-generated regression vectors. Each expected digest below was produced
+  ## by the wrapper implementation (`Plonky3ExampleBackend`) and pinned here to
+  ## detect accidental changes; these are not independent upstream vectors.
+  ##
+  ## Profile: Poseidon2 over Goldilocks, width 12 (rate 8, capacity 4, digest 4
+  ## Goldilocks elements = 32 bytes), 8 external + 22 internal rounds, using
+  ## Plonky3 p3 0.8.0. A digest is the four little-endian u64 limbs of lanes
+  ## 0..3. The sponge uses domain 42; the ordered Merkle compressor uses its
+  ## own `p - 1` padding increment, so it is not a normal application domain.
+
+  test "HP-4 sponge domain 42 message [1] matches the fixed digest":
+    let digest = Plonky3ExampleBackend.sponge(
+      42'u32, goldilocksElements([1'u64])
+    )
+    check digest.len == Plonky3AppSpongeDigestLen
+    check hexOf(digest) == SpongeDomain42Message1Digest
+
+  test "HP-4 merkle left [1,2,3,4] right [5,6,7,8] matches the fixed digest":
+    let digest = Plonky3ExampleBackend.merkle(
+      goldilocksElements([1'u64, 2'u64, 3'u64, 4'u64]),
+      goldilocksElements([5'u64, 6'u64, 7'u64, 8'u64]),
+    )
+    check digest.len == Plonky3AppMerkleDigestLen
+    check hexOf(digest) == MerkleLeft1234Right5678Digest
+
+  test "HP-4 sponge digest is bound to the application domain":
+    let message = goldilocksElements([1'u64])
+    let domain42 = Plonky3ExampleBackend.sponge(42'u32, message)
+    let domain43 = Plonky3ExampleBackend.sponge(43'u32, message)
+    check hexOf(domain42) == SpongeDomain42Message1Digest
+    check domain43.len == Plonky3AppSpongeDigestLen
+    check domain42 != domain43
 
 suite "generic AIR identity handling":
   test "arbitrary unregistered AIR id/revision is structurally accepted":

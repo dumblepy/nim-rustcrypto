@@ -33,6 +33,13 @@ node "$repo_root/ci/poseidon2_wasm_smoke.mjs" \
   "$CARGO_TARGET_DIR/wasm32-wasip1/release/examples/poseidon1_smoke.wasm" \
   poseidon1_smoke
 
+echo "==> wasm smoke (field-only, wasm32-wasip1 via Node WASI)"
+cargo build --locked --release --no-default-features --features bn254-field-only \
+  --example poseidon1_smoke --target wasm32-wasip1
+node "$repo_root/ci/poseidon2_wasm_smoke.mjs" \
+  "$CARGO_TARGET_DIR/wasm32-wasip1/release/examples/poseidon1_smoke.wasm" \
+  poseidon1_smoke
+
 echo "==> wasm smoke (wasm32-unknown-unknown cdylib via WebAssembly)"
 cargo build --locked --release --lib --target wasm32-unknown-unknown
 web_wasm="$artifacts/poseidon1_web.wasm"

@@ -318,6 +318,8 @@ dependencies/linkOrder と final symbols（`nm` / `llvm-nm`）の両方で確認
   --target wasm32-unknown-unknown`: **成功**。
 - `cargo build --locked --release --lib --no-default-features
   --features bn254-field-only --target wasm32-wasip1`: **成功**。
+- `ci/test_poseidon1_wasm.sh` の field-only `wasm32-wasip1` Node WASI KAT:
+  **成功**（HP-1）。
 - `nimble test -y`: **全 suite 成功**。
 - `bash ci/test_archive_split.sh`: **passed**（native / wasm manifests、
   sha256-only / multi-algorithm / umbrella consumers）。
@@ -333,7 +335,16 @@ dependencies/linkOrder と final symbols（`nm` / `llvm-nm`）の両方で確認
 - `bash ci/test_poseidon1_wasm.sh`: **passed**（HP-1 の native / WASI /
   `wasm32-unknown-unknown`）。
 - `bash ci/test_zakura_isolation.sh`: **passed**（minimal,zakura の archive 分離）。
-- HP-3 の Nim、HP-4 の Nim/WASM、macOS/ICP は NOT RUN。
+- `bash ci/test_zakura.sh`: **passed**（Rust 74+33+4+1、Nim 11/11、Poseidon
+  preimage prove/verify）。
+- `bash ci/test_plonky3_application.sh`: **20 PASS / 0 FAIL / 1 SKIP**
+  （Nim application、real Web Worker、PocketIC、WASM、fresh consumer）。
+  SKIP は external Git consumer のみ（`PLONKY3_EXTERNAL_GIT_SHA` 未設定）。
+- `bash ci/test_plonky3_minimal_deps.sh`: **17 PASS / 0 FAIL / 0 SKIP**。
+- `bash ci/test_release_consumer.sh`: **passed**（3 target を isolated Nimble install し、
+  `sha256 + halo2` consumer が `verification: true`）。
+- macOS arm64 と性能値（desktop/mobile/ICP の p50/p95、instructions、cycles）は
+  NOT MEASURED。機能 PASS を性能保証として扱わない。
   実行していない target を PASS としない。既存文書の過去の測定を今回の PASS として
   流用しない。
 
@@ -364,12 +375,16 @@ transcript/hash 構成を決定しない。H4 の新 profile は独立 review �
 
 未完了・未測定:
 
-- macOS arm64、`wasm32-wasip1`、ICP verify-only での本 feature の実測。
-  `wasm32-unknown-unknown` は Rust `cargo check` のみで、実行 KAT はまだ記録がない。
+- macOS arm64、ICP verify-only での本 feature の実測。field-only の
+  wasm32-wasip1 は HP-1 runtime KAT までで、他 operation は未実行。
+- performance 値（desktop/mobile/ICP の p50/p95、instructions、heap、cycles、
+  proof/public bytes）。PocketIC / Chromium Worker の機能 PASS はあるが、
+  性能目標の測定ではない。
 - `cargo metadata --locked` と `cargo tree --locked --no-default-features -e features`
-  の証跡保存（archive manifest / nm は実行済み）。
+  は実行済み。証跡は
+  [bn254-field-only-evidence.md](../engineering/bn254-field-only-evidence.md) に要約。
 - fuzz、resource exhaustion、malformed 入力の長時間試験。
-- HP-3/HP-4 の全 target KAT、macOS/ICP の実測。
+- HP-3 の WASM/browser/ICP、HP-4 の macOS/mobile、HP-1/2 の追加 cross-target。
 - 128-bit 厳格要件の独立評価、Poseidon/Poseidon2 の最新代数解析、
   preimage/PRF と collision の分離評価。
 - 独立暗号レビュー、第三者監査、実回路監査、Gate D。

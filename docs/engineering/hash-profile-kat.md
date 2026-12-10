@@ -85,10 +85,10 @@ Known-Answer Test（KAT）の正規 schema、既存 vector の所在、negative 
 
 | profile | 既存 vector / test の所在 | upstream origin | 実行状態（本作業） |
 |---|---|---|---|
-| HP-1 Poseidon BN254 | Rust `rustcrypto-ffi/src/poseidon.rs` の `matches_documented_light_poseidon_vector`。Nim `tests/algorithm/test_poseidon.nim`。入力 `[0x01 × 32, 0x02 × 32]`、出力 `0d54e1...1990` | `light-poseidon` 0.4.1 README vector（`bn254_x5`） | **PASS（native Rust / Nim / WASI / wasm32-unknown-unknown）**: `cargo test --locked --lib` 327 passed、Nim 成功、`ci/test_poseidon1_wasm.sh` の native / Node WASI / WebAssembly smoke `ok` |
+| HP-1 Poseidon BN254 | Rust `rustcrypto-ffi/src/poseidon.rs` の `matches_documented_light_poseidon_vector`。Nim `tests/algorithm/test_poseidon.nim`。入力 `[0x01 × 32, 0x02 × 32]`、出力 `0d54e1...1990` | `light-poseidon` 0.4.1 README vector（`bn254_x5`） | **PASS（native Rust / Nim / WASI / wasm32-unknown-unknown / field-only wasm32-wasip1）**: `cargo test --locked --lib` 327 passed、Nim 成功、`ci/test_poseidon1_wasm.sh` の各 smoke `ok` |
 | HP-2 Poseidon2 BN254 | Rust `rustcrypto-ffi/src/poseidon2.rs` の permutation KAT と Noir sponge KAT（n = 0..7）。Nim `tests/algorithm/test_poseidon2.nim`、`test_poseidon2_umbrella.nim`。`ci/test_poseidon2_wasm.sh`、`ci/test_poseidon2_halo2_wasm.sh` | 既存 repo KAT。定数は `pso-poseidon` 0.5.0 / Noir `v1.0.0-beta.22`。独立 upstream vector との差分は未確認 | **PASS（native Rust / Nim / Halo2 unit / WASI / wasm32-unknown-unknown）**: full lib 327 passed、Nim 成功、`ci/test_poseidon2_wasm.sh` の Node WASI と WebAssembly で smoke `ok` |
-| HP-3 Poseidon Pasta `P128Pow5T3` | Rust `rustcrypto-ffi/src/zakura/circuits.rs` の `poseidon_preimage_digest` と circuit test。Nim `tests/algorithm/test_zakura.nim` の preimage roundtrip。`Zakura.poseidonPreimageDigest`。`ci/test_zakura.sh` / `ci/test_zakura_isolation.sh` | upstream `P128Pow5T3` / `zakura-halo2-poseidon` 4.0.0。独立した固定 digest vector は本棚卸しでは特定していない | **PASS（native Rust / circuit unit）**: `cargo test --locked --features zakura --lib zakura` 49 passed。Nim は default suite に zakura を含まないため NOT RUN。独立 vector は未確認 |
-| HP-4 Poseidon2 Goldilocks | Rust `rustcrypto-ffi/src/plonky3/application_hash.rs` の `SPONGE_KATS` / Merkle KAT / constraint test。Nim `tests/algorithm/test_plonky3_app.nim`、`ci/test_plonky3*.sh` | Plonky3 p3 0.8.0 の `default_goldilocks_poseidon2_12` と application profile。KAT の一部は repo 内で固定。upstream differential の範囲は未確認 | **PASS（native Rust / AIR constraint）**: `cargo test --locked --no-default-features --features plonky3 --lib plonky3` 45 passed。Nim/WASM は NOT RUN |
+| HP-3 Poseidon Pasta `P128Pow5T3` | Rust `rustcrypto-ffi/src/zakura/circuits.rs` の `poseidon_preimage_digest` と circuit test。Nim `tests/algorithm/test_zakura.nim` の preimage roundtrip。`Zakura.poseidonPreimageDigest`。`ci/test_zakura.sh` / `ci/test_zakura_isolation.sh` | upstream `P128Pow5T3` / `zakura-halo2-poseidon` 4.0.0。独立した固定 digest vector は本棚卸しでは特定していない | **PASS（native Rust / circuit / Nim）**: `ci/test_zakura.sh` で Rust 74+33+4+1、Nim `test_zakura.nim` 11/11、preimage prove/verify PASS。独立固定 digest vector は未確認 |
+| HP-4 Poseidon2 Goldilocks | Rust `rustcrypto-ffi/src/plonky3/application_hash.rs` の `SPONGE_KATS` / Merkle KAT / constraint test。Nim `tests/algorithm/test_plonky3_app.nim` の恒久固定 KAT（`application hash fixed digests`）、`ci/test_plonky3*.sh` | Plonky3 p3 0.8.0 の `default_goldilocks_poseidon2_12` と application profile。KAT の一部は repo 内で固定。upstream differential の範囲は未確認 | **PASS（native Rust / AIR constraint / Nim / WASM / Browser Worker / PocketIC）**: application CI 20 PASS / 0 FAIL / 1 SKIP（external git consumer のみ SHA 未設定）。Nim 固定 digest KAT は fixture あり/なしで PASS |
 | HP-5 BLS12-381 `Fr` hash | なし | — | **unsupported**。KAT を定義しない |
 
 補足:
@@ -179,16 +179,21 @@ Known-Answer Test（KAT）の正規 schema、既存 vector の所在、negative 
 | `cargo check --locked --lib --no-default-features --features bn254-field-only --target wasm32-unknown-unknown` | **成功**（compile check。実行 KAT ではない） |
 | `nimble test -y` | **全 suite 成功**（HP-1/HP-2、Nim 全体） |
 | `bash ci/test_field_profiles.sh` | **passed**（field profile edge case、manifest、archive、fresh consumer の symbol closure） |
+| `cargo test --locked --test field_profile_boundaries` | **9 passed / 0 failed**（default / field-only の両方） |
+| `bash ci/test_field_profiles_c_header.sh` | **passed**（C11/C++17 header、archive link、symbol closure） |
+| `bash ci/test_zakura.sh` | **passed**（Rust 74/33/4/1、Nim 11/11、preimage prove/verify） |
+| `bash ci/test_plonky3_application.sh` | **20 PASS / 0 FAIL / 1 SKIP**。Nim application / real Web Worker / PocketIC / WASM / fresh consumer を含む。SKIP は external Git consumer（`PLONKY3_EXTERNAL_GIT_SHA` 未設定） |
+| `bash ci/test_plonky3_minimal_deps.sh` | **17 PASS / 0 FAIL / 0 SKIP**。tree 194 lines / 62 packages、web wasm 2.124 MiB |
 | `bash ci/test_archive_split.sh` | **passed**（native / wasm manifests、consumer 3 種） |
 | `bash ci/test_poseidon2_wasm.sh` | **passed**。native smoke `ok`、`wasm32-wasip1` Node WASI `ok`、`wasm32-unknown-unknown` WebAssembly `ok` |
-| `bash ci/test_poseidon1_wasm.sh` | **passed**。HP-1 の native / Node WASI / WebAssembly KAT |
+| `bash ci/test_poseidon1_wasm.sh` | **passed**。HP-1 の native / Node WASI / WebAssembly / field-only wasm32-wasip1 KAT |
 
 したがって:
 
 - HP-1: **PASS（native Rust / Nim / WASI / wasm32-unknown-unknown）**。
 - HP-2: **PASS（native Rust / Nim / Halo2 unit / WASI / wasm32-unknown-unknown）**。
-- HP-3: **PASS（native Rust / circuit unit）**。Nim default suite / WASM / browser は NOT RUN。
-- HP-4: **PASS（native Rust / AIR constraint）**。Nim / WASM / browser / ICP は NOT RUN。
+- HP-3: **PASS（native Rust / circuit / Nim）**。WASM / browser / ICP は NOT RUN。
+- HP-4: **PASS（native Rust / AIR constraint / Nim / WASM / Browser Worker / PocketIC）**。
 - HP-5: **unsupported（KAT なし）**。
 - cross-profile / wrong endian / wrong length / unknown profile: **PASS**（Rust 7 tests + Nim 12 tests + fresh consumer）。
 - fuzz / resource exhaustion: **NOT RUN**。
