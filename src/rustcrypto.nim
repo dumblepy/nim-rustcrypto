@@ -8,6 +8,7 @@ import ./rustcrypto/algorithm/schnorr
 import ./rustcrypto/algorithm/p256
 import ./rustcrypto/algorithm/bls
 import ./rustcrypto/algorithm/bn254
+import ./rustcrypto/algorithm/field_profile
 import ./rustcrypto/algorithm/poseidon
 import ./rustcrypto/algorithm/poseidon2
 import ./rustcrypto/algorithm/groth16
@@ -36,6 +37,7 @@ export schnorr
 export p256
 export bls
 export bn254
+export field_profile
 export poseidon
 export poseidon2
 export groth16

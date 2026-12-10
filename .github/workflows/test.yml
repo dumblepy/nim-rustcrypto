@@ -68,6 +68,9 @@ jobs:
       - name: Run native unused-code archive split gate
         run: ./ci/test_archive_split.sh
 
+      - name: Run BN254 field-only / field profile separation gate
+        run: ./ci/test_field_profiles.sh
+
       - name: Run release archive staging gate
         env:
           RUSTCRYPTO_STAGE_REAL_TARGETS: linux-x86_64

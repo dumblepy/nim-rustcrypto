@@ -1,7 +1,7 @@
 import ./ffi/types
 import ./ffi/poseidon
 import ./common
-import ./bn254
+import ./bn254_field
 
 type
   PoseidonBn254* = object

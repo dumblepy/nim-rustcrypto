@@ -85,9 +85,11 @@ roots in `rustcrypto-ffi/tools/archives.json` and validated by
 
 | archive ID | ZKP / curve role | Ownership notes |
 |---|---|---|
-| `bn254` | BN254 `Fr` / `Fq` / `G1` / `G2` validation roots | Shared curve dependency of Poseidon, Poseidon2, Groth16, PLONK, and Halo2. It is not a proof verifier. |
-| `poseidon` | Poseidon1/BN254 hash root | Depends on `bn254`; no proof-system roots. |
-| `poseidon2` | Poseidon2/BN254 permute and hash roots | Depends on `bn254` and `common`. It does **not** depend on `halo2_ipa` or `halo2_kzg` and defines no Halo2 root. |
+| `bn254` | BN254 `Fr` / `Fq` / `G1` / `G2` validation roots | Curve archive. Before Branch 123 it is shared by Poseidon, Poseidon2, Groth16, PLONK, and Halo2. After the field-only split, Poseidon/Poseidon2 depend on `bn254_field`, not `bn254`; `bn254` keeps the G1/G2 curve path. It is not a proof verifier. |
+| `poseidon` | Poseidon1/BN254 hash root | Depends on `bn254_field` and `common` (Branch 123, measured); no proof-system roots. Before Branch 123 it shared the `bn254` archive. |
+| `poseidon2` | Poseidon2/BN254 permute and hash roots | Depends on `bn254_field` and `common` (Branch 123, measured). It does **not** depend on `bn254`, `halo2_ipa`, or `halo2_kzg` and defines no Halo2 root. Before Branch 123 it shared the `bn254` archive. |
+| `bn254_field` (Branch 123) | BN254 `Fr` field-only canonical validate/profile/codec roots | Field-only archive. It must not depend on `bn254` (G1/G2) or any proof archive. The `poseidon` / `poseidon2` archives may depend on it. Not present in the tracked files of baseline `d44f2c3`. |
+| `field_profile` (Branch 123) | Multi-field canonical length/validate roots (BN254, Pasta, BLS12-381 scalar, Goldilocks) | Always-compiled field codec with no curve/proof root. Not present in the tracked files of baseline `d44f2c3`. |
 | `groth16` | Groth16/BN254 verifier (`verify`, `vk_validate`, `proof_validate`) | Owns **only** verifier-side symbols. `rustcrypto_groth16_bn254_prove` and `_setup` are forbidden in this archive. |
 | `groth16_prover` | Groth16/BN254 setup and prover | Separate archive for `rustcrypto_groth16_bn254_setup` / `_prove`. The verifier archive does not own these symbols. |
 | `plonk_bn254` | Fixed PLONK/BN254 verifier | Depends on `bn254`; no prover roots. |
@@ -104,12 +106,18 @@ roots in `rustcrypto-ffi/tools/archives.json` and validated by
 The `poseidon2` and `groth16` boundaries are enforced physically, not only by
 documentation:
 
-- A Poseidon2-only consumer's own archive closure is
+- Before Branch 123, a Poseidon2-only consumer's archive closure is
   `librust_crypto_ffi_poseidon2.a`, `librust_crypto_ffi_bn254.a`, and
   `common`; the final binary contains no `rustcrypto_halo2_*` root. A manifest
   `linkOrder` may still list Halo2 or Groth16 archives because shared objects in
   `common` reference them; those are conservative link inputs, not Poseidon2
   dependencies.
+- After the Branch 123 field-only split, the measured Poseidon2 closure is
+  `poseidon2`, `bn254_field`, and `common`; `field_profile` is only linked when its
+  API is imported. The `bn254` G1/G2 archive and all proof archives are not
+  dependencies. `ci/test_field_profiles.sh` verifies the manifest dependencies and
+  the fresh field-only consumer's final symbols (`nm`): no G1/G2, Groth16, Halo2,
+  or PLONK root is retained.
 - The `groth16` archive has `forbiddenSymbolPrefixes` for
   `rustcrypto_groth16_bn254_prove` and `_setup`. The prover lives only in
   `groth16_prover`. A Groth16 verifier consumer therefore does not acquire the
@@ -118,6 +126,48 @@ documentation:
   `halo2-ipa-verify-only` and shipped as its own bundle/profile. Full and
   verify-only IPA archives must not be linked into the same program; the
   verify-only variant intentionally lacks `prepare` and `prove`.
+
+## Branch 123: BN254 field-only / hash profiles (implemented, 2026-12-10)
+
+Branch 123 separates the BN254 `Fr` field codec and Poseidon/Poseidon2 hashing from
+the BN254 G1/G2 curve and proof backends. This is a dependency-boundary change, not a
+claim that BN254 is safe for new assets and not a hash replacement. See
+[ADR-0111](adr/ADR-0111-bn254-field-only-and-hash-profiles.md),
+[field-profiles.md](field-profiles.md), and [hash-profiles.md](hash-profiles.md).
+
+| Item | Contract |
+|---|---|
+| Cargo feature | `bn254-field-only` (build with `--no-default-features --features bn254-field-only`) |
+| Field-only archives | `bn254_field`, `field_profile` |
+| Hash archives | `poseidon`, `poseidon2`; they may depend on `bn254_field`, not on `bn254` or proof archives |
+| Legacy | Existing BN254 `Fr` wire, `light-poseidon`/Noir KATs, and C ABI semantics are unchanged |
+| Field profiles | ID 1 BN254 `Fr` (32B BE), 2 Pasta `Fp` (32B BE), 3 BLS12-381 scalar (32B BE), 4 Goldilocks (8B LE); unknown IDs are unsupported |
+| Status | implemented / experimental. The new feature and archives are not in the tracked baseline `d44f2c3`; Rust/Nim KATs and archive/symbol separation passed on Linux x86_64. macOS/ICP are NOT MEASURED |
+
+`ark-bn254` remains in the field-only build because BN254 `Fr` arithmetic and the
+`light-poseidon` type compatibility require it. `ark-bn254` still pulls `ark-ec` as a
+crate dependency, so the separation is enforced by reachable curve/proof code and
+archive ownership, not by banning a crate name. The G1/G2 module and proof roots must
+not be reachable from the field-only roots.
+
+Hash profile notes:
+
+- Poseidon1/BN254 (HP-1, `light-poseidon` 0.4.1 `bn254_x5`) and Poseidon2/BN254
+  (HP-2, Noir/Barretenberg constants) remain the legacy BN254 profiles.
+- Pasta Poseidon `P128Pow5T3` (HP-3) is the existing opt-in `zakura` circuit profile.
+- Poseidon2/Goldilocks (HP-4) is the existing opt-in `plonky3` profile.
+- **BLS12-381 `Fr` hashing is unsupported.** No reviewed upstream parameter set and
+  matching gadget were identified. Do not reuse BN254 constants under the BLS
+  modulus or invent a sponge. #119 adoption is decided with this unsupported status.
+- A single ~255-bit field-element digest has a generic collision bound of about
+  127.5 bits. A strict 128-bit claim requires a separate evaluation; do not conflate
+  preimage/PRF hardness with collision resistance.
+
+The new field-only archive closure, cross-profile rejection, KATs, and final-symbol
+checks were executed on Linux x86_64 on 2026-12-10 (`cargo test --locked --lib`,
+field-only feature tests, Nim, `ci/test_field_profiles.sh`, `ci/test_archive_split.sh`).
+macOS arm64, ICP, and wasm runtime KAT execution remain **NOT MEASURED** here; see
+[engineering/hash-profile-kat.md](engineering/hash-profile-kat.md).
 
 `halo2-axiom` 0.5.3 is vendored with a default-feature change (remove `multicore`)
 so wasm can build without atomics, plus warning-only cleanups. See

@@ -33,6 +33,40 @@ Inputs are canonical big-endian `Fr` values. Non-canonical values raise `ValueEr
 they are never reduced implicitly. Empty input arrays and more than 12 inputs raise
 `ValueError`.
 
+## Archive boundary (field-only)
+
+Poseidon1/BN254 is a field-only hash. In the Branch 123 contract, the `poseidon`
+archive depends on `bn254_field` and **does not link** the `bn254` curve archive
+(G1/G2), Groth16, Halo2, or any prover/proof archive. The build can select the
+field-only surface without the curve:
+
+```sh
+cd rustcrypto-ffi
+cargo build --locked --release --lib --no-default-features \
+  --features bn254-field-only
+```
+
+At baseline commit `d44f2c3`, `poseidon` shared the `bn254` archive's `Fr` helper.
+In this branch the archive `dependencies` / `linkOrder` and the fresh-consumer final
+symbols are checked by `ci/test_field_profiles.sh`; the boundary is no longer only a
+documented contract.
+
+Profile identity:
+
+- document HashProfile ID: **1** (see [hash-profiles.md](hash-profiles.md)); revision **1**.
+- field profile ID: **1** (BN254 `Fr` legacy, 32B BE); codec version **1**.
+- The hash profile ID is a registry identifier in the documentation. The current
+  ABI exposes the field profile ID/codec version, not a hash profile ID.
+
+Cross-profile rules:
+
+- The output is not interchangeable with Poseidon2/BN254 (HP-2), Pasta
+  `P128Pow5T3` (HP-3), or Poseidon2/Goldilocks (HP-4), even when the output is also
+  32 bytes.
+- Do not cast, truncate, or reduce a digest from another profile into BN254 `Fr`.
+- Domain separation is the caller's responsibility. Different domains or arities
+  produce different digests and are separate statements.
+
 ## Known vector (light-poseidon README)
 
 Inputs (each 32 bytes of the repeated byte):

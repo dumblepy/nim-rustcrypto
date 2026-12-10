@@ -1,0 +1,128 @@
+---
+description: 123-security-共通設計実装-bn254-field-only-poseidonposeidon2-と-curve-proof-依存の分離新-profile-のハッシュ移行 ブランチでの開発時に読み込む
+alwaysApply: false
+---
+## 現状・対象
+[Poseidon BN254](https://github.com/dumblepy/nim-rustcrypto/blob/main/docs/poseidon-bn254.md)、[Poseidon2 BN254](https://github.com/dumblepy/nim-rustcrypto/blob/main/docs/poseidon2-bn254.md)、[Zakura](https://github.com/dumblepy/nim-rustcrypto/blob/main/docs/zakura.md)、[Plonky3](https://github.com/dumblepy/nim-rustcrypto/blob/main/docs/plonky3.md)。Rust src/{bn254.rs,poseidon.rs,poseidon2.rs,poseidon1_halo2.rs,poseidon2_chip.rs,poseidon2_gadget.rs,poseidon2_halo2.rs,plonky3/,zakura/}、対応 Nim/FFI/archives。
+これは Groth16/PLONK/Halo2 KZG/Halo2 IPA の共通依存 Issue。BN254 Fr の hash 演算は曲線 DLP に依存しないので EF 警告だけを理由に hash の破壊を宣言しない。
+## 設計決定
+- field-only canonical codec/hash API と BN254 G1/G2/proof code を feature、ABI、archive dependency の境界で分ける。既存 Circom/Noir/Barretenberg KAT は legacy field profile で維持。新規推奨 ZKP はその curve/field 固有 profile を利用。BN254 field-only の互換機能は必要性と安全性評価を別に扱う。
+- Pasta IPA は既存 upstream Pasta Poseidon P128Pow5T3 を優先。BLS12-381 Fr は既存レビュー済みの field-specific hash/gadget が確認できる場合だけ採用、なければ候補不採用も可。Goldilocks は既存 Plonky3 Poseidon2 (width12/rate8/capacity4, digest4) を維持し最新解析・実際の hiding/soundness をレビュー。BN254 定数の modulus 変換、独自パラメータ/round 削減は禁止。
+- Hash profile は field modulus/encoding、width/rate/capacity/output/rounds、定数由来、padding/arity/domain separation、version、native/circuit equality を固定する。digest が約255-bitの単一 field element の場合 generic collision 上限は約127.5 bit。128-bit厳格要件なら出力/容量等を含め独立評価、必要なら別 upstream profile。preimage/PRF と collision を混同しない。
+- FRI の長期強化は既存 HidingFriPcs + hiding Merkle MMCS を前提に、回路内 Poseidon2 と外部 PCS Merkle/Fiat–Shamir を SHA-256/Keccak 等へ分離する PoC を比較。upstream の検証済み adapter と injective field/byte absorption が前提。ハッシュ変更だけで安全性向上を保証せず、soundness・ZK・proof size・WASM/ICP 実測・独立監査で採否を判断。Plonky3 #107 boundary を破らず、アプリ固有 AIR をライブラリに逆流させない。
+- 変更は note commitment/nullifier/Merkle root/state compatibility に波及。ライブラリは profile-aware KAT、canonical codec と migration guide まで。旧 root を cast/reduce せず、資産移行の認可は consumer が独立した根拠で設計。
+## 実装順・完了条件
+- [x] P0 直接/推移依存、ffi symbols、Cargo features、archive closure を field-only と curve-dependent に分類。
+  - Rust: `bn254-field-only` feature、`bn254_field` / `field_profile` archive を追加。`poseidon`/`poseidon2` は `bn254_field` のみに依存し、`bn254`(G1/G2)・Groth16・Halo2 に依存しないことを archive manifest と nm で確認済み。
+  - 文書: H0 inventory と field/hash profile matrix を docs に記録。
+- [x] P1 Pasta/BLS/Goldilocks の hash profile matrix と KAT（native Rust/Nim/WASM/circuit）、domain/arity/padding、canonical edge case、wrong field/profile rejection。
+  - field profile canonical codec（BN254 Fr / Pasta Fp / BLS12-381 scalar / Goldilocks）の Rust C ABI / Nim API を実装。0,1,p-1,p,p+1、wrong length/endian/profile、未知 profile をテスト。
+  - 実行: `cargo test --locked --lib` 327 passed、`--features bn254-field-only` 42 passed、`--features plonky3` 45 passed、`--features zakura` 49 passed、`nimble test -y` 全成功、`ci/test_field_profiles.sh` / `ci/test_archive_split.sh` passed。
+  - WASM: `--features bn254-field-only --target wasm32-unknown-unknown` の compile check 成功。`ci/test_poseidon2_wasm.sh` の結果を KAT 文書に記録。
+  - BLS Fr hash は reviewed parameter set + gadget 不在のため **unsupported**。独自パラメータは実装しない。
+  - 未測定: macOS arm64 / wasm32-wasip1 runtime / ICP / browser Worker / fuzz。HP-3 の Nim と HP-4 の Nim/WASM は NOT RUN として文書化。
+- [x] P1 全 ZKP Issue から利用できる field-specific gadget/API 文書を公開。既存 hash KAT と legacy 互換を保全。
+  - `docs/adr/ADR-0111-bn254-field-only-and-hash-profiles.md`、`docs/field-profiles.md`、`docs/hash-profiles.md`、migration guide、inventory、KAT schema を追加。
+  - 既存 Poseidon/Noir/Circom KAT と既存 wire は不変。legacy `rustcrypto_bn254_fr_validate` も維持。
+- [x] P2 FRI 外部 commitment/transcript 分離 PoC、比較と採否 ADR。最新 advisory / audit mapping、独立 review を完了するまで production-ready と表示しない。
+  - `docs/adr/ADR-0112-fri-external-hash-separation.md` と `docs/engineering/fri-external-hash-poc.md` を追加。upstream p3 0.8.0 に Goldilocks + hiding FRI + byte-digest MMCS + SerializingChallenger64 の end-to-end 検証済み adapter がないため **research BLOCKED**。custom crypto は実装せず、baseline を凍結。
+  - production-ready / 独立監査済みとは表示しない。Gate D 未了。
+
+## 最終監査ログ（2026-12-10、Linux x86_64）
+
+- 要件 / 受け入れ: H0 inventory、H1 field profile、H2 hash profile matrix、H3 KAT/API、
+  H5 regression、H6 migration guide を実装・文書化。H4 は ADR-0112 で research BLOCKED
+  （upstream adapter 不在、custom crypto 実装なし）。
+- Rust: `cargo test --locked --lib` 327 passed / 0 failed。
+  `--no-default-features --features bn254-field-only --lib` 42 passed / 0 failed。
+  `--features plonky3 --lib plonky3` 45 passed / 0 failed。
+  `--features zakura --lib zakura` 49 passed / 0 failed。
+- Nim: `nimble test -y` 全 suite 成功。`test_field_profile` 12 tests、
+  `test_bn254_field` 6 tests、既存 `test_bn254` / `test_poseidon` / `test_poseidon2` 成功。
+- 分離: `ci/test_field_profiles.sh` passed。manifest で `poseidon` / `poseidon2` は
+  `bn254_field` + `common` に依存し `bn254` 非依存。fresh field-only consumer に
+  G1/G2/Groth16/Halo2/PLONK root なし。
+- archive: `ci/test_archive_split.sh` passed（linux-x86_64 / wasm32-unknown-unknown /
+  wasm32-wasip1、34 archives / 159 roots）。vendor の native/wasm bundle を同期。
+- WASM: `--features bn254-field-only --target wasm32-unknown-unknown` compile check 成功。
+  `ci/test_poseidon2_wasm.sh` で native / Node WASI / WebAssembly の Poseidon2 smoke 成功。
+- docs: ADR-0111、ADR-0112、field-profiles、hash-profiles、migration guide、inventory、
+  KAT、zkp-dependencies、release-artifacts、docs index を更新。リンク切れ・
+  whitespace エラーなし。
+- 未測定（PASS と表示しない）: macOS arm64 / wasm32-wasip1 runtime（field-only）/
+  ICP verify-only / mobile / browser Worker、HP-1 WASM runtime、HP-3 Nim、
+  HP-4 Nim/WASM、fuzz / resource exhaustion、独立暗号レビュー・第三者監査・Gate D、
+  FRI 外部 hash の end-to-end 実装（research BLOCKED）。
+- 資産移行、旧 root の cast/reduce、旧 proof の新規発行・支出認可への転用は実装しない。
+
+## 共通方針（親 Issue #115）
+2026-12-06 の [Ethereum Foundation BN254 security warning](https://blog.ethereum.org/en/2026/12/06/bn254-security-warning) を受けた予防的移行。公開された警告は古典攻撃も対象とするが、AIによる具体的な攻撃手法・完全解読の公開実証を意味しない。[CFRG pairing-friendly curves draft-16](https://datatracker.ietf.org/doc/draft-irtf-cfrg-pairing-friendly-curves/16/) の従来推定も参照し、別曲線を無条件に安全としない。長期の新規資産用途は EC-DLP 非依存の full-ZK FRI を優先し、Pasta IPA / BLS12-381 は従来型の条件付き候補とする。既存 API を別方式へ暗黙切替しない。
+
+## 共通リリースゲート
+- 既存 BN254 proof API は deprecated、明示 legacy opt-in のみ。旧 proof の検証成功は履歴互換であって、新規発行・支出認可の根拠にしない。旧 proof の再帰ラップでは安全性は回復しない。
+- 新 profile は scheme/curve/field/PCS/transcript/version/circuit digest/承認済み VK・params を明示。鍵・proof・public inputs の混用や mod reduction による移行、silent fallback を禁止。旧互換を維持する範囲と major release 方針は #115 と整合。
+- Native Linux x86_64 / macOS arm64、wasm32-unknown-unknown（ST Browser Worker）、wasm32-wasip1 と ICP verify-only を既存 CI で検証。乱数不足は fail closed。verify-only に prover/keygen/secret RNG roots を含めない。Nim/FFI/Cargo feature/archive manifest・symbol closure・fresh consumer を確認。
+- 同一 statement・同一 security target（古典128-bit目標、下回る場合は明示し本番非承認）で p50/p95、cold/warm、proof/public bytes、PK/VK/params/WASM size、peak memory、ICP instructions/heap/cycles を記録。参考目標: desktop warm p95 <=5s、mobile <=10s、ICP verify <=5B instructions（10B 超は要再設計）、ingress 全体の実行環境上限内。数値は提案であり実測/保証ではない。性能を理由に制約や安全性を下げない。
+- upstream version/revision/license/SBOM/脆弱性修正を固定し、公開第三者監査の対象コミット・対象機能・未解決 finding・差分を表にする。上流監査を wrapper/回路に転用しない。独立暗号レビュー・FFI/codec/実回路監査完了まで production-ready と表示しない。
+- positive / negative / cross-profile / malformed / resource exhaustion / fuzz、独立 public-input binding、承認済み circuit/params digest、非canonical encoding、trailing bytes、panic/FFI error を試験する。実資産状態・note/root/nullifier の移行は consumer 側の別責務。
+
+---
+
+## 実装担当エージェント向け仕様（2026-12-10 追補、規範的）
+
+### 0. 背景・作業開始時の前提
+本リポジトリは Rust 暗号ライブラリを C ABI/static archive と Nim wrapper で提供する汎用ライブラリ。主要利用例はクライアントの Browser/WASM prover と Internet Computer (IC) Canister 内の決定的 verify-only。盾付き UTXO は consumer の例であり、台帳・資産・Note 仕様をこの汎用ライブラリに取り込まない。BN254 は新規資産用途の安全性前提として採用しない。Pasta IPA と BLS12-381 は限定的な古典暗号移行先であって耐量子・AI耐性の保証ではない。FRI は別の暗号仮定であり full-ZK 構成と hash、FS、soundness の評価が必要。
+参照基準: [main cb31b97](https://github.com/dumblepy/nim-rustcrypto/tree/cb31b97ff984a6842e2d249b951494e3771fdd6f)。実装前に HEAD と差分、AGENTS.md、.agent/rules/project.mdc、.agent/rules/branch.mdc、該当 branch rule を読み、今回の要件をブランチのチェックリストに反映。既存作業を上書きしない。各 Phase は実装・検証・進捗更新を繰り返す。既存テストの失敗は baseline と新規回帰に分ける。自動 git add/commit は AGENTS.md に従い行わない。
+親 #115 は共通 legacy policy、#123 は field/hash 契約、#122 は Pasta IPA capability、#119 は Groth16、#120/#121 は移行 adapter/example。並行作業時には親と該当 Issue を読み、共有ファイルの所有範囲を調整する。本 Issue の完了を他 Issue の未検証実装に依存させない。必要な依存が未完成なら interface/fixture と独立テストを先に実施し、integration gate は BLOCKED とする。
+
+### 1. 共通の境界・移行規則
+| 層 | 変更箇所 | 必須契約 |
+|---|---|---|
+| Rust | rustcrypto-ffi/src, Cargo.toml/lock | upstream の field/group/PCS/entropy を使う。旧 profile は明示 legacy。新 profile に旧 backend を静かにリンクしない |
+| C ABI | src/lib.rs, 各 ffi module, docs header | 既存 status number を再利用、追加のみ。pointer+length、caller-owned output、size query は実際の既存規約に合わせる |
+| Nim | src/rustcrypto.nim, src/rustcrypto/algorithm/{ffi.nim,ffi/,各方式}, ffi/link.nim | 明示 marker/profile、例外と false を区別。旧 API の意味・wire は変更しない。legacy は opt-in の導入手順を明文化 |
+| 配布 | rustcrypto-ffi/tools/{archives.json,build_archives.py}, manifest/resolver, rustcrypto.nimble, .github/workflows/{test,release}.yml | 新 profile は narrow archive/feature。verify-only と prover を別にする。旧 fixture との互換性と symbol ownership/forbidden symbols を確認 |
+| Consumer | examples/, web/, docs/ | 実際に新 profile を使う外部 consumer が Rust/Nim からビルド可能。アプリ固有ロジックは外部 crate |
+
+重要: 過去の記述の tools/archives.json はリポジトリルートではなく rustcrypto-ffi/tools/archives.json を指す。full/default 現在は BN254 依存を含むため、新 profile の隔離確認は --no-default-features を使う。full の互換性切替は #115 の責務。新 default からの排除をテストで証明するまでは「廃止完了」としない。
+- Proof は任意の数学的 statement ではなく承認済み circuit に対する statement を証明する。trusted config/manifest は caller の設定または build-time pin で独立取得し、proof 内に同梱された VK/digest/profile を承認根拠にしない。expected public input は verifier caller が外部から渡す。proof のコピーのみを信じない。
+- 新 profile/codec ID は既存 registry を検索して衝突を避け ADR に固定。scheme, curve/field, protocol, transcript, hash profile, circuit revision, public schema, params/key provenance, size limits を manifest に記録。既存 v1 wire は再解釈しない。新 digest の framing を固定（長さ・型・順序・domain）、試験 vector を配布する。VK の cryptographic identity が保証されない暫定 digest を永続 pin としない。
+- 外部入力は bytes cap→header/version/profile→checked add/mul で count/length→canonical field/group/subgroup→shape/digest→crypto verify の順。内部 transcript/point は upstream checked parser を使用し、panic を ABI の外に出さない。null pointer+nonzero length、zero-length contract、oversize、overflow、trailing bytes、出力不足をテスト。失敗時に部分鍵/部分 proof を返さない。valid encoding だが不成立は verification failed、malformed は既存 status で区別（Nim false/ValueError の現契約に合わせる）。
+- Prover entropy は OS/WebCrypto の CSPRNG、失敗時に固定 seed/時刻へ fallback しない。テスト用 RNG/setup は test/example に隔離し本番 export に含めない。witness/secret を logs/benchmark/fixture/provenance に書かない。caller buffers の寿命と zeroization の限界を文書化する。verify-only は秘密 RNG/PK/prove/setup roots を除き決定的に実行する。
+
+### 2. 共通試験仕様・性能ゲート
+同一意味の synthetic fixture を backend ごとに作る（異なる field の hash 値や wire の一致を要求しない）。cubic y=x^3+x+5 (x=3→35)、range u128 (0,1,2^64,2^128-1; out of range は制約で reject)、depth32 Merkle の左右 path と wrong root、2-in/2-out value conservation (7+11=5+13、1増額、桁上がり、overflow)、秘密 witness を含む composite。総和は数学的整数として定義、u128 出力に収まらない総和は limb/carry で表現するか明示拒否し仕様に固定。2^128 を表現不能な witness encoding の reject だけで range constraint の健全性を証明したとしない。constraint-level adversarial test を追加。dummy path がある場合は boolean enable、inactive の canonical zero、少なくとも1 real input、real input 重複防止の責務を明記。アプリの所有権/nullifier/replay はこの synthetic fixture だけで本番保証しない。
+試験順序（repo root、既存 script の引数と prerequisites を必ず先に読む）:
+~~~sh
+git rev-parse HEAD
+git status --short
+git grep -nEi 'bn254|bn256|alt_bn128|genshi|ark_bn254|grumpkin'
+cd rustcrypto-ffi
+cargo metadata --locked --format-version 1
+cargo tree --locked --no-default-features -e features
+# 実装した feature 名を明示して cargo test --locked --no-default-features --features <feature>
+# 2つの wasm target でも同じ profile の build/check を実施
+cd ..
+bash ci/test_archive_split.sh
+bash ci/test_release_consumer.sh
+~~~
+追加の CI command は方式別節を参照。Nim native/wasm consumer は repo の既存 nimble/test.sh と workflow の正規コマンドで実行し、実行していないものを PASS としない。新規 script は ci/ 以下に追加し workflow から呼ぶ。cargo tree -e features と llvm-nm/nm、manifest symbolOwners/dependencies/linkOrder、fresh consumer の最終リンクで legacy roots 不在を確認。crate 名だけでなく curve-dependent reachable code を判定する。
+各ターゲットで positive fixture、tamper、wrong key/curve/profile/circuit/version/k/params/public inputs、malformed/oversized を実行。verify-only の proof 生成拒否と symbol closure を両方確認。Browser 実行は実 Chromium Worker（Node をブラウザ扱いしない）、ICP は PocketIC または明示 local IC の update instructions/heap/cycles。mobile は実端末別に記録。実行不能なものは NOT MEASURED/BLOCKED、理由と再開条件。
+測定レポート schema: commit, Cargo.lock hash, toolchain, target triple, features, hardware/OS/browser, fixture/profile/circuit digest, statement/constraints/rows, security model/parameters, cold/warm, runs>=20（smoke は別ラベル）, warmup>=2, p50/p95, setup/keygen/prepare/download/prove/verify, proof/public/params/VK/PK/WASM bytes, peak memory, ICP instructions/heap/cycles/ingress bytes, invalid-proof rejection cost。証明を毎回検証し、不正 proof を成功サンプルに含めない。Desktop5s/mobile10s/ICP5B は設計目標、hard cap は実行環境の現在の上限を確認。目標を超えたら原因計測と ADR、セキュリティ・制約を弱めない。
+
+### 3. 成果物と完了判定
+- docs/adr に方式別 ADR（本 Issue 番号を付す）、docs/<方式>.md 更新、README/docs index/zkp-dependencies/release-artifacts 更新、docs/engineering に再現コマンドと evidence report。コード、ABI、fixture、example、CI の参照と commit を添える。
+- Gate A = design/legacy isolation; B = new profile/consumer/negative tests; C = real target performance; D = independent security review/release approval。A–C を満たしても D 未完なら実験/staging のみ。監査報告の URL/version/commit/scope/finding/remediation と自プロジェクトの差分を記録。外部監査がないことは実装エージェントが自己承認して埋めない。
+- PR summary に変更ファイル、API/ABI/wire breaking changes、security assumptions、テストコマンドと結果、performance、残 blocker、rollout/rollback を記載。旧 BN254 の資産承認へ rollback しない。Phase の未達・拒否理由を明記し Issue を勝手に close しない。
+
+### 4. 共通 field/hash/暗号境界の実装詳細
+**H0 棚卸し:** Rust src/bn254.rs の Fr/Fq/G1/G2 と field encode/decode、poseidon.rs (light-poseidon の BN254 x5), poseidon2.rs (Noir/Barretenberg width4/rate3)、halo2 chips/gadgets、zakura/{codec,circuits,gadget_circuits}.rs、plonky3/{profile,hash,config,security,poseidon2_constraints,application_hash}.rs を分類。Nim algorithm/ffi、rustcrypto-ffi/tools/archives.json の bn254/poseidon/poseidon2 ownership と依存。まず cargo metadata/tree と symbols を収集し、curve proof, field only, fixture, transitive-unused の区分を ADR に出す。BN254 Fr の hash は ECDLP を使わないため曲線攻撃だけで破壊とみなさない。
+**H1 field abstraction:** 共通 generic scalar バイト列を暗黙に全 field で受理しない。明示 FieldProfile と field-specific checked decode/encode helper。BN254 legacy Fr 32B BE、Pasta Fp 32B BE、BLS12-381 scalar 32B BE、Goldilocks u64 LE（p=2^64-2^32+1、複数 limb/digest は個別 canonical check）。modulus 以上/負数/不正長は拒否し reduction API と区別。field internal repr/endianness conversion は upstream field primitives を利用。既存 BN254 Fr-only marker/ABI/KAT を残し、新 field-only feature/archive は proof roots と G1/G2 を必要としないよう分離する。ark-bn254 が field-only で残る場合は理由を記載し、crate 名禁止で field compat を壊さない。#115 と legacy gate を調整。
+**H2 hash profile:** table を docs/adr に固定: ID/version, field modulus, upstream repo/tag/commit/checksum, permutation, width/rate/capacity, output length, exponent/rounds, constants generation provenance, padding/arity, domain separation, byte→field injectivity, security assumptions, native/circuit adapter。Pasta は Zakura upstream P128Pow5T3 (width3/rate2; 固定 arity2 の既存 circuit) を候補。既存 arity/Domain を拡張する場合は upstream API と仕様に従い、無検証の手製 sponge を作らない。BLS Fr は対応する reviewed parameter set + upstream gadget が見つかった場合のみ。なければ hash opcode を unsupported とし #119 の採否に反映。Goldilocks は Plonky3 既存 width12/rate8/capacity4, digest4, 8+22 rounds を現状 baseline として保持。128bit は上限/設計目標であり単一 field/digest の generic bound・最新 algebraic cryptanalysis・quantum cost を別記。
+**H3 KAT/API:** Native Rust hash と circuit gadget/AIR、Nim FFI、Browser WASM を同じ入力 bytes と profile で比較する。テスト vector schema: profile_id, revision, field, domain, arity, canonical input hex, expected output hex, upstream origin。0,1,p-1,p,p+1、wrong endian、wrong arity/domain、末尾 zero/padding、all-zero、wrong profile、limb overflow。native/gadget が同じバグを持つ可能性があるので upstream independently produced vector/differential test を必須。旧 Circom/Noir vectors は更新せず legacy regression。新 API 名は PoseidonPasta / Poseidon2Goldilocks 等の field-specific marker 案を採用、対応 field/operation がないとき明示 error。公開 hash helper と回路内 gadget の input framing は一致、private gadget は instance を暗黙操作しない。
+**H4 FRI のリスク分散 PoC（baseline を壊さない）:** Plonky3 external AIR framework (#107/#109) を維持し wallet-owned AIR を追加しない。既存 config.rs の HidingFriPcs + MerkleTreeHidingMmcs、DuplexChallenger を起点に、回路内 Poseidon2 は維持、外部 PCS Merkle/Fiat–Shamir の SHA-256/Keccak 等の upstream-compatible adapter を別 experimental profile にする。hash-to-field sampling, transcript framing/domain, challenge extension, commitment digest encoding, hiding random codewords と per-leaf salt/entropy、query/grinding、actual AIR dimensions を再評価。単に hash function を差し替えるだけでは不可。proof envelope/profile/descriptor は非互換として新規、既存 proof/VK/state を silent fallback しない。
+- baseline: Goldilocks quintic challenge, log_blowup5, queries48, batch/query/OOD grinding16, hiding random codewords5, salt4, MIN_TRACE_ROWS128/MAX_PROOF_BYTES1MiB（main の実値を再確認）。p3-security の proven/conjectured bounds はモデル内の評価。実際の trace width/height/degree/lookup/quotient、multi-instance/多回利用、hash collision cap、full-ZK review を記録。数値を小さくするために security params を弱めない。
+- upstream に安全な hash/challenger/MMCS adapter がない場合、H4 は research BLOCKED とし custom crypto を実装しない。候補/調査 commit/再開条件を残す。比較は同じ AIR/security target の native/browser/IC、proof bytes、entropy failure/invalid proof。採用可否を ADR に固定する。
+**H5 regression:** cargo test --locked --lib poseidon / poseidon2（既存 features）、tests/algorithm/test_{bn254,poseidon,poseidon2,poseidon2_umbrella}.nim、ci/test_poseidon2_wasm.sh、ci/test_poseidon2_halo2_wasm.sh、ci/test_plonky3.sh、ci/test_plonky3_framework_boundary.sh、ci/test_plonky3_minimal_deps.sh、ci/test_zakura_isolation.sh、ci/test_archive_split.sh。新 field-only consumer が curve/prover archive をリンクしないことを manifest + final symbols で実証。
+**H6 migration guide:** note commitment/merkle root/nullifier は field/hash 変更で変わる。旧 digest を新 field に cast/mod reduce しない。新 pool/profile/tree/domain、独立した承認・移行根拠を consumer が設計。library は canonical codec, fixture, descriptor/domain spec, fail-closed verification まで。資産移行の実装・旧 proof 単独承認・自動 root 変換は禁止。
+**受入:** H0–H3/H5/H6 必須、H4 実験結果または具体的な blocker/不採用 ADR。#119/#122 への field/hash 契約を公開し、旧 KAT・新 profile cross-rejection・narrow dependency closure を確認。FRI の新 profile を追加しても独立 review 前は experimental。
