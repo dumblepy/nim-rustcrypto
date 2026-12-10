@@ -1,4 +1,6 @@
-# BLS12-381 hash-dependent gadget evidence（#124 / blocked）
+# BLS12-381 hash-dependent gadget evidence（#124 / H0 の履歴）
+
+> 2026-12-11: 本文の BLOCKED / NOT MEASURED は H0 時点の実績であり、現行の開発停止条件ではない。[ADR-0115](../adr/ADR-0115-bls12381-hash-profile-review.md) の包括承認により H1–H6 は実装可能。未実行のテスト結果を PASS に変更しない。
 
 対象: Branch 124（Groth16/BLS12-381 の Poseidon / Merkle32 / PRF gadget 移植）。
 本ファイルは、#123 の採否結果を受けて Branch 124 を **blocked / 条件付き不採用** と

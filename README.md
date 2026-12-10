@@ -146,11 +146,11 @@ then **Pasta / Zakura**, and use **BLS12-381 / Groth16 only as the fallback** wh
 neither fits. New BN254 coupling is blocked by CI. Stage A/B of the staged
 removal are implemented; removing BN254 from the default `full` bundle is a
 separate major-release step. H0a/H0b evaluated the preferred profiles and BLS
-hash candidates; **no BLS12-381 hash profile is approved** (H0c, pending
-maintainer approval), so BLS hash-dependent circuits remain blocked. An isolated
+hash candidates; ADR-0115 now authorizes experimental implementation while the
+current hash-dependent runtime remains unsupported until implemented and tested. An isolated
 H0d PoC verified the Neptune/Filecoin native / bellpepper / arkworks R1CS bridge
 (238 constraints, wrong-output rejection), but an independent KAT and audit
-mapping are still missing. PRF remains unsupported (H3 evaluation only). See
+mapping are still missing and will be investigated in parallel. PRF is not yet implemented; H3 may proceed. See
 [ADR-0114](docs/adr/ADR-0114-migration-priority.md),
 [ADR-0115](docs/adr/ADR-0115-bls12381-hash-profile-review.md),
 [H0a](docs/engineering/h0a-goldilocks-pasta-evaluation.md) /

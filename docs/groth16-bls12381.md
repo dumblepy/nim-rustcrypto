@@ -205,8 +205,7 @@ Nim 層の代表例:
 | CSPRNG（prover のみ）失敗 | `ValueError`（status 19） |
 
 hash-dependent な Poseidon / Merkle32 / PRF は unsupported（status 27）である。
-#124 は #123 の HP-5 unsupported 判断を受けて blocked / 条件付き不採用を
-[ADR-0113](adr/ADR-0113-bls12381-hash-gadget-blocked.md) に記録した。revision 1 は
+旧 #124 の blocked 判断は [ADR-0115](adr/ADR-0115-bls12381-hash-profile-review.md) により experimental 実装について置換された。revision 1 は
 hash-free のままであり、hash 対応を主張しない。
 
 ## Security notes

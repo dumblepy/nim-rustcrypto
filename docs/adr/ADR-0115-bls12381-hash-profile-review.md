@@ -29,7 +29,7 @@ P2 = Pasta / Zakura、P3 = BLS12-381 fallback の順序を定めた。H0a は P1
 その結果から **exact な hash profile を承認できるか**を判定する。
 2026-12-11 の改訂では、ADR-0114 に従い、代替方式が要件を満たせない場合に
 BLS12-381 を条件付きで採用可能とする方針を明示し、承認に必要な evidence を
-得るための独立した技術検証 H0d を許可する。これは個別 profile の採用承認ではない。
+得るための技術検証 H0d を行った。今回の規範改訂では、個別の事前承認を不要とし experimental 選定・実装へ進む権限を委譲する。
 
 H0a の結論:
 
@@ -105,12 +105,11 @@ constraint 数、未確認事項は
       constraint count は PoC で実測（238 / 237）。WASM は
       `cargo check --target wasm32-unknown-unknown` 成功。FFI、runtime WASM、
       性能・資源上限は **NOT MEASURED**。
-- [ ] H0c checklist に基づき capability ごとの採用候補・不採用理由を提示し、
+- [ ] 現行の段階別 gate に基づき capability ごとの採用候補・不採用理由を提示し、
       委譲された権限で exact profile 選定を記録する。技術的条件未達なら別候補へ。
       **残検証**。独立 KAT・audit mapping・WASM/FFI・性能は未完了だが着手を止めない。
 
-PoC では synthetic/test fixture のみを使用し、製品 API・配布 archive・既定 feature・
-公開 profile registry・正式 IR/wire・本番鍵・資産認可へ組み込まない。
+隔離 PoC 自体は synthetic/test fixture のみとする。H1–H6 では新 profile/revision の experimental opt-in API/ABI/IR/archives を実装し、検証後に registry を同期する。既定 feature・本番鍵・資産認可へは組み込まない。
 BN254 定数の移植、独自 parameter/round 削減、未承認 PRF、他 field emulation による
 抜け道、旧 proof/root/PK/VK の cast/reduce/再解釈、silent fallback を禁止する。
 PoC 用の KAT は採用前の evidence であり、正式 HP-5 KAT や production 承認とは区別する。

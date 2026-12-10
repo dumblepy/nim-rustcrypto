@@ -145,10 +145,9 @@ approval of any profile.
 - `bn254-legacy` is a named Cargo feature. `full` still includes it for
   compatibility; removing it from the default bundle is a later major-release
   step (ADR-0114 Stage C).
-- BLS12-381 hash gadgets remain unsupported (ADR-0113).
+- BLS12-381 hash gadgets are currently unsupported at runtime; experimental development is authorized by ADR-0115.
 - H0a/H0b evaluated Goldilocks/Pasta and BLS hash candidates; H0c
-  [ADR-0115](adr/ADR-0115-bls12381-hash-profile-review.md) approves **no** BLS
-  hash profile. H0d isolated PoC verified the Neptune/Filecoin profile's native /
+  [ADR-0115](adr/ADR-0115-bls12381-hash-profile-review.md) authorizes provisional profile selection and experimental implementation. H0d isolated PoC verified the Neptune/Filecoin profile's native /
   bellpepper / arkworks bridge (238 constraints, wrong-output rejection), but an
   independent third-party KAT is NOT FOUND and the ADBK audit mapping to 13.0.0
   is NOT VERIFIED. H3 PRF evaluation completed; `prf` remains unsupported.
@@ -191,9 +190,7 @@ Hash profile notes:
   (HP-2, Noir/Barretenberg constants) remain the legacy BN254 profiles.
 - Pasta Poseidon `P128Pow5T3` (HP-3) is the existing opt-in `zakura` circuit profile.
 - Poseidon2/Goldilocks (HP-4) is the existing opt-in `plonky3` profile.
-- **BLS12-381 `Fr` hashing is unsupported.** No reviewed upstream parameter set and
-  matching gadget were identified. Do not reuse BN254 constants under the BLS
-  modulus or invent a sponge. #119 adoption is decided with this unsupported status.
+- **BLS12-381 `Fr` hashing is currently unsupported at runtime.** ADR-0115 authorizes selection and experimental implementation. Do not reuse BN254 constants under the BLS modulus or invent a sponge.
 - A single ~255-bit field-element digest has a generic collision bound of about
   127.5 bits. A strict 128-bit claim requires a separate evaluation; do not conflate
   preimage/PRF hardness with collision resistance.

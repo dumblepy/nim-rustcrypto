@@ -18,8 +18,7 @@ fail-closed verification までを提供する。**資産・台帳・note の移
 **移行先の優先順位（ADR-0114）:** BN254 廃止を最優先とし、新規 statement は
 **Goldilocks / Plonky3（HP-4）** を第一候補、**Pasta / Zakura（HP-3）** を第二候補、
 **BLS12-381（HP-5）** を fallback とする。BLS12-381 の hash-dependent gadget は
-#123 未承認のため [ADR-0113](adr/ADR-0113-bls12381-hash-gadget-blocked.md) で
-blocked である。優先順位は無条件採用ではなく、statement / target / security の
+現行 runtime は未実装だが [ADR-0115](adr/ADR-0115-bls12381-hash-profile-review.md) により experimental 実装を許可する。優先順位は無条件採用ではなく、statement / target / security の
 個別評価を要求する。詳細は [ADR-0114](adr/ADR-0114-migration-priority.md) を参照する。
 
 ## 1. 何が変わるか
@@ -170,8 +169,7 @@ digest が変わる。したがって、少なくとも次の値が変わる。
 - field codec は提供するが、**BLS12-381 `Fr` の hash は unsupported** である。
 - field codec があることを hash の提供と誤認しない。BN254 の定数を変換しない。
 - #119 の Groth16/BLS12-381 の採否と、hash opcode の未提供は別項目である。
-- #124 は hash-dependent gadget（Poseidon / Merkle32 / PRF）を blocked とし、
-  [ADR-0113](adr/ADR-0113-bls12381-hash-gadget-blocked.md) に記録した。BN254
+- #124 は hash-dependent gadget（Poseidon / Merkle32 / PRF）の experimental 実装を ADR-0115 に沿って進める。BN254
   parameter の変換や独自 parameter は行わない。
 
 ### Goldilocks（field profile 4、HP-4）
