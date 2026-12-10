@@ -5,7 +5,7 @@
 # -----
 # * Linux x86_64 only. Other hosts print a clear SKIP and exit 0.
 # * The verifier-only profile is `--no-default-features --features
-#   groth16-bls12381` (sha256/sha3 and the status helper are unconditional).
+#   groth16-bls12381` (sha256/sha3, field_profile and the status helper are unconditional).
 #   It must not pull ark-bn254, the ark-r1cs-std prover frontend, or the legacy
 #   `groth16` / `groth16_prover` modules. `ark-relations` is expected because
 #   ark-groth16 itself depends on it; only the R1CS prover frontend is a
@@ -227,9 +227,9 @@ with open(source, encoding="utf-8") as handle:
     config = json.load(handle)
 
 # `--no-default-features --features groth16-bls12381` compiles the
-# unconditional sha256/sha3 modules plus the experimental verifier. Every
+# unconditional sha256/sha3 and field_profile modules plus the verifier. Every
 # other algorithm must be treated as optional for this pruned split.
-keep = {"sha256", "sha3", "groth16_bls12381"}
+keep = {"sha256", "sha3", "field_profile", "groth16_bls12381"}
 for entry in config["algorithms"]:
     entry["optional"] = entry["id"] not in keep
 
@@ -270,7 +270,7 @@ import sys
 with open(sys.argv[1], encoding="utf-8") as handle:
     manifest = json.load(handle)
 
-allowed = {"sha256", "sha3", "groth16_bls12381"}
+allowed = {"sha256", "sha3", "field_profile", "groth16_bls12381"}
 archives = set(manifest["archives"])
 algorithms = set(manifest["algorithms"])
 missing = {"common", "groth16_bls12381"} - archives
