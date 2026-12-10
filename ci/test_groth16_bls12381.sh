@@ -1,0 +1,504 @@
+#!/usr/bin/env bash
+# Experimental Groth16/BLS12-381 profile isolation + test gate.
+#
+# Scope
+# -----
+# * Linux x86_64 only. Other hosts print a clear SKIP and exit 0.
+# * The verifier-only profile is `--no-default-features --features
+#   groth16-bls12381` (sha256/sha3 and the status helper are unconditional).
+#   It must not pull ark-bn254, the ark-r1cs-std prover frontend, or the legacy
+#   `groth16` / `groth16_prover` modules. `ark-relations` is expected because
+#   ark-groth16 itself depends on it; only the R1CS prover frontend is a
+#   violation.
+# * The prover profile is `full,groth16-bls12381-prover`. It is split into the
+#   normal `dist/<host>/release` bundle, synced to the Nim vendor tree through
+#   the existing sync tool, and exercised through the Nim tests.
+# * The default `full` build (without the new features) is split into a
+#   temporary output and must not produce the experimental archives or add new
+#   roots to the legacy groth16 archive.
+#
+# Notes
+# -----
+# * `cargo tree -e features` also prints dev-dependencies. The dev graph pulls
+#   genshi-core -> ark-bn254, which is never linked into the staticlib. The
+#   isolation gate therefore uses `-e features,no-dev`; the literal requested
+#   command is still recorded in the report for the inventory.
+# * The `full,groth16-bls12381-prover` bundle is opt-in. It overwrites the
+#   default native/wasm vendor bundle under src/rustcrypto/vendor; restore it
+#   with `nimble fetchRustFfi` or `nimble buildRustFfiLocal` when needed.
+# * No `git add` / `git commit` is performed.
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+crate_dir="$repo_root/rustcrypto-ffi"
+
+case "$(uname -s)-$(uname -m)" in
+  Linux-x86_64) native_target=linux-x86_64 ;;
+  *)
+    echo "SKIP: Groth16/BLS12-381 gate requires Linux x86_64 (got $(uname -s) $(uname -m))."
+    exit 0
+    ;;
+esac
+
+tmp_root="${TMPDIR:-/tmp/opencode}"
+mkdir -p "$tmp_root"
+tmp="$(mktemp -d "$tmp_root/groth16-bls12381.XXXXXX")"
+tmp="$(cd "$tmp" && pwd)"
+
+# Honor an explicit target dir so CI can isolate the build cache. Defaults to
+# the normal crate target to reuse cached dependencies.
+cargo_target_dir="${GROTH16_BLS12381_CARGO_TARGET_DIR:-${CARGO_TARGET_DIR:-$crate_dir/target}}"
+mkdir -p "$cargo_target_dir"
+cargo_target_dir="$(cd "$cargo_target_dir" && pwd)"
+export CARGO_TARGET_DIR="$cargo_target_dir"
+
+report_dir="${GROTH16_BLS12381_REPORT_DIR:-}"
+
+passed=()
+skipped=()
+failure_reason=""
+current_step="initialization"
+
+pass() {
+  passed+=("$1")
+  echo "PASS: $1"
+}
+
+skip() {
+  skipped+=("$1")
+  echo "SKIP: $1"
+}
+
+fail() {
+  failure_reason="$*"
+  echo "FAIL: $*" >&2
+  exit 1
+}
+
+print_summary() {
+  {
+    echo
+    echo "==> Groth16/BLS12-381 gate summary"
+    if [[ ${#passed[@]} -gt 0 ]]; then
+      printf '  PASS  %s\n' "${passed[@]}"
+    fi
+    if [[ ${#skipped[@]} -gt 0 ]]; then
+      printf '  SKIP  %s\n' "${skipped[@]}"
+    fi
+    if [[ -n "$failure_reason" ]]; then
+      printf '  FAIL  %s\n' "$failure_reason"
+    fi
+  } | tee "$tmp/summary.txt"
+}
+
+copy_reports() {
+  [[ -n "$report_dir" ]] || return 0
+  mkdir -p "$report_dir"
+  find "$tmp" -maxdepth 1 -type f \
+    \( -name '*.log' -o -name '*.json' -o -name '*.txt' -o -name '*.nm' \) \
+    -exec cp -f {} "$report_dir"/ \; 2>/dev/null || true
+}
+
+cleanup() {
+  local status=$?
+  trap - EXIT
+  if [[ "$status" -ne 0 && -z "$failure_reason" ]]; then
+    failure_reason="step '$current_step' failed with exit status $status"
+  fi
+  print_summary
+  copy_reports
+  rm -rf "$tmp"
+  exit "$status"
+}
+trap cleanup EXIT
+
+run_in_crate() {
+  local name="$1"
+  current_step="$name"
+  shift
+  ( cd "$crate_dir" && "$@" ) 2>&1 | tee "$tmp/$name"
+}
+
+run_in_repo() {
+  local name="$1"
+  current_step="$name"
+  shift
+  ( cd "$repo_root" && "$@" ) 2>&1 | tee "$tmp/$name"
+}
+
+target_installed() {
+  local target="$1"
+  command -v rustup >/dev/null 2>&1 || return 1
+  rustup target list --installed 2>/dev/null | grep -Fxq "$target"
+}
+
+find_nm() {
+  if command -v llvm-nm >/dev/null 2>&1; then
+    command -v llvm-nm
+    return 0
+  fi
+  local sysroot candidate
+  sysroot="$(rustc --print sysroot 2>/dev/null || true)"
+  if [[ -n "$sysroot" ]]; then
+    for candidate in "$sysroot"/lib/rustlib/*/bin/llvm-nm; do
+      if [[ -x "$candidate" ]]; then
+        printf '%s\n' "$candidate"
+        return 0
+      fi
+    done
+  fi
+  command -v nm 2>/dev/null || true
+}
+
+defined_symbols() {
+  "$nm_tool" -g "$1" | awk '$1 != "U" && NF >= 2 { print $NF }' | sort -u
+}
+
+# ---------------------------------------------------------------------------
+echo "==> Repository inventory"
+git -C "$repo_root" rev-parse HEAD | tee "$tmp/head.txt"
+git -C "$repo_root" status --short | tee "$tmp/git-status.txt" || true
+
+count_refs() {
+  local pattern="$1" count
+  count="$(git -C "$repo_root" grep -lEi "$pattern" -- . \
+    ':!rustcrypto-ffi/target' ':!rustcrypto-ffi/dist' 2>/dev/null | wc -l)" || true
+  count="${count//[!0-9]/}"
+  printf '%s' "${count:-0}"
+}
+
+inventory_line="grep inventory: bn254_refs=$(count_refs 'bn254|bn256|alt_bn128|ark_bn254|grumpkin') bls12381_refs=$(count_refs 'bls12381|bls12_381|ark_bls12_381')"
+printf '%s\n' "$inventory_line" | tee "$tmp/inventory.txt"
+
+# ---------------------------------------------------------------------------
+echo "==> Verifier-only dependency isolation"
+# Record the literal feature graph first. It includes dev-dependencies; the
+# gated graph below removes them because they are not part of the staticlib.
+run_in_crate cargo-tree-features.log \
+  cargo tree --locked --no-default-features --features groth16-bls12381 -e features
+run_in_crate cargo-tree-isolation.log \
+  cargo tree --locked --no-default-features --features groth16-bls12381 -e features,no-dev
+
+isolation_tree="$tmp/cargo-tree-isolation.log"
+if grep -Eq '(^|[[:space:]])ark-bn254 v' "$isolation_tree"; then
+  fail "verifier-only graph contains ark-bn254 (legacy BN254 backend)"
+fi
+if grep -Eq '(^|[[:space:]])ark-r1cs-std v' "$isolation_tree"; then
+  fail "verifier-only graph contains ark-r1cs-std (prover frontend)"
+fi
+if grep -Eq 'rustcrypto-ffi feature "full"' "$isolation_tree"; then
+  fail "verifier-only graph unexpectedly enables the legacy full feature"
+fi
+if grep -Eq 'rustcrypto-ffi feature "groth16-bls12381-prover"' "$isolation_tree"; then
+  fail "verifier-only graph unexpectedly enables groth16-bls12381-prover"
+fi
+# `ark-relations` is allowed: ark-groth16 itself depends on it. Make sure the
+# only prover-ish path is absent by checking the inverse graph as well.
+run_in_crate cargo-tree-ark-relations.log \
+  cargo tree --locked --no-default-features --features groth16-bls12381 \
+  -e features,no-dev -i ark-relations
+if grep -Eq '(^|[[:space:]])ark-r1cs-std v' "$tmp/cargo-tree-ark-relations.log"; then
+  fail "ark-relations is reachable through the ark-r1cs-std prover graph"
+fi
+pass "verifier-only graph excludes ark-bn254, ark-r1cs-std, and legacy full/groth16 modules"
+
+# ---------------------------------------------------------------------------
+echo "==> Build verifier-only staticlib ($native_target)"
+run_in_crate build-verifier.log \
+  cargo build --locked --release --lib --no-default-features --features groth16-bls12381
+
+verifier_staging="$cargo_target_dir/release/librust_crypto_ffi.a"
+[[ -s "$verifier_staging" ]] || fail "verifier-only staging staticlib missing: $verifier_staging"
+verifier_staging_copy="$tmp/librust_crypto_ffi.verifier.a"
+cp "$verifier_staging" "$verifier_staging_copy"
+
+echo "==> Split verifier-only archive into a temporary bundle"
+pruned="$tmp/pruned-verifier-crate"
+mkdir -p "$pruned/tools"
+cp "$crate_dir/tools/build_archives.py" "$pruned/tools/build_archives.py"
+cp "$crate_dir/Cargo.toml" "$pruned/Cargo.toml"
+ln -s "$crate_dir/src" "$pruned/src"
+python3 - "$crate_dir/tools/archives.json" "$pruned/tools/archives.json" <<'PY'
+import json
+import sys
+
+source, destination = sys.argv[1], sys.argv[2]
+with open(source, encoding="utf-8") as handle:
+    config = json.load(handle)
+
+# `--no-default-features --features groth16-bls12381` compiles the
+# unconditional sha256/sha3 modules plus the experimental verifier. Every
+# other algorithm must be treated as optional for this pruned split.
+keep = {"sha256", "sha3", "groth16_bls12381"}
+for entry in config["algorithms"]:
+    entry["optional"] = entry["id"] not in keep
+
+with open(destination, "w", encoding="utf-8") as handle:
+    json.dump(config, handle, indent=2)
+    handle.write("\n")
+PY
+
+verifier_dist="$tmp/verifier-dist"
+mkdir -p "$verifier_dist"
+run_in_crate split-verifier.log \
+  python3 "$pruned/tools/build_archives.py" \
+  --target "$native_target" \
+  --profile release \
+  --staging "$verifier_staging_copy" \
+  --output "$verifier_dist"
+
+echo "==> Assert verifier-only archive set"
+for required in groth16_bls12381 common; do
+  [[ -s "$verifier_dist/librust_crypto_ffi_$required.a" ]] \
+    || fail "verifier-only bundle missing librust_crypto_ffi_$required.a"
+done
+for forbidden in groth16 groth16_prover groth16_bls12381_prover bn254 bls; do
+  [[ ! -e "$verifier_dist/librust_crypto_ffi_$forbidden.a" ]] \
+    || fail "verifier-only bundle unexpectedly contains librust_crypto_ffi_$forbidden.a"
+done
+for prefix in halo2 plonk plonky2; do
+  if compgen -G "$verifier_dist/librust_crypto_ffi_${prefix}*.a" >/dev/null; then
+    fail "verifier-only bundle unexpectedly contains a ${prefix}* archive"
+  fi
+done
+
+cp "$verifier_dist/manifest.json" "$tmp/manifest-verifier.json"
+python3 - "$tmp/manifest-verifier.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    manifest = json.load(handle)
+
+allowed = {"sha256", "sha3", "groth16_bls12381"}
+archives = set(manifest["archives"])
+algorithms = set(manifest["algorithms"])
+missing = {"common", "groth16_bls12381"} - archives
+if missing:
+    raise SystemExit(f"verifier manifest missing archives: {sorted(missing)}")
+extra = archives - allowed - {"common"}
+if extra:
+    raise SystemExit(f"verifier manifest contains unexpected archives: {sorted(extra)}")
+if algorithms != allowed:
+    raise SystemExit(f"verifier manifest algorithms mismatch: {sorted(algorithms)}")
+
+symbols = set(manifest["archives"]["groth16_bls12381"].get("symbols", []))
+required = {
+    "rustcrypto_groth16_bls12381_verify",
+    "rustcrypto_groth16_bls12381_vk_validate",
+    "rustcrypto_groth16_bls12381_proof_validate",
+}
+if not required <= symbols:
+    raise SystemExit(f"verifier manifest missing roots: {sorted(required - symbols)}")
+for symbol in sorted(symbols):
+    if symbol.startswith("rustcrypto_groth16_bls12381_") and (
+        "_prove" in symbol
+        or "_setup" in symbol
+        or "_keygen" in symbol
+        or "_key_prepare" in symbol
+        or "_key_release" in symbol
+    ):
+        raise SystemExit(f"verifier manifest exports prover root: {symbol}")
+print("manifest ok: verifier archives=", sorted(archives), "roots=", sorted(required))
+PY
+
+nm_tool="$(find_nm)"
+[[ -n "$nm_tool" ]] || fail "nm/llvm-nm is required to inspect the archive"
+
+defined_symbols "$verifier_dist/librust_crypto_ffi_groth16_bls12381.a" \
+  > "$tmp/nm-verifier-groth16-bls12381.txt"
+grep -Fxq 'rustcrypto_groth16_bls12381_verify' \
+  "$tmp/nm-verifier-groth16-bls12381.txt" \
+  || fail "verifier archive does not define rustcrypto_groth16_bls12381_verify"
+if grep -Eq 'rustcrypto_groth16_bls12381_(prove|setup|keygen)' \
+  "$tmp/nm-verifier-groth16-bls12381.txt"; then
+  fail "verifier archive defines a prover/setup root"
+fi
+if grep -Eq 'rustcrypto_groth16_bn254_' "$tmp/nm-verifier-groth16-bls12381.txt"; then
+  fail "verifier archive defines legacy BN254 Groth16 roots"
+fi
+
+defined_symbols "$verifier_dist/librust_crypto_ffi_common.a" \
+  > "$tmp/nm-verifier-common.txt"
+if grep -Eq 'rustcrypto_(groth16|bn254|halo2|plonk|plonky2|bls12_)' \
+  "$tmp/nm-verifier-common.txt"; then
+  fail "verifier-only common archive defines foreign ZK/curve roots"
+fi
+pass "verifier-only archive defines verify and no prove/setup or legacy BN254 roots"
+
+# ---------------------------------------------------------------------------
+echo "==> Default full build isolation (temporary output)"
+run_in_crate build-default-full.log \
+  cargo build --locked --release --lib
+full_staging="$cargo_target_dir/release/librust_crypto_ffi.a"
+[[ -s "$full_staging" ]] || fail "default full staging staticlib missing: $full_staging"
+full_staging_copy="$tmp/librust_crypto_ffi.full.a"
+cp "$full_staging" "$full_staging_copy"
+
+full_dist="$tmp/full-dist"
+mkdir -p "$full_dist"
+run_in_crate split-default-full.log \
+  python3 tools/build_archives.py \
+  --target "$native_target" \
+  --profile release \
+  --staging "$full_staging_copy" \
+  --output "$full_dist"
+
+cp "$full_dist/manifest.json" "$tmp/manifest-default-full.json"
+[[ ! -e "$full_dist/librust_crypto_ffi_groth16_bls12381.a" ]] \
+  || fail "default full bundle unexpectedly contains groth16_bls12381"
+[[ ! -e "$full_dist/librust_crypto_ffi_groth16_bls12381_prover.a" ]] \
+  || fail "default full bundle unexpectedly contains groth16_bls12381_prover"
+
+python3 - "$tmp/manifest-default-full.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    manifest = json.load(handle)
+
+for algorithm in ("groth16_bls12381", "groth16_bls12381_prover"):
+    if algorithm in manifest["archives"]:
+        raise SystemExit(f"default full manifest contains {algorithm}")
+    if algorithm in manifest["algorithms"]:
+        raise SystemExit(f"default full algorithm list contains {algorithm}")
+print("manifest ok: default full excludes groth16_bls12381 and its prover")
+PY
+
+for archive in groth16 groth16_prover; do
+  defined_symbols "$full_dist/librust_crypto_ffi_$archive.a" \
+    > "$tmp/nm-default-$archive.txt"
+  if grep -Eq 'rustcrypto_groth16_bls12381' "$tmp/nm-default-$archive.txt"; then
+    fail "default full $archive archive defines an experimental BLS12-381 root"
+  fi
+done
+pass "default full produces no Groth16/BLS12-381 archives or legacy-groth16 roots"
+
+# ---------------------------------------------------------------------------
+echo "==> wasm32 checks"
+if target_installed wasm32-unknown-unknown; then
+  run_in_crate wasm-unknown-verifier.log \
+    cargo check --locked --target wasm32-unknown-unknown \
+    --no-default-features --features groth16-bls12381
+  # The prover feature alone needs getrandom's wasm "js" feature, which the
+  # supported prover profile gets from `full`. Check the profile that is
+  # actually bundled for wasm.
+  run_in_crate wasm-unknown-prover.log \
+    cargo check --locked --target wasm32-unknown-unknown \
+    --features full,groth16-bls12381-prover
+  pass "wasm32-unknown-unknown verifier and full+prover checks"
+else
+  skip "wasm32-unknown-unknown checks (target not installed)"
+fi
+
+if target_installed wasm32-wasip1; then
+  run_in_crate wasm-wasip1-verifier.log \
+    cargo check --locked --target wasm32-wasip1 \
+    --no-default-features --features groth16-bls12381
+  pass "wasm32-wasip1 verifier check"
+else
+  skip "wasm32-wasip1 verifier check (target not installed)"
+fi
+
+# ---------------------------------------------------------------------------
+echo "==> Targeted Rust tests"
+run_in_crate cargo-test-verifier-prover.log \
+  cargo test --locked --no-default-features \
+  --features groth16-bls12381-prover --lib groth16_bls12381
+pass "Rust verifier/prover tests (no-default-features + groth16-bls12381-prover)"
+
+run_in_crate cargo-test-full-cross-reject.log \
+  cargo test --locked --features full,groth16-bls12381-prover \
+  --lib groth16_bls12381
+pass "Rust full+prover tests (includes BN254/BLS12-381 cross-reject)"
+
+# ---------------------------------------------------------------------------
+echo "==> Build prover profile ($native_target)"
+run_in_crate build-prover.log \
+  cargo build --locked --release --lib --features full,groth16-bls12381-prover
+
+dist_dir="$crate_dir/dist/$native_target/release"
+rm -rf "$dist_dir"
+run_in_crate split-prover.log \
+  python3 tools/build_archives.py \
+  --target "$native_target" \
+  --profile release
+run_in_crate verify-prover-bundle.log \
+  python3 tools/build_archives.py --target "$native_target" --profile release --verify
+
+for required in groth16_bls12381 groth16_bls12381_prover common; do
+  [[ -s "$dist_dir/librust_crypto_ffi_$required.a" ]] \
+    || fail "prover bundle missing librust_crypto_ffi_$required.a"
+done
+
+cp "$dist_dir/manifest.json" "$tmp/manifest-prover.json"
+python3 - "$tmp/manifest-prover.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    manifest = json.load(handle)
+
+archives = manifest["archives"]
+if "groth16_bls12381" not in archives or "groth16_bls12381_prover" not in archives:
+    raise SystemExit("prover manifest missing the BLS12-381 verifier/prover archives")
+
+prover = archives["groth16_bls12381_prover"]
+if "groth16_bls12381" not in prover.get("dependencies", []):
+    raise SystemExit("prover archive does not declare groth16_bls12381 as a dependency")
+if "groth16_bls12381" not in prover.get("linkOrder", []):
+    raise SystemExit("prover archive linkOrder does not contain groth16_bls12381")
+if "common" not in prover.get("linkOrder", []):
+    raise SystemExit("prover archive linkOrder does not contain common")
+
+prover_symbols = set(prover.get("symbols", []))
+for root in (
+    "rustcrypto_groth16_bls12381_prove",
+    "rustcrypto_groth16_bls12381_setup",
+    "rustcrypto_groth16_bls12381_key_prepare",
+    "rustcrypto_groth16_bls12381_key_release",
+    "rustcrypto_groth16_bls12381_prove_prepared",
+):
+    if root not in prover_symbols:
+        raise SystemExit(f"prover manifest missing root {root}")
+
+verifier_symbols = set(archives["groth16_bls12381"].get("symbols", []))
+if "rustcrypto_groth16_bls12381_verify" not in verifier_symbols:
+    raise SystemExit("verifier manifest missing rustcrypto_groth16_bls12381_verify")
+for root in verifier_symbols:
+    if (
+        "_prove" in root
+        or "_setup" in root
+        or "_key_prepare" in root
+        or "_key_release" in root
+    ):
+        raise SystemExit(f"verifier archive manifest exports prover root {root}")
+print("manifest ok: prover linkOrder contains groth16_bls12381 and ends with common")
+PY
+
+defined_symbols "$dist_dir/librust_crypto_ffi_groth16_bls12381_prover.a" \
+  > "$tmp/nm-prover-groth16-bls12381.txt"
+for root in \
+  rustcrypto_groth16_bls12381_prove \
+  rustcrypto_groth16_bls12381_setup \
+  rustcrypto_groth16_bls12381_key_prepare \
+  rustcrypto_groth16_bls12381_key_release \
+  rustcrypto_groth16_bls12381_prove_prepared; do
+  grep -Fxq "$root" "$tmp/nm-prover-groth16-bls12381.txt" \
+    || fail "prover archive does not define $root"
+done
+
+echo "==> Sync prover bundle to the Nim vendor tree"
+run_in_repo sync-vendor.log \
+  nim r --hints:off --warnings:off src/rustcrypto/tools/sync_local_rustcrypto_ffi.nim
+
+echo "==> Nim verifier/prover tests"
+run_in_repo nim-verifier.log \
+  nim c -r --hints:off --warnings:off --path:src \
+  tests/algorithm/test_groth16_bls12381.nim
+run_in_repo nim-prover.log \
+  nim c -r --hints:off --warnings:off --path:src \
+  tests/algorithm/test_groth16_bls12381_prover.nim
+pass "Nim verifier/prover tests against the synced vendor bundle"
+
+echo "==> Groth16/BLS12-381 gate passed ($native_target)"

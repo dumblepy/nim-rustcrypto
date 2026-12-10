@@ -1,3 +1,10 @@
+> **DEPRECATED — legacy opt-in only.** この Groth16/BN254 API は新規資産の発行・
+> 支出認可に使用しない。既定 API からの削除・`full` の互換性切替は #115 で扱う。
+> BN254 から BLS12-381 への暗黙の移行はない。旧 proof の検証成功は履歴互換で
+> あり、新規認可の根拠にしない。実験的な代替候補は
+> [Groth16 / BLS12-381](groth16-bls12381.md) と
+> [ADR-0110](adr/ADR-0110-groth16-bls12381.md) を参照する。
+
 # Groth16 / BN254 verification
 
 Module: `rustcrypto/algorithm/groth16` (marker type `Groth16Bn254`)

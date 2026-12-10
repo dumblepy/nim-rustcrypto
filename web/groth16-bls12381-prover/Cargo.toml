@@ -1,0 +1,38 @@
+[package]
+name = "groth16-bls12381-browser"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "groth16_bls12381_browser"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ark-bls12-381 = "0.5"
+ark-ec = "0.5"
+ark-ff = "0.5"
+ark-groth16 = { version = "0.5", default-features = false, features = ["std"] }
+ark-r1cs-std = "0.5"
+ark-relations = "0.5"
+ark-serialize = "0.5"
+chacha20 = { version = "0.9", features = ["zeroize"] }
+rand_core = "0.6"
+sha2 = "0.11.0"
+wasm-bindgen = "=0.2.129"
+zeroize = "1.8"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# Browser/Node entropy through Web Crypto. There is no deterministic fallback
+# or seed parameter in the exported `prove` function.
+getrandom = { version = "0.2", features = ["js"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Native builds are only for compile checks and the test-only fixture key
+# generator example. The exported prover still requires a CSPRNG seed supplied
+# by the caller.
+getrandom = "0.2"
+
+[[example]]
+name = "fixture_keygen"
+path = "examples/fixture_keygen.rs"

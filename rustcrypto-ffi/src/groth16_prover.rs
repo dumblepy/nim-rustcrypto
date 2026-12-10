@@ -1,4 +1,6 @@
 //! Circuit-bound Groth16/BN254 proving. See docs/adr/0070-groth16-prover.md.
+// Legacy compatibility shim; external callers see the deprecation on the ABI.
+#![allow(deprecated)]
 use crate::{
     bn254::fr_from_be,
     groth16::{encode_proof, encode_vk},

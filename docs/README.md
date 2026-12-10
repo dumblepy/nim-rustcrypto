@@ -58,8 +58,10 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 ## ゼロ知識証明
 
 - [BN254 fields and curve encodings](bn254.md)
-- [Groth16 / BN254 verifier](groth16-bn254.md)
-- [Groth16 / BN254 prover](groth16-prover.md)
+- [Groth16 / BN254 verifier](groth16-bn254.md)（deprecated legacy）
+- [Groth16 / BN254 prover](groth16-prover.md)（deprecated legacy）
+- [Groth16 / BLS12-381 verifier (experimental, opt-in)](groth16-bls12381.md) — [ADR-0110](adr/ADR-0110-groth16-bls12381.md), [C header](groth16-bls12381.h)
+- [Groth16 / BLS12-381 prover / circuit IR RCCIRB1 (experimental, opt-in)](groth16-bls12381-prover.md)
 - [PLONK / BN254 verifier (genshi-core profile)](plonk-bn254.md)
 - [Plonky2 / Goldilocks / FRI verifier](plonky2.md)
 - [Halo2 KZG / BN254 verifier (PSE/Axiom SHPLONK)](halo2-kzg.md)
@@ -94,5 +96,12 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [ICP 実測結果](engineering/ic-performance.md)
 - [セキュリティレビュー・非回帰監査](engineering/security-and-regression.md)
 - [Groth16 prover 検証記録](engineering/misc/groth16-prover-validation.md)
+- [Groth16/BLS12-381 dependency / ABI / fixture inventory](engineering/groth16-bls12381-inventory.md)
+- [Groth16/BLS12-381 native development benchmark](engineering/groth16-bls12381-benchmark.md)
+- [Groth16/BLS12-381 browser/ICP target benchmark](engineering/groth16-bls12381-target-benchmark.md)
+- [Groth16/BLS12-381 security review checklist（未実施）](engineering/groth16-bls12381-security-review.md)
+- [Groth16/BLS12-381 snarkjs/Circom 外部実装ベクトル](engineering/groth16-bls12381-snarkjs-vector.md)
+- [Groth16/R1CS → Plonky3 external AIR statement 移行ガイド](engineering/groth16-to-plonky3-migration.md)
+- [R1CS→Plonky3 移行の性能比較](engineering/groth16-to-plonky3-performance.md)
 
 設計判断は [`adr/`](adr) を参照する。

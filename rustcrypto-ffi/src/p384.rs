@@ -12,7 +12,7 @@ use ::p384::{
         Signature, SigningKey, VerifyingKey,
         signature::hazmat::{PrehashSigner, PrehashVerifier},
     },
-    elliptic_curve::sec1::ToEncodedPoint,
+    elliptic_curve::sec1::ToSec1Point,
     pkcs8::{DecodePrivateKey, DecodePublicKey, EncodePrivateKey, EncodePublicKey},
 };
 use ::sha2::{Digest, Sha384};
@@ -99,7 +99,7 @@ pub(crate) fn public_key_from_secret_key_impl(
     };
 
     let public_key = secret_key.public_key();
-    let encoded = public_key.to_encoded_point(compressed);
+    let encoded = public_key.to_sec1_point(compressed);
     let output = unsafe { core::slice::from_raw_parts_mut(output, required_len) };
     output.copy_from_slice(encoded.as_bytes());
     RUSTCRYPTO_OK
@@ -194,11 +194,10 @@ pub(crate) fn ecdsa_verify_prehash_impl(
         Ok(public_key) => public_key,
         Err(_) => return RUSTCRYPTO_ERR_INVALID_PUBLIC_KEY_FORMAT,
     };
-    let verifying_key =
-        match VerifyingKey::from_encoded_point(&public_key.to_encoded_point(compressed)) {
-            Ok(verifying_key) => verifying_key,
-            Err(_) => return RUSTCRYPTO_ERR_INVALID_PUBLIC_KEY_FORMAT,
-        };
+    let verifying_key = match VerifyingKey::from_sec1_point(&public_key.to_sec1_point(compressed)) {
+        Ok(verifying_key) => verifying_key,
+        Err(_) => return RUSTCRYPTO_ERR_INVALID_PUBLIC_KEY_FORMAT,
+    };
     let signature = match Signature::from_slice(signature) {
         Ok(signature) => signature,
         Err(_) => return RUSTCRYPTO_ERR_INVALID_SIGNATURE,
@@ -376,7 +375,7 @@ pub(crate) fn public_key_from_spki_der_impl(
         1 => true,
         _ => return RUSTCRYPTO_ERR_INVALID_PUBLIC_KEY_FORMAT,
     };
-    let encoded = public_key.to_encoded_point(compressed);
+    let encoded = public_key.to_sec1_point(compressed);
     let output = match aead_common::output_buffer(output, output_len, encoded.as_bytes().len()) {
         Ok(output) => output,
         Err(err) => return err,

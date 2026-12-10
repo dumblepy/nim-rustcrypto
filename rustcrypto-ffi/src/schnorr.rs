@@ -34,7 +34,11 @@ fn public_key_from_secret_key_impl(
         Err(err) => return err,
     };
 
-    let signing_key = match SigningKey::from_bytes(secret_key) {
+    let secret_key = match ::k256::FieldBytes::try_from(secret_key) {
+        Ok(secret_key) => secret_key,
+        Err(_) => return RUSTCRYPTO_ERR_INVALID_SECRET_KEY,
+    };
+    let signing_key = match SigningKey::from_bytes(&secret_key) {
         Ok(signing_key) => signing_key,
         Err(_) => return RUSTCRYPTO_ERR_INVALID_SECRET_KEY,
     };
@@ -77,7 +81,11 @@ fn sign_impl(
         Err(err) => return err,
     };
 
-    let signing_key = match SigningKey::from_bytes(secret_key) {
+    let secret_key = match ::k256::FieldBytes::try_from(secret_key) {
+        Ok(secret_key) => secret_key,
+        Err(_) => return RUSTCRYPTO_ERR_INVALID_SECRET_KEY,
+    };
+    let signing_key = match SigningKey::from_bytes(&secret_key) {
         Ok(signing_key) => signing_key,
         Err(_) => return RUSTCRYPTO_ERR_INVALID_SECRET_KEY,
     };
@@ -123,7 +131,11 @@ fn verify_impl(
         Err(err) => return err,
     };
 
-    let public_key = match VerifyingKey::from_bytes(public_key) {
+    let public_key = match ::k256::FieldBytes::try_from(public_key) {
+        Ok(public_key) => public_key,
+        Err(_) => return RUSTCRYPTO_ERR_INVALID_PUBLIC_KEY_FORMAT,
+    };
+    let public_key = match VerifyingKey::from_bytes(&public_key) {
         Ok(public_key) => public_key,
         Err(_) => return RUSTCRYPTO_ERR_INVALID_PUBLIC_KEY_FORMAT,
     };

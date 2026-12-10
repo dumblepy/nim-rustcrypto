@@ -1,0 +1,22 @@
+[package]
+name = "groth16-bls12381-ic-verifier"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# `cdylib` is the ICP canister module. `rlib` lets the WASI stdin verifier bin
+# reuse the exact same pinned-key verification path without a second copy.
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "groth16_bls12381_verify_stdin"
+path = "src/bin/verify_stdin.rs"
+
+[dependencies]
+ark-bls12-381 = "0.5"
+ark-ec = "0.5"
+ark-ff = "0.5"
+ark-groth16 = { version = "0.5", default-features = false, features = ["std"] }
+ark-serialize = "0.5"
+sha2 = "0.11.0"

@@ -76,3 +76,13 @@ when defined(rustcryptoBulletproofsR1csPoc):
 when defined(rustcryptoZakura):
   import ./rustcrypto/algorithm/zakura
   export zakura
+
+# Experimental Groth16/BLS12-381 profile. opt-in: it needs the separately built
+# `groth16_bls12381` archive; the prover half additionally needs
+# `groth16-bls12381-prover`. The legacy BN254 API stays separate and deprecated.
+when defined(rustcryptoGroth16Bls12381):
+  import ./rustcrypto/algorithm/groth16_bls12381
+  export groth16_bls12381
+  when defined(rustcryptoGroth16Bls12381Prover) and not defined(wasm32):
+    import ./rustcrypto/algorithm/groth16_bls12381_prover
+    export groth16_bls12381_prover

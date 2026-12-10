@@ -58,6 +58,30 @@ groth16 groth16_prover plonk_bn254 plonky2 halo2_kzg halo2_ipa
 リンクする。Halo2 IPA の verify-only も full とは別 profile の bundle とし、
 同一リンクに混在させない。
 
+### Groth16/BLS12-381（experimental, optional）
+
+実験的な `groth16-bls12381` profile は標準 bundle に含めない。配布単位は
+次の 2 archive である。
+
+| archive ID | Cargo feature | 内容 |
+|---|---|---|
+| `groth16_bls12381` | `groth16-bls12381` | verify-only。`verify` / `vk_validate` / `proof_validate` / `vk_digest` / `profile_id` / `codec_version` を所有し、`_prove` / `_setup` を含めない |
+| `groth16_bls12381_prover` | `groth16-bls12381-prover` | `setup` / `prove` / `key_prepare` / `key_release` / `prove_prepared`。verify-only archive に additive。開発用 single-party setup のみ |
+
+```sh
+cd /application/rustcrypto-ffi
+cargo build --locked --release --lib --no-default-features \
+  --features "minimal,groth16-bls12381"
+python3 tools/build_archives.py --target linux-x86_64 --profile release
+```
+
+prover を含む bundle は `groth16-bls12381-prover` を指定する。verify-only
+consumer は prover archive をリンクせず、prover module を import しない。
+同一 target に両 feature を混在させた bundle を verify-only 配布として
+流用しない。system link flag は `-lm`。詳細と未了 gate は
+[ADR-0110](adr/ADR-0110-groth16-bls12381.md)、
+[verifier](groth16-bls12381.md)、[prover](groth16-bls12381-prover.md) を参照する。
+
 ### Plonky3 の配布境界
 
 - `plonky3` は汎用 AIR framework の optional feature であり、固定 AIR
