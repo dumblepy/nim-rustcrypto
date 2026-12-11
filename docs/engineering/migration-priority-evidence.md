@@ -208,6 +208,8 @@ P1/P2 の未測定: proof bytes、prove/verify p50/p95、WASM/ICP、第三者監
 |---|---|---|
 | H1/H2 BLS Poseidon/Merkle32 gadget core | `rustcrypto-ffi/src/groth16_bls12381_hash.rs`（feature `groth16-bls12381-hash`） | 4 lib + 6 integration passed。Poseidon 234 constraints、Merkle32 7584（237/level） |
 | H1/H2 RCCIRB2 IR / setup-prove | `rustcrypto-ffi/src/groth16_circuit_v2.rs`, `groth16_bls12381_prover_v2.rs` | 6 integration + 7 + 5 lib passed。Poseidon/Merkle opcodes、v2 key envelope、proof 276B |
+| H1/H2 RCCIRB2 C ABI | `groth16_bls12381_prover_v2.rs` C ABI、`docs/groth16-bls12381.h`、`archives.json` | 5 passed / 1 ignored、archive check-only PASS。v2 setup/prove roots は prover archive 所有 |
+| H1/H2 RCCIRB2 Nim wrapper | `src/rustcrypto/algorithm/groth16_bls12381_prover_v2.nim`, `ffi/...`, `src/rustcrypto.nim` | 10 passed（Poseidon + Merkle32 roundtrip）。Nim define `rustcryptoGroth16Bls12381ProverV2` |
 | H3 HMAC-SHA-256 PoC | `examples/hmac-sha256-poc/`（別 profile `RCCIRB1/H3/HMAC-SHA-256/v1`） | native 14 + R1CS 7 passed。profile 200,368 constraints |
 
 H1/H2 の確認内容:

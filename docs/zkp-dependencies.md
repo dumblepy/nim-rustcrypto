@@ -155,7 +155,10 @@ approval of any profile.
   Third-party KAT, ADBK audit mapping, runtime WASM/FFI, and `R_P=55` margin
   re-evaluation remain Gate D items. H3 PRF evaluation completed; `prf` remains
   unsupported. P1 Goldilocks `SpendU128` and P2 Pasta `TwoPathU128Circuit`
-  implement 2-path Merkle32 + u128 2-in/2-out composites.
+  implement 2-path Merkle32 + u128 2-in/2-out composites. H1/H2 now have an
+  experimental `RCCIRB2` IR, Rust setup/prove and C ABI. H3's HMAC-SHA-256 PoC
+  exceeds the 32,768-constraint cap; ADR-0117 keeps it a separate profile until
+  a cap/alternative decision.
 
 See [ADR-0114](adr/ADR-0114-migration-priority.md),
 [ADR-0115](adr/ADR-0115-bls12381-hash-profile-review.md),
@@ -166,7 +169,11 @@ See [ADR-0114](adr/ADR-0114-migration-priority.md),
 [H0d independent KAT](engineering/h0d-independent-kat.md),
 [H0d KAT/audit](engineering/h0d-neptune-kat-audit.md),
 [H1/H2 gadget core](engineering/h1-bls-poseidon-gadget.md),
+[H1/H2 RCCIRB2](engineering/h1-h2-rccirb2-experimental.md),
+[H1/H2 C ABI](engineering/h1-h2-rccirb2-c-abi.md),
+[H1/H2 Nim](engineering/h1-h2-rccirb2-nim.md),
 [H3 HMAC PoC](engineering/h3-hmac-sha256-poc.md),
+[ADR-0117](adr/ADR-0117-h3-hmac-constraint-cap.md),
 [H3](engineering/h3-prf-construction-evaluation.md), and
 [migration-priority evidence](engineering/migration-priority-evidence.md).
 

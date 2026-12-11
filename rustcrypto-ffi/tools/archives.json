@@ -472,7 +472,10 @@
       "id": "groth16_bls12381_prover",
       "title": "Groth16 BLS12-381 circuit-bound prover (experimental)",
       "files": [
-        "src/groth16_bls12381_prover.rs"
+        "src/groth16_bls12381_prover.rs",
+        "src/groth16_bls12381_prover_v2.rs",
+        "src/groth16_bls12381_hash.rs",
+        "src/groth16_circuit_v2.rs"
       ],
       "optional": true,
       "forbiddenSymbolPrefixes": [

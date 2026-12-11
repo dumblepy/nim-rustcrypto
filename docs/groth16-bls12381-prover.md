@@ -16,14 +16,19 @@ verifier 側は [groth16-bls12381.md](groth16-bls12381.md)、設計判断と未�
 ## Opt-in と配布
 
 - Cargo feature: `groth16-bls12381-prover`（`groth16-bls12381` を含意）
-- archive ID: `groth16_bls12381_prover`（verifier archive に additive）
+- revision-2 hash prover: `groth16-bls12381-hash`（prover feature を含意し、
+  `RCCIRB2` の Poseidon / Merkle32 opcode と v2 setup/prove C ABI を追加）
+- archive ID: `groth16_bls12381_prover`（verifier archive に additive。v2 roots も
+  同じ prover archive が所有する）
 - prover consumer は verifier archive `groth16_bls12381` と prover archive
   `groth16_bls12381_prover` の closure をリンクする。verify-only consumer は
   verifier archive だけを使い、prover module を import しない。
 - 既定の `full` / 標準 release bundle には含まれない。
 - Nim は `-d:rustcryptoGroth16Bls12381` に加えて
-  `-d:rustcryptoGroth16Bls12381Prover` を指定する。現状 umbrella は
-  `not defined(wasm32)` のときだけ prover module を export する。
+  `-d:rustcryptoGroth16Bls12381Prover`（v1）または
+  `-d:rustcryptoGroth16Bls12381ProverV2`（v2）を指定する。v2 は
+  `groth16-bls12381-hash` でビルドした archive を要求する。
+  現状 umbrella は `not defined(wasm32)` のときだけ prover module を export する。
 - system link flag は `-lm`。
 
 ```sh
@@ -32,6 +37,10 @@ cargo build --locked --release --lib --no-default-features \
   --features "minimal,groth16-bls12381-prover"
 python3 tools/build_archives.py --target linux-x86_64 --profile release
 ```
+
+v2 を含む bundle は `full,groth16-bls12381-hash` でビルドする。v2 は
+experimental であり、proof/VK は v1 envelope を共有するが circuit/key は
+`RCCIRB2`/`RCG16B2K` で分離される。
 
 （コマンド例。本ブランチでは未実行。標準 bundle と同居させる場合だけ
 `full,groth16-bls12381-prover` を明示する。）

@@ -145,7 +145,10 @@ hash-dependent or transparent statements, prefer **Goldilocks / Plonky3** first,
 then **Pasta / Zakura**, and use **BLS12-381 / Groth16 only as the fallback** when
 neither fits. New BN254 coupling is blocked by CI. Stage A/B of the staged
 removal are implemented; removing BN254 from the default `full` bundle is a
-separate major-release step. H0a/H0b evaluated the preferred profiles and BLS
+separate major-release step. The Stage C–D execution plan (preconditions,
+rollback, verification matrix, open decisions) is tracked in the
+[BN254 Stage C–D plan](docs/engineering/bn254-stage-c-d-plan.md); it does not
+claim removal is complete. H0a/H0b evaluated the preferred profiles and BLS
 hash candidates; ADR-0116 selects **Neptune / Filecoin Poseidon (BLS12-381
 Fr)** as an experimental profile (L2, audit mapping pending). The H0d PoC now
 includes an independent reference KAT (Grain LFSR / MDS / 7 vectors) and

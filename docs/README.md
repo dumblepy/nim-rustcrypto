@@ -67,6 +67,7 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [ADR-0114: 移行優先順位（BN254 廃止 → Goldilocks / Pasta → BLS fallback）](adr/ADR-0114-migration-priority.md)
 - [ADR-0115: BLS12-381 hash/PRF experimental 実装方針（着手許可）](adr/ADR-0115-bls12381-hash-profile-review.md)
 - [ADR-0116: Neptune / Filecoin Poseidon の experimental profile 選定と H-FRI composites](adr/ADR-0116-experimental-hash-profile-selection.md)
+- [ADR-0117: H3 HMAC-SHA-256 の constraint cap と統合方針（BLOCKED）](adr/ADR-0117-h3-hmac-constraint-cap.md)
 - [Groth16 / BN254 verifier](groth16-bn254.md)（deprecated legacy）
 - [Groth16 / BN254 prover](groth16-prover.md)（deprecated legacy）
 - [Groth16 / BLS12-381 verifier (experimental, opt-in)](groth16-bls12381.md) — [ADR-0110](adr/ADR-0110-groth16-bls12381.md), [C header](groth16-bls12381.h)
@@ -125,6 +126,9 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [H3: HMAC-SHA-256 PRF PoC（native + R1CS、別 profile）](engineering/h3-hmac-sha256-poc.md)
 - [H1/H2: BLS Poseidon / Merkle32 R1CS gadget core](engineering/h1-bls-poseidon-gadget.md)
 - [H1/H2: RCCIRB2 experimental circuit IR / setup-prove integration](engineering/h1-h2-rccirb2-experimental.md)
+- [H1/H2: RCCIRB2 C ABI / archive ownership](engineering/h1-h2-rccirb2-c-abi.md)
+- [H1/H2: RCCIRB2 Nim wrapper](engineering/h1-h2-rccirb2-nim.md)
+- [BN254 Stage C/D migration plan（#115、未実行）](engineering/bn254-stage-c-d-plan.md)
 - [Migration priority evidence（BN254 境界 / Goldilocks / Pasta）](engineering/migration-priority-evidence.md)
 - [P1 / P2 composite native benchmark](engineering/p1-p2-composite-benchmark.md)
 - [FRI external hash separation PoC 調査（BLOCKED）](engineering/fri-external-hash-poc.md)

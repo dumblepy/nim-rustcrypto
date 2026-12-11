@@ -1,17 +1,31 @@
 //! Experimental revision-2 Groth16/BLS12-381 proving for `RCCIRB2`.
 //!
 //! This module is only built with the `groth16-bls12381-hash` feature. It adds
-//! a Rust-only experimental layer on top of the existing Groth16/BLS12-381
+//! an experimental layer on top of the existing Groth16/BLS12-381
 //! verifier/prover and the pinned Neptune / Filecoin Poseidon gadget core. It
-//! intentionally adds **no** C ABI symbol and does not change `RCCIRB1`
-//! revision 1, the default `full` graph, or the Nim/FFI surface.
+//! exposes the C ABI roots [`rustcrypto_groth16_bls12381_v2_setup`] and
+//! [`rustcrypto_groth16_bls12381_v2_prove`] for the `RCCIRB2` revision. Those
+//! roots are additive: `RCCIRB1` revision 1, the default `full` graph, and the
+//! revision-1 C ABI symbols are unchanged. Nim/FFI/WASM integration is not
+//! provided here.
 //!
 //! # Scope and non-claims
 //!
 //! Setup is a development single-party operation. It does not represent a
 //! production ceremony, trusted-setup provenance, an independent audit, or a
 //! strict 128-bit security claim. See
-//! `docs/engineering/h1-h2-rccirb2-experimental.md`.
+//! `docs/engineering/h1-h2-rccirb2-experimental.md` and
+//! `docs/engineering/h1-h2-rccirb2-c-abi.md`.
+//!
+//! # C ABI ownership
+//!
+//! Both C ABI roots are caller-buffer APIs. Rust never takes ownership of a
+//! caller pointer, writes only on success (except the setup length outputs on
+//! `OUTPUT_TOO_SHORT`, which mirror revision 1), contains panics at the ABI
+//! boundary, and zeroizes witness state through the existing `AssignedV2`
+//! drop path. The proof and verifying-key envelopes are the existing
+//! `RCG16B1P`/`RCG16B1V` formats, so [`crate::groth16_bls12381::rustcrypto_groth16_bls12381_verify`]
+//! verifies a v2 proof and VK without a new verifier ABI.
 //!
 //! # Proving-key envelope (`RCG16B2K`)
 //!
@@ -60,16 +74,19 @@ use crate::groth16_bls12381::{
     vk_digest,
 };
 use crate::groth16_bls12381_hash::{MERKLE_DEPTH, merkle_root32_var, poseidon_hash_var};
+use crate::groth16_bls12381_prover::{ProverRng, RandomCallback};
 use crate::groth16_circuit::{FR_LEN, G1_COMPRESSED_LEN, G2_COMPRESSED_LEN};
 use crate::groth16_circuit_v2::{
     CircuitV2, HASH_PROFILE_ID, HASH_PROFILE_REVISION, MAX_CIRCUIT_BYTES, MAX_CONSTRAINTS,
-    MAX_KEY_BYTES, Result, fr_from_be, fr_to_be,
+    MAX_INPUTS, MAX_KEY_BYTES, Result, fr_from_be, fr_to_be,
 };
 use crate::{
     RUSTCRYPTO_ERR_INVALID_LENGTH, RUSTCRYPTO_ERR_INVALID_PUBLIC_INPUT_COUNT,
     RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY, RUSTCRYPTO_ERR_INVALID_WITNESS,
+    RUSTCRYPTO_ERR_NULL_OUTPUT, RUSTCRYPTO_ERR_OUTPUT_TOO_SHORT, RUSTCRYPTO_ERR_RANDOM_FAILED,
     RUSTCRYPTO_ERR_RESOURCE_LIMIT, RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE,
-    RUSTCRYPTO_ERR_VERIFICATION_FAILED, RUSTCRYPTO_ERR_VERSION_MISMATCH,
+    RUSTCRYPTO_ERR_VERIFICATION_FAILED, RUSTCRYPTO_ERR_VERSION_MISMATCH, RUSTCRYPTO_OK,
+    aead_common,
 };
 use ark_bls12_381::{Bls12_381, Fr, G1Affine, G2Affine};
 use ark_ff::{Field, One, Zero};
@@ -602,6 +619,109 @@ fn prove_with_key_v2<R: RngCore + CryptoRng>(
         return Err(INVALID);
     }
     Ok(encoded)
+}
+
+/// Builds the revision-1 host CSPRNG from a caller entropy callback.
+///
+/// The callback contract and failure status match
+/// [`crate::groth16_bls12381_prover::RandomCallback`].
+fn host_rng(callback: Option<RandomCallback>) -> Result<ProverRng> {
+    let mut seed = zeroize::Zeroizing::new([0u8; 32]);
+    let callback = callback.ok_or(RUSTCRYPTO_ERR_RANDOM_FAILED)?;
+    if unsafe { callback(seed.as_mut_ptr(), 32) } != 0 {
+        return Err(RUSTCRYPTO_ERR_RANDOM_FAILED);
+    }
+    Ok(ProverRng::from_entropy(&seed))
+}
+
+fn ffi_result(f: impl FnOnce() -> Result<()>) -> i32 {
+    catch_unwind(AssertUnwindSafe(f)).map_or(crate::RUSTCRYPTO_ERR_PANIC, |r| {
+        r.err().unwrap_or(RUSTCRYPTO_OK)
+    })
+}
+
+/// Development single-party setup for a canonical `RCCIRB2` circuit.
+///
+/// `key` receives a `RCG16B2K` proving-key envelope and `vk` receives the
+/// existing `RCG16B1V` verifying-key envelope. All buffers are caller-owned.
+/// If either capacity is too small the required lengths are still written and
+/// the call returns [`RUSTCRYPTO_ERR_OUTPUT_TOO_SHORT`], matching revision 1;
+/// the caller must retry with a fresh setup. Panics are contained and never
+/// cross the ABI boundary.
+#[unsafe(no_mangle)]
+pub extern "C" fn rustcrypto_groth16_bls12381_v2_setup(
+    circuit: *const u8,
+    circuit_len: usize,
+    random: Option<RandomCallback>,
+    key: *mut u8,
+    key_cap: usize,
+    key_len: *mut usize,
+    vk: *mut u8,
+    vk_cap: usize,
+    vk_len: *mut usize,
+) -> i32 {
+    ffi_result(|| {
+        if key_len.is_null() || vk_len.is_null() {
+            return Err(RUSTCRYPTO_ERR_NULL_OUTPUT);
+        }
+        if circuit_len > MAX_CIRCUIT_BYTES {
+            return Err(INVALID);
+        }
+        let definition = CircuitV2::from_bytes(aead_common::optional_input(circuit, circuit_len)?)?;
+        let (pk, vk_bytes) = setup_v2(&definition, &mut host_rng(random)?)?;
+        unsafe {
+            *key_len = pk.len();
+            *vk_len = vk_bytes.len();
+        }
+        if key_cap < pk.len() || vk_cap < vk_bytes.len() {
+            return Err(RUSTCRYPTO_ERR_OUTPUT_TOO_SHORT);
+        }
+        let key_out = aead_common::output_buffer(key, key_cap, pk.len())?;
+        let vk_out = aead_common::output_buffer(vk, vk_cap, vk_bytes.len())?;
+        key_out.copy_from_slice(&pk);
+        vk_out.copy_from_slice(&vk_bytes);
+        Ok(())
+    })
+}
+
+/// Proves a revision-2 statement with a revision-2 proving key.
+///
+/// `circuit` is a canonical `RCCIRB2` definition, `key` is a complete
+/// `RCG16B2K` envelope, `public_inputs` and `witness` are packed canonical
+/// 32-byte big-endian `Fr` values, and `proof` must have room for the existing
+/// 276-byte `RCG16B1P` proof envelope. On failure no partial proof is written.
+/// All buffers are caller-owned and must be valid and non-overlapping.
+#[unsafe(no_mangle)]
+pub extern "C" fn rustcrypto_groth16_bls12381_v2_prove(
+    circuit: *const u8,
+    circuit_len: usize,
+    key: *const u8,
+    key_len: usize,
+    public_inputs: *const u8,
+    public_len: usize,
+    witness: *const u8,
+    witness_len: usize,
+    random: Option<RandomCallback>,
+    proof: *mut u8,
+    proof_cap: usize,
+) -> i32 {
+    ffi_result(|| {
+        if circuit_len > MAX_CIRCUIT_BYTES
+            || key_len > MAX_KEY_BYTES
+            || public_len > MAX_INPUTS * FR_LEN
+            || witness_len > MAX_INPUTS * FR_LEN
+        {
+            return Err(INVALID);
+        }
+        let definition = CircuitV2::from_bytes(aead_common::optional_input(circuit, circuit_len)?)?;
+        let key = aead_common::optional_input(key, key_len)?;
+        let public = aead_common::optional_input(public_inputs, public_len)?;
+        let witness = aead_common::optional_input(witness, witness_len)?;
+        let output = aead_common::output_buffer(proof, proof_cap, PROOF_V1_LEN)?;
+        let proof = prove_v2(&definition, key, public, witness, &mut host_rng(random)?)?;
+        output.copy_from_slice(&proof);
+        Ok(())
+    })
 }
 
 /// Verifies a revision-2 proof against a caller-supplied verifying key.

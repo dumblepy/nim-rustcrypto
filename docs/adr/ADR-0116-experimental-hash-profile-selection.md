@@ -93,6 +93,9 @@ PLONK-only、ark-crypto-primitives は BLS Fr の承認済み production paramet
 | P1/P2 native benchmark | **MEASURED（indicative）** | P1 prove p50 3,620.6 ms / verify 30.2 ms / proof 518,955 B。P2 prove p50 2,063.6 ms / verify 45.3 ms / proof 7,232 B。詳細は [benchmark](../engineering/p1-p2-composite-benchmark.md) |
 | H1/H2 BLS Poseidon/Merkle gadget | **PASS（gadget core）** | 4 lib + 6 integration tests。Poseidon 234 constraints、Merkle32 7584 constraints（237/level）。IR/builder/C ABI/Nim/FFI/WASM は未統合 |
 | H1/H2 RCCIRB2 IR / setup-prove | **PASS（Rust experimental）** | `RCCIRB2` tags 7/8、typed builder、v2 setup/prove/verify。6 integration + 7 + 5 lib tests。proof 276B。C ABI/Nim/FFI/WASM は未統合 |
+| H1/H2 RCCIRB2 C ABI | **PASS（Rust C ABI）** | v2 setup/prove roots、archive ownership、5 passed / 1 ignored FFI tests。`--check-only` archive invariants PASS。Nim/WASM/ICP は未統合 |
+| H1/H2 RCCIRB2 Nim wrapper | **PASS（Nim）** | v2 builder/setup/prove、10 tests（Poseidon + Merkle32 含む）。WASM/ICP は未統合 |
+| H1/H2 WASM | **PARTIAL** | wasm32-unknown-unknown / wasm32-wasip1 の `cargo check` 成功。runtime / Browser Worker / PocketIC は NOT MEASURED |
 | H3 HMAC-SHA-256 PoC | **PASS（standalone PoC）** | native 14 + R1CS 7 tests。200,368 constraints（profile）。product API/IR/Nim/FFI/WASM は未統合 |
 
 ## Non-goals / non-claims
@@ -130,7 +133,10 @@ PLONK-only、ark-crypto-primitives は BLS Fr の承認済み production paramet
 - [H0d KAT / audit](../engineering/h0d-neptune-kat-audit.md)
 - [H1/H2 BLS Poseidon / Merkle32 gadget core](../engineering/h1-bls-poseidon-gadget.md)
 - [H1/H2 RCCIRB2 experimental IR / setup-prove](../engineering/h1-h2-rccirb2-experimental.md)
+- [H1/H2 RCCIRB2 C ABI](../engineering/h1-h2-rccirb2-c-abi.md)
+- [H1/H2 RCCIRB2 Nim wrapper](../engineering/h1-h2-rccirb2-nim.md)
 - [H3 HMAC-SHA-256 PoC](../engineering/h3-hmac-sha256-poc.md)
 - [H3 PRF evaluation](../engineering/h3-prf-construction-evaluation.md)
+- [ADR 0117: H3 HMAC constraint cap / integration](ADR-0117-h3-hmac-constraint-cap.md)
 - Neptune: <https://github.com/lurk-lab/neptune>
 - Filecoin Poseidon spec: <https://spec.filecoin.io/algorithms/crypto/poseidon>

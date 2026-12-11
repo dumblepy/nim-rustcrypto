@@ -386,6 +386,9 @@ if target_installed wasm32-unknown-unknown; then
   run_in_crate wasm-unknown-prover.log \
     cargo check --locked --target wasm32-unknown-unknown \
     --features full,groth16-bls12381-prover
+  run_in_crate wasm-unknown-hash.log \
+    cargo check --locked --target wasm32-unknown-unknown \
+    --features full,groth16-bls12381-hash
   pass "wasm32-unknown-unknown verifier and full+prover checks"
 else
   skip "wasm32-unknown-unknown checks (target not installed)"
@@ -395,6 +398,9 @@ if target_installed wasm32-wasip1; then
   run_in_crate wasm-wasip1-verifier.log \
     cargo check --locked --target wasm32-wasip1 \
     --no-default-features --features groth16-bls12381
+  run_in_crate wasm-wasip1-hash.log \
+    cargo check --locked --target wasm32-wasip1 \
+    --features full,groth16-bls12381-hash
   pass "wasm32-wasip1 verifier check"
 else
   skip "wasm32-wasip1 verifier check (target not installed)"
@@ -412,10 +418,20 @@ run_in_crate cargo-test-full-cross-reject.log \
   --lib groth16_bls12381
 pass "Rust full+prover tests (includes BN254/BLS12-381 cross-reject)"
 
+run_in_crate cargo-test-hash-v2.log \
+  cargo test --locked --no-default-features \
+  --features groth16-bls12381-hash --test groth16_bls12381_v2
+pass "Rust RCCIRB2 v2 hash/setup-prove tests"
+
+run_in_crate cargo-test-hash-v2-ffi.log \
+  cargo test --locked --no-default-features \
+  --features groth16-bls12381-hash --test groth16_bls12381_v2_ffi
+pass "Rust RCCIRB2 v2 C ABI tests"
+
 # ---------------------------------------------------------------------------
 echo "==> Build prover profile ($native_target)"
 run_in_crate build-prover.log \
-  cargo build --locked --release --lib --features full,groth16-bls12381-prover
+  cargo build --locked --release --lib --features full,groth16-bls12381-hash
 
 dist_dir="$crate_dir/dist/$native_target/release"
 rm -rf "$dist_dir"
@@ -499,6 +515,9 @@ run_in_repo nim-verifier.log \
 run_in_repo nim-prover.log \
   nim c -r --hints:off --warnings:off --path:src \
   tests/algorithm/test_groth16_bls12381_prover.nim
+run_in_repo nim-prover-v2.log \
+  nim c -r --hints:off --warnings:off --path:src \
+  tests/algorithm/test_groth16_bls12381_prover_v2.nim
 pass "Nim verifier/prover tests against the synced vendor bundle"
 
 echo "==> Groth16/BLS12-381 gate passed ($native_target)"

@@ -109,6 +109,38 @@ Stage B の実装:
 - `minimal,bn254-legacy` は legacy の明示 opt-in 構成として compile する。
   既定 `full` の依存・wire・test は変更しない。
 
+### Stage C–D 実行チェックリスト（#115 / #124）
+
+詳細な実行計画（preconditions、変更対象、rollback、verification matrix、risk register、
+open decisions）は [BN254 Stage C–D migration plan](../engineering/bn254-stage-c-d-plan.md)
+を正規情報源とする。本 ADR の決定は変更しない。以下は進捗確認用であり、
+Stage C/D の完了を主張しない。
+
+Stage C（既定 `full` / Nim 既定 bundle から legacy を外す。breaking release）:
+
+- [ ] P1/P2 consumer を特定し、BLS12-381 fallback が hash-dependent statement を
+  代替できないことを #115 で記録する。
+- [ ] `minimal,bn254-legacy` / `full,bn254-legacy` の opt-in build と、
+  優先 3 profile（`plonky3` / `zakura` / `groth16-bls12381`）の `ark-bn254` 非依存を再確認する。
+- [ ] `full` から `bn254-legacy` を外す。`default = ["full"]` を維持するか、
+  `bn254-field-only` を既定に残すかを決定し、互換影響を記録する。
+- [ ] `archives.json`、Nim vendor sync、release bundle、CI、consumer test を同時更新する。
+- [ ] Cargo の明示 opt-in は既存の `full,bn254-legacy` を使う。Nim 側の opt-in 名は
+  未実装であり、実装前に確定する（`-d:rustcryptoBn254Legacy` は候補名であって現行仕様ではない）。
+- [ ] `ci/test_migration_priority.sh` の `full` 期待値を Stage C（`full` に
+  `bn254-legacy` を含まない）へ更新し、`full,bn254-legacy` が legacy を有効化することを検査する。
+
+Stage D（migration window 後の削除）:
+
+- [ ] migration window、deprecation notice、release notes、consumer checklist を満たす。
+- [ ] BN254 module / archive / fixture / C ABI を削除し、manifest と
+  `ci/bn254_legacy_files.txt` を更新する。silent fallback を作らない。
+- [ ] 旧 proof / root / PK / VK の再利用・変換を禁止し、旧 profile の検証要求を
+  fail closed にする。
+
+ロールバック: `bn254-legacy` を履歴 proof の検証目的に限り再有効化する。
+新規発行・支出認可・note/root 生成には使わない。
+
 ## Capability matrix
 
 | Profile | 用途 | 状態 | 優先度 | 備考 |

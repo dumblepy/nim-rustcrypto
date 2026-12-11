@@ -204,6 +204,48 @@ int rustcrypto_groth16_bls12381_prove_prepared(
     rustcrypto_groth16_bls12381_random_cb random,
     uint8_t *output, size_t output_len);
 
+/* ------------------------------------------------------------------------- */
+/* REVISION-2 PROVER ONLY / EXPERIMENTAL.                                    */
+/*                                                                           */
+/* These additive symbols exist only in the groth16_bls12381_prover archive  */
+/* built with feature groth16-bls12381-hash. They do not change revision-1   */
+/* semantics or the verifier archive. setup is a DEVELOPMENT SINGLE-PARTY    */
+/* operation: it is not a production ceremony and has no approved key        */
+/* provenance. Never use it for real assets.                                 */
+/*                                                                           */
+/* The circuit is a canonical RCCIRB2 definition ("RCCIRB2" plus a NUL 8th   */
+/* byte). The proving key uses the distinct RCG16B2K envelope. The proof and */
+/* verifying key keep the existing RCG16B1P/RCG16B1V envelopes, so a v2      */
+/* proof/VK pair can be checked with rustcrypto_groth16_bls12381_verify.     */
+/* ------------------------------------------------------------------------- */
+#define RUSTCRYPTO_GROTH16_BLS12381_PK_V2_MAGIC "RCG16B2K"
+#define RUSTCRYPTO_GROTH16_BLS12381_CIRCUIT_V2_MAGIC "RCCIRB2" /* 8th byte is NUL */
+
+/* Development setup for a revision-2 circuit. Writes the RCG16B2K key and
+ * RCG16B1V VK to caller-owned buffers. On success returns 0 and writes the
+ * actual lengths to *key_len / *vk_len. If either capacity is too small, the
+ * required lengths are still written and OUTPUT_TOO_SHORT (2) is returned;
+ * the caller must retry with a fresh setup. key_len / vk_len must be non-NULL
+ * (NULL_OUTPUT, 1). */
+int rustcrypto_groth16_bls12381_v2_setup(
+    const uint8_t *circuit, size_t circuit_len,
+    rustcrypto_groth16_bls12381_random_cb random,
+    uint8_t *key, size_t key_cap, size_t *key_len,
+    uint8_t *vk, size_t vk_cap, size_t *vk_len);
+
+/* Proves a revision-2 statement. circuit is a canonical RCCIRB2 definition;
+ * key is a complete RCG16B2K envelope; public_inputs and witness are packed
+ * canonical 32-byte big-endian Fr values. proof must have room for
+ * PROOF_V1_LEN (276) bytes. On failure no partial proof is written. All
+ * buffers are caller-owned and must be valid and non-overlapping. */
+int rustcrypto_groth16_bls12381_v2_prove(
+    const uint8_t *circuit, size_t circuit_len,
+    const uint8_t *key, size_t key_len,
+    const uint8_t *public_inputs, size_t public_len,
+    const uint8_t *witness, size_t witness_len,
+    rustcrypto_groth16_bls12381_random_cb random,
+    uint8_t *proof, size_t proof_cap);
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif
