@@ -2,6 +2,23 @@
 description: 124-security-設計実装-groth16-bls12-381-の-poseidonmerkle32prf-gadget-移植123-完了後 ブランチでの開発時に読み込む
 alwaysApply: false
 ---
+## 2026-12-11 maintainer 規範方針 — Groth16/BLS12-381 v2 への完全一本化（最優先）
+
+**MUST: `groth16_bls12381` は v2（`RCCIRB2` / `RCG16B2K` とその実装）を唯一の正規実装とし、v1（revision 1）を廃止する。後方互換性は維持しない。** 本方針は本ファイル内の旧 v1 維持・additive API・互換契約および #119 の旧 hash-free profile 維持方針に優先する。#115 の BN254 廃止とは独立した #124 の実装責務とし、個別承認待ちで延期しない。v2 の experimental / production Gate D の区分、方式・capability 選定方針および暗号学的安全性要件は変更しない。
+
+現状基準: HEAD `6a1e41f7776783f049a8926f3a7a07450d893fb9` では v2 の C ABI / Nim wrapper が additive に実装され、v1/v2 の circuit と PK は分離されているが、proof/VK envelope は `RCG16B1P` / `RCG16B1V` を共有し、v1 API と別 opt-in が残る。以下は未実装の移行要件であり、完了済みとはみなさない。
+
+### V2-CUTOVER — 破壊的移行の実装タスク・受け入れ条件
+
+- [ ] V2-01 Rust core: v2 builder/parser/synthesis/setup/prove を正規面に一本化し、v1 の circuit IR/parser/encoder/prover/専用型・module・prepared handle 実装を削除する。旧 arithmetic-only の有効な演算・制約・resource cap・エラー処理は v2 で実現し、hash-free statement も v2 で構築する。既存機能に不足があれば v2 側で実装・検証し、v1 の呼び出しで補わない。共通 field/curve/暗号プリミティブは安全に再利用可。
+- [ ] V2-02 API/ABI: Rust、C ABI/header、Nim raw/high-level/marker type、Browser Worker/WASM、WASI/ICP adapter の公開面を v2 実装へ統一する。正規名称は原則として version suffix のない `groth16_bls12381` / `Groth16Bls12381Prover` 系に整理し、v1/v2 並列公開、互換 alias/shim、旧契約の維持、実行時 fallback、旧データの自動変換は禁止。旧名称を正規名称に再利用する場合は v2 の契約のみとし、旧契約を黙って受け付けない。API/ABI の破壊的変更と再ビルド要件を ADR に明記する。
+- [ ] V2-03 wire / key / proof: `RCCIRB2` と `RCG16B2K` を正規 circuit/PK とし、現在共有している `RCG16B1V` / `RCG16B1P` は廃止する。v2 専用 VK/proof envelope（独立 magic/version、厳密な canonical decoding と profile/circuit/VK pin）を ADR で確定し、全 verifier 入口で旧 magic/codec を fail closed で拒否する。magic の書き換えだけで旧鍵・旧証明を移行してはならない。承認済み v2 circuit から fresh setup、PK/VK/manifest/fixture 再生成、再証明・独立 pin を行う。既存 v2 の旧共有 envelope 成果物も再生成対象とする。検証側に prover/R1CS/hash gadget の依存を持ち込まない。
+- [ ] V2-04 build / distribution: Cargo feature、Nim define/import/export、nimble、archive manifest/root ownership、build scripts、CI/release と consumer を v2 に統一し、v1 専用の build/配布経路と v1/v2 切替を削除する。Groth16 自体の experimental opt-in、方式別 archive、verify-only closure は維持する。公開 API/ABI に旧互換シンボルがないことと、fresh consumer のリンクを検証する。
+- [ ] V2-05 tests: v1 の正方向 regression を v2 の同等機能テストへ移植し、v1 circuit/PK/VK/proof、旧 manifest/profile、異なる circuit/key/public input、tampered bytes を拒否する負例を保持・追加する（旧 fixture は拒否試験専用に限り可）。Rust/Nim/FFI/archives、native/WASM/Browser/WASI/ICP、verify-only、resource caps、T01–T14 を実行し evidence を残す。旧互換実装の残存は完了阻害とする。
+- [ ] V2-06 docs / final audit: README、API guide、C header、ADR、engineering evidence、migration guide、examples、CI/release docs を v2-only 契約に同期し、旧 v1 仕様を現行仕様として案内しない。履歴 ADR は削除せず superseded を明示する。旧 consumer に破壊的変更、再ビルド・新 setup・再証明が必須であることを記録する。ソース・公開 exports・配布物・テスト・文書を横断監査し、v1 の実行可能経路が存在しないことを確認する。
+
+V2-CUTOVER は H1/H2 の残実装・H4–H6 と統合して最優先で進める。H3 および Gate D の既存未完了項目を完了扱いにせず、v2 一本化を本ブランチの完了必須条件とする。履歴中の v1 実績は過去の evidence としてのみ保持し、実装維持の根拠にしない。
+
 ## 2026-12-11 maintainer 規範方針 — 実装優先・選定権限の委譲
 
 本方針は #124 に関する旧 ADR・Issue・branch rule の外部監査待ち、第三者 KAT 待ち、個別 maintainer 承認待ち、PoC のみ、全 capability 一括承認という停止条件を置換する。**本方針自体が experimental 実装の包括承認である。実装者は以下に従ってライブラリ・exact profile・API/ABI/wire を選定し ADR/evidence に記録し、個別承認を待たず実装・統合・試験を進める。** 本番・実資産用途の承認は委譲しない。
@@ -11,7 +28,7 @@ alwaysApply: false
 3. 着手 gate: 公表仕様、parameter provenance、依存 pin、既知の安全性問題、実装経路、profile 分離を確認し provisional exact profile を記録する。H1–H6 の experimental 実装、明示 opt-in Rust/Nim/FFI/WASM/ICP 統合、fixture/test key、CI を許可する。独立 KAT、native/circuit equality、negative constraints、canonical encoding、cross-runtime、性能/資源上限は実装と並行し、未達を完了としない。外部 vector がなければ公表仕様から独立した参照実装を作り KAT を生成し出典・再現手順を記録する。自己生成 regression vector を独立 KAT と偽らない。
 4. production gate: 新規外部監査、完全な audit mapping、独立暗号レビュー、厳密な 128-bit margin の再評価、ceremony/key provenance/release 承認は Gate D の残課題として維持し、experimental 開発を止めない。単一 Fr digest を strict 128-bit と表示しない。既知の break や制約欠落は修正/隔離し代替候補へ進む。
 5. 未監査、外部 KAT 不在、個別承認待ちだけを理由に BLOCKED/permanent unsupported/不採用終了にしない。不適合時は adapter 改修・次候補・別 profile・次順位を試す。真の技術的 blocker は capability/target 単位で試行・理由・再開条件を記録し、他の実装可能な作業をすべて継続する。
-6. 不変の安全性境界: 新 profile/revision/capability、独立 circuit/PK/VK pin、新 setup、verify-only closure、明示 opt-in、fail-closed。RCCIRB1 revision 1 と既存 API/wire を再解釈しない。BN254 定数の変換、独自暗号方式・根拠のない定数/round 変更、旧 proof/root/PK/VK の転用、silent fallback、host-only hash/PRF、未拘束 witness、制約/depth/range の弱体化は禁止。Gate D 未了の実資産利用は禁止する。
+6. 不変の安全性境界: 新 profile/revision/capability、独立 circuit/PK/VK pin、新 setup、verify-only closure、明示 opt-in、fail-closed。RCCIRB1 revision 1 と旧 API/wire は再解釈せず廃止し、v2 専用契約で fail closed に拒否する（V2-CUTOVER）。BN254 定数の変換、独自暗号方式・根拠のない定数/round 変更、旧 proof/root/PK/VK の転用、silent fallback、host-only hash/PRF、未拘束 witness、制約/depth/range の弱体化は禁止。Gate D 未了の実資産利用は禁止する。
 
 ### 改訂前の実行実績（基準 commit 7c3b5e3）
 
@@ -27,7 +44,7 @@ alwaysApply: false
 - [ ] H3: HMAC-SHA-256 PoC を実装済み（`examples/hmac-sha256-poc/`、native 14 + R1CS 7 tests、200,368 constraints）。**product IR 統合は ADR-0117 で BLOCKED**（32,768 cap、別 proof/cap 変更/field-native PRF の選択待ち）。Nim/FFI/WASM は未完了。
 - [x] Stage A/B（ブランチ上）: [ADR-0114](https://github.com/dumblepy/nim-rustcrypto/blob/232a9219a076ae3c0d072d25768e3257ab3358e4/docs/adr/ADR-0114-migration-priority.md)、`ci/test_migration_priority.sh`、`ci/bn254_legacy_files.txt`、`bn254-legacy` feature と module cfg。Goldilocks 45 / Pasta 49 / BLS hash-free 20 PASS、6 構成 cargo check 成功。[migration-priority evidence](https://github.com/dumblepy/nim-rustcrypto/blob/232a9219a076ae3c0d072d25768e3257ab3358e4/docs/engineering/migration-priority-evidence.md)。
 - [ ] Stage C/D は #115 に引き渡す。Stage A/B の main 統合は未完了。現時点で `full` は BN254 を含む。#124 の H1–H6 を待たず進める。
-- [ ] HP-5 hash gadget は未実装・未承認。H1–H3 は未完了、新方針で着手可能。H4–H6 の hash-dependent 部分は未実施。RCCIRB1 revision 1 の fail-closed と既存 negative tests を維持する。
+- [ ] HP-5 hash gadget は未実装・未承認。H1–H3 は未完了、新方針で着手可能。H4–H6 の hash-dependent 部分は未実施。RCCIRB1 revision 1 の拒否と既存 negative tests の v2 移植を V2-CUTOVER で行う。
 - [x] H-FRI: Plonky3 の単一 AIR `SpendU128`（2-path Merkle32 + u128 2-in/2-out + shared root、7 tests）と Pasta の `TwoPathU128Circuit`（external id `0x2_0002`、10 tests）を実装。旧 u128 composite gap を解消。性能/ICP/監査は NOT MEASURED。
 
 ## 実行対象・残タスク（未完了、着手許可済み）
@@ -36,6 +53,7 @@ alwaysApply: false
 - [x] P1 / H-FRI: Goldilocks の external AIR で 2 real Merkle32 paths、shared root、secret witness、u128 range、2-in/2-out value conservation を単一 AIR に統合する。limb/carry/overflow/boolean/root 制約、descriptor pin、負例、native を検証した。WASM/ICP は NOT MEASURED。
 - [x] P2 / H-FRI: Pasta/Zakura の compile-time external circuit に同等の 2-path shared-root/u128 conservation を実装した。既存 ApprovedCircuit と共通 gadget を再利用し負例を検証。性能/target は NOT MEASURED。
 - [x] P3 / H0c–H0d: Neptune 13.0.0/Filecoin Poseidon の PoC を継続し、exact profile・L2 分類・残リスクを ADR-0116 に記録。独立参照 KAT、lifecycle/reentrancy/cleanup/並列性、性能を検証。audit mapping / 第三者 KAT / runtime WASM/FFI は Gate D 残課題。
+- [ ] V2-CUTOVER: 上記 V2-01–V2-06 をすべて実装・検証し、v1 互換経路を廃止する。
 - [ ] H1: 選定 hash の native/R1CS gadget・typed builder・新 IR revision/capability・独立 KAT・negative constraint tests を実装する。runtime の未実装機能は unsupported を維持し、実装検証後 registry/API/docs を同期する。
 - [ ] H2: 固定 depth32 Merkle、全 direction boolean、native/circuit root equality、leaf/node domain 分離、wrong root/sibling/direction rejection を実装する。
 - [ ] H3（各方式で独立・並行）: PRF を実装する。公表仕様と PRF 根拠がある field-native keyed construction を優先し、hash/commitment を PRF と呼ばない。適合する field-native PRF がなければ **HMAC-SHA-256**（RFC 2104 / RFC 4231 KAT）を別 profile/API として選定・実装する。RustCrypto 等の native と証明系の SHA-256 gadget/constraints を利用し、32-byte typed digest、key/domain/context の明確な framing と全拘束、CSPRNG/entropy/zeroization、canonical encoding、negative tests を満たす。既存 Fr API への切り詰め・無断置換は禁止。H3 の完了を H1/H2/H-FRI の前提にしない。
@@ -46,7 +64,7 @@ alwaysApply: false
 
 ---
 
-以下は詳細実装契約と旧依存関係の履歴。旧 #123/maintainer 承認は本方針による experimental 選定・記録と読み替える。旧 §0 の停止条件、§10 の PRF 一括停止、§11 の旧 gate は上記で置換する。テスト・性能・制約健全性は維持する。
+以下は詳細実装契約と旧依存関係の履歴。旧 #123/maintainer 承認は本方針による experimental 選定・記録と読み替える。旧 §0 の停止条件、§10 の PRF 一括停止、§11 の旧 gate は上記で置換する。テスト・性能・制約健全性は維持する。v1 維持と旧 hash-free profile 互換に関する記述は V2-CUTOVER により置換される。
 
 ## 0. 旧目的・依存関係（履歴。最新方針で置換）
 
@@ -113,14 +131,14 @@ alwaysApply: false
 approved external consumer: caller independently pins circuit/VK + public inputs
 ~~~
 
-実装案: #119 の正規 module が決定した構造に合わせ、例として rustcrypto-ffi/src/groth16_bls12381_prover/ 内の hash_gadgets.rs / builder extension、Nim の groth16_bls12381_prover module を拡張。実際の名前は #119 の実装に従う。新規の別 prover/curve/独自 hash library を作らない。#123 所有の hash constants/native implementation/field codec を直接再利用する。循環依存は禁止。verifier-only は hash gadget/R1CS frontend/prove/setup をリンクしない。旧 BN254 modules/fixture は legacy regression として保持、旧 wire semantics を変えない。
+実装方針: 現行 v2 core / builder / synthesis / prover を正規 module に統合し、Nim の groth16_bls12381_prover module も v2 実装へ置換する。名称・公開契約は V2-CUTOVER に従う。新規の別 prover/curve/独自 hash library を作らない。#123 所有の hash constants/native implementation/field codec を直接再利用する。循環依存は禁止。verifier-only は hash gadget/R1CS frontend/prove/setup をリンクしない。旧 BN254 modules/fixture は legacy regression として保持、旧 wire semantics を変えない。
 
 ## 4. Poseidon gadget 設計（Phase H1）
 
 ### 4.1 API / IR
 
 候補 API: Rust Circuit::poseidon(&[Wire]) -> Result<Wire>、Nim circuit.poseidon(inputs) -> Wire（single-field digest の場合に限る）。#119 の新 profile 型と field-specific Wire を用いる。#123 が別名/固定 arity/複数 field digest を決定した場合はその型に従い、同名 API で異なる仕様を黙って返さない。
-- #119 の hash-free IR に対して新 capability bit/hash_profile_id/revision を導入。新 opcode または新 IR revision を ADR で確定し、既存 tag4 の legacy BN254 解釈を変更しない。hash-free reader が新 hash opcode を明示 UnsupportedCapability/既存適切 status で拒否すること。
+- #119 の hash-free IR に対して新 capability bit/hash_profile_id/revision を導入。新 opcode または新 IR revision を ADR で確定し、既存 tag4 の legacy BN254 解釈を変更しない。v2 の hash-free statement は同じ v2 IR を使用し、未対応 capability/opcode は明示 UnsupportedCapability/適切な status で拒否すること。v1 reader は廃止する。
 - opcode の arity は #123 の対応範囲のみ。Merkle compression に必要な入力形状と PRF 用の形状を必須確認。旧1..12を根拠に全 arity を実装しない。0/過大/未対応 arity、unknown profile/aux、forward reference、別回路 Wire（既存型の限界がある場合は明示）、非正規 constant を拒否する。hash profile の定数は proof/witness から指定しない。
 - Circuit ID/digest と PK/VK manifest に field/hash ID/revision・gadget semantics/circuit IR revision を束縛。setup と prove は同じ synthesis を使い、witness で制約数/shape/round 数を変更しない。変更した回路は新 setup・鍵・proof が必要。
 
@@ -165,11 +183,11 @@ H_node は #123 の承認済み node hash の正確な framing を使用する�
 
 ## 7. Rust / C ABI / Nim / Browser 統合（Phase H4）
 
-1. Rust builder と synthesis を #119 の circuit IR/version に統合。hash capability がない build は unknown/unsupported opcode を明示拒否し、旧 BN254 へ fallback しない。
+1. Rust builder と synthesis を v2 circuit IR/version に統合。hash capability がない build は unknown/unsupported opcode を明示拒否し、旧 BN254 へ fallback しない。
 2. Nim builder は #119 の新 BLS field/circuit marker を利用。旧 Bn254Fr を import せず canonical codec を使用する。tag/argc/cost/profile の二重実装は共有定義・generated table または Rust parser との parity vectors で検証。builder が複合 macro の途中で失敗する場合は transactional rollback か invalidated builder を文書化し、部分的回路を setup/prove できないようにする。
-3. 既存 setup/prove C ABI の circuit bytes を利用できるなら新 raw roots を増やさない。status code/ABI は #119 に合わせる。新 native hash helper の C ABI は #123 の ownership。pointer/length、size cap、caller buffers、出力不足、panic/error/entropy failure を検証。
+3. setup/prove C ABI は v2 の正規契約に一本化し、旧 root の互換公開を廃止する。status code/ABI の安全性契約を維持し、破壊的変更は V2-CUTOVER の ADR に記録する。新 native hash helper の C ABI は #123 の ownership。pointer/length、size cap、caller buffers、出力不足、panic/error/entropy failure を検証。
 4. Browser は #119 の同一 Rust core を WASM で使う。Worker 内で witness を処理し PK/circuit digest を独立 manifest と照合、OS/WebCrypto CSPRNG failure は fail closed。setup は Browser に公開せず dev setup tool で生成。証明は新 approved VK の verify-only adapter へ渡す。Node だけで browser PASS にしない。
-5. 配布: rustcrypto-ffi/Cargo.toml/Cargo.lock, rustcrypto-ffi/tools/archives.json, build_archives.py, src/rustcrypto/algorithm/ffi/link.nim, src/rustcrypto.nim, .github/workflows/test.yml/release.yml の #119/#123 の ownership と調整。新 hash capability を含む prover archive は明示 opt-in、verifier-only に gadget/prover/BN254 proof roots を含めない。ABI symbol ownership、dependency closure、fresh consumer を確認。
+5. 配布: rustcrypto-ffi/Cargo.toml/Cargo.lock, rustcrypto-ffi/tools/archives.json, build_archives.py, src/rustcrypto/algorithm/ffi/link.nim, src/rustcrypto.nim, .github/workflows/test.yml/release.yml の #119/#123 の ownership と調整。v2 の正規 prover archive は明示 opt-in、verifier-only に gadget/prover/BN254 proof roots を含めない。ABI symbol ownership、dependency closure、fresh consumer を確認。
 
 ## 8. 資源上限・性能設計（Phase H5）
 
@@ -195,12 +213,12 @@ H_node は #123 の承認済み node hash の正確な framing を使用する�
 | T06 | depth0/31/33（固定32 API）、配列不一致、forward reference | builder/decoder reject |
 | T07 | PRF 同一 domain/key/context deterministic、異なる用途/secret/context と固定 expected output | valid/invalid を適切に区別、KAT一致 |
 | T08 | PRF domain/secret/context のどれかを未拘束にする mutation、wrong output | 不正 statement を reject |
-| T09 | #119 arithmetic-only fixture、新 hash fixture、BN254 RCCIR01/RCPK01 | 旧/新 profile・key・circuit mismatch reject。hash-free build は hash opcode reject |
+| T09 | v2 arithmetic-only/hash fixture、旧 BLS12-381 v1 circuit/PK/VK/proof、BN254 RCCIR01/RCPK01 | v2 正常、旧 wire・profile/key/circuit mismatch reject。未対応 opcode は fail closed |
 | T10 | 2 paths + PRF + value conservation 正常、root/PRF/amount/overflow 改変 | 正常のみ verify |
 | T11 | circuit/PK/operation count/constraint 上限前後、truncated/trailing bytes、malformed/fuzz | cap 内正常、cap 外 fail closed |
 | T12 | entropy failure、wrong approved VK、altered public input、proof tamper | fail closed |
 | T13 | Native/Nim/Browser/WASI/ICP cross-runtime verify、verify-only symbols | 同 profile 正常、legacy/prover roots 不在 |
-| T14 | #119 基礎機能と BN254 legacy regression | 既存仕様を壊さない |
+| T14 | #119 基礎機能の v2 移植、v1 公開 API/ABI/配布経路の不在、BN254 legacy regression（#115 廃止まで） | v2 で有効な基礎機能を維持、v1 互換は禁止 |
 
 T03/T05/T08/T10 は witness 生成関数の事前検査だけでなく R1CS constraint system の negative test を用意する。異なる hash 値が必要な fixture は collision を仮定せず独立 reference で差があることを確認する。新 profile 用 Rust integration test と Nim test、実 Browser/ICP CI を追加し #119 の baseline script を再利用（新 script 名は ADR で確定）。
 既存比較/回帰コマンド（repo root、実行前に script prerequisites/feature を読む）:
@@ -234,12 +252,12 @@ bash ci/test_release_consumer.sh
 - [ ] H3: PRF construction の選定・gadget/typed builder/用途別 domain、adversarial constraints。**HMAC-SHA-256 PoC 実装済み**。product API/IR 統合は未完了。
 - [ ] H4: Nim/FFI/Browser/WASI/ICP の同一 circuit/PK/VK profile、verify-only archive isolation。
 - [ ] H5: actual constraint count/cost bounds、同一 statement の実測、性能目標との差と採否。
-- [ ] H6: T01–T14 の evidence、旧 profile 回帰、fresh consumer、hash-dependent FRI 移行例。
+- [ ] H6: T01–T14 の evidence、v2 基礎機能回帰と旧 v1 拒否、fresh consumer、hash-dependent FRI 移行例。
 - [ ] docs/adr に Issue 番号付き ADR、#119 の Groth16 docs と migration guide の capability matrix 更新、docs/engineering に再現可能な report。README/docs index/依存・release docs と同期。
-- [ ] #119/#123 との境界、旧 hash-free profile 互換、circuit/keys/manifest の再生成手順、独立 audit の対象コミット・scope・finding・残リスクを確認。
+- [ ] #119/#123 との境界、V2-CUTOVER 全項目、旧 v1 互換経路の廃止、v2 circuit/keys/manifest の再生成手順、独立 audit の対象コミット・scope・finding・残リスクを確認。
 
 **完了の区分:** 設計・実装・テスト・実測の完了と、本番使用承認は別。監査・鍵 provenance・crypto profile の承認が未了なら staging/experimental のみ。#123 または #119 の採用条件未達で blocked の場合、残作業と再開条件を記録し、実装完了を主張しない。技術的不適合は候補単位で記録し次順位へ進む。新 profile を old proof や旧 root の認可に使わない。
 
 ## 12. 非目標
 
-Groth16 curve 移植本体、arithmetic-only IR/FFI、trusted setup ceremony 実装（#119）、独自暗号パラメータの新規設計（公表 profile の選定は #124 に含む）、独自 permutation/PRF/PCS/Fiat–Shamir の設計、旧 BN254 Merkle root や nullifier の変換、資産/台帳移行、所有権・note encryption のアプリ固有設計。これらを本 Issue の完了要件に混入させない。
+Groth16 curve 移植本体、V2-CUTOVER に必要な v2 統合を除く arithmetic-only IR/FFI、trusted setup ceremony 実装（#119）、独自暗号パラメータの新規設計（公表 profile の選定は #124 に含む）、独自 permutation/PRF/PCS/Fiat–Shamir の設計、旧 BN254 Merkle root や nullifier の変換、資産/台帳移行、所有権・note encryption のアプリ固有設計。これらを本 Issue の完了要件に混入させない。
