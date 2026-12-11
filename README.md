@@ -140,7 +140,11 @@ the default archive bundle does not contain them. The verifier uses arkworks che
 compressed G1/G2 encoding, which is **not** interchangeable with `bls.nim`/`blst`
 signatures. Legacy Groth16/BN254 remains available but is deprecated; there is no
 silent BN254→BLS12-381 migration. The v2 prover includes the Poseidon / Merkle32
-gadgets; PRF remains unsupported ([ADR-0117](docs/adr/ADR-0117-h3-hmac-constraint-cap.md)).
+gadgets plus an experimental Poseidon keyed-sponge PRF (opcode 9, 237 constraints;
+T10 estimated 21,808 / actual 21,212 in one proof; Node WASM / Chromium Worker /
+WASI / PocketIC measured) implemented per
+[ADR-0119](docs/adr/ADR-0119-h3-poseidon-keyed-sponge-prf.md)
+([ADR-0117](docs/adr/ADR-0117-h3-hmac-constraint-cap.md)).
 The profile is un-audited and not production-approved. See
 [verifier](docs/groth16-bls12381.md),
 [prover / circuit IR](docs/groth16-bls12381-prover.md), and
@@ -164,7 +168,8 @@ The H1/H2 gadget core (234 Poseidon constraints, Merkle32 7584 constraints) is
 part of the v2 prover feature (`RCCIRB2`, `groth16-bls12381-prover`); the v2-only
 implementation status and evidence are tracked in the
 [v2 cutover guide](docs/engineering/v2-cutover.md). H3's HMAC-SHA-256 PoC remains
-a separate profile and PRF is still unsupported
+a separate profile and is not integrated; the field-native PRF is implemented as
+experimental opcode 9
 ([ADR-0117](docs/adr/ADR-0117-h3-hmac-constraint-cap.md)). Gate D (third-party
 audit, audit mapping, production approval) remains separate. See
 [ADR-0114](docs/adr/ADR-0114-migration-priority.md),

@@ -8,6 +8,11 @@
 //! `rustcrypto-ffi/examples/groth16_bls12381_fixture.rs`, then asserts that the
 //! resulting verifying key is byte-identical to the committed fixture.
 //!
+//! The witness is taken from an optional fixture `WITNESS=` line. When that
+//! line is absent (the old square fixture) the known synthetic witness `3` is
+//! used. The witness is written to `witness.bin` in the artifact directory so
+//! the Node/browser smoke scripts can read it instead of hard-coding values.
+//!
 //! This is **not** a ceremony, an approved setup, or production key material.
 //! The fixed seed is deliberately insecure and exists only so a smoke test can
 //! exercise the proving path without storing a large PK in the repository.
@@ -55,10 +60,13 @@ fn decode_hex(text: &str) -> Result<Vec<u8>, String> {
 }
 
 fn fixture_field<'a>(text: &'a str, key: &str) -> Result<&'a str, String> {
+    fixture_field_opt(text, key).ok_or_else(|| format!("fixture is missing {key}="))
+}
+
+fn fixture_field_opt<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     let prefix = format!("{key}=");
     text.lines()
         .find_map(|line| line.strip_prefix(&prefix))
-        .ok_or_else(|| format!("fixture is missing {key}="))
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -76,13 +84,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let text = std::fs::read_to_string(&fixture_path)?;
+    let profile = fixture_field_opt(&text, "PROFILE")
+        .unwrap_or("groth16-bls12381-rccirb2-rcg16b2");
     let circuit_bytes = decode_hex(fixture_field(&text, "CIRCUIT")?)?;
     let fixture_vk = decode_hex(fixture_field(&text, "VK")?)?;
     let fixture_proof = decode_hex(fixture_field(&text, "PROOF")?)?;
     let public_inputs = decode_hex(fixture_field(&text, "INPUTS")?)?;
-    // Synthetic test witness (3) for the committed square fixture. It is never
-    // written to disk and is not a secret.
-    let _witness_hex = format!("{}03", "00".repeat(31));
+    // Fixtures with a `WITNESS=` line (e.g. the T10/H3 PRF composite) carry the
+    // exact test witness. The older committed square fixture has no WITNESS
+    // line, so use its known synthetic witness `3`. Either way the value is
+    // test-only and is not secret.
+    let witness = match fixture_field_opt(&text, "WITNESS") {
+        Some(hex) => decode_hex(hex)?,
+        None => decode_hex(&format!("{}03", "00".repeat(31)))?,
+    };
+    if public_inputs.len() % 32 != 0 {
+        return Err(format!(
+            "fixture INPUTS length {} is not a multiple of 32",
+            public_inputs.len()
+        )
+        .into());
+    }
+    if witness.len() % 32 != 0 {
+        return Err(format!(
+            "fixture WITNESS length {} is not a multiple of 32",
+            witness.len()
+        )
+        .into());
+    }
+    let public_count = public_inputs.len() / 32;
 
     let circuit = Circuit::from_bytes(&circuit_bytes).map_err(|e| format!("circuit: {e}"))?;
     if circuit.to_bytes() != circuit_bytes {
@@ -115,25 +145,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     write("verifying-key.bin", &fixture_vk)?;
     write("proof.bin", &fixture_proof)?;
     write("public-inputs.bin", &public_inputs)?;
+    write("witness.bin", &witness)?;
     write(
         "fixture-keygen.txt",
         format!(
-            "profile=groth16-bls12381-rccirb2-rcg16b2\n\
+            "profile={profile}\n\
              setup=test-only-regenerated-fixed-seed-NOT-PRODUCTION\n\
              source={}\n\
              vk_matches_committed_fixture=true\n\
              proving_key_bytes={}\n\
-             verifying_key_bytes={}\n",
+             verifying_key_bytes={}\n\
+             circuit_bytes={}\n\
+             proof_bytes={}\n\
+             public_inputs={}\n\
+             witness_bytes={}\n",
             fixture_path.display(),
             proving_key.len(),
-            fixture_vk.len()
+            fixture_vk.len(),
+            circuit_bytes.len(),
+            fixture_proof.len(),
+            public_count,
+            witness.len()
         )
         .as_bytes(),
     )?;
     println!(
-        "fixture_keygen: regenerated test-only PK ({} bytes) and matched committed VK ({} bytes)",
+        "fixture_keygen: regenerated test-only PK ({} bytes), matched committed VK ({} bytes), \
+         public inputs {}, witness {} bytes",
         proving_key.len(),
-        fixture_vk.len()
+        fixture_vk.len(),
+        public_count,
+        witness.len()
     );
     Ok(())
 }

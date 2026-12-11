@@ -22,8 +22,9 @@ use ark_r1cs_std::{
 };
 use ark_relations::r1cs::{ConstraintSystem, ConstraintSystemRef};
 use rust_crypto_ffi::groth16_bls12381_hash::{
-    MERKLE_DEPTH, ROUND_CONSTANT_COUNT, fr_to_scalar, merkle_root32_var, native_merkle_root32,
-    native_poseidon, poseidon_hash_var, scalar_to_fr,
+    MERKLE_DEPTH, PRF_ARITY, PRF_CONSTRAINTS, PROFILE, PrfKeyPolicyError, ROUND_CONSTANT_COUNT,
+    cap_tag, fr_to_scalar, merkle_root32_var, native_merkle_root32, native_poseidon, native_prf,
+    poseidon_hash_var, prf_key_is_acceptable, prf_keyed_sponge_var, scalar_to_fr, validate_prf_key,
 };
 
 // Nominal permutation cost is 8 full rounds * 3 lanes * 3 mul constraints
@@ -311,4 +312,164 @@ fn canonical_conversion_boundaries() {
 
     // The profile constants are the pinned Neptune count.
     assert_eq!(ROUND_CONSTANT_COUNT, 189);
+}
+
+fn prf_gadget(
+    domain: Fr,
+    key: Fr,
+    context: Fr,
+) -> (FpVar<Fr>, ConstraintSystemRef<Fr>) {
+    let cs = ConstraintSystem::<Fr>::new_ref();
+    let domain = witness(cs.clone(), domain);
+    let key = witness(cs.clone(), key);
+    let context = witness(cs.clone(), context);
+    let out = prf_keyed_sponge_var(domain, key, context).expect("PRF synthesis must succeed");
+    (out, cs)
+}
+
+/// Self-generated regression vectors pinned from the native reference. They are
+/// not an independent third-party KAT (Gate D remains) but freeze the exact
+/// keyed-sponge construction.
+fn prf_kat_cases() -> [(&'static str, Fr, Fr, Fr, &'static str); 7] {
+    let minus_one = -Fr::from(1u64);
+    let minus_two = -Fr::from(2u64);
+    [
+        (
+            "zero_key_and_inputs",
+            Fr::from(0u64),
+            Fr::from(0u64),
+            Fr::from(0u64),
+            "b8c2f12ba6b6c256538388a3b76ee501cfdfb7d40c056cfb6a9f17a06005762d",
+        ),
+        (
+            "one_key",
+            Fr::from(1u64),
+            Fr::from(0u64),
+            Fr::from(0u64),
+            "6616ff270d9c22704e5fca3af967b3f225dc57571d6c5b6681030a980e2fc85d",
+        ),
+        (
+            "p_minus_one_key",
+            minus_one,
+            Fr::from(0u64),
+            Fr::from(0u64),
+            "efa66050077c75535ef109a85a662e2c31c8b49df7c0ca508db5c71cadc21c67",
+        ),
+        (
+            "small_key_domain_context",
+            Fr::from(1u64),
+            Fr::from(2u64),
+            Fr::from(3u64),
+            "48905a30ddc0baee75acc73102661d18b2c6d62f44dac27206621e2ccad78550",
+        ),
+        (
+            "negative_key_domain_context",
+            minus_one,
+            Fr::from(1u64),
+            minus_two,
+            "0ea8593ee16e209bf18d43bd9b93e26fe4c5a8e5ddde46e5692e5c4f1faf3300",
+        ),
+        (
+            "fixed_random_looking",
+            fr_from_hex_le("8f1a3c5e7294b6d80f21436587a9cbed112233445566778899aabbccddee0102"),
+            fr_from_hex_le("00112233445566778899aabbccddeefffedcba98765432100f1e2d3c4b5a6902"),
+            fr_from_hex_le("00112233445566778899aabbccddeefffedcba98765432100f1e2d3c4b5a6903"),
+            "21b38cf0dd48a69dca7f343707f602476ae25b93355d0dd07aacc87270000a68",
+        ),
+        (
+            "negative_capacity_tag_key",
+            -cap_tag(),
+            Fr::from(1u64),
+            Fr::from(2u64),
+            "9b8e8ddbe7d89a4017f40702af53d243f8463a4c833582c6477d688af5f50601",
+        ),
+    ]
+}
+
+/// T07: deterministic keyed-sponge KAT plus native/R1CS equality.
+#[test]
+fn prf_gadget_matches_native_kat_and_constraints() {
+    assert_eq!(PRF_ARITY, 3);
+    assert_eq!(PRF_CONSTRAINTS, 237);
+    assert_eq!(PROFILE, "RCCIRB2/H3/Poseidon-keyed-sponge/v1");
+
+    for (label, key, domain, context, expected) in prf_kat_cases() {
+        let native = native_prf(key, domain, context);
+        assert_eq!(
+            hex_le_fr(&native),
+            expected,
+            "native PRF drifted from the pinned vector for {label}"
+        );
+
+        let (out, cs) = prf_gadget(domain, key, context);
+        assert_eq!(out.value().unwrap(), native, "gadget != native for {label}");
+        assert!(cs.is_satisfied().unwrap(), "gadget unsatisfied for {label}");
+        assert_eq!(
+            cs.num_constraints(),
+            PRF_CONSTRAINTS,
+            "unexpected PRF constraint count for {label}"
+        );
+        assert!(cs.num_constraints() <= 237);
+    }
+}
+
+/// T08: domain/key/context/output mutation and unbound-digest rejection.
+#[test]
+fn prf_gadget_rejects_key_domain_context_and_output_mutation() {
+    let key = Fr::from(1u64);
+    let domain = Fr::from(2u64);
+    let context = Fr::from(3u64);
+    let expected_output = native_prf(key, domain, context);
+    assert_ne!(expected_output, native_prf(key + Fr::from(1u64), domain, context));
+    assert_ne!(expected_output, native_prf(key, domain + Fr::from(1u64), context));
+    assert_ne!(expected_output, native_prf(key, domain, context + Fr::from(1u64)));
+
+    // Each mutated argument is a constrained wire; binding the derived digest
+    // to the honest public output must be unsatisfied.
+    for (label, (out, cs)) in [
+        ("key", prf_gadget(domain, key + Fr::from(1u64), context)),
+        ("domain", prf_gadget(domain + Fr::from(1u64), key, context)),
+        ("context", prf_gadget(domain, key, context + Fr::from(1u64))),
+    ] {
+        let expected = public_input(cs.clone(), expected_output);
+        out.enforce_equal(&expected).unwrap();
+        assert!(
+            !cs.is_satisfied().unwrap(),
+            "mutated PRF {label} must make the R1CS unsatisfied"
+        );
+    }
+
+    // Output mutation: the honest gadget cannot be bound to a different digest.
+    let (out, cs) = prf_gadget(domain, key, context);
+    let wrong = public_input(cs.clone(), expected_output + Fr::from(1u64));
+    out.enforce_equal(&wrong).unwrap();
+    assert!(!cs.is_satisfied().unwrap(), "wrong output must be rejected");
+
+    // Determinism: the same statement yields the same constrained value.
+    let (again, _) = prf_gadget(domain, key, context);
+    assert_eq!(again.value().unwrap(), expected_output);
+}
+
+/// The zero / `-CAP_TAG` rejection is a high-level key policy, not a circuit
+/// restriction: canonical keys are accepted by the gadget.
+#[test]
+fn prf_key_policy_is_caller_side() {
+    assert_eq!(validate_prf_key(&Fr::from(0u64)), Err(PrfKeyPolicyError::Zero));
+    assert_eq!(
+        validate_prf_key(&-cap_tag()),
+        Err(PrfKeyPolicyError::EqualsNegativeCapacityTag)
+    );
+    assert!(prf_key_is_acceptable(&Fr::from(1u64)));
+    assert!(!prf_key_is_acceptable(&Fr::from(0u64)));
+    assert!(!prf_key_is_acceptable(&-cap_tag()));
+
+    for key in [Fr::from(0u64), -cap_tag()] {
+        let (out, cs) = prf_gadget(Fr::from(7u64), key, Fr::from(9u64));
+        assert_eq!(
+            out.value().unwrap(),
+            native_prf(key, Fr::from(7u64), Fr::from(9u64))
+        );
+        assert!(cs.is_satisfied().unwrap());
+        assert_eq!(cs.num_constraints(), PRF_CONSTRAINTS);
+    }
 }

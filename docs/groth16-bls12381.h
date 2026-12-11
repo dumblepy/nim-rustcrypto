@@ -89,6 +89,23 @@ extern "C" {
 #define RUSTCRYPTO_GROTH16_BLS12381_MAX_CIRCUIT_BYTES 65536u
 #define RUSTCRYPTO_GROTH16_BLS12381_MAX_KEY_BYTES (16u * 1024u * 1024u)
 
+/* RCCIRB2 opcode table. `aux` is the hash profile selector (1) for tags 7-9.
+ * Tags 10+ and any wrong argc/aux are rejected fail-closed.
+ *
+ *   tag  meaning   argc  aux            cost
+ *   0    constant  0     0              1
+ *   1    add       2     0              2
+ *   2    mul       2     0              2
+ *   3    equal     2     0              2
+ *   5    range     1     1..=128        768
+ *   6    select    3     0              6
+ *   7    poseidon  2     hash profile   234
+ *   8    merkle32  65    hash profile   7584
+ *   9    prf       3     hash profile   237   (domain, key, context)
+ */
+#define RUSTCRYPTO_GROTH16_BLS12381_PRF_ARGC 3u
+#define RUSTCRYPTO_GROTH16_BLS12381_PRF_CONSTRAINTS 237u
+
 /* ------------------------------------------------------------------------- */
 /* Status codes used by this profile (frozen copies from status.rs).         */
 /* ------------------------------------------------------------------------- */

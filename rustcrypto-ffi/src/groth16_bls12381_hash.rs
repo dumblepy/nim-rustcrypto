@@ -20,8 +20,9 @@
 //! * [`poseidon_hash_var`]: the permutation as constrained arkworks `FpVar`
 //!   arithmetic
 //! * [`merkle_root32_var`]: a fixed-depth-32 Merkle path over that hash
-//! * [`native_poseidon`] / [`native_merkle_root32`]: native Neptune references
-//!   for tests
+//! * [`prf_keyed_sponge_var`]: the experimental H3 field-native keyed-sponge PRF
+//! * [`native_poseidon`] / [`native_merkle_root32`] / [`native_prf`]: native
+//!   Neptune references for tests
 //!
 //! It does **not** modify the `RCCIRB1` revision 1 parser/semantics, add any
 //! C ABI symbol, or integrate the IR, capability, builder, Nim or WASM layers.
@@ -55,7 +56,7 @@ use core::fmt;
 use generic_array::typenum::U2;
 use neptune::{
     hash_type::HashType,
-    poseidon::{Poseidon, PoseidonConstants},
+    poseidon::{HashMode, Poseidon, PoseidonConstants},
 };
 use std::sync::OnceLock;
 
@@ -79,6 +80,19 @@ pub const ROUND_CONSTANT_COUNT: usize = (FULL_ROUNDS + PARTIAL_ROUNDS) * WIDTH;
 pub const MERKLE_DEPTH: usize = 32;
 /// Upstream version that is the provenance of the parameter set.
 pub const NEPTUNE_VERSION: &str = "13.0.0";
+
+/// H3 keyed-sponge PRF state width: capacity lane plus the two rate lanes.
+pub const PRF_ARITY: usize = 3;
+/// Conservative constraint cost of one [`prf_keyed_sponge_var`] call.
+///
+/// The capacity lane is key-dependent, so no leading round constant can be
+/// folded: `(R_F * t + R_P) * 3` S-box multiplication constraints =
+/// `(8 * 3 + 55) * 3 = 237`. Measured synthesis must not exceed this value.
+pub const PRF_CONSTRAINTS: usize = 237;
+/// Fixed-mode profile label for the H3 keyed sponge (documentation/registry).
+pub const PROFILE: &str = "RCCIRB2/H3/Poseidon-keyed-sponge/v1";
+/// Exact capacity-tag label hashed into the capacity lane.
+pub const CAP_TAG_LABEL: &[u8] = b"RCG16B2/H3/Poseidon-keyed-sponge/PRF/capacity-tag/v1";
 
 /// Failures of the hash gadget core.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,6 +120,72 @@ impl From<SynthesisError> for PoseidonGadgetError {
     fn from(error: SynthesisError) -> Self {
         Self::Synthesis(error)
     }
+}
+
+/// High-level PRF key policy failures.
+///
+/// The R1CS gadget and [`native_prf`] accept every canonical `Fr` key; these
+/// rejections are a caller/API policy so that the capacity lane never becomes a
+/// public value. They are deliberately not enforced inside the circuit, where
+/// all canonical keys are equivalent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PrfKeyPolicyError {
+    /// `key == 0` makes the capacity lane equal to the public tag.
+    Zero,
+    /// `key == -CAP_TAG` makes the capacity lane zero.
+    EqualsNegativeCapacityTag,
+    /// `key == 3 - CAP_TAG` makes the capacity lane equal the Merkle domain
+    /// tag `3`, so `prf(key, left, right)` would reproduce the Merkle node
+    /// hash of `(left, right)` (cross-mode collision).
+    EqualsMerkleDomainTag,
+}
+
+impl fmt::Display for PrfKeyPolicyError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Zero => write!(f, "PRF key must not be zero"),
+            Self::EqualsNegativeCapacityTag => {
+                write!(f, "PRF key must not equal -CAP_TAG")
+            }
+            Self::EqualsMerkleDomainTag => write!(
+                f,
+                "PRF key must not make the capacity lane equal the Merkle domain tag 3"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for PrfKeyPolicyError {}
+
+/// The public fixed capacity tag:
+/// `Fr::from_be_bytes_mod_order(b"RCG16B2/H3/Poseidon-keyed-sponge/PRF/capacity-tag/v1")`.
+pub fn cap_tag() -> Fr {
+    Fr::from_be_bytes_mod_order(CAP_TAG_LABEL)
+}
+
+/// High-level key policy: canonical `Fr` and not one of the degenerate keys
+/// `0`, `-CAP_TAG`, or `3 - CAP_TAG`.
+///
+/// The capacity lane is `key + CAP_TAG`. The third rejection prevents a
+/// cross-mode collision with the Merkle node hash, whose capacity lane is the
+/// fixed domain tag `3`: with `key = 3 - CAP_TAG`, `prf(key, left, right)`
+/// would equal `Merkle(left, right)`. The circuit itself still accepts every
+/// canonical key; this is a caller/API policy, not an in-circuit restriction.
+pub fn validate_prf_key(key: &Fr) -> Result<(), PrfKeyPolicyError> {
+    if *key == Fr::ZERO {
+        Err(PrfKeyPolicyError::Zero)
+    } else if *key == -cap_tag() {
+        Err(PrfKeyPolicyError::EqualsNegativeCapacityTag)
+    } else if *key + cap_tag() == Fr::from(DOMAIN_TAG) {
+        Err(PrfKeyPolicyError::EqualsMerkleDomainTag)
+    } else {
+        Ok(())
+    }
+}
+
+/// Convenience boolean form of [`validate_prf_key`].
+pub fn prf_key_is_acceptable(key: &Fr) -> bool {
+    validate_prf_key(key).is_ok()
 }
 
 /// The pinned Filecoin/Neptune Poseidon parameters over BLS12-381 `Fr`.
@@ -229,6 +309,30 @@ pub fn native_poseidon(inputs: [Fr; ARITY]) -> Fr {
     scalar_to_fr(&Poseidon::new_with_preimage(&preimage, neptune_constants()).hash())
 }
 
+/// Native H3 keyed-sponge PRF:
+///
+/// ```text
+/// state = [ key + CAP_TAG, domain, context ]
+/// state = P(state)   // pinned Neptune / Filecoin Poseidon
+/// return state[1]
+/// ```
+///
+/// This is a test/reference helper and is never used to fill a gadget witness.
+pub fn native_prf(key: Fr, domain: Fr, context: Fr) -> Fr {
+    let key_scalar = fr_to_scalar(&key).expect("PRF key must be canonical BLS12-381 Fr");
+    let domain_scalar = fr_to_scalar(&domain).expect("PRF domain must be canonical BLS12-381 Fr");
+    let context_scalar = fr_to_scalar(&context).expect("PRF context must be canonical BLS12-381 Fr");
+    let capacity_scalar = fr_to_scalar(&cap_tag()).expect("CAP_TAG must be canonical");
+
+    let mut poseidon = Poseidon::<Scalar, U2>::new(neptune_constants());
+    // Overwrite the full state explicitly: the capacity lane carries the keyed
+    // value instead of the Merkle domain tag.
+    poseidon.elements[0] = key_scalar + capacity_scalar;
+    poseidon.elements[1] = domain_scalar;
+    poseidon.elements[2] = context_scalar;
+    scalar_to_fr(&poseidon.hash_in_mode(HashMode::Correct))
+}
+
 /// Native reference for [`merkle_root32_var`].
 ///
 /// `directions[i] == 0` means "current node on the left" and `1` means
@@ -342,6 +446,25 @@ pub fn poseidon_hash_var(
     Ok(state[1].clone())
 }
 
+/// Constrained H3 keyed-sponge PRF over the pinned permutation.
+///
+/// The capacity lane is `key + CAP_TAG`, the rate lanes are `domain` and
+/// `context` in that order, and the constrained output is `state[1]` after one
+/// raw Filecoin/Neptune permutation. No value is computed host-side and
+/// injected as a witness. The key is an ordinary `FpVar`; canonical field
+/// decoding is enforced by the wire/allocation layer, and the zero / negative
+/// capacity-tag policy is a high-level caller concern ([`validate_prf_key`]).
+pub fn prf_keyed_sponge_var(
+    domain: FpVar<Fr>,
+    key: FpVar<Fr>,
+    context: FpVar<Fr>,
+) -> Result<FpVar<Fr>, PoseidonGadgetError> {
+    let params = pinned_params()?;
+    let mut state = [&key + cap_tag(), domain, context];
+    permute_var(params, &mut state)?;
+    Ok(state[1].clone())
+}
+
 fn any_constraint_system(
     leaf: &FpVar<Fr>,
     siblings: &[FpVar<Fr>; MERKLE_DEPTH],
@@ -392,11 +515,298 @@ pub fn merkle_root32_var(
 mod tests {
     use super::*;
     use ark_ff::{BigInteger, Field as _};
-    use ark_r1cs_std::alloc::AllocVar;
+    use ark_r1cs_std::{alloc::AllocVar, eq::EqGadget};
     use ark_relations::r1cs::ConstraintSystem;
 
     fn witness(cs: ConstraintSystemRef<Fr>, value: Fr) -> FpVar<Fr> {
         FpVar::new_witness(cs, || Ok(value)).unwrap()
+    }
+
+    fn public_input(cs: ConstraintSystemRef<Fr>, value: Fr) -> FpVar<Fr> {
+        FpVar::new_input(cs, || Ok(value)).unwrap()
+    }
+
+    fn fr_from_hex_fixture(hex: &str) -> Fr {
+        let mut bytes = [0u8; 32];
+        for (index, byte) in bytes.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&hex[index * 2..index * 2 + 2], 16).unwrap();
+        }
+        Fr::from_le_bytes_mod_order(&bytes)
+    }
+
+    fn hex_le_fixture(value: &Fr) -> String {
+        value
+            .into_bigint()
+            .to_bytes_le()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
+
+    fn prf_gadget(
+        domain: Fr,
+        key: Fr,
+        context: Fr,
+    ) -> (FpVar<Fr>, ConstraintSystemRef<Fr>) {
+        let cs = ConstraintSystem::<Fr>::new_ref();
+        let domain = witness(cs.clone(), domain);
+        let key = witness(cs.clone(), key);
+        let context = witness(cs.clone(), context);
+        let out = prf_keyed_sponge_var(domain, key, context).unwrap();
+        (out, cs)
+    }
+
+    /// `x^5` over plain `Fr`, used only by the independent reference below.
+    fn reference_sbox5(value: Fr) -> Fr {
+        let squared = value.square();
+        let fourth = squared.square();
+        fourth * value
+    }
+
+    /// MDS multiply over plain `Fr` (no `FpVar`, no arkworks synthesis).
+    fn reference_mix(state: &[Fr; WIDTH], mds: &[[Fr; WIDTH]; WIDTH]) -> [Fr; WIDTH] {
+        core::array::from_fn(|row| {
+            state
+                .iter()
+                .enumerate()
+                .fold(Fr::ZERO, |sum, (column, value)| {
+                    sum + mds[row][column] * value
+                })
+        })
+    }
+
+    /// Independent reference Hades/Poseidon permutation over `Fr`.
+    ///
+    /// This deliberately does not call `permute_var`, `native_prf` or any
+    /// Neptune hashing routine. It uses the same pinned round constants and MDS
+    /// matrix but a separate flat round loop: 4 full rounds, 55 partial rounds,
+    /// then 4 full rounds (partial rounds only S-box lane 0).
+    fn reference_permute(mut state: [Fr; WIDTH]) -> [Fr; WIDTH] {
+        let params = pinned_params().expect("pinned Filecoin Poseidon parameters");
+        let total_rounds = params.full_rounds + params.partial_rounds;
+        let partial_start = params.half_full_rounds;
+        let partial_end = partial_start + params.partial_rounds;
+
+        for round in 0..total_rounds {
+            let offset = round * WIDTH;
+            // Add the per-lane round constants to every lane.
+            for lane in 0..WIDTH {
+                state[lane] += params.round_constants[offset + lane];
+            }
+            if (partial_start..partial_end).contains(&round) {
+                state[0] = reference_sbox5(state[0]);
+            } else {
+                for lane in 0..WIDTH {
+                    state[lane] = reference_sbox5(state[lane]);
+                }
+            }
+            state = reference_mix(&state, &params.mds);
+        }
+
+        assert_eq!(
+            total_rounds * WIDTH,
+            params.round_constants.len(),
+            "reference permutation must consume every pinned round constant"
+        );
+        state
+    }
+
+    /// Independent reference PRF: `P([key + CAP_TAG, domain, context])[1]`.
+    fn reference_prf(key: Fr, domain: Fr, context: Fr) -> Fr {
+        reference_permute([key + cap_tag(), domain, context])[1]
+    }
+
+    /// Independent implementation KAT. The expected literals are cross-checked
+    /// against `reference_prf` (a separate plain-`Fr` Hades permutation loop),
+    /// `native_prf`, and the R1CS gadget. This is an independent implementation
+    /// KAT, not a third-party published KAT; an external KAT remains Gate D.
+    fn prf_kat_cases() -> [(&'static str, Fr, Fr, Fr, &'static str); 7] {
+        let minus_one = -Fr::from(1u64);
+        let minus_two = -Fr::from(2u64);
+        [
+            (
+                "zero_key_and_inputs",
+                Fr::ZERO,
+                Fr::ZERO,
+                Fr::ZERO,
+                "b8c2f12ba6b6c256538388a3b76ee501cfdfb7d40c056cfb6a9f17a06005762d",
+            ),
+            (
+                "one_key",
+                Fr::from(1u64),
+                Fr::ZERO,
+                Fr::ZERO,
+                "6616ff270d9c22704e5fca3af967b3f225dc57571d6c5b6681030a980e2fc85d",
+            ),
+            (
+                "p_minus_one_key",
+                minus_one,
+                Fr::ZERO,
+                Fr::ZERO,
+                "efa66050077c75535ef109a85a662e2c31c8b49df7c0ca508db5c71cadc21c67",
+            ),
+            (
+                "small_key_domain_context",
+                Fr::from(1u64),
+                Fr::from(2u64),
+                Fr::from(3u64),
+                "48905a30ddc0baee75acc73102661d18b2c6d62f44dac27206621e2ccad78550",
+            ),
+            (
+                "negative_key_domain_context",
+                minus_one,
+                Fr::from(1u64),
+                minus_two,
+                "0ea8593ee16e209bf18d43bd9b93e26fe4c5a8e5ddde46e5692e5c4f1faf3300",
+            ),
+            (
+                "fixed_random_looking",
+                fr_from_hex_fixture(
+                    "8f1a3c5e7294b6d80f21436587a9cbed112233445566778899aabbccddee0102",
+                ),
+                fr_from_hex_fixture(
+                    "00112233445566778899aabbccddeefffedcba98765432100f1e2d3c4b5a6902",
+                ),
+                fr_from_hex_fixture(
+                    "00112233445566778899aabbccddeefffedcba98765432100f1e2d3c4b5a6903",
+                ),
+                "21b38cf0dd48a69dca7f343707f602476ae25b93355d0dd07aacc87270000a68",
+            ),
+            (
+                "negative_capacity_tag_key",
+                -cap_tag(),
+                Fr::from(1u64),
+                Fr::from(2u64),
+                "9b8e8ddbe7d89a4017f40702af53d243f8463a4c833582c6477d688af5f50601",
+            ),
+        ]
+    }
+
+    #[test]
+    fn groth16_bls12381_prf_independent_kat_native_and_r1cs_equality() {
+        for (label, key, domain, context, expected) in prf_kat_cases() {
+            let reference = reference_prf(key, domain, context);
+            assert_eq!(
+                hex_le_fixture(&reference),
+                expected,
+                "independent reference PRF != KAT literal for {label}"
+            );
+
+            let native = native_prf(key, domain, context);
+            assert_eq!(
+                reference, native,
+                "independent reference PRF != native Neptune for {label}"
+            );
+            assert_eq!(
+                hex_le_fixture(&native),
+                expected,
+                "native PRF drifted from the pinned regression vector for {label}"
+            );
+
+            let (out, cs) = prf_gadget(domain, key, context);
+            assert_eq!(
+                out.value().unwrap(),
+                reference,
+                "R1CS PRF != independent reference for {label}"
+            );
+            assert_eq!(
+                out.value().unwrap(),
+                native,
+                "R1CS PRF != native for {label}"
+            );
+            assert!(cs.is_satisfied().unwrap(), "R1CS PRF unsatisfied for {label}");
+            assert_eq!(
+                cs.num_constraints(),
+                PRF_CONSTRAINTS,
+                "unexpected PRF constraint count for {label}"
+            );
+        }
+        assert_eq!(PRF_CONSTRAINTS, 237);
+        assert_eq!(PRF_ARITY, 3);
+        assert_eq!(PROFILE, "RCCIRB2/H3/Poseidon-keyed-sponge/v1");
+    }
+
+    #[test]
+    fn groth16_bls12381_prf_mutations_are_rejected() {
+        let key = Fr::from(1u64);
+        let domain = Fr::from(2u64);
+        let context = Fr::from(3u64);
+        let output = native_prf(key, domain, context);
+        assert_ne!(output, native_prf(key + Fr::from(1u64), domain, context));
+        assert_ne!(output, native_prf(key, domain + Fr::from(1u64), context));
+        assert_ne!(output, native_prf(key, domain, context + Fr::from(1u64)));
+
+        // Wrong key.
+        let (out, cs) = prf_gadget(domain, key + Fr::from(1u64), context);
+        let expected = public_input(cs.clone(), output);
+        out.enforce_equal(&expected).unwrap();
+        assert!(!cs.is_satisfied().unwrap(), "wrong key must be rejected");
+
+        // Wrong domain.
+        let (out, cs) = prf_gadget(domain + Fr::from(1u64), key, context);
+        let expected = public_input(cs.clone(), output);
+        out.enforce_equal(&expected).unwrap();
+        assert!(!cs.is_satisfied().unwrap(), "wrong domain must be rejected");
+
+        // Wrong context.
+        let (out, cs) = prf_gadget(domain, key, context + Fr::from(1u64));
+        let expected = public_input(cs.clone(), output);
+        out.enforce_equal(&expected).unwrap();
+        assert!(!cs.is_satisfied().unwrap(), "wrong context must be rejected");
+
+        // Wrong output binding for the honest inputs.
+        let (out, cs) = prf_gadget(domain, key, context);
+        let expected = public_input(cs.clone(), output + Fr::from(1u64));
+        out.enforce_equal(&expected).unwrap();
+        assert!(!cs.is_satisfied().unwrap(), "wrong output must be rejected");
+    }
+
+    #[test]
+    fn groth16_bls12381_prf_key_policy_is_caller_side_only() {
+        assert_eq!(validate_prf_key(&Fr::ZERO), Err(PrfKeyPolicyError::Zero));
+        assert_eq!(
+            validate_prf_key(&-cap_tag()),
+            Err(PrfKeyPolicyError::EqualsNegativeCapacityTag)
+        );
+        // Merkle cross-mode collision key: capacity becomes the node tag 3.
+        let merkle_collision_key = Fr::from(DOMAIN_TAG) - cap_tag();
+        assert_eq!(
+            validate_prf_key(&merkle_collision_key),
+            Err(PrfKeyPolicyError::EqualsMerkleDomainTag)
+        );
+        assert_eq!(
+            merkle_collision_key + cap_tag(),
+            Fr::from(DOMAIN_TAG),
+            "the rejected key must hit the Merkle capacity tag"
+        );
+        // Demonstrate the collision the policy prevents: the keyed sponge with
+        // this key reproduces the Merkle node hash for the same rate lanes.
+        let left = Fr::from(11u64);
+        let right = Fr::from(13u64);
+        assert_eq!(
+            native_prf(merkle_collision_key, left, right),
+            native_poseidon([left, right]),
+            "Merkle cross-mode collision precondition changed"
+        );
+
+        for key in [Fr::from(1u64), cap_tag(), -Fr::from(1u64)] {
+            assert_eq!(validate_prf_key(&key), Ok(()));
+            assert!(prf_key_is_acceptable(&key));
+        }
+        assert!(!prf_key_is_acceptable(&Fr::ZERO));
+        assert!(!prf_key_is_acceptable(&-cap_tag()));
+        assert!(!prf_key_is_acceptable(&merkle_collision_key));
+
+        // The circuit itself accepts the policy-rejected canonical keys.
+        for key in [Fr::ZERO, -cap_tag(), merkle_collision_key] {
+            let (out, cs) = prf_gadget(Fr::from(7u64), key, Fr::from(9u64));
+            assert_eq!(
+                out.value().unwrap(),
+                native_prf(key, Fr::from(7u64), Fr::from(9u64))
+            );
+            assert!(cs.is_satisfied().unwrap());
+            assert_eq!(cs.num_constraints(), PRF_CONSTRAINTS);
+        }
     }
 
     #[test]

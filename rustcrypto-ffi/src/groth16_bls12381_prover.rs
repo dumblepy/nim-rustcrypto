@@ -67,7 +67,9 @@ use crate::groth16_bls12381::{
     vk_digest,
 };
 use crate::groth16_bls12381_codec::{FR_LEN, G1_COMPRESSED_LEN, G2_COMPRESSED_LEN};
-use crate::groth16_bls12381_hash::{MERKLE_DEPTH, merkle_root32_var, poseidon_hash_var};
+use crate::groth16_bls12381_hash::{
+    MERKLE_DEPTH, merkle_root32_var, poseidon_hash_var, prf_keyed_sponge_var,
+};
 use crate::groth16_bls12381_rng::host_rng;
 pub use crate::groth16_bls12381_rng::{ProverRng, RandomCallback};
 use crate::groth16_circuit::{
@@ -296,6 +298,15 @@ impl ConstraintSynthesizer<Fr> for Assigned {
                     let right = args[1].as_field();
                     SlotVar::Field(
                         poseidon_hash_var(cs.clone(), [left, right])
+                            .map_err(|_| SynthesisError::Unsatisfiable)?,
+                    )
+                }
+                9 => {
+                    let domain = args[0].as_field();
+                    let key = args[1].as_field();
+                    let context = args[2].as_field();
+                    SlotVar::Field(
+                        prf_keyed_sponge_var(domain, key, context)
                             .map_err(|_| SynthesisError::Unsatisfiable)?,
                     )
                 }

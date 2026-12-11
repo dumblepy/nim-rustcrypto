@@ -129,12 +129,13 @@ slot だけを参照できる。前方参照、未知 tag、引数数不一致�
 | 6 | select | 3 | 0 | `selector, yes, no`。selector を 0/1 に拘束し `selector ? yes : no` | 6 |
 | 7 | poseidon | 2 | 1 | pinned profile の Poseidon（2 入力固定） | 234 |
 | 8 | merkle32 | 65 | 1 | leaf + 32 sibling + 32 direction の Merkle root | 7584 |
+| 9 | prf | 3 | 1 | Poseidon keyed sponge PRF（secret capacity）| 237（実測 237）|
 
 `boundedSum(values, bits)` は opcode ではなく、各値と各 running sum に `range` を
 適用する builder の合成である。field wraparound で relation を満たさないよう、
 summand と running sum の両方を拘束する。失敗時は回路を rollback する。
 
-### Hash gadget（Poseidon / Merkle32）
+### Hash gadget（Poseidon / Merkle32 / PRF）
 
 revision 2 は hash capability を持つ。
 
@@ -145,15 +146,29 @@ revision 2 は hash capability を持つ。
 - `merkleRoot32(leaf, siblings, directions)` — 固定 depth 32。`directions[i] == 0`
   は current が左、`1` は右。level 0 が leaf 隣接。direction は R1CS 上で
   boolean に拘束する。7584 constraints（237/level + 32 booleanity）。
+- `prf(domain, key, context)` — experimental opcode 9。pinned Poseidon permutation
+  による keyed sponge（secret capacity、rate 2 / capacity 1）。
+  `state = [key + CAP_TAG, domain, context]`、`state = P(state)`、output `state[1]`
+  の単一 `Fr`（typed `PrfDigest`）。builder estimate と実測はいずれも **237
+  constraints**（`(R_F*t + R_P)*t`、lane 0 が key 依存のため folding なし）。
+  T07/T08 PASS、T10 は estimated 21,808 / actual 21,212 の単一 proof（<= 32,768）。
+  詳細は [ADR-0119](adr/ADR-0119-h3-poseidon-keyed-sponge-prf.md) と
+  [h3-poseidon-prf.md](engineering/h3-poseidon-prf.md)。
 - `aux` は pinned profile selector `1` のみ。round 数・定数・profile を witness /
   proof から選ばせない。未知 profile / 異なる selector の混在は
   `UNSUPPORTED_PROFILE`（27）。
 - native と circuit は同じ profile を使い、fixture の期待 root は独立 native
   実装から計算する。
 
-`prf` は revision 2 でも unsupported であり、hash を PRF と呼ばない。
-H3 は [ADR-0117](adr/ADR-0117-h3-hmac-constraint-cap.md) の C（field-native PRF）を開発方針として選択済み。
-exact keyed construction の選定・実装・検証は未完了。32,768 constraints cap を維持し、HMAC は統合しない。
+**実装状態（PRF）: IMPLEMENTED（experimental）。** opcode 9 と PRF gadget は
+Rust builder/parser/synthesis と canonical C ABI に統合済みで、T07/T08 PASS、
+T10 は単一 proof で estimated 21,808 / actual 21,212（core 実測）。Nim builder に
+`prf(domain, key, context)` がある。PRF T10 fixture は Node WASM / Chromium 158
+Worker / WASI / PocketIC でも PASS（Node prove 72,404 ms、PocketIC 326,844,556
+instructions、browser linear memory 89,325,568 B）。p50/p95 分布・mobile/desktop
+実機・mainnet ICP・第三者 KAT・外部監査は **NOT MEASURED / NONE**。単一 Fr 出力は
+約 `2^-127.5` で strict 128-bit ではない。HMAC-SHA-256 は比較 evidence のみで
+統合しない。32,768 constraints cap は不変。
 
 ### Limits
 
@@ -203,6 +218,7 @@ VK の circuit digest と照合する。revision 1 の `RCG16B1-CIRC-v1\0` と�
 | `circuit.select(selector, yes, no)` / `boundedSum(values, bits)` | 合成 gadget |
 | `circuit.poseidon(a, b)` | 2 入力 Poseidon |
 | `circuit.merkleRoot32(leaf, siblings, directions)` | 固定 depth 32 の Merkle root |
+| `circuit.prf(domain, key, context)` | experimental H3 keyed sponge PRF（opcode 9） |
 | `circuit.toBytes()` | canonical `RCCIRB2` bytes |
 | `circuit.estimatedConstraints()` / `operationCount()` | builder の見積り |
 | `Groth16Bls12381Prover.setup(circuit)` | 開発用 single-party setup。`provingKey` / `verifyingKey`（`Groth16Bls12381KeyPair`）を返す |

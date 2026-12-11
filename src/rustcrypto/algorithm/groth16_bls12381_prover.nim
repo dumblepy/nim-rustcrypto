@@ -51,6 +51,9 @@ const
   Groth16Bls12381MerkleDepth* = 32
   Groth16Bls12381Merkle32Constraints* = 7584
   Groth16Bls12381MerkleArgCount* = 1 + 2 * Groth16Bls12381MerkleDepth
+  Groth16Bls12381PrfArgCount* = 3
+  Groth16Bls12381PrfConstraints* = 237
+  Groth16Bls12381PrfProfile* = "RCCIRB2/H3/Poseidon-keyed-sponge/v1"
 
 # Volatile writes prevent dead-store elimination before releasing temporary
 # buffers.
@@ -119,6 +122,7 @@ proc expectedArgCount(tag: byte): int =
   of 6: 3
   of 7: 2
   of 8: Groth16Bls12381MerkleArgCount
+  of 9: Groth16Bls12381PrfArgCount
   else: -1
 
 proc operationCost(tag: byte): int =
@@ -129,6 +133,7 @@ proc operationCost(tag: byte): int =
   of 6: 6
   of 7: Groth16Bls12381PoseidonConstraints
   of 8: Groth16Bls12381Merkle32Constraints
+  of 9: Groth16Bls12381PrfConstraints
   else: -1
 
 proc operation(
@@ -151,7 +156,7 @@ proc operation(
     raise newException(
       ValueError, "Groth16Bls12381Prover circuit: unsupported opcode/arity"
     )
-  if (tag == 7 or tag == 8) and
+  if (tag == 7 or tag == 8 or tag == 9) and
       aux != Groth16Bls12381HashProfileAux:
     raise newException(
       ValueError,
@@ -217,6 +222,38 @@ proc poseidon*(
   ): Groth16Bls12381Wire =
   ## Constrained pinned-profile Poseidon hash of exactly two wires.
   c.operation(7, Groth16Bls12381HashProfileAux, [a, b])
+
+proc prf*(
+    c: var Groth16Bls12381Circuit;
+    domain, key, context: Groth16Bls12381Wire;
+  ): Groth16Bls12381Wire =
+  ## Constrained H3 field-native keyed-sponge PRF over the pinned profile:
+  ## `RCCIRB2` tag 9, `aux = 1`, `argc = 3`.
+  ##
+  ## The state is `[key + CAP_TAG, domain, context]`, the pinned Neptune /
+  ## Filecoin Poseidon permutation is applied once, and the result is the
+  ## constrained `state[1]`. The caller binds it to an approved public output
+  ## with `enforceEqual` or feeds it into another constrained gadget; it is
+  ## never a host-computed value.
+  ##
+  ## Key policy: `key` is a canonical big-endian `Fr` wire. High-level callers
+  ## MUST generate it with a CSPRNG (at least 128-bit entropy) and reject
+  ## `key == 0` and `key == -CAP_TAG` before proving; otherwise the capacity
+  ## lane becomes public. The circuit itself accepts any canonical key, so this
+  ## check is deliberately the caller/API's responsibility (see
+  ## `Groth16Bls12381PrfProfile`).
+  ##
+  ## Domain policy: `domain` is a caller-registered public `Fr` that separates
+  ## purposes (for example by binding it as a circuit constant or public input).
+  ## Do not reuse one domain across purposes. `context` is a caller `Fr`, public
+  ## or private as appropriate. Both are constrained wires, never host-only.
+  ##
+  ## The output is a single `Fr` digest: do not describe it as strict 128-bit
+  ## and do not truncate a multi-element digest into it. Experimental; not
+  ## audited or production-approved.
+  c.operation(
+    9, Groth16Bls12381HashProfileAux, [domain, key, context]
+  )
 
 proc enforceRange*(
     c: var Groth16Bls12381Circuit;

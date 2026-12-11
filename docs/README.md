@@ -69,6 +69,7 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [ADR-0116: Neptune / Filecoin Poseidon の experimental profile 選定と H-FRI composites](adr/ADR-0116-experimental-hash-profile-selection.md)（H1/H2 の実装先は ADR-0118 の v2 正規面）
 - [ADR-0117: H3 HMAC-SHA-256 の constraint cap と統合方針（BLOCKED）](adr/ADR-0117-h3-hmac-constraint-cap.md)
 - [ADR-0118: Groth16/BLS12-381 v2 cutover（v2-only 正規化・v1 廃止）](adr/ADR-0118-groth16-bls12381-v2-cutover.md)
+- [ADR-0119: H3 field-native PRF（Poseidon keyed sponge, secret capacity / rate 2）](adr/ADR-0119-h3-poseidon-keyed-sponge-prf.md)
 - [Groth16 / BN254 verifier](groth16-bn254.md)（deprecated legacy）
 - [Groth16 / BN254 prover](groth16-prover.md)（deprecated legacy）
 - [Groth16 / BLS12-381 verifier (experimental, opt-in)](groth16-bls12381.md) — [ADR-0110](adr/ADR-0110-groth16-bls12381.md), [ADR-0118](adr/ADR-0118-groth16-bls12381-v2-cutover.md), [C header](groth16-bls12381.h)
@@ -125,6 +126,7 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [H0d: Neptune 独立 KAT・監査 mapping・残リスク](engineering/h0d-neptune-kat-audit.md)
 - [H3: PRF / keyed construction 評価（実装方針は ADR-0115）](engineering/h3-prf-construction-evaluation.md)
 - [H3: HMAC-SHA-256 PRF PoC（native + R1CS、別 profile）](engineering/h3-hmac-sha256-poc.md)
+- [H3: Poseidon keyed sponge PRF（BLS12-381 Fr、ADR-0119、実装済み・experimental）](engineering/h3-poseidon-prf.md)
 - [H1/H2: BLS Poseidon / Merkle32 R1CS gadget core](engineering/h1-bls-poseidon-gadget.md)
 - [H1/H2: RCCIRB2 experimental circuit IR / setup-prove integration](engineering/h1-h2-rccirb2-experimental.md)
 - [H1/H2: RCCIRB2 C ABI / archive ownership](engineering/h1-h2-rccirb2-c-abi.md)

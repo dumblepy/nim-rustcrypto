@@ -928,6 +928,9 @@ jobs:
       - name: Run experimental Groth16/BLS12-381 web/WASI/ICP smoke
         run: ./ci/test_groth16_bls12381_web.sh
 
+      - name: Run H3 PRF/T10 Groth16/BLS12-381 web/WASI/ICP cross-runtime gate
+        run: ./ci/test_groth16_bls12381_prf_web.sh
+
   # Halo2 IPA のブラウザ Web Worker 検証（COOP/COEP 無し）。
   zkp-halo2-ipa-web:
     name: ZKP Halo2 IPA browser Worker

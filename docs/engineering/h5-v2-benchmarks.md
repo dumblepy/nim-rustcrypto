@@ -321,7 +321,11 @@ query/MSM の最適化、API 設計（prepared handle を再導入するなら V
   `constraints` は builder cost。gadget 単体の 234 / 7,584 は test で実測済み）。
 - **prove の内訳**（PK decode / synthesis / MSM / FFT / serialize）: NOT MEASURED。
 - **H5 完全 composite**（2 Merkle32 + 2 PRF + u128 2-in/2-out value conservation）:
-  NOT MEASURED。PRF は product IR 未統合。
+  単一 proof の T10 として実装・検証済み。constraints は estimated 21,808 /
+  actual 21,212（<= 32,768）。PRF は ADR-0119 の keyed sponge（237 constraints）。
+  cross-runtime は Node WASM prove 72,404 ms、Chromium Worker 71,135/69,432 ms、
+  PocketIC 326,844,556 instructions。**PRF/T10 の p50/p95 分布は NOT MEASURED**
+  （単発〜2 サンプル）。詳細は [H3 evidence](h3-poseidon-prf.md)。
 - **macOS arm64 / 他 CPU**: NOT MEASURED。
 - **独立監査 / Gate D**: NONE。
 

@@ -17,11 +17,19 @@ use rust_crypto_ffi::groth16_bls12381::{
     rustcrypto_groth16_bls12381_vk_validate,
 };
 use rust_crypto_ffi::groth16_bls12381_prover::prove;
-use rust_crypto_ffi::groth16_circuit::Circuit;
+use rust_crypto_ffi::groth16_circuit::{Circuit, HASH_PROFILE_AUX, PRF_ARGC};
 use rust_crypto_ffi::{
     RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA, RUSTCRYPTO_ERR_INVALID_PROOF_FORMAT,
-    RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY,
+    RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY, RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE,
 };
+
+fn header(public: u32, private: u32, ops: u32) -> Vec<u8> {
+    let mut bytes = b"RCCIRB2\0".to_vec();
+    bytes.extend_from_slice(&public.to_be_bytes());
+    bytes.extend_from_slice(&private.to_be_bytes());
+    bytes.extend_from_slice(&ops.to_be_bytes());
+    bytes
+}
 
 fn fixture_value(text: &str, name: &str) -> Vec<u8> {
     let hex = text
@@ -139,6 +147,62 @@ fn rejects_legacy_bn254_circuit_container() {
         Circuit::from_bytes(&legacy),
         Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
     );
+}
+
+#[test]
+fn rejects_prf_tag9_wrong_arity_and_profile_and_unknown_tags() {
+    assert_eq!(PRF_ARGC, 3);
+
+    // tag 9 with the wrong argc: 0, 2, 4 and u16::MAX.
+    for argc in [0u16, 2, 4, u16::MAX] {
+        let mut bytes = header(1, 3, 1);
+        bytes.extend_from_slice(&[9, HASH_PROFILE_AUX]);
+        bytes.extend_from_slice(&argc.to_be_bytes());
+        for index in 0..argc {
+            bytes.extend_from_slice(&(index as u32).to_be_bytes());
+        }
+        assert_eq!(
+            Circuit::from_bytes(&bytes),
+            Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA),
+            "tag 9 argc {argc} must be rejected"
+        );
+    }
+
+    // tag 9 with the correct argc but an unregistered profile selector.
+    for aux in [0u8, 2, 0xff] {
+        let mut bytes = header(1, 3, 1);
+        bytes.extend_from_slice(&[9, aux]);
+        bytes.extend_from_slice(&(PRF_ARGC as u16).to_be_bytes());
+        for index in 0..PRF_ARGC {
+            bytes.extend_from_slice(&(index as u32).to_be_bytes());
+        }
+        assert_eq!(
+            Circuit::from_bytes(&bytes),
+            Err(RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE),
+            "tag 9 aux {aux} must be an unsupported profile"
+        );
+    }
+
+    // Unknown future tags 10 and 11 are still invalid data.
+    for tag in [10u8, 11] {
+        let mut bytes = header(1, 1, 1);
+        bytes.extend_from_slice(&[tag, 0, 0, 0]);
+        assert_eq!(
+            Circuit::from_bytes(&bytes),
+            Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA),
+            "unknown tag {tag} must be rejected"
+        );
+    }
+
+    // A complete canonical tag-9 operation is still accepted, so the
+    // rejections above are specific to arity/aux.
+    let mut valid = header(1, 3, 1);
+    valid.extend_from_slice(&[9, HASH_PROFILE_AUX]);
+    valid.extend_from_slice(&(PRF_ARGC as u16).to_be_bytes());
+    for index in 0..PRF_ARGC {
+        valid.extend_from_slice(&(index as u32).to_be_bytes());
+    }
+    assert!(Circuit::from_bytes(&valid).is_ok());
 }
 
 fn deterministic_rng() -> impl rand_core::RngCore + rand_core::CryptoRng {

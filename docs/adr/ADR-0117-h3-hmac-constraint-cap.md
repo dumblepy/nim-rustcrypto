@@ -11,12 +11,30 @@ exact keyed construction の選定・実装・検証は未完了。production / 
 
 日付: 2026-12-11
 
+> **2026-12-11 C1 追記:** C 案の exact keyed construction は
+> [ADR 0119](ADR-0119-h3-poseidon-keyed-sponge-prf.md)（Poseidon keyed sponge、
+> secret capacity / rate 2 / capacity 1）で確定した。H3-C1 は完了。C2–C5 の
+> 実装・計測・検証は PENDING / NOT MEASURED であり、本 ADR の C 方針と 32,768 cap を
+> 変更しない。HMAC は引き続き比較 evidence のみ。
+
+> **2026-12-11 C2–C4 完了追記:** H3-C2/C3/C4 の Rust/C ABI 範囲を実装・実測した。
+> PRF 単体は **237 constraints**（builder estimate と一致）。T07/T08 PASS。
+> T10（2 real Merkle32 + 2 PRF + u128 2-in/2-out conservation）は単一 proof で
+> estimated **21,808** / actual **21,212**（<= 32,768）、全 mutation 拒否（core 実測）。
+> canonical C ABI の PRF setup/prove/verify と resource/malformed 負例を
+> `rustcrypto-ffi/tests/groth16_bls12381_ffi.rs` に追加し PASS。HMAC は引き続き
+> 比較 evidence のみで統合しない。C5 の Nim/WASM/Chromium/WASI/ICP PRF
+> cross-runtime と第三者 KAT・外部監査は **NOT MEASURED / NONE**（Gate D）であり、
+> 本 ADR の C 方針・32,768 cap・v2-only 契約は不変。
+
 関連:
 
 - Branch 124 ルール（2026-12-11 実装優先方針）
 - [ADR 0116](ADR-0116-experimental-hash-profile-selection.md)（experimental profile 選定）
 - [ADR 0118](ADR-0118-groth16-bls12381-v2-cutover.md)（v2-only cutover。HMAC は統合しない）
+- [ADR 0119](ADR-0119-h3-poseidon-keyed-sponge-prf.md)（C 案の exact keyed construction）
 - [H3 PRF 評価](../engineering/h3-prf-construction-evaluation.md)
+- [H3 Poseidon PRF engineering](../engineering/h3-poseidon-prf.md)
 - [H3 HMAC-SHA-256 PoC](../engineering/h3-hmac-sha256-poc.md)
 - [docs/groth16-bls12381-prover.md](../groth16-bls12381-prover.md)
 

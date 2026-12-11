@@ -40,6 +40,12 @@ the same fixed seed as the fixture generator, asserts that the regenerated VK is
 byte-identical to the committed VK, and writes smoke artifacts. That seed is
 deliberately insecure and test-only.
 
+`fixture_keygen` also writes `witness.bin`. It reads an optional `WITNESS=` line
+from the fixture; when that line is absent (the older square fixture) it uses
+the synthetic square witness `3`. `node-prove.cjs` and `page.mjs` read
+`witness.bin` instead of hard-coding a witness, so the same scripts exercise
+both the square fixture and the T10/H3 PRF composite.
+
 ## Smoke scripts
 
 ```sh
@@ -57,6 +63,27 @@ node smoke.mjs <artifact-dir> <wasi-verifier.wasm> <report.json>
 no SharedArrayBuffer or multi-threaded-prover claim. If Playwright/Chromium is
 unavailable, CI prints `NOT MEASURED` with the reason instead of claiming a
 browser run.
+
+## T10/H3 PRF fixture (cross-runtime)
+
+`ci/test_groth16_bls12381_web.sh` accepts `BLS12381_FIXTURE` (default
+`tests/fixtures/groth16_bls12381_v1.hex`) and `BLS12381_WEB_ARTIFACTS`. The PRF
+CI script generates the fixed-seed T10 composite
+(`PROFILE=rccirb2-h3-poseidon-keyed-sponge-prf`: 2 real Merkle32 memberships,
+2 keyed-sponge PRF outputs, u128 range and 2-in/2-out conservation, 5 public
+inputs) and runs the same pipeline against it:
+
+```sh
+bash ci/test_groth16_bls12381_prf_web.sh
+```
+
+This runs Node WASM prove + WASI verify, and, when Playwright/Chromium and
+`@dfinity/pic` are available, the single-thread Chromium Worker prove and the
+local PocketIC verify-only canister. The script writes
+`h3-prf-web-evidence.json` with proof/VK/PK/WASM bytes, Node/WASI/Worker timings
+and WASM linear memory, and PocketIC verifier instructions. Missing optional
+runtimes are recorded as `NOT MEASURED` with a reason; their numbers are never
+inferred from another target.
 
 ## Build
 

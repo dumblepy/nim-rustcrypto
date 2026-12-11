@@ -15,14 +15,17 @@ use ark_relations::r1cs::{ConstraintSynthesizer, ConstraintSystem, SynthesisMode
 use ark_std::rand::SeedableRng;
 use rand_core::{CryptoRng, RngCore};
 use rust_crypto_ffi::groth16_bls12381::{PROOF_HEADER_LEN, PROOF_LEN};
-use rust_crypto_ffi::groth16_bls12381_hash::{MERKLE_DEPTH, native_merkle_root32, native_poseidon};
+use rust_crypto_ffi::groth16_bls12381_hash::{
+    MERKLE_DEPTH, PrfKeyPolicyError, cap_tag, native_merkle_root32, native_poseidon, native_prf,
+    validate_prf_key,
+};
 use rust_crypto_ffi::groth16_bls12381_prover::{
     Assigned, encode_inputs, field_bytes, parse_field, prove, setup, verify,
 };
 use rust_crypto_ffi::groth16_circuit::{
     CIRCUIT_MAGIC, Circuit, HASH_PROFILE_AUX, MAX_CIRCUIT_BYTES, MAX_CONSTRAINTS, MAX_INPUTS,
     MAX_NODES, MERKLE_ARGC, MERKLE_DEPTH as IR_MERKLE_DEPTH, MERKLE32_CONSTRAINTS,
-    POSEIDON_CONSTRAINTS, Wire,
+    POSEIDON_CONSTRAINTS, PRF_ARGC, PRF_CONSTRAINTS, Wire,
 };
 use rust_crypto_ffi::{
     RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA, RUSTCRYPTO_ERR_INVALID_CURVE_POINT,
@@ -388,13 +391,31 @@ fn canonical_parser_rejects_malformed_encodings() {
         Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
     );
 
-    // Unknown tag.
-    let mut unknown = header(1, 1, 1);
-    unknown.extend_from_slice(&[9, 0, 0, 0]);
-    assert_eq!(
-        Circuit::from_bytes(&unknown),
-        Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
-    );
+    // Wrong arity/aux for tag 9 (PRF).
+    for (argc, aux) in [(2u16, HASH_PROFILE_AUX), (4, HASH_PROFILE_AUX), (3, 0)] {
+        let mut wrong_prf = header(1, 3, 1);
+        wrong_prf.extend_from_slice(&[9, aux]);
+        wrong_prf.extend_from_slice(&argc.to_be_bytes());
+        for index in 0..argc {
+            wrong_prf.extend_from_slice(&(index as u32).to_be_bytes());
+        }
+        let expected = if aux == HASH_PROFILE_AUX {
+            RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA
+        } else {
+            RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE
+        };
+        assert_eq!(Circuit::from_bytes(&wrong_prf), Err(expected));
+    }
+
+    // Unknown tags 10+ are invalid data.
+    for tag in [10u8, 11] {
+        let mut unknown = header(1, 1, 1);
+        unknown.extend_from_slice(&[tag, 0, 0, 0]);
+        assert_eq!(
+            Circuit::from_bytes(&unknown),
+            Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
+        );
+    }
 
     // Invalid/duplicate hash profile selector for tag 7.
     let mut wrong_profile = header(1, 1, 1);
@@ -584,6 +605,10 @@ fn t02_parser_rejects_noncanonical_field_wrong_endian_and_arity() {
         (7, u16::MAX),
         (8, 0),
         (8, u16::MAX),
+        (9, 0),
+        (9, 2),
+        (9, 4),
+        (9, u16::MAX),
     ] {
         let mut bytes = header(1, 2, 1);
         bytes.extend_from_slice(&[tag, 0]);
@@ -803,5 +828,299 @@ fn t11_resource_cap_boundaries_are_fail_closed() {
     assert_eq!(
         Circuit::from_bytes(&trailing),
         Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
+    );
+}
+
+fn prf_circuit() -> Circuit {
+    let mut circuit = Circuit::new(1, 3).unwrap();
+    let domain = circuit.private(0).unwrap();
+    let key = circuit.private(1).unwrap();
+    let context = circuit.private(2).unwrap();
+    let digest = circuit.prf(domain, key, context).unwrap();
+    circuit.equal(digest, circuit.public(0).unwrap()).unwrap();
+    circuit
+}
+
+#[test]
+fn prf_canonical_roundtrip_and_mutations_are_rejected() {
+    let circuit = prf_circuit();
+    let domain = fr(2);
+    let key = fr(1);
+    let context = fr(3);
+    let output = native_prf(key, domain, context);
+    let public = inputs(&[output]);
+    // Private wire order is domain, key, context.
+    let private = inputs(&[domain, key, context]);
+
+    let (pk, vk) = setup(&circuit, &mut rng(601)).unwrap();
+    let proof = prove(&circuit, &pk, &public, &private, &mut rng(602)).unwrap();
+    assert_eq!(proof.len(), PROOF_LEN);
+    assert_eq!(verify(&circuit, &vk, &proof, &public), RUSTCRYPTO_OK);
+
+    // Wrong public PRF output.
+    let wrong_output = inputs(&[output + fr(1)]);
+    assert_eq!(
+        verify(&circuit, &vk, &proof, &wrong_output),
+        RUSTCRYPTO_ERR_VERIFICATION_FAILED
+    );
+    assert_eq!(
+        prove(&circuit, &pk, &wrong_output, &private, &mut rng(603)),
+        Err(RUSTCRYPTO_ERR_VERIFICATION_FAILED)
+    );
+
+    // Wrong key / domain / context for the honest public digest.
+    for (label, private) in [
+        ("key", inputs(&[domain, key + fr(1), context])),
+        ("domain", inputs(&[domain + fr(1), key, context])),
+        ("context", inputs(&[domain, key, context + fr(1)])),
+    ] {
+        assert_eq!(
+            prove(&circuit, &pk, &public, &private, &mut rng(604)),
+            Err(RUSTCRYPTO_ERR_VERIFICATION_FAILED),
+            "changed PRF {label} must be rejected"
+        );
+    }
+
+    // The high-level key policy rejects the two degenerate capacity keys while
+    // the canonical circuit still accepts them.
+    assert_eq!(validate_prf_key(&fr(0)), Err(PrfKeyPolicyError::Zero));
+    assert_eq!(
+        validate_prf_key(&-cap_tag()),
+        Err(PrfKeyPolicyError::EqualsNegativeCapacityTag)
+    );
+    assert_eq!(validate_prf_key(&key), Ok(()));
+}
+
+#[test]
+fn prf_rejects_non_canonical_key_encoding() {
+    let circuit = prf_circuit();
+    let domain = fr(2);
+    let context = fr(3);
+    // Domain is canonical, the key image is `p` (non-canonical big-endian), and
+    // the context is canonical. Decoding must fail before any proof work.
+    let mut private = inputs(&[domain]);
+    private.extend_from_slice(&modulus_be());
+    private.extend_from_slice(&inputs(&[context]));
+    let (pk, _) = setup(&circuit, &mut rng(605)).unwrap();
+    assert_eq!(
+        prove(
+            &circuit,
+            &pk,
+            &inputs(&[native_prf(fr(1), domain, context)]),
+            &private,
+            &mut rng(606)
+        ),
+        Err(RUSTCRYPTO_ERR_INVALID_FIELD_ELEMENT)
+    );
+}
+
+/// Measured constraint count of T10: 2 Merkle32 (2 * 7584), 2 PRF (2 * 237),
+/// 2 bounded_sum(2 x u128) and six `equal` bindings. The conservative builder
+/// estimate is 21808; measured synthesis is 21212 (the range gadget is cheaper
+/// than its conservative 768-per-range estimate).
+fn t10_fixture() -> (Circuit, Vec<Fr>, Vec<Fr>) {
+    let mut circuit = Circuit::new(5, 140).unwrap();
+
+    // Private slots: two 65-wire Merkle paths, two 3-wire PRFs, four u128
+    // amounts.
+    let leaf0 = circuit.private(0).unwrap();
+    let siblings0: Vec<Wire> = (1..33).map(|i| circuit.private(i).unwrap()).collect();
+    let directions0: Vec<Wire> = (33..65).map(|i| circuit.private(i).unwrap()).collect();
+
+    let leaf1 = circuit.private(65).unwrap();
+    let siblings1: Vec<Wire> = (66..98).map(|i| circuit.private(i).unwrap()).collect();
+    let directions1: Vec<Wire> = (98..130).map(|i| circuit.private(i).unwrap()).collect();
+
+    let prf0_domain = circuit.private(130).unwrap();
+    let prf0_key = circuit.private(131).unwrap();
+    let prf0_context = circuit.private(132).unwrap();
+    let prf1_domain = circuit.private(133).unwrap();
+    let prf1_key = circuit.private(134).unwrap();
+    let prf1_context = circuit.private(135).unwrap();
+
+    let a0 = circuit.private(136).unwrap();
+    let a1 = circuit.private(137).unwrap();
+    let b0 = circuit.private(138).unwrap();
+    let b1 = circuit.private(139).unwrap();
+
+    let root0 = circuit.merkle_root32(leaf0, &siblings0, &directions0).unwrap();
+    circuit.equal(root0, circuit.public(0).unwrap()).unwrap();
+    let root1 = circuit.merkle_root32(leaf1, &siblings1, &directions1).unwrap();
+    circuit.equal(root1, circuit.public(1).unwrap()).unwrap();
+
+    let prf0 = circuit
+        .prf(prf0_domain, prf0_key, prf0_context)
+        .unwrap();
+    circuit.equal(prf0, circuit.public(2).unwrap()).unwrap();
+    let prf1 = circuit
+        .prf(prf1_domain, prf1_key, prf1_context)
+        .unwrap();
+    circuit.equal(prf1, circuit.public(3).unwrap()).unwrap();
+
+    let input_sum = circuit.bounded_sum(&[a0, a1], 128).unwrap();
+    let output_sum = circuit.bounded_sum(&[b0, b1], 128).unwrap();
+    circuit.equal(input_sum, circuit.public(4).unwrap()).unwrap();
+    circuit.equal(output_sum, circuit.public(4).unwrap()).unwrap();
+
+    // Witness values in private slot order.
+    let leaf0_value = fr(7);
+    let siblings0_values: [Fr; MERKLE_DEPTH] = core::array::from_fn(|i| fr(100 + i as u64));
+    let directions0_bits: [bool; MERKLE_DEPTH] = core::array::from_fn(|i| i % 3 == 0);
+    let leaf1_value = fr(9);
+    let siblings1_values: [Fr; MERKLE_DEPTH] = core::array::from_fn(|i| fr(200 + i as u64));
+    let directions1_bits: [bool; MERKLE_DEPTH] = core::array::from_fn(|i| i % 2 == 0);
+
+    let root0_value = native_merkle_root32(leaf0_value, &siblings0_values, &directions0_bits);
+    let root1_value = native_merkle_root32(leaf1_value, &siblings1_values, &directions1_bits);
+
+    let prf0_values = (fr(0x2222), fr(0x1111), fr(0x3333));
+    let prf1_values = (fr(0x5555), fr(0x4444), fr(0x6666));
+    let prf0_output = native_prf(prf0_values.1, prf0_values.0, prf0_values.2);
+    let prf1_output = native_prf(prf1_values.1, prf1_values.0, prf1_values.2);
+
+    let amounts = [fr(1000), fr(2000), fr(1500), fr(1500)];
+    let total = fr(3000);
+
+    let public = vec![root0_value, root1_value, prf0_output, prf1_output, total];
+
+    let mut witness = Vec::with_capacity(140);
+    for (leaf, siblings, bits) in [
+        (leaf0_value, siblings0_values, directions0_bits),
+        (leaf1_value, siblings1_values, directions1_bits),
+    ] {
+        witness.push(leaf);
+        witness.extend_from_slice(&siblings);
+        witness.extend(
+            bits.iter()
+                .map(|bit| if *bit { fr(1) } else { fr(0) }),
+        );
+    }
+    witness.extend([prf0_values.0, prf0_values.1, prf0_values.2]);
+    witness.extend([prf1_values.0, prf1_values.1, prf1_values.2]);
+    witness.extend_from_slice(&amounts);
+
+    (circuit, public, witness)
+}
+
+#[test]
+fn t10_two_merkle_two_prf_u128_conservation_single_proof() {
+    let (circuit, public, witness) = t10_fixture();
+    assert_eq!(PRF_ARGC, 3);
+    assert_eq!(PRF_CONSTRAINTS, 237);
+    assert_eq!(circuit.estimated_constraints(), 21808);
+    assert!(circuit.estimated_constraints() <= MAX_CONSTRAINTS);
+
+    let cs = ConstraintSystem::<Fr>::new_ref();
+    cs.set_mode(SynthesisMode::Setup);
+    Assigned::new(&circuit, vec![], vec![])
+        .generate_constraints(cs.clone())
+        .unwrap();
+    let actual = cs.num_constraints();
+    println!("T10 actual constraints: {actual}");
+    assert!(actual <= MAX_CONSTRAINTS);
+    // Frozen measured value (update deliberately if synthesis changes).
+    assert_eq!(actual, 21212);
+
+    let (pk, vk) = setup(&circuit, &mut rng(701)).unwrap();
+    let public_bytes = inputs(&public);
+    let witness_bytes = inputs(&witness);
+    let proof = prove(&circuit, &pk, &public_bytes, &witness_bytes, &mut rng(702)).unwrap();
+    assert_eq!(proof.len(), PROOF_LEN);
+    assert_eq!(
+        verify(&circuit, &vk, &proof, &public_bytes),
+        RUSTCRYPTO_OK,
+        "honest T10 proof must verify"
+    );
+
+    // Root mutation (public and witness).
+    let mut wrong_root = public.clone();
+    wrong_root[0] += fr(1);
+    assert_eq!(
+        verify(&circuit, &vk, &proof, &inputs(&wrong_root)),
+        RUSTCRYPTO_ERR_VERIFICATION_FAILED
+    );
+    assert_eq!(
+        prove(
+            &circuit,
+            &pk,
+            &inputs(&wrong_root),
+            &witness_bytes,
+            &mut rng(703)
+        ),
+        Err(RUSTCRYPTO_ERR_VERIFICATION_FAILED)
+    );
+
+    // PRF output mutation.
+    let mut wrong_prf = public.clone();
+    wrong_prf[2] += fr(1);
+    assert_eq!(
+        verify(&circuit, &vk, &proof, &inputs(&wrong_prf)),
+        RUSTCRYPTO_ERR_VERIFICATION_FAILED
+    );
+
+    // Key / domain / context mutation (private-vector indices, not wire slots).
+    for (label, index, delta) in [("key", 131usize, 1u64), ("domain", 130, 1), ("context", 132, 1)] {
+        let mut mutated = witness.clone();
+        mutated[index] += fr(delta);
+        assert_eq!(
+            prove(
+                &circuit,
+                &pk,
+                &public_bytes,
+                &inputs(&mutated),
+                &mut rng(704)
+            ),
+            Err(RUSTCRYPTO_ERR_VERIFICATION_FAILED),
+            "mutated PRF {label} must be rejected"
+        );
+    }
+
+    // Amount mutation that breaks conservation.
+    let mut wrong_amount = witness.clone();
+    wrong_amount[136] += fr(1);
+    assert_eq!(
+        prove(
+            &circuit,
+            &pk,
+            &public_bytes,
+            &inputs(&wrong_amount),
+            &mut rng(705)
+        ),
+        Err(RUSTCRYPTO_ERR_VERIFICATION_FAILED)
+    );
+
+    // u128 overflow: each summand is < 2^128 but the sum is 2^128.
+    let mut overflow = witness.clone();
+    overflow[136] = Fr::from(1u128 << 127);
+    overflow[137] = Fr::from(1u128 << 127);
+    assert_eq!(
+        prove(
+            &circuit,
+            &pk,
+            &public_bytes,
+            &inputs(&overflow),
+            &mut rng(706)
+        ),
+        Err(RUSTCRYPTO_ERR_VERIFICATION_FAILED)
+    );
+
+    // Swap: public roots in the other order and swapped PRF domain/key args.
+    let mut swapped_roots = public.clone();
+    swapped_roots.swap(0, 1);
+    assert_eq!(
+        verify(&circuit, &vk, &proof, &inputs(&swapped_roots)),
+        RUSTCRYPTO_ERR_VERIFICATION_FAILED
+    );
+    let mut swapped_args = witness.clone();
+    swapped_args.swap(130, 131); // domain <-> key of PRF 0
+    assert_eq!(
+        prove(
+            &circuit,
+            &pk,
+            &public_bytes,
+            &inputs(&swapped_args),
+            &mut rng(707)
+        ),
+        Err(RUSTCRYPTO_ERR_VERIFICATION_FAILED)
     );
 }

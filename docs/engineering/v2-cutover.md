@@ -354,7 +354,8 @@ magic の書き換え、旧 proof の再ラップ、旧 PK/VK の再ラベル、
 | archive split / fresh consumer / symbol closure | **PASS** | verify-only closure に prover/hash/R1CS なし |
 | WASM runtime / Browser Worker / WASI / PocketIC | **PASS** | Node WASM、Chromium 158、WASI、PocketIC 261,272,556 instructions |
 | 性能（v2-only、prepared-key 削除後） | **PASS（measured）** | [H5](h5-v2-benchmarks.md)。未達 p95 case は残課題 |
-| H3 PRF / HMAC 統合 | **NOT IMPLEMENTED** | [ADR-0117](../adr/ADR-0117-h3-hmac-constraint-cap.md) |
+| H3 PRF（field-native, opcode 9） | **implemented / measured（experimental）** | Rust/C ABI 実装済み。237 constraints、T07/T08、T10 est 21,808 / actual 21,212、PRF C ABI fixture PASS。Node WASM/Chromium 158 Worker/WASI/PocketIC も PRF T10 fixture で PASS（PocketIC 326,844,556 instructions、browser linear memory 89,325,568 B）。p50/p95 は NOT MEASURED。[ADR-0117](../adr/ADR-0117-h3-hmac-constraint-cap.md) / [ADR-0119](../adr/ADR-0119-h3-poseidon-keyed-sponge-prf.md) |
+| HMAC-SHA-256 統合 | **NOT IMPLEMENTED（比較 evidence のみ）** | 200,368 constraints で cap 超過。統合しない |
 | 独立監査 / Gate D | **NONE** | production 承認ではない |
 
 過去の additive 実装 evidence（v1/v2 並存時）:
@@ -374,7 +375,9 @@ magic の書き換え、旧 proof の再ラップ、旧 PK/VK の再ラベル、
 - Rust / Nim / C ABI / archive の build・test 実行と結果記録。
 - WASM runtime、Browser Worker、WASI、ICP/PocketIC の実測。
 - v2-only の性能再測定（setup / prove / verify、PK load、RSS、proof bytes）。
-- H3（PRF）と HMAC-SHA-256 の扱い（ADR-0117、未完了）。
+- H3（field-native PRF, opcode 9）は Rust/C ABI と Node WASM/Chromium/WASI/
+  PocketIC まで実測済み。p50/p95 分布、mobile/desktop 実機、mainnet ICP、第三者 KAT・
+  外部監査が残る（ADR-0117 / ADR-0119）。HMAC-SHA-256 は比較 evidence のみ。
 - Gate D（第三者監査、audit mapping、ceremony / key provenance、release 承認、
   strict 128-bit の再評価）。
 - macOS arm64、fresh consumer、fuzz、T01–T14 の完全実行。

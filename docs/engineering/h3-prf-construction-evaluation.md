@@ -1,9 +1,9 @@
 # H3: PRF / keyed construction evaluation（Branch 124）
 
-> **2026-12-11 現行方針:** [ADR-0117](../adr/ADR-0117-h3-hmac-constraint-cap.md) の C（field-native PRF）を選択済み。以下の比較は過去の評価 evidence として保存する。H1/H2 は ADR-0118 により v2 で実装済みだが PRF は未実装。HMAC PoC は比較 evidence のみで自動 fallback しない。exact keyed mode 選定・experimental 実装・KAT・T07/T08/T10・cross-runtime を進め、32,768 cap を維持する。外部監査は Gate D、実資産利用不可。
+> **2026-12-11 現行方針:** [ADR-0117](../adr/ADR-0117-h3-hmac-constraint-cap.md) の C（field-native PRF）を選択済み。以下の比較は過去の評価 evidence として保存する。H1/H2 と H3 の field-native PRF（Poseidon keyed sponge, secret capacity）は v2 で実装済み。PRF 単体は 237 constraints、T07/T08 は PASS、T10 は estimated 21,808 / actual 21,212 で単一 proof PASS（core 実測）。HMAC PoC は比較 evidence のみで自動 fallback しない。32,768 cap は維持する。第三者 KAT・外部監査・Nim/WASM/Chromium/WASI/ICP の PRF cross-runtime は未了（Gate D / C5）。実資産利用不可。
 
 
-- 日付: 2026-12-10 / 状態: **評価のみ。PRF の承認・実装・production 利用ではない。**
+- 日付: 2026-12-10 / 状態: **評価 + 実装 evidence（experimental）。** PRF の production 利用・外部監査承認ではない。
 - 対象: BLS12-381 `Fr` を第一候補とする H3（PRF）の独立 gate。Goldilocks / Pasta も比較するが profile 間の digest は相互運用しない。
 - 関連: [ADR-0115](../adr/ADR-0115-bls12381-hash-profile-review.md) /
   [H0a](./h0a-goldilocks-pasta-evaluation.md) / [H0b](./h0b-bls-hash-candidates.md) /
@@ -55,7 +55,25 @@
 - **Audit**: ADBK 2020 は Filecoin Poseidon の permutation / hash を対象とし、keyed PRF mode を承認していない。pinned HEAD への
   mapping も未了。
 - **Blockers**: HP-5 未承認、keyed mode の仕様・独立 review がない、独立 KAT がない、型橋渡し・WASM/FFI・constraint count が未検証。
-- **Status**: **NOT VERIFIED（最有力候補だが PRF 承認ではない）**。
+- **Status**: **SELECTED / IMPLEMENTED（experimental）**。ADR-0117 C の exact
+  construction として選定し、R1CS gadget / `RCCIRB2` tag 9 / C ABI まで実装・測定した。
+  T07/T08 は PASS、T10 は estimated 21,808 / actual 21,212 で単一 proof PASS
+  （core 実測）。PRF 単体は 237 constraints。第三者 KAT・外部監査・cross-runtime の
+  一部は未了（Gate D / C5）。
+
+> **2026-12-11 選択・実装 variant（ADR-0119）:** 上記 3.1 のうち、
+> **keyed sponge with secret capacity（rate 2 / capacity 1, `t=3`）** を
+> H3 の exact construction として選定し実装した。
+> `CAP_TAG = Fr::from_be_bytes_mod_order(b"RCG16B2/H3/Poseidon-keyed-sponge/PRF/capacity-tag/v1")`、
+> `state = [key + CAP_TAG, domain, context]`、`state = P(state)`、output `state[1]`。
+> builder は `prf(domain, key, context)`、opcode tag 9、`argc=3`、`aux=1`、
+> 保守的 cost と実測はいずれも **237 constraints**（`(R_F*t + R_P)*t = 237`）。
+> 単一 Fr 出力は約 `2^-127.5` で strict 128-bit ではない。これは公表された
+> keyed sponge mode の Poseidon instantiation であり、独自 PRF 設計ではない。
+> 第三者 KAT は **NONE**、Nim/WASM/Chromium/WASI/ICP の PRF cross-runtime は
+> **NOT MEASURED**。詳細・key/domain policy・T10・残リスクは
+> [ADR-0119](../adr/ADR-0119-h3-poseidon-keyed-sponge-prf.md) と
+> [h3-poseidon-prf.md](h3-poseidon-prf.md) を参照する。
 
 ### 3.2 Poseidon2-based keyed construction / compression
 
@@ -112,7 +130,7 @@
 
 | candidate | field/profile | keyed framing | PRF basis | gadget | audit | status |
 |---|---|---|---|---|---|---|
-| Poseidon keyed sponge | BLS `Fr` / HP-5 未承認 | 3 入力 framing 未定義 | keyed sponge 仮定 | Neptune native + bellpepper | ADBK 2020（hash のみ）| NOT VERIFIED |
+| Poseidon keyed sponge | BLS `Fr` / HP-5 未承認 | secret capacity（`[key+CAP_TAG, domain, context]`） | keyed sponge 仮定 | Neptune native + arkworks R1CS（237 constraints） | ADBK 2020（hash のみ、keyed mode 対象外）| **SELECTED / IMPLEMENTED（experimental）** |
 | Poseidon2 keyed/compression | BLS `Fr` / 別 profile | 未定義 | Poseidon2 PRP 仮定 | BLS 版なし | NONE FOUND | NOT VERIFIED |
 | Pedersen commitment | 曲線群 | commitment | DDH/DL（PRF ではない）| 一般 gadget のみ | 用途別 | NOT A PRF |
 | HMAC / SHA-256 | byte-oriented 別 profile | HMAC 標準 | HMAC PRF 証明 | `Sha256Gadget` | primitive は標準、gadget なし | 別承認が必要 |

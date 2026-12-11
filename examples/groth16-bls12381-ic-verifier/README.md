@@ -48,7 +48,10 @@ Malformed lengths (short proof, non-multiple-of-32 input tail, more than 256
 public inputs) are rejected before curve decoding or pairing. The core verifier
 then checks the envelope magic/version/profile, circuit and VK digests,
 canonical compressed points, canonical field elements, and finally the pairing
-equation.
+equation. The adapter cap is `MAX_ADAPTER_PUBLIC_INPUTS = 256`, so the T10/H3
+PRF composite's 5 public inputs (2 roots, 2 PRF digests, 1 total) are handled
+without any adapter change; the PRF web CI pins the matching T10 VK at build
+time.
 
 ## WASI stdin verifier
 

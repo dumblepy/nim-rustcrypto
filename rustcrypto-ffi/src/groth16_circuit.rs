@@ -40,13 +40,15 @@
 //! | 6 | select | 3 | 0 | 6 |
 //! | 7 | poseidon | 2 | hash profile | 234 |
 //! | 8 | merkle32 | 65 | hash profile | 7584 |
+//! | 9 | prf | 3 | hash profile | 237 |
 //!
-//! Tags 7 and 8 execute the pinned Neptune / Filecoin Poseidon profile
-//! (BLS12-381 `Fr`, `t = 3`, `R_F = 8`, `R_P = 55`, `alpha = 5`, domain tag
-//! `3`). Their `aux` byte must be [`HASH_PROFILE_AUX`]; any other selector is
-//! rejected as an unsupported hash profile instead of silently using a
-//! different parameter set. A single circuit therefore supports exactly one
-//! hash profile and cannot mix profile selectors.
+//! Tags 7, 8 and 9 execute the pinned Neptune / Filecoin Poseidon profile
+//! (BLS12-381 `Fr`, `t = 3`, `R_F = 8`, `R_P = 55`, `alpha = 5`). Tags 7 and 8
+//! use the Merkle domain tag `3`; tag 9 is the H3 keyed sponge. Their `aux`
+//! byte must be [`HASH_PROFILE_AUX`]; any other selector is rejected as an
+//! unsupported hash profile instead of silently using a different parameter
+//! set. A single circuit therefore supports exactly one hash profile and
+//! cannot mix profile selectors.
 //!
 //! `poseidon` takes exactly two wires and returns the constrained digest wire.
 //! `merkle32` takes exactly 65 wires: the leaf, 32 siblings (`args[1..33]`)
@@ -54,8 +56,10 @@
 //! is the left input; direction `1` means it is the right input. Level 0 is
 //! adjacent to the leaf.
 //!
-//! `prf` is not defined by this profile. A circuit carrying an unknown tag,
-//! including a legacy PRF opcode, is rejected as invalid data.
+//! `prf` takes exactly three wires in the order `domain`, `key`, `context` and
+//! returns the constrained keyed-sponge digest (`state[1]`). The capacity lane
+//! is `key + CAP_TAG`; the key is a canonical `Fr` wire and is not restricted
+//! in-circuit. A circuit carrying an unknown tag is rejected as invalid data.
 //!
 //! # Digest
 //!
@@ -102,6 +106,14 @@ pub const MERKLE_ARGC: usize = 1 + MERKLE_DEPTH + MERKLE_DEPTH;
 pub const POSEIDON_CONSTRAINTS: usize = 234;
 /// Constraint cost of one tag-8 operation: 32 * (234 + 2) + 32 booleanity.
 pub const MERKLE32_CONSTRAINTS: usize = MERKLE_DEPTH * (POSEIDON_CONSTRAINTS + 2) + MERKLE_DEPTH;
+/// Tag-9 argument count: `domain`, `key`, `context`.
+pub const PRF_ARGC: usize = 3;
+/// Conservative cost of one tag-9 keyed-sponge PRF: `(8 * 3 + 55) * 3`.
+///
+/// The key-dependent capacity lane prevents the first-round constant folding
+/// that saves three constraints for tag 7, so the measured gadget is exactly
+/// this value.
+pub const PRF_CONSTRAINTS: usize = 237;
 
 pub type Result<T> = core::result::Result<T, i32>;
 const INVALID: i32 = RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA;
@@ -182,9 +194,10 @@ impl Circuit {
             (6, 3, 0) => 6,
             (7, POSEIDON_ARITY, HASH_PROFILE_AUX) => POSEIDON_CONSTRAINTS,
             (8, MERKLE_ARGC, HASH_PROFILE_AUX) => MERKLE32_CONSTRAINTS,
+            (9, PRF_ARGC, HASH_PROFILE_AUX) => PRF_CONSTRAINTS,
             // A hash opcode that names a different (or duplicated) profile is
             // an unsupported capability, not an unknown operation.
-            (7 | 8, _, _) => return Err(RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE),
+            (7 | 8 | 9, _, _) => return Err(RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE),
             _ => return Err(INVALID),
         };
         if self.cost + cost > MAX_CONSTRAINTS {
@@ -281,6 +294,16 @@ impl Circuit {
         self.push(8, HASH_PROFILE_AUX, &args, [0; 32])
     }
 
+    /// Constrained H3 keyed-sponge PRF: `prf(domain, key, context)`.
+    ///
+    /// The capacity lane is `key + CAP_TAG`, the rate lanes are `domain` and
+    /// `context`, and the result is the constrained `state[1]` of one pinned
+    /// permutation. The key is an ordinary canonical `Fr` wire; the high-level
+    /// zero/negative-capacity-tag key policy is a caller concern.
+    pub fn prf(&mut self, domain: Wire, key: Wire, context: Wire) -> Result<Wire> {
+        self.push(9, HASH_PROFILE_AUX, &[domain, key, context], [0; 32])
+    }
+
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = CIRCUIT_MAGIC.to_vec();
         for n in [self.public, self.private, self.ops.len()] {
@@ -323,6 +346,7 @@ impl Circuit {
                 6 => 3,
                 7 => POSEIDON_ARITY,
                 8 => MERKLE_ARGC,
+                9 => PRF_ARGC,
                 _ => return Err(INVALID),
             };
             if argc != expected {
@@ -465,6 +489,30 @@ mod tests {
     }
 
     #[test]
+    fn prf_roundtrip_and_op_layout() {
+        let mut circuit = Circuit::new(1, 3).unwrap();
+        let domain = circuit.private(0).unwrap();
+        let key = circuit.private(1).unwrap();
+        let context = circuit.private(2).unwrap();
+        let digest = circuit.prf(domain, key, context).unwrap();
+        circuit.equal(digest, circuit.public(0).unwrap()).unwrap();
+
+        assert_eq!(PRF_ARGC, 3);
+        assert_eq!(PRF_CONSTRAINTS, 237);
+        assert_eq!(circuit.estimated_constraints(), PRF_CONSTRAINTS + 2);
+
+        let bytes = circuit.to_bytes();
+        // Header (20) + tag/aux/argc (4) + 3 args (12) + equal op (12).
+        assert_eq!(20 + 4 + 3 * 4 + 12, bytes.len());
+        assert_eq!(&bytes[20..22], &[9, HASH_PROFILE_AUX]);
+        assert_eq!(&bytes[22..24], &(PRF_ARGC as u16).to_be_bytes());
+
+        let decoded = Circuit::from_bytes(&bytes).unwrap();
+        assert_eq!(decoded, circuit);
+        assert_eq!(decoded.digest(), circuit.digest());
+    }
+
+    #[test]
     fn digest_domain_is_separate_from_revision1() {
         // Frozen empty v1 circuit bytes, not a dependency on the old parser.
         let mut legacy = b"RCCIRB1\0".to_vec();
@@ -505,9 +553,25 @@ mod tests {
         legacy_tag.extend_from_slice(&[4, 0, 0, 0]);
         assert_eq!(Circuit::from_bytes(&legacy_tag), Err(INVALID));
 
+        // PRF with the wrong argument count or profile selector is rejected.
+        for (argc, aux) in [(2u16, HASH_PROFILE_AUX), (4, HASH_PROFILE_AUX), (3, 0)] {
+            let mut wrong_prf = header(1, 3, 1);
+            wrong_prf.extend_from_slice(&[9, aux]);
+            wrong_prf.extend_from_slice(&argc.to_be_bytes());
+            for index in 0..argc {
+                wrong_prf.extend_from_slice(&(index as u32).to_be_bytes());
+            }
+            let expected = if aux == HASH_PROFILE_AUX {
+                Err(INVALID)
+            } else {
+                Err(RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE)
+            };
+            assert_eq!(Circuit::from_bytes(&wrong_prf), expected);
+        }
+
         // An unknown tag is invalid data.
         let mut unknown = header(1, 1, 1);
-        unknown.extend_from_slice(&[9, 0, 0, 0]);
+        unknown.extend_from_slice(&[10, 0, 0, 0]);
         assert_eq!(Circuit::from_bytes(&unknown), Err(INVALID));
 
         // The builder also rejects the wrong Merkle slice lengths.

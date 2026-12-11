@@ -26,7 +26,7 @@ alwaysApply: false
 - V2-05: 完了。Rust lib 53 + integration 31（1 ignored）、Nim prover 11 + verifier 14、旧 v1 固定 bytes 拒否、resource cap、T01–T14 evidence、native/Node WASM/Chromium Worker/WASI/PocketIC、verify-only symbol closure を実施。T10 の PRF 部分のみ H3-C 実装・検証待ち。
 - V2-06: 完了。ADR-0118、v2-cutover、h5/h6 evidence、README/索引/API/header/移行ガイドを v2-only に同期。履歴 ADR/engineering には superseded 注記を付与。最終監査は BLS gate、静的検査、archive symbol 検査で実施。
 - 検証: `bash ci/test_groth16_bls12381.sh` PASS、`bash ci/test_groth16_bls12381_web.sh` PASS（Node WASM / Chromium 158 Worker / WASI / PocketIC、v2 fixture、PocketIC 261,272,556 instructions）。Nim/FFI/WASM/ICP の cross-target build を実行済み。
-- 残: H3（ADR-0117 C 選択済み、H3-C1–C5 未完了）、H5 の desktop p95 未達 case（arithmetic/Merkle32/2-path）の最適化または採否判断、Gate D（第三者監査・ceremony/key provenance・release 承認）、P0 Stage C/D（#115）。
+- 残: H5 の desktop p95 未達 case（arithmetic/Merkle32/2-path）の最適化または採否判断、Gate D（第三者監査・ceremony/key provenance・release 承認）、P0 Stage C/D（#115）。H3（ADR-0117 C、H3-C1–C5）は完了。
 
 ## 2026-12-11 maintainer 規範方針 — H3 は ADR-0117 C 案を採用（現行規範）
 
@@ -40,19 +40,28 @@ alwaysApply: false
 ### H3-C 実装タスク・完了条件
 
 - [x] H3-C0: ADR-0117 の C を開発方針として確定し、branch rule と現行関連文書を同期。実装・計測は未実施。
-- [ ] H3-C1: field-native keyed construction の候補調査・比較、exact spec / PRF security assumption / key policy / domain / context framing / output type / profile / dependency pin を ADR に記録。独自方式は設計しない。
-- [ ] H3-C2: native reference / independent KAT と R1CS gadget を実装し native/circuit equality、key/domain/context/output mutation、未拘束 witness 拒否、canonical codec、zeroization、constraint count を検証（T07/T08）。
-- [ ] H3-C3: canonical Rust builder/parser/synthesis、profile/revision/capability/opcode/cost、typed digest、circuit digest/PK/VK binding、fresh setup を統合。Nim/FFI/archives と verify-only closure、未知 profile/旧 v1/不正データ拒否、H1/H2 regression を検証する。
-- [ ] H3-C4: T10 の 2 real Merkle32 memberships + 2 PRF outputs + u128 range / 2-in/2-out conservation を単一 proof で setup/prove/verify。全体実測と保守的 cost estimate の両方が 32,768 以下であること、cap 超過・root/PRF/key/domain/context/amount/overflow 改変の拒否を検証。
-- [ ] H3-C5: native/Nim/C ABI/Node WASM/Chromium Worker/WASI/ICP の cross-runtime evidence、proof/PK/VK bytes、p50/p95、RSS/linear memory、ICP instructions、resource/DoS/failure paths を測定し、CI・API docs・ADR・fixtures を同期。H3 と T10 を満たした場合のみ完了扱い。
+- [x] H3-C1: [ADR-0119](../../../docs/adr/ADR-0119-h3-poseidon-keyed-sponge-prf.md) を追加。Poseidon keyed sponge（secret capacity, rate2/capacity1）over BLS12-381 Fr、`CAP_TAG`、key/domain/context/output policy、keyed sponge PRF 仮定、provenance、非主張を記録。独自方式ではない。
+- [x] H3-C2: `native_prf` と独立参照実装（reference permutation）・R1CS gadget の 4 者一致 KAT 7 本、key/domain/context/output mutation、未拘束拒否、canonical codec、key policy（zero / -CAP_TAG / Merkle domain collision）を実装・検証。PRF 単体 **237 constraints**。
+- [x] H3-C3: canonical Rust builder/parser/synthesis、tag 9 `prf`（argc 3, aux 1, cost 237）、typed digest、circuit digest/PK/VK binding、fresh setup を実装。Nim `prf` builder（15 tests）、C ABI PRF setup/prove/verify（FFI 13 passed / 1 ignored）、archives 同期、unknown tag/wrong aux/旧 v1 拒否、verify-only closure、H1/H2 regression を検証。
+- [x] H3-C4: 2 real Merkle32 + 2 PRF + u128 `bounded_sum` 2-in/2-out の T10 を単一 proof で setup/prove/verify。estimated **21,808** / actual **21,212**（<= 32,768）。root/PRF/amount/overflow/swap 改変拒否を実装・検証。
+- [x] H3-C5: native/Nim/C ABI/Node WASM/Chromium 158 Worker/WASI/ICP PocketIC の cross-runtime evidence を取得。T10 fixture は CIRCUIT 836B / VK 676B / PROOF 276B / PK 6,203,284B / INPUTS 160B / WITNESS 4,480B。Node WASM prove 72,404 ms / RSS 157,180 KiB / linear 89,325,568 B、WASI verify 49.3 ms、Chromium Worker prove 71,135/69,432 ms、PocketIC 326,844,556 instructions / cycles 334,659,612 / memory 1,310,720 B。WASM bytes: browser 1,501,198B / WASI 500,454B / canister 428,456B。p50/p95 分布・mobile 実機・mainnet ICP は NOT MEASURED。CI/API docs/ADR/fixtures を同期。
 
-進捗: C0 の方針決定のみ完了。C1–C5 は未実装・未検証。次の実行対象は C1 の公表 keyed mode 調査と exact profile の暫定選定。外部監査・production 承認は Gate D に維持する。
+進捗: **C0–C5 完了**。Rust/Nim/FFI/archives と Node WASM/Chromium Worker/WASI/ICP の PRF/T10 cross-runtime を検証した。PRF 237 constraints、T10 estimated 21,808 / actual 21,212（<= 32,768）。第三者 KAT・外部監査・production 承認は Gate D に維持する。
+
+### 最終統合監査（2026-12-11）
+
+- V2-CUTOVER V2-01–V2-06 / H1 / H2 / H3（C1–C5）/ H4 / H5（計測）/ H6（T01–T14）: 完了。
+- `bash ci/test_groth16_bls12381.sh`: **PASS（exit 0、12 summary items）**。Rust 23 + 24 + 9 + 15 + 13（1 ignored）+ 5 tests、Nim verifier/prover 15 + 15 tests、T10 integration 1,841.81 秒。
+- `bash ci/test_groth16_bls12381_web.sh` + `bash ci/test_groth16_bls12381_prf_web.sh`: **PASS**。Node WASM、Chromium 158 Worker、WASI、PocketIC（T10 326,844,556 instructions、cycles 334,659,612、memory 1,310,720 B）、bad witness/entropy failure/tamper 拒否。
+- static: `git diff --check`、bash syntax、YAML/JSON parse、docs link（コード片の false positive 4 件のみ）。
+- 残: Gate D（外部監査・ceremony/key provenance・release 承認）、P0 Stage C/D（#115）、H5 desktop p95 未達 case（correctness/security blocker ではない）、PRF/T10 の p50/p95 分布・mobile/mainnet ICP。
+- 本番・実資産利用の承認ではない。`git add` / `git commit` は未実行。
 
 ### 未完了・停止理由と再開条件（2026-12-11）
 
-- **H3 PRF（C 選択済み・着手可能）**: HMAC-SHA-256 PoC は 200,368 constraints で cap 超過の比較 evidence。選択待ちは解消。H3-C1–C5 の実装・検証が残る。未実装 PRF は fail closed とし、次は exact keyed construction の選定。
+- **H3 PRF（完了）**: ADR-0119 の Poseidon keyed sponge（secret capacity, rate2/capacity1）を実装。PRF 237 constraints、T10 estimated 21,808 / actual 21,212、native/Nim/C ABI/Node WASM/Chromium Worker/WASI/ICP を検証。第三者 KAT・外部 cryptanalysis・監査は Gate D。HMAC PoC は比較 evidence。
 - **H5 desktop p95 未達**: arithmetic 5.07 s、Merkle32 7.82 s、2-path 14.71 s（Poseidon 0.40 s は達成）。暗号パラメータ・制約・depth・range を弱めず、PK cache / prepared key 相当の安全な再導入、synthesis/MSM 最適化、または target 目標の再定義を別途判断する。再開条件: 最適化設計と再計測。correctness/security の blocker ではない。
-- **T10 PRF composite**: H3-C の実装・検証に従属。2 Merkle32 + u128 conservation の非 PRF 部分は P1/P2 と Rust tests で計測済み。
+- **T10 PRF composite（完了）**: 2 real Merkle32 + 2 PRF + u128 conservation を単一 proof で setup/prove/verify（actual 21,212）。cross-runtime も実測済み。p50/p95 分布のみ NOT MEASURED。
 - **Gate D**: 第三者監査、独立暗号レビュー、`R_P=55` margin 再評価、ceremony/key provenance、release 承認は外部・別管理。再開条件: 監査対象 commit/scope の確定と外部レビュー。experimental の完了を production 承認とみなさない。
 - **P0 Stage C/D**: #115 の責務。`docs/engineering/bn254-stage-c-d-plan.md` を作成済みで、#124 は待たない。再開条件: #115 の破壊的 release 判断。
 
@@ -80,7 +89,7 @@ V2-CUTOVER は H1/H2 の残実装・H4–H6 と統合して最優先で進める
 - [x] H0d: 隔離 PoC + 独立参照 KAT 実装済み（`examples/bls12381-hash-poc/`）。Grain LFSR 189 constants / MDS / 7 入力で native / bellpepper / arkworks が一致。lifecycle / reentrancy / thread isolation / 性能を確認。第三者 KAT、ADBK audit mapping、`R_P=55` margin 再評価、FFI/runtime WASM は Gate D 残課題。
 - [x] H1: BLS Poseidon gadget core + `RCCIRB2` canonical builder/IR + C ABI + Nim + WASM/ICP を実装（234 constraints、Rust/Nim tests、Node WASM/Chromium Worker で prove/verify、verifier closure に gadget なし）。
 - [x] H2: Merkle32 gadget + `RCCIRB2` canonical merkle32 opcode + C ABI + Nim + WASM/ICP を実装（depth 32、boolean direction、7584 constraints、native/circuit root equality、Nim Merkle32 roundtrip）。
-- [ ] H3: HMAC-SHA-256 PoC 実装済み（`examples/hmac-sha256-poc/`、native 14 + R1CS 7 tests、200,368 constraints）は比較 evidence。ADR-0117 C を選択済み。field-native PRF の選定・実装・検証（H3-C1–C5）は未完了。
+- [x] H3: HMAC-SHA-256 PoC（200,368 constraints）は比較 evidence として保持。ADR-0117 C に基づき Poseidon keyed sponge PRF を実装（ADR-0119、PRF 237 constraints、T10 estimated 21,808 / actual 21,212）。native/Nim/C ABI/Node WASM/Chromium Worker/WASI/ICP cross-runtime を検証。第三者 KAT・監査・production は Gate D。
 - [x] Stage A/B（ブランチ上）: [ADR-0114](https://github.com/dumblepy/nim-rustcrypto/blob/232a9219a076ae3c0d072d25768e3257ab3358e4/docs/adr/ADR-0114-migration-priority.md)、`ci/test_migration_priority.sh`、`ci/bn254_legacy_files.txt`、`bn254-legacy` feature と module cfg。Goldilocks 45 / Pasta 49 / BLS hash-free 20 PASS、6 構成 cargo check 成功。[migration-priority evidence](https://github.com/dumblepy/nim-rustcrypto/blob/232a9219a076ae3c0d072d25768e3257ab3358e4/docs/engineering/migration-priority-evidence.md)。
 - [ ] Stage C/D は #115 に引き渡す。Stage A/B の main 統合は未完了。現時点で `full` は BN254 を含む。#124 の H1–H6 を待たず進める。
 - [x] HP-5 の blocked 状態は 2026-12-11 方針で experimental 実装に置換。H1/H2 は v2 で完了。H3 は HMAC PoC を比較 evidence として保持し、ADR-0117 C に従って field-native PRF を実装する方針が確定。RCCIRB1 revision 1 の拒否と negative tests の v2 移植は V2-CUTOVER で完了。
@@ -95,7 +104,7 @@ V2-CUTOVER は H1/H2 の残実装・H4–H6 と統合して最優先で進める
 - [x] V2-CUTOVER: V2-01–V2-06 を実装・検証し、v1 互換経路を廃止した（ADR-0118）。旧 `RCCIRB1`/`RCG16B1K/P/V`/`_v2_*`/prepared-key/`-hash` feature/`...ProverV2` define は存在しない。
 - [x] H1: Poseidon native/R1CS gadget・canonical builder・`RCCIRB2` capability・独立参照 KAT（H0d）・negative constraint tests を実装し、Nim/FFI/WASM/ICP へ同期した。
 - [x] H2: 固定 depth32 Merkle、全 direction boolean、native/circuit root equality、leaf/node domain 分離、wrong root/sibling/direction rejection を実装した。
-- [ ] H3（C 選択済み・着手可能）: H3-C1–C5 を実行する。現行 cap は維持し、HMAC は比較 evidence のみ。H1/H2/H-FRI を止めない。
+- [x] H3（C 選択・実装完了）: H3-C1–C5 を実行した。現行 cap を維持し、HMAC は比較 evidence のみ。Poseidon keyed sponge PRF（tag 9）と T10 単一 proof、cross-runtime を実装・検証した。
 - [x] H4–H6（T10 PRF 部分を除く）: Rust/Nim/FFI/archives/Node WASM/Chromium Worker/WASI/ICP PocketIC、verify-only closure、resource caps、T01–T14、H5 計測、v2 回帰を実施。T10 の 2 PRF 部分のみ H3 待ち。2 Merkle32 + u128 conservation は FRI examples と Rust tests で計測。
 - [ ] Gate D: 外部監査、独立暗号レビュー、残リスク、ceremony/key provenance、production/release 承認は別管理し、experimental の完了と混同しない。
 
@@ -288,7 +297,7 @@ bash ci/test_release_consumer.sh
 - [x] H-FRI: Plonky3 の単一 AIR `SpendU128`（2-path Merkle32 + u128 2-in/2-out、7 tests）と Pasta の `TwoPathU128Circuit`（10 tests）を実装。旧 u128 composite gap を解消。
 - [x] H1: selected Poseidon hash profile の R1CS gadget/canonical builder/`RCCIRB2` capability、独立 KAT（H0d）、negative constraint tests、C ABI/Nim/FFI/WASM/ICP を実装（234 constraints）。
 - [x] H2: 固定 depth32 と方向拘束、native/circuit root 一致、adversarial constraints、C ABI/Nim/WASM/ICP を実装（7584 constraints）。
-- [ ] H3: ADR-0117 C に基づく field-native PRF construction の選定・gadget/typed builder/用途別 domain、adversarial constraints、T10 単一 proof と cross-runtime evidence（H3-C1–C5）。HMAC PoC は比較 evidence。方針決定のみ完了。
+- [x] H3: ADR-0117 C に基づく Poseidon keyed sponge PRF（ADR-0119）の gadget/typed builder/用途別 domain、adversarial constraints、T10 単一 proof（actual 21,212）と cross-runtime evidence（H3-C1–C5）を実装・検証。HMAC PoC は比較 evidence。
 - [x] H4: Nim/FFI/Browser Worker/WASI/ICP PocketIC の同一 v2 circuit/PK/VK profile、verify-only archive isolation、cross-target build。
 - [x] H5: actual constraint count/cost bounds、同一 statement の実測、性能目標との差を記録（h5-v2-benchmarks.md）。desktop p95 未達 case は最適化/採否判断を残す。
 - [x] H6: T01–T14 の evidence、v2 基礎機能回帰と旧 v1 拒否、archive/consumer 検査、hash-dependent FRI 移行例（P1/P2）。T10 の PRF 部分のみ H3 待ち。
