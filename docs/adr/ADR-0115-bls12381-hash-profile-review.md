@@ -77,7 +77,7 @@ constraint 数、未確認事項は
 
 - Neptune 13.0.0 / Filecoin Poseidon（BLS12-381 Fr、t=3、R_F=8、R_P=55、alpha=5、arity 2、MerkleTree tag 3、Grain LFSR、外部 canonical 32B BE）を provisional experimental node-hash 候補とする。ADBK 2020 監査は旧版のみ。PoC の native/bellpepper/arkworks 238 constraints、wrong-output rejection を出発点とし bridge の健全性と残リスクを検証する。別 arity/leaf domain は exact profile を固定する。
 - 不適合時は L1/L2/L3 順で ark-crypto-primitives 0.5.1 / 0.6.1 以降（0.5.0 yank、0.6 系互換性確認）、公表 BLS parameter の Poseidon/Poseidon2、SHA-256 等を評価・実装する。test-only parameter を流用しない。別方式は別 profile/typed digest/API/wire。
-- PRF は独立 construction。適合する field-native keyed mode がなければ HMAC-SHA-256（RFC 2104 / RFC 4231）を別 profile として実装する。32-byte typed output、key/domain/context 全拘束を要求する。
+- PRF は独立 construction。[ADR-0117](ADR-0117-h3-hmac-constraint-cap.md) C を現行方針とし、field-native keyed mode を選定・experimental 実装する。HMAC-SHA-256 PoC は比較 evidence のみ。key/domain/context 全拘束、typed output と cap を要求し、自動 fallback は禁止。
 - H0d の残検証、H1/H2/H3、H4–H6、H-FRI を並行する。
 
 ## H0d — 既存 PoC と残検証（H1–H6 と並行）

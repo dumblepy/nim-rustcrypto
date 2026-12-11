@@ -8,6 +8,8 @@
   [`ADR-0115`](../adr/ADR-0115-bls12381-hash-profile-review.md),
   [`h0d-neptune-poc.md`](h0d-neptune-poc.md)
 
+> **2026-12-11 policy update:** [ADR-0117 C](../adr/ADR-0117-h3-hmac-constraint-cap.md) selects field-native PRF for experimental H3 development. This HMAC PoC is retained solely as historical/comparative evidence; no automatic fallback or product integration is authorized. Its profile identifier, vectors and measurements remain unchanged.
+
 ## 1. Scope and non-claims
 
 This PoC implements the H3 fallback allowed by the 2026-12-11 maintainer policy:

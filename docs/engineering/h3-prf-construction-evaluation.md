@@ -1,6 +1,6 @@
 # H3: PRF / keyed construction evaluation（Branch 124）
 
-> **2026-12-11 方針更新:** 以下の比較と未確認事項は evidence として保存する。旧 H3 の個別承認/第三者監査待ちは [ADR-0115](../adr/ADR-0115-bls12381-hash-profile-review.md) で置換。field-native keyed mode の根拠が不足する場合は標準 HMAC-SHA-256 を別 byte-oriented profile/API（32-byte typed output）として実装する。RFC 4231 KAT、key/domain/context 全拘束、key policy、native/circuit equality、negative tests を満たす。外部監査は Gate D、実資産利用不可。
+> **2026-12-11 現行方針:** [ADR-0117](../adr/ADR-0117-h3-hmac-constraint-cap.md) の C（field-native PRF）を選択済み。以下の比較は過去の評価 evidence として保存する。H1/H2 は ADR-0118 により v2 で実装済みだが PRF は未実装。HMAC PoC は比較 evidence のみで自動 fallback しない。exact keyed mode 選定・experimental 実装・KAT・T07/T08/T10・cross-runtime を進め、32,768 cap を維持する。外部監査は Gate D、実資産利用不可。
 
 
 - 日付: 2026-12-10 / 状態: **評価のみ。PRF の承認・実装・production 利用ではない。**
@@ -133,7 +133,7 @@ node hash、commitment、nullifier、key derivation は **別の用途**であ�
 - **context / cross-profile**: context は用途・対象・version を束縛し、未拘束の context を受理しない。domain 0・空 context
   の可否は承認仕様で決める。HP-1..HP-5 間で digest / root / key を変換・reduce・truncate しない。
 
-## 5. Recommendation / minimum H3 gate（旧評価時点、現行 gate は ADR-0115）
+## 5. Recommendation / minimum H3 gate（旧評価時点、現行 gate は ADR-0117 C）
 
 **`prf` は unsupported のまま維持する。** 次の evidence が揃い maintainer が exact construction を承認するまで BLS revision 1 の
 `prf` を有効化しない。

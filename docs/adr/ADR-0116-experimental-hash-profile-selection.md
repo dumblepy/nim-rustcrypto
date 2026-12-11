@@ -82,9 +82,7 @@ PLONK-only、ark-crypto-primitives は BLS Fr の承認済み production paramet
    negative constraint tests を実装する。~~既存 `RCCIRB1` revision 1 の意味は
    変更しない。~~ V2-CUTOVER（[ADR 0118](ADR-0118-groth16-bls12381-v2-cutover.md)）
    により `RCCIRB1` は廃止し、H1/H2 は `RCCIRB2` の正規面で実装する。
-7. **H3 は field-native の公表仕様付き keyed construction を優先し、適切なものが
-   なければ HMAC-SHA-256 を別 profile / API として実装する。** hash / commitment を
-   PRF と呼ばない。H3 の完了を H1/H2/H-FRI の前提にしない。
+7. **H3 は [ADR-0117](ADR-0117-h3-hmac-constraint-cap.md) の C（field-native PRF）を選択済み。** 公表仕様付き keyed construction を選定し、32,768 cap 内で experimental 実装・検証する。HMAC PoC は比較 evidence のみ、自動 fallback は禁止。hash / commitment を PRF と呼ばない。H3 の完了を H1/H2/H-FRI の前提にしない。
 8. **Gate D は分離する。** 第三者監査、audit mapping、独立暗号レビュー、
    `R_P=55` の 128-bit margin 再評価、ceremony / key provenance / release 承認は
    production gate の残課題であり、experimental 実装の完了と混同しない。

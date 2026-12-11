@@ -1,13 +1,13 @@
 # ADR 0117 — H3 HMAC-SHA-256 の constraint cap と統合方針
 
-状態: **Proposed / BLOCKED（cap 変更・別 proof 統合は未承認）**。HMAC-SHA-256 は H3 の
-experimental PoC として実装済み。production / audit 承認ではない。
+状態: **Accepted — C（field-native PRF）を H3 の experimental 開発経路として採用。**
+exact keyed construction の選定・実装・検証は未完了。production / audit 承認ではない。
 
 > **2026-12-11 V2-CUTOVER 追記:** [ADR 0118](ADR-0118-groth16-bls12381-v2-cutover.md)
 > により Groth16/BLS12-381 は `RCCIRB2` / `RCG16B2K` / `RCG16B2P` / `RCG16B2V` の
 > 正規契約へ移行する。HMAC-SHA-256 は `RCCIRB2` に統合せず、本 ADR の
-> 「32,768 constraints cap を維持し、HMAC は別 profile / 別 proof 経路とする」
-> 決定を維持する。v2 cutover は本 ADR の A/B/C/D の選択を変更しない。
+> 32,768 constraints cap と v2-only 契約は維持する。HMAC PoC は独立した比較 evidence として保存する。
+> **maintainer の C 選択により、H3 の A/B/C/D 選択待ちは解消した。**
 
 日付: 2026-12-11
 
@@ -37,37 +37,36 @@ H3 の fallback として HMAC-SHA-256 の native + R1CS PoC を実装した。
 
 ## Decision
 
-1. **現行の 32,768 constraints cap を変更しない。** HMAC-SHA-256 を
-   `RCCIRB2` / 既存 Groth16-BLS12-381 setup にそのまま統合しない。
-2. **HMAC-SHA-256 は別 profile / 別 proof 経路として扱う。** 32-byte typed digest を
-   保持し、BLS `Fr` への切り詰め・混在を行わない。
-3. product 統合の選択肢は次のいずれかであり、**ADR と実測 evidence なしに実施しない**。
-   - **A. 別 proof system / 別 circuit profile**: HMAC 用の制約上限・PK/VK・
-     proof envelope を分離する。Groth16/BLS と相互運用しない。
-   - **B. cap 引き上げ**: DoS / heap / ingress / WASM memory / PK size の
-     evidence を提出し、新 profile/revision として上限を変更する。
-   - **C. field-native PRF の採用**: Poseidon 等の field-native keyed construction で
-     32,768 以下に収まる profile を別途承認する。HMAC を無断で置換しない。
-   - **D. non-adoption**: H3 を non-goal とし、`prf` を unsupported のままにする。
-4. **H3 の完了を H1/H2/H-FRI の前提にしない。** 現行の BLS Poseidon/Merkle32 と
-   P1/P2 composite は H3 と独立して進める。
-5. 既存 revision 1 の `prf` は引き続き `UNSUPPORTED_PROFILE`。HMAC PoC は
-   product API ではない。
+1. **C. field-native PRF を採用する方針を確定する。** BLS12-381 `Fr` 上で、公表された安全性根拠と exact keyed mode を持つ construction を選定し、experimental native / R1CS / typed builder の実装・計測を進める。これは個別の Poseidon/Poseidon2 PRF の安全性承認ではない。
+2. **現行の 32,768 constraints cap を維持する。** PRF 単体だけでなく、2 real Merkle32 memberships + 2 PRF outputs + u128 range / 2-in/2-out value conservation の T10 composite 全体を単一 proof として cap 内に収める。実際の synthesis と builder の保守的 cost estimate を検証する。制約・depth・range・security parameters の弱体化は禁止する。
+3. 既存の Neptune/Filecoin Poseidon と公開された keyed sponge 等を第一の調査対象とし、既存 profile と同一の permutation であることだけを PRF 根拠としない。採用可能な候補を L1 > L2 > L3（ADR-0115）で比較する。必要なら別の field-native candidate に進む。独自 PRF・独自定数・根拠のない round 削減、旧 BN254 の構成の流用は不可。
+4. **HMAC-SHA-256 は RCCIRB2 に統合しない。** 既存 PoC の exact framing、32-byte typed digest、実測値とテストは変更せず比較 evidence として保持する。HMAC の Fr への変換・切り詰め・silent fallback は禁止する。
+5. 既存 v2-only 契約と verify-only closure を維持する。選定した PRF の profile/revision/capability、opcode/arity/cost、canonical encoding、circuit digest/PK/VK binding、typed output を ADR に記録する。既存 v2 の意味を書き換えず、必要な新 profile/revision のみを明示的に導入し、fresh setup / 独立 pin を行う。旧 v1 の復活・互換 alias/shim は禁止する。
+6. 方針決定により experimental 調査・実装は着手可能。現行 runtime の未実装 PRF は引き続き fail closed（UNSUPPORTED_PROFILE または未対応 opcode の拒否）とし、候補の exact specification と実装・検証要件を満たすまで PRF capability の提供済みを主張しない。外部監査・production 承認は Gate D に残す。
+7. H1/H2/H-FRI の独立進捗を止めない。適合する C の候補を見つけられない場合は試行内容・技術的理由・再開条件を記録する。A/B/D へ自動移行せず、方針変更は別 ADR と maintainer 判断を要する。
+
+### Alternatives considered（今回の採否）
+
+| 案 | 判断 | 理由 |
+|---|---|---|
+| A. HMAC 専用の別 proof system / circuit profile | 不採用（現方針） | 複数 proof と statement binding の複雑性。PoC evidence は保持 |
+| B. cap 引き上げ | 不採用（現方針） | resource / DoS / PK / WASM の負担増。32,768 cap を維持 |
+| C. field-native PRF | **採用（experimental 開発方針）** | 単一 proof、既存 cap、有限体上の計算効率を両立する候補を選定・検証 |
+| D. non-adoption | 不採用（現方針） | PRF を必要とする H3 / T10 を実装目標に残す |
 
 ## Required evidence before integration
 
-- 選択した経路（A/B/C/D）の ADR。
-- HMAC profile の exact framing、key/domain/context の拘束、canonical encoding。
-- 32-byte digest の wire/API（`Fr` と混ぜない）。
-- constraint count、proof/PK/VK bytes、prove/verify p50/p95、peak RSS、WASM memory、
-  ICP instructions（該当 target）。
-- DoS / resource cap / malformed input / entropy failure / zeroization。
-- 独立レビュー、audit scope、残リスク。
-- Nim/FFI/WASM/ICP の cross-runtime と verify-only closure。
+- exact keyed construction の ADR: 公表仕様・PRF 安全性仮定と適用範囲・parameter provenance・依存 pin・選定理由・既知の攻撃・残リスク。hash の collision/preimage resistance を PRF の識別不能性と混同しない。
+- key entropy/生成・canonical encoding、domain registry/回路束縛、context/arity/padding/length framing、出力型・長さ・用途別安全性評価。単一 Fr を strict 128-bit の保証とみなさず、必要な typed multi-element digest を切り詰めない。
+- native reference と R1CS gadget の一致、独立 KAT と再現手順、T07/T08 の domain/key/context/output mutation、未拘束 witness・noncanonical/unknown profile 拒否。host-only 計算や未拘束 digest は不可。
+- 実際の constraint count と保守的 cost estimate、単体および T10 の 2 real paths / 2 PRF / u128 range / conservation の正常・負例と 32,768 cap 内での setup/prove/verify。上限超過は fail closed。
+- proof/PK/VK bytes、prove/verify p50/p95、peak RSS、WASM memory、ICP instructions、DoS / resource cap / malformed input / entropy failure / zeroization。既存 node/circuit/PK cap も維持する。
+- Rust/Nim/C ABI/archives/Node WASM/Chromium Worker/WASI/ICP の cross-runtime、verify-only closure、既存 H1/H2 と v2-only regression。
+- 独立レビュー、audit scope、残リスク、ceremony/key provenance/release 承認は Gate D。実資産利用不可。experimental 完了と production 承認を区別する。
 
 ## Non-goals / non-claims
 
-- 本 ADR は HMAC-SHA-256 の product 採用・cap 変更・production 承認をしない。
+- 本 ADR は C の開発方針のみを承認し、特定の PRF construction、安全性、HMAC の product 採用、cap 変更、production を承認しない。
 - HMAC を Poseidon PRF と同一視しない。
 - 32-byte digest を単一 `Fr` に切り詰めない。
 - 既存 H1/H2 の Poseidon/Merkle32 実装を変更しない。
@@ -82,9 +81,8 @@ H3 の fallback として HMAC-SHA-256 の native + R1CS PoC を実装した。
 
 ### 負の影響・制約
 
-- H3 の product API は未提供のまま。`prf` は unsupported。
-- HMAC を採用する場合、別 proof / 別 profile の実装と cross-runtime 検証が必要。
-- cap 引き上げを選ぶ場合、既存 profile の resource evidence と再監査が必要。
+- H3 の product API は未提供。exact construction の選定、native/R1CS 実装、単一 proof の T10、cross-runtime 検証は未完了。
+- 適合候補がなければ C の技術的 blocker を記録し、他案の採用には別途判断が必要。
 
 ## References
 

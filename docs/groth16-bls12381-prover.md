@@ -152,8 +152,8 @@ revision 2 は hash capability を持つ。
   実装から計算する。
 
 `prf` は revision 2 でも unsupported であり、hash を PRF と呼ばない。
-H3 は [ADR-0117](adr/ADR-0117-h3-hmac-constraint-cap.md) で別 profile / 別 gate
-として分離されている。
+H3 は [ADR-0117](adr/ADR-0117-h3-hmac-constraint-cap.md) の C（field-native PRF）を開発方針として選択済み。
+exact keyed construction の選定・実装・検証は未完了。32,768 constraints cap を維持し、HMAC は統合しない。
 
 ### Limits
 
