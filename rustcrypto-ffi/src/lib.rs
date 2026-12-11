@@ -60,6 +60,14 @@ pub mod groth16_bls12381_prover;
 // C ABI symbols and does not alter RCCIRB1 revision 1 semantics.
 #[cfg(feature = "groth16-bls12381-hash")]
 pub mod groth16_bls12381_hash;
+// Experimental revision-2 `RCCIRB2` circuit IR and Rust-only prover. These
+// modules are gated behind the hash feature because revision 2 defines the
+// pinned Poseidon/Merkle32 opcodes. They add no C ABI symbol and leave the
+// revision-1 `groth16_circuit`/`groth16_bls12381_prover` modules untouched.
+#[cfg(feature = "groth16-bls12381-hash")]
+pub mod groth16_circuit_v2;
+#[cfg(feature = "groth16-bls12381-hash")]
+pub mod groth16_bls12381_prover_v2;
 // Public (hidden) so the native/WASI fixture smoke example can call the same
 // C ABI entry points that the Nim wrapper links against.
 #[cfg(feature = "bn254-legacy")]

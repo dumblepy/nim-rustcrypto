@@ -125,6 +125,16 @@ task testGroth16Bls12381, "Run the opt-in Groth16/BLS12-381 isolation and Rust/N
 task testBls12381HashPoc, "Run the isolated H0d Neptune/Filecoin Poseidon R1CS bridge PoC":
   exec "cd examples/bls12381-hash-poc && cargo test --locked"
 
+task testHmacSha256Poc, "Run the H3 HMAC-SHA-256 native/R1CS PoC":
+  exec "cd examples/hmac-sha256-poc && cargo test --locked"
+
+task testBls12381HashV2, "Run the experimental RCCIRB2 hash IR / setup-prove tests":
+  exec "cd rustcrypto-ffi && cargo test --locked --no-default-features --features groth16-bls12381-hash --test groth16_bls12381_v2"
+
+task benchP1P2Composites, "Run the P1/P2 native prove/verify benchmark":
+  exec "cd examples/plonky3-external-air && cargo run --locked --release --example bench_spend_u128"
+  exec "cd examples/zakura-external-circuit && cargo run --locked --release --example bench_two_path_u128"
+
 task testMigrationPriority, "Run the ADR-0114 BN254 boundary / preferred-profile gate":
   exec "bash ci/test_migration_priority.sh"
 

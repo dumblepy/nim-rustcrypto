@@ -124,7 +124,9 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [H3: PRF / keyed construction 評価（実装方針は ADR-0115）](engineering/h3-prf-construction-evaluation.md)
 - [H3: HMAC-SHA-256 PRF PoC（native + R1CS、別 profile）](engineering/h3-hmac-sha256-poc.md)
 - [H1/H2: BLS Poseidon / Merkle32 R1CS gadget core](engineering/h1-bls-poseidon-gadget.md)
+- [H1/H2: RCCIRB2 experimental circuit IR / setup-prove integration](engineering/h1-h2-rccirb2-experimental.md)
 - [Migration priority evidence（BN254 境界 / Goldilocks / Pasta）](engineering/migration-priority-evidence.md)
+- [P1 / P2 composite native benchmark](engineering/p1-p2-composite-benchmark.md)
 - [FRI external hash separation PoC 調査（BLOCKED）](engineering/fri-external-hash-poc.md)
 
 設計判断は [`adr/`](adr) を参照する。

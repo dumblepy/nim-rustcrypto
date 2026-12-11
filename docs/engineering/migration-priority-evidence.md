@@ -207,6 +207,7 @@ P1/P2 の未測定: proof bytes、prove/verify p50/p95、WASM/ICP、第三者監
 | workstream | 実装 | テスト |
 |---|---|---|
 | H1/H2 BLS Poseidon/Merkle32 gadget core | `rustcrypto-ffi/src/groth16_bls12381_hash.rs`（feature `groth16-bls12381-hash`） | 4 lib + 6 integration passed。Poseidon 234 constraints、Merkle32 7584（237/level） |
+| H1/H2 RCCIRB2 IR / setup-prove | `rustcrypto-ffi/src/groth16_circuit_v2.rs`, `groth16_bls12381_prover_v2.rs` | 6 integration + 7 + 5 lib passed。Poseidon/Merkle opcodes、v2 key envelope、proof 276B |
 | H3 HMAC-SHA-256 PoC | `examples/hmac-sha256-poc/`（別 profile `RCCIRB1/H3/HMAC-SHA-256/v1`） | native 14 + R1CS 7 passed。profile 200,368 constraints |
 
 H1/H2 の確認内容:
@@ -225,6 +226,20 @@ H3 の確認内容:
 - `ark-crypto-primitives 0.5.1` の `Sha256Gadget` で R1CS HMAC を実装
 - wrong digest/domain/context/key を unsatisfied で reject
 - product API / IR / Nim / FFI / WASM は未統合、監査・本番は未完了
+
+## 4f. P1 / P2 native benchmark（2026-12-11）
+
+| statement | proof bytes | public bytes | prove p50/p95 | verify p50/p95 |
+|---|---:|---:|---:|---:|
+| P1 `SpendU128` | 518,955 | 262 | 3,620.6 / 4,125.1 ms | 30.2 / 32.5 ms |
+| P2 `TwoPathU128Circuit` | 7,232 | 164 | 2,063.6 / 2,312.1 ms | 45.3 / 55.2 ms |
+
+- warmup 2 / runs 20、release、20/20 proofs verified。
+- P1 symbolic constraints 2,043（descriptor bound 8,192）。
+- P2 constraint view 41 custom constraint polynomials / 16 gates。
+- 環境: AMD EPYC 8 vCPU、rustc 1.99.1、commit `7226085`。
+- WASM/Browser/ICP/mobile/peak RSS は **NOT MEASURED**。
+- 詳細は [P1/P2 benchmark](p1-p2-composite-benchmark.md)。SLA・本番保証ではない。
 
 ## 5. BN254 legacy inventory（Stage A 時点）
 

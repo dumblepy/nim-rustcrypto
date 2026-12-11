@@ -22,8 +22,8 @@ alwaysApply: false
 - [x] H0b: BLS12-381 hash 候補比較。Neptune/Filecoin Poseidon が最有力だが、型橋渡し・独立 KAT・audit mapping が未了。詳細は [H0b](https://github.com/dumblepy/nim-rustcrypto/blob/232a9219a076ae3c0d072d25768e3257ab3358e4/docs/engineering/h0b-bls-hash-candidates.md)。
 - [x] H0c: provisional exact profile を ADR-0116 で選定（Neptune / Filecoin Poseidon、L2、experimental）。旧 ADR-0115 の未承認状態は 2026-12-11 方針で置換。H1/H2 は experimental で着手可能。
 - [x] H0d: 隔離 PoC + 独立参照 KAT 実装済み（`examples/bls12381-hash-poc/`）。Grain LFSR 189 constants / MDS / 7 入力で native / bellpepper / arkworks が一致。lifecycle / reentrancy / thread isolation / 性能を確認。第三者 KAT、ADBK audit mapping、`R_P=55` margin 再評価、FFI/runtime WASM は Gate D 残課題。
-- [ ] H1: BLS Poseidon gadget core を実装済み（`rustcrypto-ffi/src/groth16_bls12381_hash.rs`、234 constraints、4 lib + 6 integration tests）。新 IR revision/capability、typed builder、Nim/FFI/WASM 統合は未完了。
-- [ ] H2: Merkle32 gadget core を実装済み（depth 32、boolean direction、native/circuit root equality、237 constraints/level）。IR/builder 統合と adversarial tests の product API 化は未完了。
+- [ ] H1: BLS Poseidon gadget core + `RCCIRB2` typed builder / new IR revision・capability を実装済み（234 constraints、6 integration + 7 lib tests）。C ABI/Nim/FFI/WASM 統合は未完了。
+- [ ] H2: Merkle32 gadget + `RCCIRB2` merkle32 opcode を実装済み（depth 32、boolean direction、7584 constraints、native/circuit root equality、negative tests）。C ABI/Nim/FFI/WASM 統合は未完了。
 - [ ] H3: HMAC-SHA-256 PoC を実装済み（`examples/hmac-sha256-poc/`、native 14 + R1CS 7 tests、200,368 constraints）。product API/IR/Nim/FFI/WASM 統合は未完了。
 - [x] Stage A/B（ブランチ上）: [ADR-0114](https://github.com/dumblepy/nim-rustcrypto/blob/232a9219a076ae3c0d072d25768e3257ab3358e4/docs/adr/ADR-0114-migration-priority.md)、`ci/test_migration_priority.sh`、`ci/bn254_legacy_files.txt`、`bn254-legacy` feature と module cfg。Goldilocks 45 / Pasta 49 / BLS hash-free 20 PASS、6 構成 cargo check 成功。[migration-priority evidence](https://github.com/dumblepy/nim-rustcrypto/blob/232a9219a076ae3c0d072d25768e3257ab3358e4/docs/engineering/migration-priority-evidence.md)。
 - [ ] Stage C/D は #115 に引き渡す。Stage A/B の main 統合は未完了。現時点で `full` は BN254 を含む。#124 の H1–H6 を待たず進める。
@@ -229,8 +229,8 @@ bash ci/test_release_consumer.sh
 - [x] H0b: BLS hash 候補比較。evidence: `docs/engineering/h0b-bls-hash-candidates.md`。
 - [x] H0c: provisional exact profile を ADR-0116 で選定（Neptune / Filecoin Poseidon、experimental / L2）。H1/H2 は experimental で着手可能。
 - [x] H-FRI: Plonky3 の単一 AIR `SpendU128`（2-path Merkle32 + u128 2-in/2-out、7 tests）と Pasta の `TwoPathU128Circuit`（10 tests）を実装。旧 u128 composite gap を解消。
-- [ ] H1: selected Poseidon hash profile の R1CS gadget/typed builder/新 IR revision・capability、独立 KAT、negative constraint tests。**gadget core 実装済み**（234 constraints）。IR/builder/FFI は未完了。
-- [ ] H2: 固定 depth32 と方向拘束、native/circuit root 一致、adversarial constraints。**gadget core 実装済み**（237 constraints/level）。IR/builder は未完了。
+- [ ] H1: selected Poseidon hash profile の R1CS gadget/typed builder/新 IR revision・capability、独立 KAT、negative constraint tests。**gadget + RCCIRB2 実装済み**（234 constraints）。C ABI/Nim/FFI/WASM は未完了。
+- [ ] H2: 固定 depth32 と方向拘束、native/circuit root 一致、adversarial constraints。**gadget + RCCIRB2 merkle32 実装済み**（7584 constraints）。C ABI/Nim/FFI/WASM は未完了。
 - [ ] H3: PRF construction の選定・gadget/typed builder/用途別 domain、adversarial constraints。**HMAC-SHA-256 PoC 実装済み**。product API/IR 統合は未完了。
 - [ ] H4: Nim/FFI/Browser/WASI/ICP の同一 circuit/PK/VK profile、verify-only archive isolation。
 - [ ] H5: actual constraint count/cost bounds、同一 statement の実測、性能目標との差と採否。

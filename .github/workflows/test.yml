@@ -842,6 +842,15 @@ jobs:
       - name: Run H0d Neptune Poseidon PoC (ADR-0116)
         run: cd examples/bls12381-hash-poc && cargo test --locked
 
+      - name: Run H1/H2 BLS hash gadget tests (ADR-0116)
+        run: cd rustcrypto-ffi && cargo test --locked --no-default-features --features groth16-bls12381-hash --test groth16_bls12381_hash
+
+      - name: Run H1/H2 RCCIRB2 integration tests (ADR-0116)
+        run: cd rustcrypto-ffi && cargo test --locked --no-default-features --features groth16-bls12381-hash --test groth16_bls12381_v2
+
+      - name: Run H3 HMAC-SHA-256 PoC (ADR-0116)
+        run: cd examples/hmac-sha256-poc && cargo test --locked
+
       - name: Run Groth16/BLS12-381 isolation and test gate
         env:
           GROTH16_BLS12381_REPORT_DIR: ${{ runner.temp }}/groth16-bls12381
