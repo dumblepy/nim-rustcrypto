@@ -605,6 +605,7 @@ name = "zakura-external-circuit"
 version = "0.1.0"
 dependencies = [
  "rustcrypto-ffi",
+ "zakura-halo2-gadgets",
  "zakura-halo2-proofs",
 ]
 

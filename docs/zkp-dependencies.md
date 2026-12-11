@@ -145,19 +145,28 @@ approval of any profile.
 - `bn254-legacy` is a named Cargo feature. `full` still includes it for
   compatibility; removing it from the default bundle is a later major-release
   step (ADR-0114 Stage C).
-- BLS12-381 hash gadgets are currently unsupported at runtime; experimental development is authorized by ADR-0115.
+- BLS12-381 hash gadgets are currently unsupported at the runtime API level;
+  experimental development and selection are authorized by ADR-0115/0116.
 - H0a/H0b evaluated Goldilocks/Pasta and BLS hash candidates; H0c
-  [ADR-0115](adr/ADR-0115-bls12381-hash-profile-review.md) authorizes provisional profile selection and experimental implementation. H0d isolated PoC verified the Neptune/Filecoin profile's native /
-  bellpepper / arkworks bridge (238 constraints, wrong-output rejection), but an
-  independent third-party KAT is NOT FOUND and the ADBK audit mapping to 13.0.0
-  is NOT VERIFIED. H3 PRF evaluation completed; `prf` remains unsupported.
+  [ADR-0116](adr/ADR-0116-experimental-hash-profile-selection.md) selects
+  **Neptune / Filecoin Poseidon** as an experimental L2 profile. H0d verified the
+  native / bellpepper / arkworks bridge (238 constraints, wrong-output rejection)
+  and added an independent reference KAT (Grain LFSR / MDS / 7 vectors).
+  Third-party KAT, ADBK audit mapping, runtime WASM/FFI, and `R_P=55` margin
+  re-evaluation remain Gate D items. H3 PRF evaluation completed; `prf` remains
+  unsupported. P1 Goldilocks `SpendU128` and P2 Pasta `TwoPathU128Circuit`
+  implement 2-path Merkle32 + u128 2-in/2-out composites.
 
 See [ADR-0114](adr/ADR-0114-migration-priority.md),
 [ADR-0115](adr/ADR-0115-bls12381-hash-profile-review.md),
+[ADR-0116](adr/ADR-0116-experimental-hash-profile-selection.md),
 [H0a](engineering/h0a-goldilocks-pasta-evaluation.md),
 [H0b](engineering/h0b-bls-hash-candidates.md),
 [H0d PoC](engineering/h0d-neptune-poc.md),
+[H0d independent KAT](engineering/h0d-independent-kat.md),
 [H0d KAT/audit](engineering/h0d-neptune-kat-audit.md),
+[H1/H2 gadget core](engineering/h1-bls-poseidon-gadget.md),
+[H3 HMAC PoC](engineering/h3-hmac-sha256-poc.md),
 [H3](engineering/h3-prf-construction-evaluation.md), and
 [migration-priority evidence](engineering/migration-priority-evidence.md).
 

@@ -16,6 +16,8 @@
 //! the adapter keeps prepared keys in a bounded in-process handle table.  This
 //! example therefore has no persistent key artifacts.
 
+pub mod two_path_u128;
+
 use halo2_proofs::circuit::{Layouter, SimpleFloorPlanner, Value};
 use halo2_proofs::pasta::Fp;
 use halo2_proofs::plonk::{Advice, Circuit, Column, ConstraintSystem, Error, Instance, Selector};

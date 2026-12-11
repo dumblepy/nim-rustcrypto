@@ -2,6 +2,10 @@
 
 状態: **Accepted direction / experimental implementation AUTHORIZED**。Neptune/Filecoin は第一実装候補。現行 runtime の未実装 capability は unsupported。production 未承認。
 
+> 2026-12-11 追補: exact profile とライブラリ選定は
+> [ADR-0116](ADR-0116-experimental-hash-profile-selection.md) に記録した。
+> 本 ADR は H0c/H0d の履歴と Gate D の残リスクを保持する。
+
 日付: 2026-12-10（初版）、2026-12-11（方針改訂）
 
 関連:

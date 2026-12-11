@@ -839,6 +839,9 @@ jobs:
       - name: Run migration priority gate (ADR-0114)
         run: bash ci/test_migration_priority.sh
 
+      - name: Run H0d Neptune Poseidon PoC (ADR-0116)
+        run: cd examples/bls12381-hash-poc && cargo test --locked
+
       - name: Run Groth16/BLS12-381 isolation and test gate
         env:
           GROTH16_BLS12381_REPORT_DIR: ${{ runner.temp }}/groth16-bls12381

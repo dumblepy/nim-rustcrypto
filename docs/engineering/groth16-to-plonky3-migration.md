@@ -351,6 +351,7 @@ statement ごとに、意味の保存・範囲・carry・selector canonicality�
 | range u128 | `range` / `bounded_sum` / 加算 | `examples/plonky3-external-air/src/deposit.rs`（`DepositLike`, AIR id 3 / rev 1） | context, amount（U128 = 8 limbs）, commitment, receipt | key/nonce/amount（各 8 limbs） | 16-bit limb range、zero/非zero、commitment/receipt 束縛 | `cargo test --locked deposit --lib` |
 | Merkle32 | `merkle_root` 相当 + `equal` | `examples/plonky3-external-air/src/merkle_pair.rs` + `application_merkle` | shared root（Digest4） | leaf, 32 siblings, 32 directions / lane, dummy | level ごとの hash、direction boolean、dummy 空入力、depth 固定 | `cargo test --locked merkle --lib`（Spend 経由） |
 | 2-in/2-out composite | 2 入力 + 2 出力 + fee の value conservation、nullifier 相当 tag | `examples/plonky3-external-air/src/spend.rs`（`Spend`, AIR id 4 / rev 1） | context, root, tags, output commitments, fee, recipient, expiry | 4 notes, paths, dummies | checked add ×3、distinct tags、commit/tag hash、Merkle32 | `cargo test --locked spend --lib` |
+| u128 2-in/2-out composite (P1/H-FRI) | 2 Merkle32 membership + u128 range + value conservation を単一 AIR に統合 | `examples/plonky3-external-air/src/spend_u128.rs`（`SpendU128`, AIR id 6 / rev 1） | context, root（Digest4）, total_input（U128）, total_output（U128）, fee（U64） | 2 input notes（owner/rho/u128 amount）, 2 output u128, 2 × 32 siblings + directions | leaf/node domain separation、depth 32 shared root、direction boolean、u128 range ×7、checked add ×3、public binding | `cargo test --locked --test spend_u128`, `cargo test --locked spend_u128 --lib` |
 
 補足:
 
@@ -384,6 +385,10 @@ cargo test --locked --test descriptor_provenance
 
 # H-FRI hash-bearing composite（2x2 / u128 range / PRF 非公開）
 cargo test --locked --test hash_bearing_composite
+
+# P1/H-FRI: 単一 AIR の u128 2-in/2-out composite
+cargo test --locked --test spend_u128
+cargo test --locked spend_u128 --lib
 ```
 
 - 上記は `--locked` を付け、committed `Cargo.lock` を尊重する。
@@ -423,15 +428,17 @@ external AIR 移行例の利用可能 capability を固定する。library の A
   output commitment、fee を公開値へ束縛する。
 - u128 amount range: `DepositLike`（rev 1）/`DepositV2`（rev 2）。amount は
   8 × 16-bit limb として AIR の range 制約で拘束する。
+- 単一 AIR の u128 2-in/2-out composite: `SpendU128`（AIR id 6 / rev 1、§10.4）。
+  2 本の depth-32 Merkle path、shared root、u128 range、checked conservation を
+  1 つの proof で束縛する。
 - public root/digest binding と negative test: 誤った root / tag / fee / amount、
   proof tamper を reject する。
 
-**未提供・gap（実装していない）**
+**未提供・制約（実装していない）**
 
-- u128 amount を用いた単一の 2-in/2-out composite は存在しない。
-  `Spend`/`SpendV2` の amount は u64（4 limbs）、`DepositLike`/`DepositV2` は
-  u128 だが 2-in/2-out の value conservation を持たない。この gap を埋める
-  新 AIR は本作業で追加していない（既存 capability を個別に試験する）。
+- u64 statement の `Spend`/`SpendV2` と u128 statement の `SpendU128` は別 AIR で
+  あり、既存 identity を変更しない。§10.4 は u128 composite の gap を埋めるが、
+  P2 Pasta/Zakura 側の同等 composite 完了を主張しない。
 - PRF は **unsupported / unapproved**。旧実装時点では H3 未実装のため、
   既存 descriptor に PRF field/symbol はない。新規 profile/descriptor で実装する。example の tag /
   commitment は domain-separated hash 出力であり PRF ではない。
@@ -468,6 +475,42 @@ P2 の hash-bearing composite 実装完了を主張しない。
 この subsection は performance / security / audit の結果ではない。proof bytes、
 prove/verify 時間（p50/p95）、browser/WASM/ICP、第三者監査、security proof、
 production 採用は **NOT MEASURED / NOT CLAIMED**。数値を捏造しない。
+
+### 10.4 P1/H-FRI: 単一 AIR の u128 2-in/2-out composite
+
+- 実装: `examples/plonky3-external-air/src/spend_u128.rs`
+  （`SpendU128`, AIR id 6 / rev 1）。consumer example であり、library の AIR
+  API は変更しない。
+- public statement: `context`（Field）、`root`（Digest4）、`total_input`
+  （U128 = 8 × 16-bit limb）、`total_output`（U128）、`fee`（U64 = 4 limb）。
+- witness: `input_0/1_owner` / `input_0/1_rho`、`input_0/1_amount`（U128）、
+  `output_0/1_amount`（U128）、`path0/1_00..31`（Digest4）、
+  `path0/1_directions`（Bytes32、32 level 分）。2 本の path は独立で、
+  同じ public root を共有する。
+- conservation: `in0 + in1 = total_input`、`out0 + out1 = total_output`、
+  `total_output + fee = total_input`。各加算は 8-limb checked add で、
+  先頭・最終 carry を 0 に固定する。
+- 制約:
+  - leaf は `sponge(0x1020, context || owner || rho || 4 × 32-bit amount limb)`
+    で計算し、path の最初の node に束縛する。node は既存
+    `SpongeLayout::merkle()` を使い、leaf/node の domain を分離する。
+  - 32 level を leaf→root 順に圧縮し、direction は witness 値だが AIR 内で
+    boolean 拘束する。両 lane の terminal digest を同じ public root に束縛する。
+  - 7 個の amount group（in0/in1/out0/out1/total_input/total_output/fee）を
+    8 × 16-bit limb の range row で拘束する。
+  - row 0 で input note の amount、public total/fee を amount column に束縛し、
+    private amount/note/leaf は transition copy で全行に固定する。
+- test:
+  - `cargo test --locked --test spend_u128` — honest prove/verify、wrong
+    root/total/fee/context、overflow/underflow、direction=2（witness と AIR）、
+    両 path の sibling/direction 改変、tampered proof、descriptor schema pin の
+    7 件。
+  - `cargo test --locked spend_u128 --lib` — descriptor pin、honest trace +
+    direction tamper、overflow の 3 件。
+- **NOT MEASURED**: proof bytes、prove/verify の p50/p95、WASM/ICP、
+  第三者監査、security proof、production 採用は未測定・未主張。完全な
+  4-note note-commitment layout ではなく、要求された最小の 2-path Merkle32 +
+  u128 conservation composite である。
 
 ---
 
@@ -545,5 +588,6 @@ toolchain、target、features、fixture/digest、runs>=20、p50/p95、bytes 等�
 - `examples/plonky3-external-air/src/deposit.rs` — range u128 / commitment
 - `examples/plonky3-external-air/src/merkle_pair.rs` — depth-32 Merkle
 - `examples/plonky3-external-air/src/spend.rs` — 2-in/2-out composite
+- `examples/plonky3-external-air/src/spend_u128.rs` — P1/H-FRI u128 2-in/2-out composite
 - `docs/engineering/groth16-to-plonky3-performance.md` — H2 性能比較測定
 - `.agent/rules/branch/119-security-設計実装-groth16bn254-の廃止と-bls12-381-互換-profilefri-移行設計.mdc` — G3 要件

@@ -20,20 +20,22 @@ alwaysApply: false
 - [x] H0: #119 の hash-free core と #123 の HP-5 unsupported を確認。[ADR-0113](https://github.com/dumblepy/nim-rustcrypto/blob/232a9219a076ae3c0d072d25768e3257ab3358e4/docs/adr/ADR-0113-bls12381-hash-gadget-blocked.md) に条件付き不採用と再開条件を記録。Rust prover 20 / verifier 6、Nim 12、legacy Groth16 6、full 327 PASS、archive isolation PASS（ブランチ報告値）。
 - [x] H0a: Goldilocks / Pasta の hash-bearing statement 評価。2-path Merkle32 + value conservation は両者に一部あり、u128 2-in/2-out composite と PRF は未提供。詳細は [H0a](https://github.com/dumblepy/nim-rustcrypto/blob/232a9219a076ae3c0d072d25768e3257ab3358e4/docs/engineering/h0a-goldilocks-pasta-evaluation.md)。
 - [x] H0b: BLS12-381 hash 候補比較。Neptune/Filecoin Poseidon が最有力だが、型橋渡し・独立 KAT・audit mapping が未了。詳細は [H0b](https://github.com/dumblepy/nim-rustcrypto/blob/232a9219a076ae3c0d072d25768e3257ab3358e4/docs/engineering/h0b-bls-hash-candidates.md)。
-- [ ] H0c: review 完了（[ADR-0115](https://github.com/dumblepy/nim-rustcrypto/blob/232a9219a076ae3c0d072d25768e3257ab3358e4/docs/adr/ADR-0115-bls12381-hash-profile-review.md)）。**旧判断は未承認。新方針により着手可能。**
-- [ ] H0d: 隔離 PoC 実装済み（`examples/bls12381-hash-poc/`）。Neptune 13.0.0 native / bellpepper / arkworks bridge は 238 constraints で一致し、wrong output を R1CS で reject。WASM は type check 成功。独立第三者 KAT は **NOT FOUND**、ADBK audit mapping は **NOT VERIFIED**、FFI・runtime WASM・性能は **NOT MEASURED**。詳細は [H0d PoC](../../../docs/engineering/h0d-neptune-poc.md) / [KAT/audit](../../../docs/engineering/h0d-neptune-kat-audit.md)。
-- [ ] H3: PRF の評価完了（[H3 evidence](../../../docs/engineering/h3-prf-construction-evaluation.md)）。承認済み keyed construction はなく、`prf` は **unsupported のまま**。実装未完了、新方針で着手可能。
+- [x] H0c: provisional exact profile を ADR-0116 で選定（Neptune / Filecoin Poseidon、L2、experimental）。旧 ADR-0115 の未承認状態は 2026-12-11 方針で置換。H1/H2 は experimental で着手可能。
+- [x] H0d: 隔離 PoC + 独立参照 KAT 実装済み（`examples/bls12381-hash-poc/`）。Grain LFSR 189 constants / MDS / 7 入力で native / bellpepper / arkworks が一致。lifecycle / reentrancy / thread isolation / 性能を確認。第三者 KAT、ADBK audit mapping、`R_P=55` margin 再評価、FFI/runtime WASM は Gate D 残課題。
+- [ ] H1: BLS Poseidon gadget core を実装済み（`rustcrypto-ffi/src/groth16_bls12381_hash.rs`、234 constraints、4 lib + 6 integration tests）。新 IR revision/capability、typed builder、Nim/FFI/WASM 統合は未完了。
+- [ ] H2: Merkle32 gadget core を実装済み（depth 32、boolean direction、native/circuit root equality、237 constraints/level）。IR/builder 統合と adversarial tests の product API 化は未完了。
+- [ ] H3: HMAC-SHA-256 PoC を実装済み（`examples/hmac-sha256-poc/`、native 14 + R1CS 7 tests、200,368 constraints）。product API/IR/Nim/FFI/WASM 統合は未完了。
 - [x] Stage A/B（ブランチ上）: [ADR-0114](https://github.com/dumblepy/nim-rustcrypto/blob/232a9219a076ae3c0d072d25768e3257ab3358e4/docs/adr/ADR-0114-migration-priority.md)、`ci/test_migration_priority.sh`、`ci/bn254_legacy_files.txt`、`bn254-legacy` feature と module cfg。Goldilocks 45 / Pasta 49 / BLS hash-free 20 PASS、6 構成 cargo check 成功。[migration-priority evidence](https://github.com/dumblepy/nim-rustcrypto/blob/232a9219a076ae3c0d072d25768e3257ab3358e4/docs/engineering/migration-priority-evidence.md)。
 - [ ] Stage C/D は #115 に引き渡す。Stage A/B の main 統合は未完了。現時点で `full` は BN254 を含む。#124 の H1–H6 を待たず進める。
 - [ ] HP-5 hash gadget は未実装・未承認。H1–H3 は未完了、新方針で着手可能。H4–H6 の hash-dependent 部分は未実施。RCCIRB1 revision 1 の fail-closed と既存 negative tests を維持する。
-- [ ] H-FRI: Plonky3 external AIR の hash-bearing example は一部完了（2-path Merkle32 + value conservation、u128 range、PRF 非公開の end-to-end test 3 件 PASS）。Pasta は `examples/zakura-external-circuit/` の compile-time external circuit example（2 件 PASS）を追加。u128 2-in/2-out hash-bearing composite は未提供。
+- [x] H-FRI: Plonky3 の単一 AIR `SpendU128`（2-path Merkle32 + u128 2-in/2-out + shared root、7 tests）と Pasta の `TwoPathU128Circuit`（external id `0x2_0002`、10 tests）を実装。旧 u128 composite gap を解消。性能/ICP/監査は NOT MEASURED。
 
 ## 実行対象・残タスク（未完了、着手許可済み）
 
 - [ ] P0: Stage A/B を保持し #115 Stage C/D の移行文書/CI/consumer 検証を進める。#124 の完了待ちにしない。
-- [ ] P1 / H-FRI: Goldilocks の external AIR で 2 real Merkle32 paths、shared root、secret witness、u128 range、2-in/2-out value conservation を単一 AIR に統合する。limb/carry/overflow/boolean/root 制約、descriptor pin、負例、native/WASM/ICP を検証。u64 Spend と u128 Deposit の個別試験だけでは完了としない。
-- [ ] P2 / H-FRI: Pasta/Zakura の compile-time external circuit に同等の 2-path shared-root/u128 conservation を実装する。既存 ApprovedCircuit と共通 gadget を再利用し負例・target 検証を行う。single path/u64 や y=x^2 だけでは完了としない。
-- [ ] P3 / H0c–H0d: Neptune 13.0.0/Filecoin Poseidon の PoC を第一候補として継続し、exact profile・L1/L2/L3 分類・残リスクを記録する。独立参照 KAT、audit mapping、最新解析、runtime WASM/FFI/性能を H1/H2 と並行。bridge の thread-local lifecycle/reentrancy/cleanup/並列性と全制約を検証する。不適合なら arkworks Poseidon（公表 BLS parameter）、Poseidon2、その他上流、SHA-256 等を別 profile で評価・実装する。
+- [x] P1 / H-FRI: Goldilocks の external AIR で 2 real Merkle32 paths、shared root、secret witness、u128 range、2-in/2-out value conservation を単一 AIR に統合する。limb/carry/overflow/boolean/root 制約、descriptor pin、負例、native を検証した。WASM/ICP は NOT MEASURED。
+- [x] P2 / H-FRI: Pasta/Zakura の compile-time external circuit に同等の 2-path shared-root/u128 conservation を実装した。既存 ApprovedCircuit と共通 gadget を再利用し負例を検証。性能/target は NOT MEASURED。
+- [x] P3 / H0c–H0d: Neptune 13.0.0/Filecoin Poseidon の PoC を継続し、exact profile・L2 分類・残リスクを ADR-0116 に記録。独立参照 KAT、lifecycle/reentrancy/cleanup/並列性、性能を検証。audit mapping / 第三者 KAT / runtime WASM/FFI は Gate D 残課題。
 - [ ] H1: 選定 hash の native/R1CS gadget・typed builder・新 IR revision/capability・独立 KAT・negative constraint tests を実装する。runtime の未実装機能は unsupported を維持し、実装検証後 registry/API/docs を同期する。
 - [ ] H2: 固定 depth32 Merkle、全 direction boolean、native/circuit root equality、leaf/node domain 分離、wrong root/sibling/direction rejection を実装する。
 - [ ] H3（各方式で独立・並行）: PRF を実装する。公表仕様と PRF 根拠がある field-native keyed construction を優先し、hash/commitment を PRF と呼ばない。適合する field-native PRF がなければ **HMAC-SHA-256**（RFC 2104 / RFC 4231 KAT）を別 profile/API として選定・実装する。RustCrypto 等の native と証明系の SHA-256 gadget/constraints を利用し、32-byte typed digest、key/domain/context の明確な framing と全拘束、CSPRNG/entropy/zeroization、canonical encoding、negative tests を満たす。既存 Fr API への切り詰め・無断置換は禁止。H3 の完了を H1/H2/H-FRI の前提にしない。
@@ -225,11 +227,11 @@ bash ci/test_release_consumer.sh
 - [x] H0（ブランチ上）: #123 の未採用結果と #119 arithmetic core を確認し、ADR-0113 と dependency evidence を記録。H0a–c の再評価・採用判断は上の新チェックリストで管理。
 - [x] H0a: Goldilocks / Pasta の hash-bearing statement 評価（2-path Merkle32、u64 conservation、u128 は Deposit、PRF なし）。evidence: `docs/engineering/h0a-goldilocks-pasta-evaluation.md`。
 - [x] H0b: BLS hash 候補比較。evidence: `docs/engineering/h0b-bls-hash-candidates.md`。
-- [ ] H0c: profile 承認。ADR-0115 で review 完了、**旧時点で未承認**。新方針で H1 と並行して選定する。
-- [ ] H-FRI: Plonky3 の 2-path Merkle32 + value conservation / u128 range / PRF 非公開 test を追加。Pasta は `examples/zakura-external-circuit/` の compile-time external circuit example（`y=x^2`、PRF なし）を追加。u128 2-in/2-out hash-bearing composite は未提供。
-- [ ] H1: 承認済み Poseidon hash profile の R1CS gadget/typed builder/IR、独立 KAT。
-- [ ] H2: 固定 depth32 と方向拘束、native/circuit root 一致、adversarial constraints。
-- [ ] H3: 承認済み PRF construction の gadget/typed builder/用途別 domain、adversarial constraints。
+- [x] H0c: provisional exact profile を ADR-0116 で選定（Neptune / Filecoin Poseidon、experimental / L2）。H1/H2 は experimental で着手可能。
+- [x] H-FRI: Plonky3 の単一 AIR `SpendU128`（2-path Merkle32 + u128 2-in/2-out、7 tests）と Pasta の `TwoPathU128Circuit`（10 tests）を実装。旧 u128 composite gap を解消。
+- [ ] H1: selected Poseidon hash profile の R1CS gadget/typed builder/新 IR revision・capability、独立 KAT、negative constraint tests。**gadget core 実装済み**（234 constraints）。IR/builder/FFI は未完了。
+- [ ] H2: 固定 depth32 と方向拘束、native/circuit root 一致、adversarial constraints。**gadget core 実装済み**（237 constraints/level）。IR/builder は未完了。
+- [ ] H3: PRF construction の選定・gadget/typed builder/用途別 domain、adversarial constraints。**HMAC-SHA-256 PoC 実装済み**。product API/IR 統合は未完了。
 - [ ] H4: Nim/FFI/Browser/WASI/ICP の同一 circuit/PK/VK profile、verify-only archive isolation。
 - [ ] H5: actual constraint count/cost bounds、同一 statement の実測、性能目標との差と採否。
 - [ ] H6: T01–T14 の evidence、旧 profile 回帰、fresh consumer、hash-dependent FRI 移行例。

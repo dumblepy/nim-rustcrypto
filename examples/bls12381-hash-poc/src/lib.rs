@@ -31,6 +31,11 @@
 
 #![deny(unsafe_code)]
 
+/// Independent reference implementation and KAT material for the Filecoin
+/// Poseidon permutation. Does not call `neptune`; see the module docs for the
+/// exact independence claim and its limits.
+pub mod reference;
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -118,6 +123,20 @@ thread_local! {
 
 static NEXT_BRIDGE_ID: AtomicU64 = AtomicU64::new(1);
 
+/// Test-only introspection hook: ids of the bridges whose arkworks constraint
+/// system is still registered on the **current** thread, sorted ascending.
+///
+/// This exists so lifecycle tests can assert drop cleanup and thread isolation.
+/// It is not a product API and gives no access to the constraint system itself.
+#[doc(hidden)]
+pub fn live_bridge_ids() -> Vec<u64> {
+    ARK_SYSTEMS.with(|systems| {
+        let mut ids: Vec<u64> = systems.borrow().keys().copied().collect();
+        ids.sort_unstable();
+        ids
+    })
+}
+
 /// bellpepper `ConstraintSystem` that mirrors allocations and constraints into
 /// an arkworks R1CS constraint system.
 ///
@@ -145,6 +164,12 @@ impl ArkBridge {
             inputs: Vec::new(),
             aux: Vec::new(),
         }
+    }
+
+    /// Test-only introspection hook: this bridge's registry id.
+    #[doc(hidden)]
+    pub fn diagnostic_id(&self) -> u64 {
+        self.id
     }
 
     /// Clone the underlying arkworks constraint system reference.

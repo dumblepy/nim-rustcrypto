@@ -29,6 +29,38 @@ The test uses only public APIs: `prepare_external`, `encode_external_instances`,
 roundtrip, a wrong public output, a wrong private witness, a non-canonical
 witness, a tampered proof, and stale-handle rejection.
 
+## Two-path Merkle32 / u128 circuit
+
+`src/two_path_u128.rs` implements a second compile-time external circuit
+(`circuit_id = 0x2_0002`, version `1`) that combines:
+
+- two independent Merkle32 membership paths with one shared public root,
+- private leaves, `2 x 32` siblings and `2 x 32` direction bits,
+- four private u128 amounts `[in0, in1, out0, out1]`,
+- 2-in/2-out value conservation including a public fee,
+- in-circuit direction booleans, Poseidon `P128Pow5T3` hashing through the
+  common `halo2_gadgets` chip, 16-bit limb range checks, checked additions and
+  carry constraints.
+
+Public instances (one column, four values): `[root, total_in, total_out, fee]`.
+Witness (2256 bytes):
+`path0 || path1 || in0 || in1 || out0 || out1 || sum_in_carries || sum_out_carries`,
+where each path is `leaf[32] || sibling[32][32] || direction[32]`. Amounts are
+little-endian `u128`; carries are eight bytes per addition.
+
+```sh
+cargo test --locked --test two_path_u128
+cargo test --locked
+```
+
+The test covers the honest prepare/prove/verify roundtrip plus wrong root,
+wrong total/fee, u128 overflow/underflow, non-boolean direction, tampered proof
+and stale-handle rejection. The circuit needs `k = 14` because it runs 64
+Poseidon permutations; the profile accepts `k = 14..=15`.
+
+**NOT MEASURED.** No performance, audit, or production-security claim is made
+for this circuit. It is an experimental consumer example.
+
 ## Why keys live in handles
 
 Upstream `zakura-halo2-proofs` 4.0.0 exposes no public VK/PK serialization. The

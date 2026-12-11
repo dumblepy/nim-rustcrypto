@@ -16,3 +16,7 @@ rustcrypto-ffi = { path = "../../rustcrypto-ffi", default-features = false, feat
 # version/features so this consumer and `rustcrypto-ffi` share one crate
 # instance for `Circuit`, `Fp`, keys and transcripts.
 zakura-halo2-proofs = { version = "4.0.0", default-features = false, features = ["batch", "multicore"] }
+# Common Poseidon gadget/chip (`P128Pow5T3`) used by the two-path u128 example.
+# This is the same upstream fork/version that `rustcrypto-ffi` uses, so both
+# crates share one gadget crate instance.
+zakura-halo2-gadgets = { version = "4.0.0" }

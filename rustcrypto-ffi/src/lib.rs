@@ -55,6 +55,11 @@ pub mod groth16_bls12381;
 pub mod groth16_circuit;
 #[cfg(feature = "groth16-bls12381-prover")]
 pub mod groth16_bls12381_prover;
+// Experimental H1/H2 hash core for the selected Neptune / Filecoin Poseidon
+// profile. Prover-side only and deliberately not part of `full`; it adds no
+// C ABI symbols and does not alter RCCIRB1 revision 1 semantics.
+#[cfg(feature = "groth16-bls12381-hash")]
+pub mod groth16_bls12381_hash;
 // Public (hidden) so the native/WASI fixture smoke example can call the same
 // C ABI entry points that the Nim wrapper links against.
 #[cfg(feature = "bn254-legacy")]

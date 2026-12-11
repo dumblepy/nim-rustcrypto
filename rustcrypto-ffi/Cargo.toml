@@ -23,6 +23,9 @@ ark-serialize = { version = "0.5.0", optional = true }
 bincode = "1.3.3"
 blake2 = { version = "0.10.6", optional = true }
 blst = { version = "0.3.16", optional = true }
+# Native BLS12-381 scalar field type used by `neptune` 13.0.0. Only pulled in by
+# the `groth16-bls12381-hash` experimental feature.
+blstrs = { version = "0.7", default-features = false, optional = true }
 bulletproofs = { git = "https://github.com/zkcrypto/bulletproofs", rev = "04bce4e66013ff857ed462fd4206210544101461", version = "5.0.1", features = ["yoloproofs"], optional = true }
 chacha20 = { version = "0.9", features = ["zeroize"], optional = true }
 chacha20poly1305 = { version = "0.10.1", default-features = false, features = ["alloc"], optional = true }
@@ -31,6 +34,7 @@ curve25519-dalek = { version = "=4.1.3", optional = true }
 digest = "0.11.2"
 ed25519 = { version = "2.2.3", default-features = false, features = ["alloc", "pem", "pkcs8"], optional = true }
 ed25519-dalek = { version = "2.2.0", default-features = false, features = ["alloc", "pkcs8", "signature", "zeroize"], optional = true }
+generic-array = { version = "0.14", default-features = false, optional = true }
 genshi-core = { version = "0.3.0", default-features = false, features = ["std", "math-native"], optional = true }
 genshi-math = { version = "0.3.0", optional = true }
 # Direct dependency for the transparent IPA profile (same vendored 0.5.3 copy as KZG).
@@ -41,6 +45,10 @@ hpke = { version = "0.13", default-features = false, features = ["alloc", "x2551
 k256 = { version = "0.14.0", default-features = false, features = ["alloc", "ecdsa", "pem", "pkcs8", "schnorr"], optional = true }
 light-poseidon = { version = "0.4.1", optional = true }
 merlin = { version = "=3.0.0", optional = true }
+# Experimental H1/H2 hash core: Neptune / Filecoin Poseidon constants over the
+# BLS12-381 scalar field. Opt-in only; not part of `full`. The pinned upstream
+# version is the provenance recorded in docs/engineering/h1-bls-poseidon-gadget.md.
+neptune = { version = "=13.0.0", default-features = false, features = ["arity2"], optional = true }
 p256 = { version = "0.14.0", default-features = false, features = ["alloc", "ecdsa", "pem", "pkcs8"], optional = true }
 p384 = { version = "0.14.0", default-features = false, features = ["alloc", "ecdsa", "pem", "pkcs8"], optional = true }
 password-hash = { version = "0.6.1", default-features = false, features = ["alloc", "phc"], optional = true }
@@ -329,6 +337,20 @@ groth16-bls12381-prover = [
   "dep:ark-relations",
   "dep:chacha20",
   "dep:rand_core",
+]
+# Experimental H1/H2 hash core for the selected Neptune / Filecoin Poseidon
+# profile (BLS12-381 Fr, t=3, R_F=8, R_P=55, alpha=5, domain tag 3). This is a
+# prover-side gadget/Merkle32 core only: it does not change the RCCIRB1
+# revision 1 parser, the C ABI, or the `full` dependency graph. See
+# docs/engineering/h1-bls-poseidon-gadget.md.
+groth16-bls12381-hash = [
+  "groth16-bls12381-prover",
+  "dep:neptune",
+  "dep:blstrs",
+  # `neptune` parameterizes its constants by a typenum arity; this re-exports
+  # `typenum::U2` without adding a separate typenum dependency.
+  "dep:generic-array",
+  "dep:ark-r1cs-std",
 ]
 
 [[example]]

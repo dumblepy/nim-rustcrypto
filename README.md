@@ -146,17 +146,22 @@ then **Pasta / Zakura**, and use **BLS12-381 / Groth16 only as the fallback** wh
 neither fits. New BN254 coupling is blocked by CI. Stage A/B of the staged
 removal are implemented; removing BN254 from the default `full` bundle is a
 separate major-release step. H0a/H0b evaluated the preferred profiles and BLS
-hash candidates; ADR-0115 now authorizes experimental implementation while the
-current hash-dependent runtime remains unsupported until implemented and tested. An isolated
-H0d PoC verified the Neptune/Filecoin native / bellpepper / arkworks R1CS bridge
-(238 constraints, wrong-output rejection), but an independent KAT and audit
-mapping are still missing and will be investigated in parallel. PRF is not yet implemented; H3 may proceed. See
+hash candidates; ADR-0116 selects **Neptune / Filecoin Poseidon (BLS12-381
+Fr)** as an experimental profile (L2, audit mapping pending). The H0d PoC now
+includes an independent reference KAT (Grain LFSR / MDS / 7 vectors) and
+lifecycle/parallel tests. The P1 Goldilocks `SpendU128` AIR and P2 Pasta
+`TwoPathU128Circuit` implement 2-path Merkle32 + u128 2-in/2-out composites.
+The H1/H2 arkworks gadget core (234 Poseidon constraints, Merkle32 7584
+constraints) and the H3 HMAC-SHA-256 PoC (native + R1CS) are implemented but
+not yet integrated into the product IR/C ABI/Nim layers. The current
+hash-dependent runtime remains unsupported until that integration; PRF remains
+a separate profile decision. Gate D (third-party audit, audit mapping,
+production approval) remains separate. See
 [ADR-0114](docs/adr/ADR-0114-migration-priority.md),
 [ADR-0115](docs/adr/ADR-0115-bls12381-hash-profile-review.md),
-[H0a](docs/engineering/h0a-goldilocks-pasta-evaluation.md) /
-[H0b](docs/engineering/h0b-bls-hash-candidates.md),
+[ADR-0116](docs/adr/ADR-0116-experimental-hash-profile-selection.md),
 [H0d PoC](docs/engineering/h0d-neptune-poc.md) /
-[KAT/audit](docs/engineering/h0d-neptune-kat-audit.md), and
+[independent KAT](docs/engineering/h0d-independent-kat.md), and
 [H3](docs/engineering/h3-prf-construction-evaluation.md).
 
 公開鍵による非対話暗号化: [RFC 9180 HPKE Base mode](docs/hpke.md) (`Hpke.generateSecretKey/publicKey/seal/open`)。

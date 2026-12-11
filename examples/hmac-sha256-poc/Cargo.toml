@@ -1,0 +1,24 @@
+[package]
+name = "hmac-sha256-poc"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Isolated H3 fallback PoC: HMAC-SHA-256 as a separate typed PRF profile (native + R1CS)"
+
+[lib]
+name = "hmac_sha256_poc"
+path = "src/lib.rs"
+
+[dependencies]
+ark-bls12-381 = { version = "=0.5.0", features = ["scalar_field"] }
+ark-crypto-primitives = { version = "=0.5.1", features = ["crh", "r1cs"] }
+ark-ff = "=0.5.0"
+ark-r1cs-std = "=0.5.0"
+ark-relations = "=0.5.1"
+hmac = "=0.12.1"
+sha2 = "=0.10.9"
+zeroize = "=1.8.2"
+
+[profile.dev]
+# The SHA-256 R1CS gadget is large; keep the debug test run practical.
+opt-level = 2

@@ -181,6 +181,51 @@ BLOCKED のままである。
 H0d は PoC の範囲を超えて承認されていない。独立 KAT・audit mapping・
 WASM/FFI・性能・maintainer 承認が残る。H3 の評価は PRF の承認ではない。
 
+## 4d. P1 / P2 / P3 実装（2026-12-11）
+
+| workstream | 実装 | テスト |
+|---|---|---|
+| P1 Goldilocks u128 AIR | `examples/plonky3-external-air/src/spend_u128.rs`（`SpendU128`, AIR id 6） | integration 7 passed、lib 3 passed |
+| P2 Pasta two-path/u128 circuit | `examples/zakura-external-circuit/src/two_path_u128.rs`（external id `0x2_0002`） | 10 passed |
+| P3 independent KAT / lifecycle | `examples/bls12381-hash-poc/src/reference.rs`、`tests/reference_kat.rs`、`tests/bridge_lifecycle.rs` | 3 + 7 passed、全体 14 passed |
+
+P3 の主要 evidence:
+
+- 独立 Grain LFSR が生成した 189 round constants が Neptune と全件一致
+- 独立 MDS 9 要素が Neptune と一致
+- 7 入力（0/0, 0/1, 1/2, 2/3, p-1/0, p-1/p-1, fixed random）で
+  reference == native == bellpepper/arkworks bridge
+- `hash(0,1)` が Neptune の regression vector と一致（conformance）
+- lifecycle: 複数 bridge、drop cleanup、reentrancy、8 thread isolation を確認
+- 別 thread drop で stale registry entry が残る finding（production adapter の設計制約）
+- 性能（indicative）: release native hash p50 19.20 µs、bridge synthesis p50 3.63 ms
+
+P1/P2 の未測定: proof bytes、prove/verify p50/p95、WASM/ICP、第三者監査、security proof。
+
+## 4e. H1/H2 / H3 experimental implementation（2026-12-11）
+
+| workstream | 実装 | テスト |
+|---|---|---|
+| H1/H2 BLS Poseidon/Merkle32 gadget core | `rustcrypto-ffi/src/groth16_bls12381_hash.rs`（feature `groth16-bls12381-hash`） | 4 lib + 6 integration passed。Poseidon 234 constraints、Merkle32 7584（237/level） |
+| H3 HMAC-SHA-256 PoC | `examples/hmac-sha256-poc/`（別 profile `RCCIRB1/H3/HMAC-SHA-256/v1`） | native 14 + R1CS 7 passed。profile 200,368 constraints |
+
+H1/H2 の確認内容:
+
+- Neptune 13.0.0 の 189 round constants / Cauchy MDS / domain tag 3 を `Fr` に固定
+- `FpVar` の square/multiply/add のみで permutation を拘束
+- native Neptune と 4 入力ケースで一致
+- wrong output / input / sibling / direction / root を unsatisfied で reject
+- 非 boolean direction を `(1-d)*d = 0` で reject
+- 既存 `RCCIRB1` revision 1、C ABI、`full` graph は未変更
+
+H3 の確認内容:
+
+- RFC 4231 case 1/2/3/6 の native KAT
+- domain/context/key 差分、framing、zero key、長さ上限、typed digest
+- `ark-crypto-primitives 0.5.1` の `Sha256Gadget` で R1CS HMAC を実装
+- wrong digest/domain/context/key を unsatisfied で reject
+- product API / IR / Nim / FFI / WASM は未統合、監査・本番は未完了
+
 ## 5. BN254 legacy inventory（Stage A 時点）
 
 `ark_bn254` / `crate::bn254` / Halo2 `bn256` / BN254 Poseidon / genshi /
