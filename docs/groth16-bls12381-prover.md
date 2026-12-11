@@ -1,33 +1,48 @@
-# Groth16 / BLS12-381 prover と circuit IR `RCCIRB1`（experimental, opt-in）
+# Groth16 / BLS12-381 prover と circuit IR `RCCIRB2`（experimental, opt-in）
 
-> **2026-12-11 開発方針:** 現行 RCCIRB1 revision 1 は hash-free。本文の unsupported は現行 API の状態。新 revision/capability の experimental 開発は [ADR-0115](adr/ADR-0115-bls12381-hash-profile-review.md) に従い着手可能。旧承認待ちは履歴。production 未承認。
+> **v2-only 契約（2026-12-11 V2-CUTOVER）:** `groth16_bls12381` の正規実装は
+> `RCCIRB2` circuit、`RCG16B2K` proving key、`RCG16B2P` proof、`RCG16B2V` VK である。
+> revision 1（`RCCIRB1` / `RCG16B1K` / `RCG16B1P` / `RCG16B1V`）は廃止し、
+> すべての入口で fail closed に拒否する。互換 alias / shim / fallback / 自動変換はない。
+> 設計判断は [ADR-0118](adr/ADR-0118-groth16-bls12381-v2-cutover.md)、
+> 移行・再生成・未完了は [v2 cutover](engineering/v2-cutover.md) を参照する。
 
+> **旧 consumer への破壊的変更:** 再ビルド、v2 circuit からの fresh setup
+> （新しい PK / VK）、全 statement の再証明、circuit / VK / manifest / fixture の
+> 再 pin が必須である。旧 `RCCIRB1` circuit、`RCG16B1K` PK、`RCG16B1P` proof、
+> `RCG16B1V` VK は使用できない。prepared-key API は削除された。
 
 Module: `rustcrypto/algorithm/groth16_bls12381_prover`
-（marker types `Groth16Bls12381Prover` / `Groth16Bls12381Circuit`）
+（marker types `Groth16Bls12381Prover` / `Groth16Bls12381Circuit` /
+`Groth16Bls12381Wire` / `Groth16Bls12381KeyPair`）
+
+> **実装同期の状態（2026-12-11 スナップショット）:** Rust 実装、C header、
+> archives、CI は v2 名へ更新されている（build / test は未検証）。Nim wrapper、
+> fixture、verifier 公開 doc は未同期の箇所が残る。実行結果と残作業は
+> [v2 cutover](engineering/v2-cutover.md) を参照する。
 
 > **Development single-party setup only.** ここで生成する PK / VK は本番
 > ceremony の成果物ではない。参加者・transcript・key provenance を持たない。
 > production / 実資産用途には使用しない。独立監査は未実施。
 
 verifier 側は [groth16-bls12381.md](groth16-bls12381.md)、設計判断と未了 gate は
-[ADR-0110](adr/ADR-0110-groth16-bls12381.md) を参照する。
+[ADR-0110](adr/ADR-0110-groth16-bls12381.md) と
+[ADR-0118](adr/ADR-0118-groth16-bls12381-v2-cutover.md) を参照する。
 
 ## Opt-in と配布
 
-- Cargo feature: `groth16-bls12381-prover`（`groth16-bls12381` を含意）
-- revision-2 hash prover: `groth16-bls12381-hash`（prover feature を含意し、
-  `RCCIRB2` の Poseidon / Merkle32 opcode と v2 setup/prove C ABI を追加）
-- archive ID: `groth16_bls12381_prover`（verifier archive に additive。v2 roots も
-  同じ prover archive が所有する）
-- prover consumer は verifier archive `groth16_bls12381` と prover archive
-  `groth16_bls12381_prover` の closure をリンクする。verify-only consumer は
+- Cargo feature: `groth16-bls12381-prover`（`groth16-bls12381` を含意）。
+  v2 の setup / prove / verify と Poseidon / Merkle32 gadget を提供する。
+- verify-only feature: `groth16-bls12381`。prover / R1CS frontend / hash gadget を
+  リンクしない。
+- 削除された feature: `groth16-bls12381-hash`。v2 prover は
+  `groth16-bls12381-prover` に集約された。
+- archive ID: `groth16_bls12381_prover`（`groth16_bls12381` verifier archive に
+  additive）。prover consumer は両方の closure をリンクする。verify-only consumer は
   verifier archive だけを使い、prover module を import しない。
 - 既定の `full` / 標準 release bundle には含まれない。
 - Nim は `-d:rustcryptoGroth16Bls12381` に加えて
-  `-d:rustcryptoGroth16Bls12381Prover`（v1）または
-  `-d:rustcryptoGroth16Bls12381ProverV2`（v2）を指定する。v2 は
-  `groth16-bls12381-hash` でビルドした archive を要求する。
+  `-d:rustcryptoGroth16Bls12381Prover` を指定する。`...ProverV2` define は削除された。
   現状 umbrella は `not defined(wasm32)` のときだけ prover module を export する。
 - system link flag は `-lm`。
 
@@ -38,12 +53,8 @@ cargo build --locked --release --lib --no-default-features \
 python3 tools/build_archives.py --target linux-x86_64 --profile release
 ```
 
-v2 を含む bundle は `full,groth16-bls12381-hash` でビルドする。v2 は
-experimental であり、proof/VK は v1 envelope を共有するが circuit/key は
-`RCCIRB2`/`RCG16B2K` で分離される。
-
-（コマンド例。本ブランチでは未実行。標準 bundle と同居させる場合だけ
-`full,groth16-bls12381-prover` を明示する。）
+（コマンド例。v2-only 統合後の実行結果は [v2 cutover](engineering/v2-cutover.md) に
+記録する。本稿執筆時点は NOT MEASURED。）
 
 ## Nim の使用例
 
@@ -63,24 +74,29 @@ circuit.enforceEqual(squared, circuit.publicInput(0))
 # 開発用 single-party setup。本番では承認済み回路と鍵配布を使う。
 let keys = Groth16Bls12381Prover.setup(circuit)
 
-let proof = Groth16Bls12381Prover.prove(
-  circuit, keys.provingKey, [fr(9)], [fr(3)])
+var witness = [fr(3)]
 
-doAssert proof.len == Groth16Bls12381ProofV1Len
+let proof = Groth16Bls12381Prover.prove(
+  circuit, keys.provingKey, [fr(9)], witness)
+
+doAssert proof.len == 276
+Groth16Bls12381Prover.clearWitness(witness)  # caller-owned の一時 witness
 doAssert Groth16Bls12381.verify(keys.verifyingKey, proof, [fr(9)])
 ```
 
 `prove` は witness を検査し、成立しない witness を `ValueError` にする。
-`clearWitness(witness)` は呼び出し元が所有する配列を volatile write で消去する。
+`clearWitness(T, witness)` は呼び出し元が所有する配列を volatile write で消去する
+（実際の呼び出しは UFCS で `Groth16Bls12381Prover.clearWitness(witness)`）。
 
-## Circuit IR `RCCIRB1`
+## Circuit IR `RCCIRB2`
 
-legacy BN254 の `RCCIR01` とは互換でない。すべて big-endian。
+legacy BN254 の `RCCIR01` とも revision 1 の `RCCIRB1` とも互換でない。
+すべて big-endian。
 
 ### Layout
 
 ```text
-magic            8   "RCCIRB1\0"
+magic            8   "RCCIRB2\0"
 public count     u32
 private count    u32
 operation count  u32
@@ -92,16 +108,16 @@ operation:
 ```text
 tag              u8
 aux              u8
-argument count   u8   (0..=3)
+argument count   u16            (tag ごとの固定値。merkle32 は 65)
 arguments        u32 * argument count
-constant         32   (tag 0 のときだけ)
+constant         32             (tag 0 のときだけ)
 ```
 
 slot 順は **public → private → operation の結果**。operation は自分より前の
-slot だけを参照できる。前方参照、未知 tag、引数数不一致、非 canonical 定数、
-trailing bytes を拒否する。
+slot だけを参照できる。前方参照、未知 tag、引数数不一致、未知 aux、非 canonical
+定数、trailing bytes を拒否する。revision 1 の `argument count u8` は使わない。
 
-### Operations（revision 1）
+### Operations（revision 2）
 
 | tag | 名前 | 引数 | aux | 意味 | cost |
 |---:|---|---|---|---|---:|
@@ -111,32 +127,33 @@ trailing bytes を拒否する。
 | 3 | equal | 2 | 0 | `a == b` を拘束。左辺と等しい新しい slot を追加 | 2 |
 | 5 | range | 1 | `1..=128` | `value < 2^bits` を拘束 | 768 |
 | 6 | select | 3 | 0 | `selector, yes, no`。selector を 0/1 に拘束し `selector ? yes : no` | 6 |
-| 4 | poseidon | — | — | **未対応**（`UNSUPPORTED_PROFILE` 27） | — |
+| 7 | poseidon | 2 | 1 | pinned profile の Poseidon（2 入力固定） | 234 |
+| 8 | merkle32 | 65 | 1 | leaf + 32 sibling + 32 direction の Merkle root | 7584 |
 
-`boundedSum(values, bits)` は opcode ではなく、各値と各 running sum に
-`range` を適用する builder の合成である。field wraparound で relation を
-満たさないよう、summand と running sum の両方を拘束する。
+`boundedSum(values, bits)` は opcode ではなく、各値と各 running sum に `range` を
+適用する builder の合成である。field wraparound で relation を満たさないよう、
+summand と running sum の両方を拘束する。失敗時は回路を rollback する。
 
-### Hash gadget 非対応
+### Hash gadget（Poseidon / Merkle32）
 
-revision 1 は hash gadget を持たない。次の API は回路を silently 変更せず、
-明示的に `ValueError`（Rust では `UNSUPPORTED_PROFILE` = 27）を返す。
+revision 2 は hash capability を持つ。
 
-- `poseidon(inputs)` — BN254 Poseidon parameter を BLS12-381 `Fr` に流用しない。
-- `merkleRoot(leaf, siblings, directions)`
-- `prf(domain, secret, context)`
+- `poseidon(a, b)` — pinned profile（Neptune / Filecoin Poseidon、BLS12-381 `Fr`、
+  width 3、arity 2、`R_F=8`、`R_P=55`、S-box `x^5`、domain tag 3）の 2 入力
+  Poseidon。234 constraints。入出力は拘束済み `Wire` で返し、caller が
+  `enforceEqual` で public input に結び付ける。
+- `merkleRoot32(leaf, siblings, directions)` — 固定 depth 32。`directions[i] == 0`
+  は current が左、`1` は右。level 0 が leaf 隣接。direction は R1CS 上で
+  boolean に拘束する。7584 constraints（237/level + 32 booleanity）。
+- `aux` は pinned profile selector `1` のみ。round 数・定数・profile を witness /
+  proof から選ばせない。未知 profile / 異なる selector の混在は
+  `UNSUPPORTED_PROFILE`（27）。
+- native と circuit は同じ profile を使い、fixture の期待 root は独立 native
+  実装から計算する。
 
-hash を含む statement は、共有 field/hash 契約（#123）の承認後、新しい gadget
-revision と circuit IR version で追加する。既存 BN254 の Poseidon / Merkle
-parameter を暗黙に再利用しない。
-
-#123 は BLS12-381 `Fr` の hash profile（HP-5）を unsupported としたため、#124 は
-**blocked / 条件付き不採用** であり、hash-dependent gadget は追加していない。判断は
-[ADR-0113](adr/ADR-0113-bls12381-hash-gadget-blocked.md)、evidence は
-[engineering/bls12381-hash-gadget-evidence.md](engineering/bls12381-hash-gadget-evidence.md)
-を参照する。revision 1 は hash-free のまま維持し、tag 4 / `merkleRoot` / `prf` は
-引き続き fail closed（`UNSUPPORTED_PROFILE` = 27 / `ValueError`）であり、BN254
-parameter への fallback は行わない。hash 対応を主張しない。
+`prf` は revision 2 でも unsupported であり、hash を PRF と呼ばない。
+H3 は [ADR-0117](adr/ADR-0117-h3-hmac-constraint-cap.md) で別 profile / 別 gate
+として分離されている。
 
 ### Limits
 
@@ -148,21 +165,30 @@ parameter への fallback は行わない。hash 対応を主張しない。
 | 生成する constraints（cost 合計） | `32768` |
 | canonical circuit bytes | `64 KiB` |
 | PK bytes | `16 MiB` |
+| range bits | `1..=128` |
+| Merkle depth | `32` 固定 |
 | verifier の public inputs | `<= 4095`（`ic_count - 1`） |
 
-limits は構築時と decode 時の両方で検査する。入力値によって制約数・回路を
-変えない。resource limit 違反は `INVALID_CIRCUIT_DATA`（25）として扱う。
+limits は構築時、decode 時、synthesis 中、synthesis 後のすべてで検査する。
+入力値によって制約数・回路を変えない。Merkle32 は 1 op 7584 constraints のため
+1 回路あたり最大 4 op。上限違反は `INVALID_CIRCUIT_DATA`（25）または
+`RESOURCE_LIMIT`（28）として fail closed にする。
 
 ### Circuit digest
 
 ```text
-circuit_digest = SHA-256("RCG16B1-CIRC-v1\0" || canonical RCCIRB1 bytes)
+digest = SHA-256(
+    "RCG16B2-CIRC-v1-neptune-filecoin-poseidon13\0"
+    || hash profile id (u32 BE)
+    || hash profile revision (u32 BE)
+    || canonical RCCIRB2 bytes)
 ```
 
-digest は field と gadget revision に束縛される。PK は circuit digest と
-circuit bytes の一致を検査し、verifier は proof の circuit digest を VK の
-circuit digest と照合する。外部 Circom artifacts は再コンパイル・再 setup・
-再証明が必要であり、暗黙の互換を主張しない。
+digest は field と hash profile / gadget revision に束縛される。PK は circuit
+digest と circuit bytes の一致を検査し、verifier は proof の circuit digest を
+VK の circuit digest と照合する。revision 1 の `RCG16B1-CIRC-v1\0` とは domain が
+異なるため、v1/v2 の digest は構造的に交差しない。外部 Circom artifacts は
+再コンパイル・再 setup・再証明が必要であり、暗黙の互換を主張しない。
 
 ## Setup / prove
 
@@ -171,17 +197,20 @@ circuit digest と照合する。外部 Circom artifacts は再コンパイル�
 | API | 内容 |
 |---|---|
 | `Groth16Bls12381Prover.circuit(publicCount, privateCount)` | 回路 builder を作る |
-| `circuit.publicInput(index)` / `privateInput(index)` | slot 参照 |
+| `circuit.publicInput(index)` / `privateInput(index)` | slot 参照（`Groth16Bls12381Wire`） |
 | `circuit.constant(value)` / `add` / `mul` / `enforceEqual` | 基本演算 |
 | `circuit.enforceRange(value, bits)` | `bits` は `1..=128` |
 | `circuit.select(selector, yes, no)` / `boundedSum(values, bits)` | 合成 gadget |
-| `circuit.toBytes()` | canonical `RCCIRB1` bytes |
-| `Groth16Bls12381Prover.setup(circuit)` | 開発用 single-party setup。`provingKey` / `verifyingKey` を返す |
-| `Groth16Bls12381Prover.prove(circuit, pk, publicInputs, witness)` | 276-byte proof envelope を返す（互換・毎回 checked decode） |
-| `Groth16Bls12381Prover.prepare(circuit, pk)` | PK を一度だけ checked decode し、回路に束縛した不透明 handle を返す |
-| `Groth16Bls12381Prover.prove(prepared, publicInputs, witness)` | prepared handle で証明する。回路は handle 固定 |
-| `Groth16Bls12381Prover.release(prepared)` | handle を解放する。stale handle は `ValueError` |
+| `circuit.poseidon(a, b)` | 2 入力 Poseidon |
+| `circuit.merkleRoot32(leaf, siblings, directions)` | 固定 depth 32 の Merkle root |
+| `circuit.toBytes()` | canonical `RCCIRB2` bytes |
+| `circuit.estimatedConstraints()` / `operationCount()` | builder の見積り |
+| `Groth16Bls12381Prover.setup(circuit)` | 開発用 single-party setup。`provingKey` / `verifyingKey`（`Groth16Bls12381KeyPair`）を返す |
+| `Groth16Bls12381Prover.prove(circuit, pk, publicInputs, witness)` | 276-byte `RCG16B2P` proof を返す |
 | `Groth16Bls12381Prover.clearWitness(witness)` | caller-owned witness 配列を消去 |
+
+prepared-key handle（`prepare` / `release` / `prove(prepared, ...)`）は削除された。
+`prove` は毎回 PK を checked decode し、circuit digest を照合する。
 
 ### C ABI
 
@@ -200,64 +229,51 @@ int rustcrypto_groth16_bls12381_prove(
     const uint8_t *public_inputs, size_t public_len,
     const uint8_t *witness, size_t witness_len,
     Groth16Bls12381RandomCallback random,
-    uint8_t *output, size_t output_len);
-
-int rustcrypto_groth16_bls12381_key_prepare(
-    const uint8_t *circuit, size_t circuit_len,
-    const uint8_t *key, size_t key_len,
-    uint64_t *out_handle);
-
-int rustcrypto_groth16_bls12381_key_release(uint64_t handle);
-
-int rustcrypto_groth16_bls12381_prove_prepared(
-    uint64_t handle,
-    const uint8_t *public_inputs, size_t public_len,
-    const uint8_t *witness, size_t witness_len,
-    Groth16Bls12381RandomCallback random,
-    uint8_t *output, size_t output_len);
+    uint8_t *proof, size_t proof_cap);
 ```
 
+- version suffix のない既存名が v2 の契約である。`_v2_setup` / `_v2_prove` は
+  削除された。旧名を宣言していた consumer は v2 の入出力に更新する。
 - `setup` は caller-owned buffer に PK / VK を書き、必要長を `key_len` /
-  `vk_len` に書き戻す。buffer が不足する場合は `OUTPUT_TOO_SHORT`（2）を返し、
-  呼び出し元は新しい setup で再試行する。
+  `vk_len` に書き戻す。buffer が不足する場合は `OUTPUT_TOO_SHORT`（2）を返す。
+  呼び出し元は fresh setup で再試行する（同じ乱数出力を再利用しない）。
 - `prove` は成功時だけ 276-byte proof を書く。失敗時に部分 proof を残さない。
-- `key_prepare` は PK を一度だけ checked decode し、回路 digest と束縛した
-  process-local handle を返す。live handle は最大 8。`key_release` 後の
-  handle や未知の handle は `INVALID_PARAMETER`（15）。`prove_prepared` は
-  handle の回路を使うため、呼び出し元が別 circuit を混在できない。
-- prepared handle は wire artifact ではなく、プロセス境界を越えない。
 - `random` callback は要求された全 byte を埋め、成功で `0` を返す。OS
   `getrandom` / Web Crypto を使う。固定 seed・時刻・`Math.random` への
   fallback は禁止。callback 不在 / 失敗は `RANDOM_FAILED`（19）。
 - すべての buffer は caller-owned で、重複しない有効な領域でなければならない。
+- 削除されたシンボル: `rustcrypto_groth16_bls12381_key_prepare` / `_key_release` /
+  `_prove_prepared`。prepared handle は wire artifact ではなく、再利用できない。
 
-### `RCG16B1K` proving key envelope
+### `RCG16B2K` proving key envelope
 
 ```text
-magic               8   "RCG16B1K"
-codec version       u32 1
-profile id          u32 1
-circuit digest      32
-circuit length      u32
-circuit bytes       canonical RCCIRB1
-alpha_g1            48
-beta_g2             96
-gamma_g2            96
-delta_g2            96
-ic count            u32
-ic[]                48 each
-beta_g1             48
-delta_g1            48
-a_query             u32 count + 48 each
-b_g1_query          u32 count + 48 each
-b_g2_query          u32 count + 96 each
-h_query             u32 count + 48 each
-l_query             u32 count + 48 each
+magic                 8   "RCG16B2K"
+key codec version     u32 2
+hash profile id       u32
+hash profile revision u32
+circuit digest        32
+circuit length        u32
+circuit bytes             canonical RCCIRB2
+alpha_g1              48
+beta_g2               96
+gamma_g2              96
+delta_g2              96
+ic count              u32
+ic[]                  48 each
+beta_g1               48
+delta_g1              48
+a_query               u32 count + 48 each
+b_g1_query            u32 count + 48 each
+b_g2_query            u32 count + 96 each
+h_query               u32 count + 48 each
+l_query               u32 count + 48 each
 ```
 
-PK parser は magic / version / profile、circuit digest と circuit bytes の一致、
-件数上限、長さ、trailing bytes 不在を検査する。point は arkworks checked
-compressed で decode する。PK を承認済み鍵として扱わない。
+PK parser は magic / key codec version / hash profile id・revision、circuit digest と
+circuit bytes の一致、件数上限、長さ、trailing bytes 不在を検査する。point は
+arkworks checked compressed で decode する。PK を承認済み鍵として扱わない。
+`RCG16B1K` PK は `VERSION_MISMATCH` / `INVALID_CIRCUIT_DATA` で拒否する。
 
 ## Witness zeroization の限界
 
@@ -283,62 +299,77 @@ secret を扱う consumer は、呼び出し直後に `clearWitness` を実行�
 
 committed fixture: `tests/fixtures/groth16_bls12381_v1.hex`
 
-- 内容: `PROFILE`、`SETUP`、`CIRCUIT`、`VK`、`PROOF`、`INPUTS`。witness は
-  fixture に保存しない（test-only の値は test/example 内で生成する）。
+- v2 cutover 後は v2 envelope で再生成される。ファイル名は履歴名を維持するが、
+  内容は `RCCIRB2` / `RCG16B2K` / `RCG16B2P` / `RCG16B2V` である。
+- 内容: `PROFILE=groth16-bls12381-rccirb2-rcg16b2`、`SETUP`、`CIRCUIT`、`VK`、
+  `PROOF`、`INPUTS`。witness は fixture に保存しない。
 - `SETUP=development-fixed-seed-NOT-PRODUCTION`。固定 seed の開発用であり、
   本番鍵・ceremony transcript ではない。
 - circuit は `public[0] = private[0]^2`、public `9` の小回路。test-only witness は
   `3` だが、fixture / provenance には書き出さない。
+- 旧 v1 fixture と `groth16_bls12381_snarkjs_v1.hex` は拒否試験専用であり、
+  正方向の回帰や互換性の根拠にしない。
 - この fixture は回帰用であり、security / performance の証拠ではない。
 
-native 単一 machine の開発用測定（fixed seed、hardware NOT RECORDED）では、
-1 public + 4 private の range-u64 value conservation synthetic circuit で
-旧 bytes API の `prove` は p95 10,042 ms、prepared-key API は
-`prepare` cold 3,307 ms + warm `prove` p50 389 ms / p95 478 ms、`verify`
-p95 8.60 ms であった。desktop warm p95 `<= 5 s` は prepared-key API で
-**MET**、旧 bytes API では **EXCEEDED**。測定は production の性能承認ではない。詳細・
-再現コマンド・NOT MEASURED は
-[benchmark doc](engineering/groth16-bls12381-benchmark.md) を参照する。
+```sh
+# Rust tests（v2-only 統合後に実行する。本稿執筆時点は NOT MEASURED）
+cd /application/rustcrypto-ffi
+cargo test --locked --no-default-features \
+  --features groth16-bls12381-prover --test groth16_bls12381_hash
+cargo test --locked --no-default-features \
+  --features groth16-bls12381-prover --test groth16_bls12381_prover
+cargo test --locked --no-default-features \
+  --features groth16-bls12381-prover --test groth16_bls12381_ffi
+cargo test --locked --no-default-features \
+  --features groth16-bls12381 --lib groth16_bls12381
+```
 
 ```sh
-# Rust unit tests（2026-12-09 に PASS）
-cd /application/rustcrypto-ffi
-cargo test --locked --no-default-features --features groth16-bls12381 --lib groth16_bls12381
-cargo test --locked --no-default-features --features groth16-bls12381-prover --lib groth16_bls12381
-
 # fixture 再生成（test-only。CI pass ではない）
+cd /application/rustcrypto-ffi
 cargo run --locked --release --no-default-features \
   --features groth16-bls12381-prover --example groth16_bls12381_fixture -- \
   ../tests/fixtures/groth16_bls12381_v1.hex
-
-# Nim（feature 有効の archive bundle を用意した後。2026-12-09 に PASS）
-cd /application
-nim c -r tests/algorithm/test_groth16_bls12381_prover.nim
-
-# wasm / WASI / ICP / browser の smoke（2026-12-09 に PASS。optional 依存が
-# 無い場合は NOT MEASURED として記録する）
-bash ci/test_groth16_bls12381_web.sh
-
-# native の setup/prove/verify 計測（2026-12-09 に 1 回実行。開発用 fixed seed）
-bash ci/bench_groth16_bls12381.sh /tmp/opencode/groth16-bls12381-bench.json 20
 ```
 
-現状:
+```sh
+# Nim（v2 archive bundle を用意した後）
+cd /application
+nim c -r tests/algorithm/test_groth16_bls12381_prover.nim
+nim c -r tests/algorithm/test_groth16_bls12381.nim
+
+# wasm / WASI / ICP / browser の smoke（optional 依存が無い場合は NOT MEASURED）
+bash ci/test_groth16_bls12381.sh
+```
+
+現状（v2-only 統合の進捗）:
 
 | 項目 | status |
 |---|---|
-| Rust unit test | **PASS**（verifier-only / prover / full+prover cross-reject） |
-| Nim verifier / prover test | **PASS** |
-| native setup/prove/verify benchmark | **MEASURED**（単一 machine、fixed seed、hardware NOT RECORDED。[benchmark doc](engineering/groth16-bls12381-benchmark.md)） |
-| browser / wasm prover | **PASS**（dedicated wasm adapter、single-thread Worker。umbrella は non-wasm のみ export） |
+| v2 契約（ADR-0118） | **DECIDED** |
+| Rust / C ABI の v2-only 統合 | **SOURCE UPDATED（未検証）** |
+| Nim wrapper の v2-only 統合 | **PENDING**（ワーキングツリー） |
+| v2-only 統合後の Rust test | **NOT MEASURED** |
+| v2-only 統合後の Nim test | **NOT MEASURED** |
+| native setup/prove/verify benchmark（v2-only） | **NOT MEASURED**（旧 prepared-key の数値を流用しない） |
+| browser / wasm prover runtime | **NOT MEASURED**（wasm type check のみ） |
+| ICP / PocketIC verify | **NOT MEASURED** |
 | 本番 ceremony / 承認済み鍵 | **NONE** |
 | 独立監査 | **NONE** |
+
+過去の additive 実装（v1/v2 並存時）の測定値は
+[H1/H2 RCCIRB2](engineering/h1-h2-rccirb2-experimental.md) と
+[benchmark](engineering/groth16-bls12381-benchmark.md) に履歴として残る。
+v1-only の benchmark と prepared-key の数値は、v2-only 統合後の性能を代表しない。
 
 ## 関連
 
 - [ADR-0110: Groth16/BLS12-381 experimental profile](adr/ADR-0110-groth16-bls12381.md)
-- [ADR-0113: BLS12-381 hash gadget blocked（#124）](adr/ADR-0113-bls12381-hash-gadget-blocked.md)
-- [hash gadget evidence（#124）](engineering/bls12381-hash-gadget-evidence.md)
+- [ADR-0118: v2 cutover（v1 廃止）](adr/ADR-0118-groth16-bls12381-v2-cutover.md)
+- [ADR-0116: Neptune / Filecoin Poseidon の experimental profile](adr/ADR-0116-experimental-hash-profile-selection.md)
+- [ADR-0117: H3 HMAC-SHA-256 の constraint cap](adr/ADR-0117-h3-hmac-constraint-cap.md)
+- [v2 cutover: 実装・移行・再生成手順](engineering/v2-cutover.md)
+- [H1/H2: RCCIRB2 IR / setup-prove](engineering/h1-h2-rccirb2-experimental.md)
 - [Groth16/BLS12-381 verifier](groth16-bls12381.md)
 - [legacy Groth16/BN254 prover（deprecated）](groth16-prover.md)
 - [dependencies / licenses / targets](zkp-dependencies.md)

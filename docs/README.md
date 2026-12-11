@@ -66,12 +66,13 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [ADR-0113: BLS12-381 hash gadget 旧 blocked 判断（ADR-0115 で置換）](adr/ADR-0113-bls12381-hash-gadget-blocked.md)
 - [ADR-0114: 移行優先順位（BN254 廃止 → Goldilocks / Pasta → BLS fallback）](adr/ADR-0114-migration-priority.md)
 - [ADR-0115: BLS12-381 hash/PRF experimental 実装方針（着手許可）](adr/ADR-0115-bls12381-hash-profile-review.md)
-- [ADR-0116: Neptune / Filecoin Poseidon の experimental profile 選定と H-FRI composites](adr/ADR-0116-experimental-hash-profile-selection.md)
+- [ADR-0116: Neptune / Filecoin Poseidon の experimental profile 選定と H-FRI composites](adr/ADR-0116-experimental-hash-profile-selection.md)（H1/H2 の実装先は ADR-0118 の v2 正規面）
 - [ADR-0117: H3 HMAC-SHA-256 の constraint cap と統合方針（BLOCKED）](adr/ADR-0117-h3-hmac-constraint-cap.md)
+- [ADR-0118: Groth16/BLS12-381 v2 cutover（v2-only 正規化・v1 廃止）](adr/ADR-0118-groth16-bls12381-v2-cutover.md)
 - [Groth16 / BN254 verifier](groth16-bn254.md)（deprecated legacy）
 - [Groth16 / BN254 prover](groth16-prover.md)（deprecated legacy）
-- [Groth16 / BLS12-381 verifier (experimental, opt-in)](groth16-bls12381.md) — [ADR-0110](adr/ADR-0110-groth16-bls12381.md), [C header](groth16-bls12381.h)
-- [Groth16 / BLS12-381 prover / circuit IR RCCIRB1 (experimental, opt-in)](groth16-bls12381-prover.md) — 現行 revision 1 は hash unsupported、新 revision は実装許可: [ADR-0113](adr/ADR-0113-bls12381-hash-gadget-blocked.md), [evidence](engineering/bls12381-hash-gadget-evidence.md)
+- [Groth16 / BLS12-381 verifier (experimental, opt-in)](groth16-bls12381.md) — [ADR-0110](adr/ADR-0110-groth16-bls12381.md), [ADR-0118](adr/ADR-0118-groth16-bls12381-v2-cutover.md), [C header](groth16-bls12381.h)
+- [Groth16 / BLS12-381 prover / circuit IR RCCIRB2 (experimental, opt-in, v2-only)](groth16-bls12381-prover.md) — 旧 revision 1 は廃止: [ADR-0118](adr/ADR-0118-groth16-bls12381-v2-cutover.md), [v2 cutover guide](engineering/v2-cutover.md)
 - [PLONK / BN254 verifier (genshi-core profile)](plonk-bn254.md)
 - [Plonky2 / Goldilocks / FRI verifier](plonky2.md)
 - [Halo2 KZG / BN254 verifier (PSE/Axiom SHPLONK)](halo2-kzg.md)
@@ -128,6 +129,9 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [H1/H2: RCCIRB2 experimental circuit IR / setup-prove integration](engineering/h1-h2-rccirb2-experimental.md)
 - [H1/H2: RCCIRB2 C ABI / archive ownership](engineering/h1-h2-rccirb2-c-abi.md)
 - [H1/H2: RCCIRB2 Nim wrapper](engineering/h1-h2-rccirb2-nim.md)
+- [Groth16/BLS12-381 v2 cutover: 実装・移行・再生成手順](engineering/v2-cutover.md)
+- [H5: Groth16/BLS12-381 v2 の制約数・サイズ・性能計測](engineering/h5-v2-benchmarks.md)
+- [H6: Groth16/BLS12-381 v2 の T01–T14 evidence](engineering/h6-t01-t14-evidence.md)
 - [BN254 Stage C/D migration plan（#115、未実行）](engineering/bn254-stage-c-d-plan.md)
 - [Migration priority evidence（BN254 境界 / Goldilocks / Pasta）](engineering/migration-priority-evidence.md)
 - [P1 / P2 composite native benchmark](engineering/p1-p2-composite-benchmark.md)

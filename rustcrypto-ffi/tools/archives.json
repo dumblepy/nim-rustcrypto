@@ -458,13 +458,13 @@
       "optional": true,
       "forbiddenSymbolPrefixes": [
         "rustcrypto_groth16_bn254_",
-        "rustcrypto_groth16_bls12381_prove",
         "rustcrypto_groth16_bls12381_setup",
+        "rustcrypto_groth16_bls12381_prove",
+        "rustcrypto_groth16_bls12381_prove_prepared",
+        "rustcrypto_groth16_bls12381_key_",
         "rustcrypto_groth16_bls12381_v2_",
         "rustcrypto_halo2_",
-        "rustcrypto_bn254_",
-        "rustcrypto_groth16_bls12381_key_",
-        "rustcrypto_groth16_bls12381_prove_prepared"
+        "rustcrypto_bn254_"
       ],
       "systemLinkFlags": [
         "-lm"
@@ -476,9 +476,8 @@
       "files": [
         "src/groth16_bls12381_prover.rs",
         "src/groth16_bls12381_rng.rs",
-        "src/groth16_bls12381_prover_v2.rs",
         "src/groth16_bls12381_hash.rs",
-        "src/groth16_circuit_v2.rs"
+        "src/groth16_circuit.rs"
       ],
       "optional": true,
       "forbiddenSymbolPrefixes": [

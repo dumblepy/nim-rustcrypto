@@ -1,5 +1,11 @@
 # H1/H2 `RCCIRB2` experimental product-side integration
 
+> **V2-CUTOVER 追記（2026-12-11）:** 本文は additive だった experimental 段階の
+> 履歴である。現在は [ADR-0118](../adr/ADR-0118-groth16-bls12381-v2-cutover.md)
+> により v2 が唯一の正規実装で、`_v2_*` C ABI、`CircuitV2` 名、
+> `groth16-bls12381-hash` feature は削除された。現行 API は version suffix の
+> ない `groth16_bls12381_prover` / `groth16_circuit` を参照する。
+
 - status: **experimental / Rust only**
 - scope: revision-2 circuit IR, typed Poseidon/Merkle32 builder, Rust-only
   setup/prove/verify for the selected Neptune / Filecoin Poseidon profile

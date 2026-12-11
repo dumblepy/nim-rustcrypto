@@ -1,16 +1,17 @@
-//! Minimal ICP/WASI verify-only adapter for the experimental Groth16/BLS12-381
-//! profile v1 (`RCG16B1P` proof, `RCG16B1V` verifying key).
+//! Minimal ICP/WASI verify-only adapter for the experimental canonical
+//! Groth16/BLS12-381 profile (`RCCIRB2` circuit, `RCG16B2P` proof,
+//! `RCG16B2V` verifying key).
 //!
 //! The verifying key is **not** supplied by the caller. It is pinned at build
 //! time from the path in `GROTH16_BLS12381_APPROVED_VK`. That file is the
-//! complete `RCG16B1V` envelope. Pinning a file only records the caller's
+//! complete `RCG16B2V` envelope. Pinning a file only records the caller's
 //! chosen key; it does not prove that the key came from an approved ceremony.
 //! The embedder must obtain the VK from an independently reviewed source.
 //!
 //! Request framing for the `verify` update method:
 //!
 //! ```text
-//! 276-byte RCG16B1P proof || ordered canonical 32-byte big-endian Fr inputs
+//! 276-byte RCG16B2P proof || ordered canonical 32-byte big-endian Fr inputs
 //! ```
 //!
 //! The adapter rejects malformed lengths before any curve parsing or pairing
@@ -33,16 +34,16 @@ mod groth16_bls12381;
 mod groth16_bls12381_codec;
 
 use core::ffi::c_int;
-use groth16_bls12381::{MAX_PUBLIC_INPUTS, PROOF_V1_LEN};
+use groth16_bls12381::MAX_PUBLIC_INPUTS;
 
-/// Complete `RCG16B1V` envelope pinned at build time.
+/// Complete `RCG16B2V` envelope pinned at build time.
 ///
 /// The build fails closed if the environment variable is absent or the file
 /// cannot be read. This is a key-selection pin, not key-provenance evidence.
 const APPROVED_VK: &[u8] = include_bytes!(env!("GROTH16_BLS12381_APPROVED_VK"));
 
-/// Exact profile-v1 proof envelope length.
-pub const PROOF_LEN: usize = PROOF_V1_LEN;
+/// Exact canonical proof envelope length.
+pub const PROOF_LEN: usize = groth16_bls12381::PROOF_LEN;
 /// Canonical big-endian `Fr` public-input length.
 pub const FR_LEN: usize = groth16_bls12381_codec::FR_LEN;
 
@@ -51,7 +52,7 @@ pub const FR_LEN: usize = groth16_bls12381_codec::FR_LEN;
 /// statement is rejected before decoding.
 pub const MAX_ADAPTER_PUBLIC_INPUTS: usize = groth16_bls12381_codec::MAX_INPUTS;
 
-/// Verifies a profile-v1 proof against the build-time pinned VK.
+/// Verifies a canonical proof against the build-time pinned VK.
 ///
 /// `proof` must be exactly 276 bytes and `inputs` must be a whole number of
 /// canonical 32-byte big-endian `Fr` encodings. Length checks happen before the

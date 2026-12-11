@@ -96,8 +96,8 @@ let digest = Groth16Bls12381.vkDigest(vk)
 | `Groth16Bls12381.validateVerifyingKey(vk)` | VK envelope の構造検証（pairing なし） |
 | `Groth16Bls12381.validateProof(proof)` | proof envelope の構造検証（pairing なし） |
 | `Groth16Bls12381.vkDigest(vk)` | VK envelope 全体の SHA-256 |
-| `Groth16Bls12381.profileId()` | リンクされた archive の profile id（`1`） |
-| `Groth16Bls12381.codecVersion()` | wire codec version（`1`） |
+| `Groth16Bls12381.profileId()` | リンクされた archive の profile id（`2`） |
+| `Groth16Bls12381.codecVersion()` | wire codec version（`2`） |
 | `Groth16Bls12381.isCanonicalFr(value)` | 32-byte BE `Fr` の canonicality |
 | `Groth16Bls12381.parseFrHex(hex)` | canonical 32-byte BE `Fr` の parse |
 | `Groth16Bls12381.fromHexFr(hex)` / `frToHex(value)` | 変換 helper（`fromHexFr` は canonicality を検査しない） |
@@ -124,18 +124,20 @@ status は `0` が成功、`8` が「構造は valid だが不成立」、その
 binding mismatch。完全な表は [ADR-0110](adr/ADR-0110-groth16-bls12381.md) の
 failure / status mapping を参照する。panic は ABI の外へ出さない。
 
-## Wire format v1
+## Wire format v2
 
 すべて big-endian。point は arkworks checked compressed（G1 48 / G2 96）。
 proof の点は infinity を許容するが、VK の点は infinity を拒否する。
+旧 v1（`RCG16B1P` / `RCG16B1V`、version 1、profile 1）は廃止され、fail closed
+で拒否される。magic の書き換えによる移行はできない。
 
 ### Proof（exactly 276 bytes）
 
 | offset | size | field |
 |---:|---:|---|
-| 0 | 8 | magic `"RCG16B1P"` |
-| 8 | 4 | codec version `u32`（`1`） |
-| 12 | 4 | profile id `u32`（`1`） |
+| 0 | 8 | magic `"RCG16B2P"` |
+| 8 | 4 | codec version `u32`（`2`） |
+| 12 | 4 | profile id `u32`（`2`） |
 | 16 | 32 | circuit digest（SHA-256） |
 | 48 | 32 | VK digest（VK envelope 全体の SHA-256） |
 | 80 | 4 | body length `u32`（`192`） |
@@ -149,9 +151,9 @@ header 84 bytes + body 192 bytes = 276 bytes。trailing bytes は拒否する。
 
 | offset | size | field |
 |---:|---:|---|
-| 0 | 8 | magic `"RCG16B1V"` |
-| 8 | 4 | codec version `u32`（`1`） |
-| 12 | 4 | profile id `u32`（`1`） |
+| 0 | 8 | magic `"RCG16B2V"` |
+| 8 | 4 | codec version `u32`（`2`） |
+| 12 | 4 | profile id `u32`（`2`） |
 | 16 | 32 | circuit digest |
 | 48 | 48 | `alpha_g1` compressed G1 |
 | 96 | 96 | `beta_g2` compressed G2 |
@@ -179,8 +181,9 @@ header 84 bytes + body 192 bytes = 276 bytes。trailing bytes は拒否する。
 ### Circuit digest framing
 
 ```text
-circuit_digest = SHA-256("RCG16B1-CIRC-v1\0" || canonical RCCIRB1 circuit bytes)
-vk_digest      = SHA-256(complete RCG16B1V envelope)
+circuit_digest = SHA-256("RCG16B2-CIRC-v1-neptune-filecoin-poseidon13\0" ||
+                         canonical RCCIRB2 circuit bytes)
+vk_digest      = SHA-256(complete RCG16B2V envelope)
 ```
 
 circuit IR の layout は [prover ドキュメント](groth16-bls12381-prover.md) を
@@ -204,9 +207,12 @@ Nim 層の代表例:
 | 入力長の overflow / 不整合 | `ValueError`（status 9） |
 | CSPRNG（prover のみ）失敗 | `ValueError`（status 19） |
 
-hash-dependent な Poseidon / Merkle32 / PRF は unsupported（status 27）である。
-旧 #124 の blocked 判断は [ADR-0115](adr/ADR-0115-bls12381-hash-profile-review.md) により experimental 実装について置換された。revision 1 は
-hash-free のままであり、hash 対応を主張しない。
+v2 の prover は `RCCIRB2` の Poseidon（2 入力）と Merkle32（固定 depth 32）を
+experimental で提供する。verifier 自体は circuit opcode を解釈せず、proof/VK の
+digest binding のみを行う。PRF は product IR に含まれず、未知 tag として
+fail closed で拒否される（[ADR-0117](adr/ADR-0117-h3-hmac-constraint-cap.md)）。
+旧 revision 1 の互換経路は
+[ADR-0118](adr/ADR-0118-groth16-bls12381-v2-cutover.md) で廃止された。
 
 ## Security notes
 

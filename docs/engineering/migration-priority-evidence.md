@@ -243,6 +243,19 @@ H3 の確認内容:
 - WASM/Browser/ICP/mobile/peak RSS は **NOT MEASURED**。
 - 詳細は [P1/P2 benchmark](p1-p2-composite-benchmark.md)。SLA・本番保証ではない。
 
+## 4g. V2-CUTOVER（2026-12-11、契約確定 / 実装進行中）
+
+| 作業 | 結果 | 証跡 |
+|---|---|---|
+| V2 契約の決定 | `RCCIRB2` / `RCG16B2K` / `RCG16B2P` / `RCG16B2V` を唯一の正規実装とし、v1 と `_v2` / prepared-key API / `groth16-bls12381-hash` / `...ProverV2` を廃止（後方互換なし） | [ADR-0118](../adr/ADR-0118-groth16-bls12381-v2-cutover.md) |
+| v2-only 実装統合 | **PARTIAL（未検証）**。Rust / C header / archives / CI は source 更新済み。Nim / fixture / verifier 公開 doc は PENDING | [v2 cutover §2](v2-cutover.md#2-ファイル対応表) |
+| build / Rust / Nim / FFI / archives | **NOT MEASURED** | [v2 cutover §10](v2-cutover.md#10-evidence) |
+| v1 fail-closed（全入口） | **NOT MEASURED** | 同上 |
+| WASM / Browser / ICP / 性能再測定 | **NOT MEASURED** | 同上 |
+
+v1 の既存測定値・fixture・benchmark は履歴 evidence であり、v2-only 統合後の
+結果を代替しない。旧 consumer は再ビルド・fresh setup・再証明・再 pin が必要である。
+
 ## 5. BN254 legacy inventory（Stage A 時点）
 
 `ark_bn254` / `crate::bn254` / Halo2 `bn256` / BN254 Poseidon / genshi /
@@ -288,6 +301,8 @@ bash ../ci/test_groth16_bls12381.sh
 ## 8. 参照
 
 - [ADR-0114](../adr/ADR-0114-migration-priority.md)
+- [ADR-0118](../adr/ADR-0118-groth16-bls12381-v2-cutover.md)
+- [Groth16/BLS12-381 v2 cutover](v2-cutover.md)
 - [ADR-0113](../adr/ADR-0113-bls12381-hash-gadget-blocked.md)
 - [ADR-0111](../adr/ADR-0111-bn254-field-only-and-hash-profiles.md)
 - [docs/hash-profiles.md](../hash-profiles.md)

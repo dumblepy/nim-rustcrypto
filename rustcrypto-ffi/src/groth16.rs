@@ -434,7 +434,7 @@ mod tests {
     #[test]
     fn bls_profile_wire_is_not_accepted_as_bn254() {
         // 276-byte BLS12-381 profile proof is not a 256-byte BN254 v1 proof.
-        let bls = vec![0u8; crate::groth16_bls12381::PROOF_V1_LEN];
+        let bls = vec![0u8; crate::groth16_bls12381::PROOF_LEN];
         assert_eq!(
             validate_proof_impl(bls.as_ptr(), bls.len()),
             RUSTCRYPTO_ERR_INVALID_PROOF_FORMAT

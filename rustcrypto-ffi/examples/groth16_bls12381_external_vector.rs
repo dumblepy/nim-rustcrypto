@@ -13,7 +13,6 @@
 //!   /tmp/interchange.txt /tmp/out.hex <64-hex circuit digest>
 //! ```
 use ark_bls12_381::{Bls12_381, Fq, Fq2, Fr, G1Affine, G2Affine};
-use ark_ec::AffineRepr;
 use ark_ff::{BigInteger, PrimeField};
 use ark_groth16::{Proof, VerifyingKey};
 use rust_crypto_ffi::groth16_bls12381::{encode_proof, encode_public_inputs, encode_vk, vk_digest};

@@ -1,5 +1,11 @@
 # H1/H2 `RCCIRB2` Nim wrapper（experimental）
 
+> **V2-CUTOVER 追記（2026-12-11）:** 本文の `_v2` Nim module/define は履歴である。
+> 現在は [ADR-0118](../adr/ADR-0118-groth16-bls12381-v2-cutover.md) により
+> canonical `groth16_bls12381_prover` module と
+> `-d:rustcryptoGroth16Bls12381Prover` のみを使う。`...ProverV2` と
+> `groth16-bls12381-hash` は削除された。
+
 - status: **experimental / C ABI + Nim only**
 - scope: `RCCIRB2` revision-2 circuit builder、Poseidon / Merkle32 opcode、
   development single-party setup、prove、既存 verifier による verify

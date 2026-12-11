@@ -1,5 +1,11 @@
 # H1/H2: BLS12-381 Poseidon gadget core と Merkle32（experimental）
 
+> **V2-CUTOVER 追記（2026-12-11）:** 本文の `groth16-bls12381-hash` feature と
+> v2 専用 module 名は履歴である。現在は [ADR-0118](../adr/ADR-0118-groth16-bls12381-v2-cutover.md)
+> により `RCCIRB2` / `RCG16B2K/P/V` が唯一の正規実装で、hash gadget は
+> `groth16-bls12381-prover` feature に統合され `groth16_bls12381_hash` として
+> 公開される。旧 feature/module は再導入しない。
+
 状態: **experimental gadget core 実装済み / evidence のみ**。IR・capability・builder・
 C ABI・Nim・WASM への統合は未実施であり、production / audit 済みという主張ではない。
 `RCCIRB1` revision 1 の parser / semantics と既存 C ABI は変更していない。

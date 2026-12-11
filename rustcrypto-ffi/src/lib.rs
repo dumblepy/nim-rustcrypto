@@ -59,19 +59,11 @@ mod groth16_bls12381_rng;
 pub mod groth16_circuit;
 #[cfg(feature = "groth16-bls12381-prover")]
 pub mod groth16_bls12381_prover;
-// Experimental H1/H2 hash core for the selected Neptune / Filecoin Poseidon
-// profile. Prover-side only and deliberately not part of `full`; it adds no
-// C ABI symbols and does not alter RCCIRB1 revision 1 semantics.
-#[cfg(feature = "groth16-bls12381-hash")]
+// Experimental hash core for the pinned Neptune / Filecoin Poseidon profile.
+// Prover-side only and deliberately not part of `full`; it adds no C ABI
+// symbols. It is part of the canonical `RCCIRB2` prover surface.
+#[cfg(feature = "groth16-bls12381-prover")]
 pub mod groth16_bls12381_hash;
-// Experimental revision-2 `RCCIRB2` circuit IR and Rust-only prover. These
-// modules are gated behind the hash feature because revision 2 defines the
-// pinned Poseidon/Merkle32 opcodes. They add no C ABI symbol and leave the
-// revision-1 `groth16_circuit`/`groth16_bls12381_prover` modules untouched.
-#[cfg(feature = "groth16-bls12381-hash")]
-pub mod groth16_circuit_v2;
-#[cfg(feature = "groth16-bls12381-hash")]
-pub mod groth16_bls12381_prover_v2;
 // Public (hidden) so the native/WASI fixture smoke example can call the same
 // C ABI entry points that the Nim wrapper links against.
 #[cfg(feature = "bn254-legacy")]
@@ -279,7 +271,7 @@ pub const GROTH16_BLS12381_PROFILE_ID: u32 = groth16_bls12381::PROFILE_ID;
 #[cfg(feature = "groth16-bls12381")]
 pub const GROTH16_BLS12381_CODEC_VERSION: u32 = groth16_bls12381::CODEC_VERSION;
 #[cfg(feature = "groth16-bls12381")]
-pub const GROTH16_BLS12381_PROOF_V1_LEN: usize = groth16_bls12381::PROOF_V1_LEN;
+pub const GROTH16_BLS12381_PROOF_LEN: usize = groth16_bls12381::PROOF_LEN;
 #[cfg(feature = "groth16-bls12381")]
 pub const GROTH16_BLS12381_MAX_IC_LEN: usize = groth16_bls12381::MAX_IC_LEN;
 #[cfg(feature = "groth16-bls12381")]

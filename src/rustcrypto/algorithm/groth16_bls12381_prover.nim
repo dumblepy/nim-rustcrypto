@@ -1,12 +1,21 @@
-## Circuit-bound Groth16 / BLS12-381 prover (experimental, opt-in profile v1).
+## Circuit-bound Groth16 / BLS12-381 prover for the canonical experimental
+## `RCCIRB2` profile with the pinned Poseidon / Merkle32 hash opcodes.
 ##
-## Setup here is a **development single-party** operation. It is not a
-## production ceremony and carries no key provenance. Verify-only deployments
+## **Status:** experimental. Not production-approved, not audited, and not a
+## strict 128-bit security claim. Setup here is a development single-party
+## operation and carries no ceremony or key provenance. Verify-only deployments
 ## must not import this module (or link the prover archive).
 ##
-## The circuit IR is `RCCIRB1`, a new version. It is not interchangeable with
-## the legacy BN254 `RCCIR01` format. Hash gadgets (Poseidon/Merkle/PRF) are not
-## part of profile revision 1 and raise `ValueError`.
+## This is the only circuit revision: the deleted revision 1 (`RCCIRB1`) bytes,
+## proving keys and prepared-key handles are rejected fail-closed and are not
+## re-interpreted. The canonical proving-key envelope is `RCG16B2K` (key codec
+## version 2) and the proof / verifying-key envelopes are `RCG16B2P` /
+## `RCG16B2V`, so verification uses `Groth16Bls12381.verify`.
+##
+## The pinned hash profile is Neptune / Filecoin Poseidon over BLS12-381 `Fr`
+## (`t = 3`, `R_F = 8`, `R_P = 55`, `alpha = 5`, domain tag 3,
+## `HASH_PROFILE_AUX = 1`). A circuit supports exactly one hash profile; the
+## builder never lets the caller select a different parameter set.
 
 import std/sysrand
 import ./ffi/types
@@ -19,27 +28,32 @@ type
   Groth16Bls12381Prover* = object
     ## Marker namespace type. Use `Groth16Bls12381Prover.setup(...)` etc.
   Groth16Bls12381Wire* = object
+    ## Slot index in a canonical `RCCIRB2` circuit (public, private, then op
+    ## results).
     index: uint32
   Groth16Bls12381Circuit* = object
+    ## Witness-independent `RCCIRB2` circuit definition.
     publicCount, privateCount, nodes, cost: int
     operations: seq[byte]
   Groth16Bls12381KeyPair* = object
+    ## `RCG16B2K` proving key and `RCG16B2V` verifying key envelopes.
     provingKey*, verifyingKey*: seq[byte]
-  Groth16Bls12381PreparedKey* = object
-    ## Opaque process-local handle for a checked proving key.
-    ## Call `release` explicitly; handles are never reused.
-    handle*: uint64
 
 const
-  Groth16Bls12381ProverMaxKeyBytes* = 16 * 1024 * 1024
-  Groth16Bls12381MaxPreparedKeys* = 8
-  Groth16Bls12381CircuitMagic* = "RCCIRB1\0"
+  Groth16Bls12381CircuitMagic* = "RCCIRB2\0"
   Groth16Bls12381MaxInputs* = 256
   Groth16Bls12381MaxNodes* = 1024
   Groth16Bls12381MaxConstraints* = 32768
   Groth16Bls12381MaxCircuitBytes* = 65536
+  Groth16Bls12381ProverMaxKeyBytes* = 16 * 1024 * 1024
+  Groth16Bls12381HashProfileAux* = 1'u8
+  Groth16Bls12381PoseidonConstraints* = 234
+  Groth16Bls12381MerkleDepth* = 32
+  Groth16Bls12381Merkle32Constraints* = 7584
+  Groth16Bls12381MerkleArgCount* = 1 + 2 * Groth16Bls12381MerkleDepth
 
-# Volatile writes prevent dead-store elimination before releasing temporary buffers.
+# Volatile writes prevent dead-store elimination before releasing temporary
+# buffers.
 {.emit: """
 static void rustcrypto_groth16_bls12381_wipe(void *buffer, size_t length) {
   volatile unsigned char *p = (volatile unsigned char *)buffer;
@@ -50,11 +64,18 @@ proc wipeSecret(buffer: pointer; length: csize_t) {.
   importc: "rustcrypto_groth16_bls12381_wipe", nodecl.}
 
 proc clearWitness*(
-    T: type Groth16Bls12381Prover; witness: var openArray[Groth16Bls12381Fr]
+    T: type Groth16Bls12381Prover;
+    witness: var openArray[Groth16Bls12381Fr],
   ) =
   ## Clears the caller-owned witness array. Other copies remain caller-owned.
   if witness.len > 0:
-    wipeSecret(addr witness[0], csize_t(witness.len * sizeof(Groth16Bls12381Fr)))
+    wipeSecret(
+      addr witness[0], csize_t(witness.len * sizeof(Groth16Bls12381Fr))
+    )
+
+proc appendU16(outBytes: var seq[byte]; value: uint16) =
+  outBytes.add(byte((value shr 8) and 0xff))
+  outBytes.add(byte(value and 0xff))
 
 proc appendU32(outBytes: var seq[byte]; value: uint32) =
   for shift in [24, 16, 8, 0]:
@@ -66,25 +87,49 @@ proc circuit*(
   if publicCount notin 1 .. Groth16Bls12381MaxInputs or
       privateCount notin 0 .. Groth16Bls12381MaxInputs:
     raise newException(
-      ValueError, "Groth16Bls12381 circuit: input count out of bounds"
+      ValueError, "Groth16Bls12381Prover circuit: input count out of bounds"
     )
   Groth16Bls12381Circuit(
     publicCount: publicCount, privateCount: privateCount
   )
 
-proc publicInput*(c: Groth16Bls12381Circuit; index: int): Groth16Bls12381Wire =
+proc publicInput*(
+    c: Groth16Bls12381Circuit; index: int
+  ): Groth16Bls12381Wire =
   if index < 0 or index >= c.publicCount:
     raise newException(
-      ValueError, "Groth16Bls12381 circuit: public input index"
+      ValueError, "Groth16Bls12381Prover circuit: public input index"
     )
   Groth16Bls12381Wire(index: uint32(index))
 
-proc privateInput*(c: Groth16Bls12381Circuit; index: int): Groth16Bls12381Wire =
+proc privateInput*(
+    c: Groth16Bls12381Circuit; index: int
+  ): Groth16Bls12381Wire =
   if index < 0 or index >= c.privateCount:
     raise newException(
-      ValueError, "Groth16Bls12381 circuit: private input index"
+      ValueError, "Groth16Bls12381Prover circuit: private input index"
     )
   Groth16Bls12381Wire(index: uint32(c.publicCount + index))
+
+proc expectedArgCount(tag: byte): int =
+  case tag
+  of 0: 0
+  of 1, 2, 3: 2
+  of 5: 1
+  of 6: 3
+  of 7: 2
+  of 8: Groth16Bls12381MerkleArgCount
+  else: -1
+
+proc operationCost(tag: byte): int =
+  case tag
+  of 0: 1
+  of 1, 2, 3: 2
+  of 5: 768
+  of 6: 6
+  of 7: Groth16Bls12381PoseidonConstraints
+  of 8: Groth16Bls12381Merkle32Constraints
+  else: -1
 
 proc operation(
     c: var Groth16Bls12381Circuit;
@@ -92,22 +137,45 @@ proc operation(
     args: openArray[Groth16Bls12381Wire];
     constant: Groth16Bls12381Fr = default(Groth16Bls12381Fr);
   ): Groth16Bls12381Wire =
+  ## Appends one canonical `RCCIRB2` operation.
+  ##
+  ## All validation happens before the circuit is mutated, so a rejected call
+  ## never leaves a partial operation behind.
+  if c.publicCount == 0:
+    raise newException(
+      ValueError, "Groth16Bls12381Prover circuit: uninitialized"
+    )
+  let expected = expectedArgCount(tag)
+  let cost = operationCost(tag)
+  if expected < 0 or cost < 0 or args.len != expected:
+    raise newException(
+      ValueError, "Groth16Bls12381Prover circuit: unsupported opcode/arity"
+    )
+  if (tag == 7 or tag == 8) and
+      aux != Groth16Bls12381HashProfileAux:
+    raise newException(
+      ValueError,
+      "Groth16Bls12381Prover circuit: unsupported hash profile selector",
+    )
+  if tag == 0 and not Groth16Bls12381.isCanonicalFr(constant):
+    raise newException(
+      ValueError, "Groth16Bls12381Prover circuit: non-canonical constant"
+    )
+
   let next = c.publicCount + c.privateCount + c.nodes
-  let cost =
-    case tag
-    of 0: 1
-    of 5: 768
-    of 6: 6
-    else: 2
-  if c.publicCount == 0 or c.nodes >= Groth16Bls12381MaxNodes or
+  if c.nodes >= Groth16Bls12381MaxNodes or
       c.cost + cost > Groth16Bls12381MaxConstraints:
-    raise newException(ValueError, "Groth16Bls12381 circuit: resource limit")
+    raise newException(
+      ValueError, "Groth16Bls12381Prover circuit: resource limit"
+    )
   for arg in args:
     if int(arg.index) >= next:
       raise newException(
-        ValueError, "Groth16Bls12381 circuit: forward reference"
+        ValueError, "Groth16Bls12381Prover circuit: forward reference"
       )
-  c.operations.add([tag, aux, byte(args.len)])
+
+  c.operations.add([tag, aux])
+  c.operations.appendU16(uint16(args.len))
   for arg in args:
     c.operations.appendU32(arg.index)
   if tag == 0:
@@ -121,7 +189,7 @@ proc constant*(
   ): Groth16Bls12381Wire =
   if not Groth16Bls12381.isCanonicalFr(value):
     raise newException(
-      ValueError, "Groth16Bls12381 circuit: non-canonical constant"
+      ValueError, "Groth16Bls12381Prover circuit: non-canonical constant"
     )
   c.operation(0, 0, [], value)
 
@@ -145,13 +213,10 @@ proc enforceEqual*(
 
 proc poseidon*(
     c: var Groth16Bls12381Circuit;
-    inputs: openArray[Groth16Bls12381Wire];
+    a, b: Groth16Bls12381Wire;
   ): Groth16Bls12381Wire =
-  ## Profile revision 1 has no hash gadget; this is an explicit error.
-  raise newException(
-    ValueError,
-    "Groth16Bls12381 circuit: Poseidon is unsupported in profile revision 1",
-  )
+  ## Constrained pinned-profile Poseidon hash of exactly two wires.
+  c.operation(7, Groth16Bls12381HashProfileAux, [a, b])
 
 proc enforceRange*(
     c: var Groth16Bls12381Circuit;
@@ -160,7 +225,8 @@ proc enforceRange*(
   ) =
   if bits notin 1 .. 128:
     raise newException(
-      ValueError, "Groth16Bls12381 circuit: range must be 1..128 bits"
+      ValueError,
+      "Groth16Bls12381Prover circuit: range must be 1..128 bits",
     )
   discard c.operation(5, byte(bits), [value])
 
@@ -175,40 +241,53 @@ proc boundedSum*(
     values: openArray[Groth16Bls12381Wire];
     bits: int;
   ): Groth16Bls12381Wire =
+  ## Constraints every value and every partial sum to `bits`, then returns the
+  ## total. The whole call is transactional: a failure restores the circuit.
   if values.len == 0:
-    raise newException(ValueError, "Groth16Bls12381 circuit: empty sum")
-  result = c.constant(default(Groth16Bls12381Fr))
-  for value in values:
-    c.enforceRange(value, bits)
-    result = c.add(result, value)
-    c.enforceRange(result, bits)
+    raise newException(
+      ValueError, "Groth16Bls12381Prover circuit: empty sum"
+    )
+  let savedOperations = c.operations
+  let savedNodes = c.nodes
+  let savedCost = c.cost
+  try:
+    result = c.constant(default(Groth16Bls12381Fr))
+    for value in values:
+      c.enforceRange(value, bits)
+      result = c.add(result, value)
+      c.enforceRange(result, bits)
+  except CatchableError:
+    c.operations = savedOperations
+    c.nodes = savedNodes
+    c.cost = savedCost
+    raise
 
-proc merkleRoot*(
+proc merkleRoot32*(
     c: var Groth16Bls12381Circuit;
     leaf: Groth16Bls12381Wire;
     siblings, directions: openArray[Groth16Bls12381Wire];
   ): Groth16Bls12381Wire =
-  ## Profile revision 1 has no hash gadget; this is an explicit error.
-  raise newException(
-    ValueError,
-    "Groth16Bls12381 circuit: Merkle root is unsupported in profile revision 1",
-  )
-
-proc prf*(
-    c: var Groth16Bls12381Circuit;
-    domain: Groth16Bls12381Fr;
-    secret, context: Groth16Bls12381Wire;
-  ): Groth16Bls12381Wire =
-  ## Profile revision 1 has no hash gadget; this is an explicit error.
-  raise newException(
-    ValueError,
-    "Groth16Bls12381 circuit: PRF is unsupported in profile revision 1",
-  )
+  ## Fixed depth-32 Merkle root. `directions[i] == 0` places the current node on
+  ## the left; `1` places it on the right. Level 0 is adjacent to the leaf.
+  if siblings.len != Groth16Bls12381MerkleDepth or
+      directions.len != Groth16Bls12381MerkleDepth:
+    raise newException(
+      ValueError,
+      "Groth16Bls12381Prover circuit: merkle32 requires exactly 32 " &
+        "siblings and 32 directions",
+    )
+  var args = newSeq[Groth16Bls12381Wire](Groth16Bls12381MerkleArgCount)
+  args[0] = leaf
+  for i in 0 ..< Groth16Bls12381MerkleDepth:
+    args[1 + i] = siblings[i]
+    args[1 + Groth16Bls12381MerkleDepth + i] = directions[i]
+  c.operation(8, Groth16Bls12381HashProfileAux, args)
 
 proc toBytes*(c: Groth16Bls12381Circuit): seq[byte] =
+  ## Canonical `RCCIRB2` definition bytes.
   if c.publicCount == 0:
     raise newException(
-      ValueError, "Groth16Bls12381 circuit: uninitialized"
+      ValueError, "Groth16Bls12381Prover circuit: uninitialized"
     )
   result = @[]
   for ch in Groth16Bls12381CircuitMagic:
@@ -216,6 +295,14 @@ proc toBytes*(c: Groth16Bls12381Circuit): seq[byte] =
   for n in [c.publicCount, c.privateCount, c.nodes]:
     result.appendU32(uint32(n))
   result.add(c.operations)
+
+proc estimatedConstraints*(c: Groth16Bls12381Circuit): int =
+  ## Accumulated conservative constraint cost of the operations added so far.
+  c.cost
+
+proc operationCount*(c: Groth16Bls12381Circuit): int =
+  ## Number of operations in the circuit.
+  c.nodes
 
 proc hostRandom(output: ptr uint8; length: csize_t): cint {.cdecl.} =
   try:
@@ -234,12 +321,16 @@ proc hostRandom(output: ptr uint8; length: csize_t): cint {.cdecl.} =
     RustCryptoErrRandomFailed
 
 proc setup*(
-    T: type Groth16Bls12381Prover; circuit: Groth16Bls12381Circuit
+    T: type Groth16Bls12381Prover;
+    circuit: Groth16Bls12381Circuit,
   ): Groth16Bls12381KeyPair =
-  ## Development single-party setup. Production needs reviewed key provenance.
+  ## Development single-party setup. Production needs a reviewed ceremony and
+  ## approved key provenance.
   let definition = circuit.toBytes()
   if definition.len > Groth16Bls12381MaxCircuitBytes:
-    raise newException(ValueError, "Groth16Bls12381 setup: circuit too large")
+    raise newException(
+      ValueError, "Groth16Bls12381Prover setup: circuit too large"
+    )
   result.provingKey = newSeq[byte](Groth16Bls12381ProverMaxKeyBytes)
   result.verifyingKey = newSeq[byte](Groth16Bls12381VkMaxLen)
   var pkLen, vkLen: csize_t
@@ -268,28 +359,32 @@ proc prove*(
     circuit: Groth16Bls12381Circuit;
     provingKey: openArray[byte];
     publicInputs, witness: openArray[Groth16Bls12381Fr];
-  ): array[Groth16Bls12381ProofV1Len, byte] =
-  ## Proves the circuit statement and returns a profile-v1 proof envelope.
+  ): array[Groth16Bls12381ProofLen, byte] =
+  ## Proves the canonical `RCCIRB2` circuit statement and returns a `RCG16B2P`
+  ## proof envelope. Verify with `Groth16Bls12381.verify`.
   if publicInputs.len != circuit.publicCount or
       witness.len != circuit.privateCount or
       provingKey.len == 0 or
       provingKey.len > Groth16Bls12381ProverMaxKeyBytes:
     raise newException(
-      ValueError, "Groth16Bls12381 prover: invalid input/key length"
+      ValueError, "Groth16Bls12381Prover prover: invalid input/key length"
     )
   for value in publicInputs:
     if not Groth16Bls12381.isCanonicalFr(value):
       raise newException(
-        ValueError, "Groth16Bls12381 prover: non-canonical public input"
+        ValueError,
+        "Groth16Bls12381Prover prover: non-canonical public input",
       )
   for value in witness:
     if not Groth16Bls12381.isCanonicalFr(value):
       raise newException(
-        ValueError, "Groth16Bls12381 prover: non-canonical witness"
+        ValueError, "Groth16Bls12381Prover prover: non-canonical witness"
       )
   let definition = circuit.toBytes()
   if definition.len > Groth16Bls12381MaxCircuitBytes:
-    raise newException(ValueError, "Groth16Bls12381 prover: circuit too large")
+    raise newException(
+      ValueError, "Groth16Bls12381Prover prover: circuit too large"
+    )
   let inputs = encodeFields(publicInputs)
   var secrets = encodeFields(witness)
   defer:
@@ -310,80 +405,3 @@ proc prove*(
   )
   if status != RustCryptoOk:
     raiseRustCryptoStatus(status, "Groth16Bls12381Prover.prove")
-
-proc prepare*(
-    T: type Groth16Bls12381Prover;
-    circuit: Groth16Bls12381Circuit;
-    provingKey: openArray[byte];
-  ): Groth16Bls12381PreparedKey =
-  ## Checked-decodes a proving key once and binds it to the circuit.
-  ## The returned handle is process-local and bounded by
-  ## `Groth16Bls12381MaxPreparedKeys`.
-  if provingKey.len == 0 or
-      provingKey.len > Groth16Bls12381ProverMaxKeyBytes:
-    raise newException(
-      ValueError, "Groth16Bls12381 prepare: invalid proving key length"
-    )
-  let definition = circuit.toBytes()
-  if definition.len > Groth16Bls12381MaxCircuitBytes:
-    raise newException(ValueError, "Groth16Bls12381 prepare: circuit too large")
-  var handle: uint64
-  let status = groth16Bls12381KeyPrepareRaw(
-    bytesPtr(definition),
-    csize_t(definition.len),
-    bytesPtr(provingKey),
-    csize_t(provingKey.len),
-    addr handle,
-  )
-  if status != RustCryptoOk:
-    raiseRustCryptoStatus(status, "Groth16Bls12381Prover.prepare")
-  result = Groth16Bls12381PreparedKey(handle: handle)
-
-proc release*(
-    T: type Groth16Bls12381Prover; prepared: var Groth16Bls12381PreparedKey
-  ) =
-  ## Releases a prepared key. A second release, or a stale handle, raises
-  ## `ValueError`.
-  let status = groth16Bls12381KeyReleaseRaw(prepared.handle)
-  if status != RustCryptoOk:
-    raiseRustCryptoStatus(status, "Groth16Bls12381Prover.release")
-  prepared.handle = 0
-
-proc prove*(
-    T: type Groth16Bls12381Prover;
-    prepared: Groth16Bls12381PreparedKey;
-    publicInputs, witness: openArray[Groth16Bls12381Fr];
-  ): array[Groth16Bls12381ProofV1Len, byte] =
-  ## Proves with an already checked key. The circuit and key binding come from
-  ## the handle; callers cannot substitute a different circuit.
-  if prepared.handle == 0:
-    raise newException(
-      ValueError, "Groth16Bls12381 prover: released or invalid handle"
-    )
-  for value in publicInputs:
-    if not Groth16Bls12381.isCanonicalFr(value):
-      raise newException(
-        ValueError, "Groth16Bls12381 prover: non-canonical public input"
-      )
-  for value in witness:
-    if not Groth16Bls12381.isCanonicalFr(value):
-      raise newException(
-        ValueError, "Groth16Bls12381 prover: non-canonical witness"
-      )
-  let inputs = encodeFields(publicInputs)
-  var secrets = encodeFields(witness)
-  defer:
-    if secrets.len > 0:
-      wipeSecret(addr secrets[0], csize_t(secrets.len))
-  let status = groth16Bls12381ProvePreparedRaw(
-    prepared.handle,
-    bytesPtr(inputs),
-    csize_t(inputs.len),
-    bytesPtr(secrets),
-    csize_t(secrets.len),
-    hostRandom,
-    addr result[0],
-    csize_t(result.len),
-  )
-  if status != RustCryptoOk:
-    raiseRustCryptoStatus(status, "Groth16Bls12381Prover.provePrepared")

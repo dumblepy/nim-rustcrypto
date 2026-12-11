@@ -386,9 +386,6 @@ if target_installed wasm32-unknown-unknown; then
   run_in_crate wasm-unknown-prover.log \
     cargo check --locked --target wasm32-unknown-unknown \
     --features full,groth16-bls12381-prover
-  run_in_crate wasm-unknown-hash.log \
-    cargo check --locked --target wasm32-unknown-unknown \
-    --features full,groth16-bls12381-hash
   pass "wasm32-unknown-unknown verifier and full+prover checks"
 else
   skip "wasm32-unknown-unknown checks (target not installed)"
@@ -398,10 +395,10 @@ if target_installed wasm32-wasip1; then
   run_in_crate wasm-wasip1-verifier.log \
     cargo check --locked --target wasm32-wasip1 \
     --no-default-features --features groth16-bls12381
-  run_in_crate wasm-wasip1-hash.log \
+  run_in_crate wasm-wasip1-prover.log \
     cargo check --locked --target wasm32-wasip1 \
-    --features full,groth16-bls12381-hash
-  pass "wasm32-wasip1 verifier check"
+    --features full,groth16-bls12381-prover
+  pass "wasm32-wasip1 verifier and full+prover checks"
 else
   skip "wasm32-wasip1 verifier check (target not installed)"
 fi
@@ -418,20 +415,30 @@ run_in_crate cargo-test-full-cross-reject.log \
   --lib groth16_bls12381
 pass "Rust full+prover tests (includes BN254/BLS12-381 cross-reject)"
 
-run_in_crate cargo-test-hash-v2.log \
+run_in_crate cargo-test-hash.log \
   cargo test --locked --no-default-features \
-  --features groth16-bls12381-hash --test groth16_bls12381_v2
-pass "Rust RCCIRB2 v2 hash/setup-prove tests"
+  --features groth16-bls12381-prover --test groth16_bls12381_hash
+pass "Rust Poseidon/Merkle32 hash gadget tests"
 
-run_in_crate cargo-test-hash-v2-ffi.log \
+run_in_crate cargo-test-prover.log \
   cargo test --locked --no-default-features \
-  --features groth16-bls12381-hash --test groth16_bls12381_v2_ffi
-pass "Rust RCCIRB2 v2 C ABI tests"
+  --features groth16-bls12381-prover --test groth16_bls12381_prover
+pass "Rust canonical RCCIRB2 setup/prove tests"
+
+run_in_crate cargo-test-prover-ffi.log \
+  cargo test --locked --no-default-features \
+  --features groth16-bls12381-prover --test groth16_bls12381_ffi
+pass "Rust canonical Groth16/BLS12-381 C ABI tests"
+
+run_in_crate cargo-test-reject.log \
+  cargo test --locked --no-default-features \
+  --features groth16-bls12381-prover --test groth16_bls12381_reject
+pass "Rust v1 circuit/key/proof/VK rejection tests"
 
 # ---------------------------------------------------------------------------
 echo "==> Build prover profile ($native_target)"
 run_in_crate build-prover.log \
-  cargo build --locked --release --lib --features full,groth16-bls12381-hash
+  cargo build --locked --release --lib --features full,groth16-bls12381-prover
 
 dist_dir="$crate_dir/dist/$native_target/release"
 rm -rf "$dist_dir"
@@ -468,15 +475,21 @@ if "common" not in prover.get("linkOrder", []):
     raise SystemExit("prover archive linkOrder does not contain common")
 
 prover_symbols = set(prover.get("symbols", []))
-for root in (
-    "rustcrypto_groth16_bls12381_prove",
-    "rustcrypto_groth16_bls12381_setup",
+retired = {
+    "rustcrypto_groth16_bls12381_v2_setup",
+    "rustcrypto_groth16_bls12381_v2_prove",
     "rustcrypto_groth16_bls12381_key_prepare",
     "rustcrypto_groth16_bls12381_key_release",
     "rustcrypto_groth16_bls12381_prove_prepared",
+}
+for root in (
+    "rustcrypto_groth16_bls12381_prove",
+    "rustcrypto_groth16_bls12381_setup",
 ):
     if root not in prover_symbols:
-        raise SystemExit(f"prover manifest missing root {root}")
+        raise SystemExit(f"prover manifest missing canonical root {root}")
+for root in sorted(retired & prover_symbols):
+    raise SystemExit(f"prover manifest exports retired root {root}")
 
 verifier_symbols = set(archives["groth16_bls12381"].get("symbols", []))
 if "rustcrypto_groth16_bls12381_verify" not in verifier_symbols:
@@ -487,6 +500,7 @@ for root in verifier_symbols:
         or "_setup" in root
         or "_key_prepare" in root
         or "_key_release" in root
+        or "_v2_" in root
     ):
         raise SystemExit(f"verifier archive manifest exports prover root {root}")
 print("manifest ok: prover linkOrder contains groth16_bls12381 and ends with common")
@@ -496,12 +510,19 @@ defined_symbols "$dist_dir/librust_crypto_ffi_groth16_bls12381_prover.a" \
   > "$tmp/nm-prover-groth16-bls12381.txt"
 for root in \
   rustcrypto_groth16_bls12381_prove \
-  rustcrypto_groth16_bls12381_setup \
+  rustcrypto_groth16_bls12381_setup; do
+  grep -Fxq "$root" "$tmp/nm-prover-groth16-bls12381.txt" \
+    || fail "prover archive does not define canonical root $root"
+done
+for retired in \
+  rustcrypto_groth16_bls12381_v2_setup \
+  rustcrypto_groth16_bls12381_v2_prove \
   rustcrypto_groth16_bls12381_key_prepare \
   rustcrypto_groth16_bls12381_key_release \
   rustcrypto_groth16_bls12381_prove_prepared; do
-  grep -Fxq "$root" "$tmp/nm-prover-groth16-bls12381.txt" \
-    || fail "prover archive does not define $root"
+  if grep -Fxq "$retired" "$tmp/nm-prover-groth16-bls12381.txt"; then
+    fail "prover archive still defines retired root $retired"
+  fi
 done
 
 echo "==> Sync prover bundle to the Nim vendor tree"
@@ -515,9 +536,6 @@ run_in_repo nim-verifier.log \
 run_in_repo nim-prover.log \
   nim c -r --hints:off --warnings:off --path:src \
   tests/algorithm/test_groth16_bls12381_prover.nim
-run_in_repo nim-prover-v2.log \
-  nim c -r --hints:off --warnings:off --path:src \
-  tests/algorithm/test_groth16_bls12381_prover_v2.nim
 pass "Nim verifier/prover tests against the synced vendor bundle"
 
 echo "==> Groth16/BLS12-381 gate passed ($native_target)"

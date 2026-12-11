@@ -1,0 +1,807 @@
+//! Integration tests for the canonical experimental `RCCIRB2` prover.
+//!
+//! These tests exercise the canonical circuit IR, the typed builder, the pinned
+//! Neptune / Filecoin Poseidon and fixed-depth-32 Merkle opcodes, and the
+//! `setup`/`prove`/`verify` flow. Deleted revision-1 bytes are rejection inputs.
+//!
+//! Expected hash/root values come from the independent native Neptune helper in
+//! `groth16_bls12381_hash`; they are never injected into the gadget witness.
+
+#![cfg(feature = "groth16-bls12381-prover")]
+
+use ark_bls12_381::Fr;
+use ark_ff::{BigInteger, PrimeField};
+use ark_relations::r1cs::{ConstraintSynthesizer, ConstraintSystem, SynthesisMode};
+use ark_std::rand::SeedableRng;
+use rand_core::{CryptoRng, RngCore};
+use rust_crypto_ffi::groth16_bls12381::{PROOF_HEADER_LEN, PROOF_LEN};
+use rust_crypto_ffi::groth16_bls12381_hash::{MERKLE_DEPTH, native_merkle_root32, native_poseidon};
+use rust_crypto_ffi::groth16_bls12381_prover::{
+    Assigned, encode_inputs, field_bytes, parse_field, prove, setup, verify,
+};
+use rust_crypto_ffi::groth16_circuit::{
+    CIRCUIT_MAGIC, Circuit, HASH_PROFILE_AUX, MAX_CIRCUIT_BYTES, MAX_CONSTRAINTS, MAX_INPUTS,
+    MAX_NODES, MERKLE_ARGC, MERKLE_DEPTH as IR_MERKLE_DEPTH, MERKLE32_CONSTRAINTS,
+    POSEIDON_CONSTRAINTS, Wire,
+};
+use rust_crypto_ffi::{
+    RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA, RUSTCRYPTO_ERR_INVALID_CURVE_POINT,
+    RUSTCRYPTO_ERR_INVALID_FIELD_ELEMENT, RUSTCRYPTO_ERR_INVALID_LENGTH,
+    RUSTCRYPTO_ERR_INVALID_PROOF_FORMAT, RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY,
+    RUSTCRYPTO_ERR_INVALID_WITNESS, RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE,
+    RUSTCRYPTO_ERR_VERIFICATION_FAILED, RUSTCRYPTO_ERR_VERSION_MISMATCH, RUSTCRYPTO_OK,
+};
+
+fn rng(seed: u64) -> impl RngCore + CryptoRng {
+    ark_std::rand::rngs::StdRng::seed_from_u64(seed)
+}
+
+fn fr(value: u64) -> Fr {
+    Fr::from(value)
+}
+
+fn inputs(values: &[Fr]) -> Vec<u8> {
+    encode_inputs(values)
+}
+
+fn poseidon_circuit() -> Circuit {
+    let mut circuit = Circuit::new(1, 2).unwrap();
+    let output = circuit
+        .poseidon([circuit.private(0).unwrap(), circuit.private(1).unwrap()])
+        .unwrap();
+    circuit.equal(output, circuit.public(0).unwrap()).unwrap();
+    circuit
+}
+
+fn merkle_circuit() -> Circuit {
+    let mut circuit = Circuit::new(1, 65).unwrap();
+    let leaf = circuit.private(0).unwrap();
+    let siblings: Vec<Wire> = (1..33).map(|i| circuit.private(i).unwrap()).collect();
+    let directions: Vec<Wire> = (33..65).map(|i| circuit.private(i).unwrap()).collect();
+    let root = circuit.merkle_root32(leaf, &siblings, &directions).unwrap();
+    circuit.equal(root, circuit.public(0).unwrap()).unwrap();
+    circuit
+}
+
+fn merkle_private(
+    leaf: Fr,
+    siblings: &[Fr; MERKLE_DEPTH],
+    directions: &[bool; MERKLE_DEPTH],
+) -> Vec<u8> {
+    let mut values = Vec::with_capacity(1 + MERKLE_DEPTH + MERKLE_DEPTH);
+    values.push(leaf);
+    values.extend_from_slice(siblings);
+    values.extend(
+        directions
+            .iter()
+            .map(|direction| if *direction { fr(1) } else { fr(0) }),
+    );
+    inputs(&values)
+}
+
+fn header(public: u32, private: u32, ops: u32) -> Vec<u8> {
+    let mut bytes = CIRCUIT_MAGIC.to_vec();
+    bytes.extend_from_slice(&public.to_be_bytes());
+    bytes.extend_from_slice(&private.to_be_bytes());
+    bytes.extend_from_slice(&ops.to_be_bytes());
+    bytes
+}
+
+/// Canonical 32-byte big-endian encoding of the BLS12-381 `Fr` modulus.
+fn modulus_be() -> [u8; 32] {
+    let bytes = Fr::MODULUS.to_bytes_be();
+    let mut out = [0u8; 32];
+    out[32 - bytes.len()..].copy_from_slice(&bytes);
+    out
+}
+
+fn increment_be(mut bytes: [u8; 32]) -> [u8; 32] {
+    for byte in bytes.iter_mut().rev() {
+        let (next, carry) = byte.overflowing_add(1);
+        *byte = next;
+        if !carry {
+            return bytes;
+        }
+    }
+    bytes
+}
+
+#[test]
+fn poseidon_canonical_roundtrip_digest_and_negative_paths() {
+    let circuit = poseidon_circuit();
+
+    // Deterministic canonical bytes and digest.
+    let bytes = circuit.to_bytes();
+    let decoded = Circuit::from_bytes(&bytes).unwrap();
+    assert_eq!(decoded, circuit);
+    assert_eq!(decoded.to_bytes(), bytes);
+    assert_eq!(decoded.digest(), circuit.digest());
+    assert_eq!(circuit.digest(), circuit.clone().digest());
+    assert_eq!(&bytes[..8], CIRCUIT_MAGIC);
+
+    let left = fr(1);
+    let right = fr(2);
+    let output = native_poseidon([left, right]);
+    let public = inputs(&[output]);
+    let private = inputs(&[left, right]);
+
+    let (pk, vk) = setup(&circuit, &mut rng(101)).unwrap();
+    let proof = prove(&circuit, &pk, &public, &private, &mut rng(102)).unwrap();
+    assert_eq!(proof.len(), PROOF_LEN);
+    assert_eq!(verify(&circuit, &vk, &proof, &public), RUSTCRYPTO_OK);
+
+    // Wrong expected output: both a wrong public input to verification and a
+    // wrong public statement during proving must fail closed.
+    let wrong_output = inputs(&[output + fr(1)]);
+    assert_eq!(
+        verify(&circuit, &vk, &proof, &wrong_output),
+        RUSTCRYPTO_ERR_VERIFICATION_FAILED
+    );
+    assert_eq!(
+        prove(&circuit, &pk, &wrong_output, &private, &mut rng(103)),
+        Err(RUSTCRYPTO_ERR_VERIFICATION_FAILED)
+    );
+
+    // Wrong private input for the same public expected output.
+    assert_eq!(
+        prove(
+            &circuit,
+            &pk,
+            &public,
+            &inputs(&[fr(3), right]),
+            &mut rng(104)
+        ),
+        Err(RUSTCRYPTO_ERR_VERIFICATION_FAILED)
+    );
+
+    // Tampered proof envelope.
+    let mut tampered = proof.clone();
+    tampered[PROOF_HEADER_LEN] ^= 1;
+    assert!(matches!(
+        verify(&circuit, &vk, &tampered, &public),
+        RUSTCRYPTO_ERR_INVALID_CURVE_POINT | RUSTCRYPTO_ERR_VERIFICATION_FAILED
+    ));
+
+    // A verifying key from a different setup is rejected by the VK digest.
+    let (_, other_vk) = setup(&circuit, &mut rng(105)).unwrap();
+    assert_eq!(
+        verify(&circuit, &other_vk, &proof, &public),
+        RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY
+    );
+
+    // A different circuit changes the digest, so neither proving nor
+    // verification may reuse the original key.
+    let mut other_circuit = circuit.clone();
+    other_circuit
+        .equal(
+            other_circuit.public(0).unwrap(),
+            other_circuit.public(0).unwrap(),
+        )
+        .unwrap();
+    assert_eq!(
+        prove(&other_circuit, &pk, &public, &private, &mut rng(106)),
+        Err(RUSTCRYPTO_ERR_VERSION_MISMATCH)
+    );
+    assert_eq!(
+        verify(&other_circuit, &vk, &proof, &public),
+        RUSTCRYPTO_ERR_VERSION_MISMATCH
+    );
+
+    // Corrupting the proving-key digest binds the rejection to the key.
+    let mut bad_pk = pk.clone();
+    bad_pk[20] ^= 1; // first digest byte (after magic/codec/profile/revision)
+    assert_eq!(
+        prove(&circuit, &bad_pk, &public, &private, &mut rng(107)),
+        Err(RUSTCRYPTO_ERR_VERSION_MISMATCH)
+    );
+}
+
+#[test]
+fn canonical_records_gadget_constraint_counts_and_proof_sizes() {
+    assert_eq!(POSEIDON_CONSTRAINTS, 234);
+    assert_eq!(MERKLE32_CONSTRAINTS, 7584);
+    assert_eq!(IR_MERKLE_DEPTH, MERKLE_DEPTH);
+    assert_eq!(MERKLE_ARGC, 65);
+    assert_eq!(PROOF_LEN, 276);
+
+    // Poseidon-only circuit: no public binding op, so the count is exactly the
+    // measured gadget cost.
+    let mut poseidon = Circuit::new(1, 2).unwrap();
+    poseidon
+        .poseidon([poseidon.private(0).unwrap(), poseidon.private(1).unwrap()])
+        .unwrap();
+    let cs = ConstraintSystem::<Fr>::new_ref();
+    cs.set_mode(SynthesisMode::Setup);
+    Assigned::new(&poseidon, vec![], vec![])
+        .generate_constraints(cs.clone())
+        .unwrap();
+    assert_eq!(cs.num_constraints(), POSEIDON_CONSTRAINTS);
+
+    // Merkle-only circuit: 32 levels * (234 Poseidon + 2 select) + 32
+    // in-circuit booleanity constraints = 7584.
+    let mut merkle = Circuit::new(1, 65).unwrap();
+    let leaf = merkle.private(0).unwrap();
+    let siblings: Vec<Wire> = (1..33).map(|i| merkle.private(i).unwrap()).collect();
+    let directions: Vec<Wire> = (33..65).map(|i| merkle.private(i).unwrap()).collect();
+    merkle.merkle_root32(leaf, &siblings, &directions).unwrap();
+    let cs = ConstraintSystem::<Fr>::new_ref();
+    cs.set_mode(SynthesisMode::Setup);
+    Assigned::new(&merkle, vec![], vec![])
+        .generate_constraints(cs.clone())
+        .unwrap();
+    assert_eq!(cs.num_constraints(), MERKLE32_CONSTRAINTS);
+}
+
+#[test]
+fn merkle32_canonical_all_left_all_right_mixed_and_negative_paths() {
+    let circuit = merkle_circuit();
+    let leaf = fr(7);
+    let siblings: [Fr; MERKLE_DEPTH] = core::array::from_fn(|i| fr(100 + i as u64));
+    let (pk, vk) = setup(&circuit, &mut rng(201)).unwrap();
+
+    let all_left = [false; MERKLE_DEPTH];
+    let all_right = [true; MERKLE_DEPTH];
+    let mixed: [bool; MERKLE_DEPTH] = core::array::from_fn(|i| i % 3 == 0);
+
+    let mut honest_proof = Vec::new();
+    let mut honest_public = Vec::new();
+    for (label, directions) in [
+        ("all_left", all_left),
+        ("all_right", all_right),
+        ("mixed", mixed),
+    ] {
+        let root = native_merkle_root32(leaf, &siblings, &directions);
+        let public = inputs(&[root]);
+        let private = merkle_private(leaf, &siblings, &directions);
+        let proof = prove(&circuit, &pk, &public, &private, &mut rng(202)).unwrap();
+        assert_eq!(proof.len(), PROOF_LEN, "proof size for {label}");
+        assert_eq!(
+            verify(&circuit, &vk, &proof, &public),
+            RUSTCRYPTO_OK,
+            "honest Merkle proof must verify for {label}"
+        );
+        if label == "mixed" {
+            honest_proof = proof;
+            honest_public = public;
+        }
+    }
+
+    let honest_root = native_merkle_root32(leaf, &siblings, &mixed);
+
+    // Wrong sibling.
+    let mut wrong_siblings = siblings;
+    wrong_siblings[17] += fr(1);
+    let wrong_sibling_root = native_merkle_root32(leaf, &wrong_siblings, &mixed);
+    assert_ne!(wrong_sibling_root, honest_root);
+    assert_eq!(
+        prove(
+            &circuit,
+            &pk,
+            &inputs(&[honest_root]),
+            &merkle_private(leaf, &wrong_siblings, &mixed),
+            &mut rng(203),
+        ),
+        Err(RUSTCRYPTO_ERR_VERIFICATION_FAILED)
+    );
+
+    // Wrong direction.
+    let mut flipped = mixed;
+    flipped[5] = !flipped[5];
+    assert_ne!(native_merkle_root32(leaf, &siblings, &flipped), honest_root);
+    assert_eq!(
+        prove(
+            &circuit,
+            &pk,
+            &inputs(&[honest_root]),
+            &merkle_private(leaf, &siblings, &flipped),
+            &mut rng(204),
+        ),
+        Err(RUSTCRYPTO_ERR_VERIFICATION_FAILED)
+    );
+
+    // Wrong public root, both during proving and against an honest proof.
+    let wrong_root = honest_root + fr(1);
+    assert_eq!(
+        prove(
+            &circuit,
+            &pk,
+            &inputs(&[wrong_root]),
+            &merkle_private(leaf, &siblings, &mixed),
+            &mut rng(205),
+        ),
+        Err(RUSTCRYPTO_ERR_VERIFICATION_FAILED)
+    );
+    assert_eq!(
+        verify(&circuit, &vk, &honest_proof, &inputs(&[wrong_root])),
+        RUSTCRYPTO_ERR_VERIFICATION_FAILED
+    );
+
+    // Non-boolean direction (2) fails witness assignment, in addition to the
+    // in-circuit `(1 - d) * d = 0` booleanity constraint.
+    let mut bad_direction_values = Vec::with_capacity(1 + MERKLE_DEPTH + MERKLE_DEPTH);
+    bad_direction_values.push(leaf);
+    bad_direction_values.extend_from_slice(&siblings);
+    bad_direction_values.extend((0..MERKLE_DEPTH).map(|i| {
+        if i == 1 {
+            fr(2)
+        } else if mixed[i] {
+            fr(1)
+        } else {
+            fr(0)
+        }
+    }));
+    assert_eq!(
+        prove(
+            &circuit,
+            &pk,
+            &inputs(&[honest_root]),
+            &inputs(&bad_direction_values),
+            &mut rng(206),
+        ),
+        Err(RUSTCRYPTO_ERR_INVALID_WITNESS)
+    );
+
+    // Tampered proof envelope.
+    let mut tampered = honest_proof;
+    tampered[PROOF_HEADER_LEN] ^= 1;
+    assert!(matches!(
+        verify(&circuit, &vk, &tampered, &honest_public),
+        RUSTCRYPTO_ERR_INVALID_CURVE_POINT | RUSTCRYPTO_ERR_VERIFICATION_FAILED
+    ));
+}
+
+#[test]
+fn canonical_resource_caps_reject_too_many_merkle_ops() {
+    let mut circuit = Circuit::new(1, 65).unwrap();
+    let leaf = circuit.private(0).unwrap();
+    let siblings: Vec<Wire> = (1..33).map(|i| circuit.private(i).unwrap()).collect();
+    let directions: Vec<Wire> = (33..65).map(|i| circuit.private(i).unwrap()).collect();
+
+    for _ in 0..4 {
+        circuit.merkle_root32(leaf, &siblings, &directions).unwrap();
+    }
+    assert_eq!(circuit.estimated_constraints(), 4 * MERKLE32_CONSTRAINTS);
+    assert_eq!(
+        circuit.merkle_root32(leaf, &siblings, &directions),
+        Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
+    );
+
+    // Operation-count cap is enforced by the parser before allocation.
+    let too_many_ops = header(1, 0, (MAX_NODES + 1) as u32);
+    assert_eq!(
+        Circuit::from_bytes(&too_many_ops),
+        Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
+    );
+}
+
+#[test]
+fn canonical_parser_rejects_malformed_encodings() {
+    // Wrong arity for tag 7 (argc must be 2).
+    let mut wrong_arity = header(1, 1, 1);
+    wrong_arity.extend_from_slice(&[7, HASH_PROFILE_AUX]);
+    wrong_arity.extend_from_slice(&3u16.to_be_bytes());
+    for index in 0..3u32 {
+        wrong_arity.extend_from_slice(&index.to_be_bytes());
+    }
+    assert_eq!(
+        Circuit::from_bytes(&wrong_arity),
+        Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
+    );
+
+    // Unknown tag.
+    let mut unknown = header(1, 1, 1);
+    unknown.extend_from_slice(&[9, 0, 0, 0]);
+    assert_eq!(
+        Circuit::from_bytes(&unknown),
+        Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
+    );
+
+    // Invalid/duplicate hash profile selector for tag 7.
+    let mut wrong_profile = header(1, 1, 1);
+    wrong_profile.extend_from_slice(&[7, HASH_PROFILE_AUX + 1]);
+    wrong_profile.extend_from_slice(&2u16.to_be_bytes());
+    wrong_profile.extend_from_slice(&0u32.to_be_bytes());
+    wrong_profile.extend_from_slice(&1u32.to_be_bytes());
+    assert_eq!(
+        Circuit::from_bytes(&wrong_profile),
+        Err(RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE)
+    );
+
+    // Forward reference: with public=1, private=1 the first result slot is 2.
+    let mut forward = header(1, 1, 1);
+    forward.extend_from_slice(&[1, 0]);
+    forward.extend_from_slice(&2u16.to_be_bytes());
+    forward.extend_from_slice(&0u32.to_be_bytes());
+    forward.extend_from_slice(&2u32.to_be_bytes());
+    assert_eq!(
+        Circuit::from_bytes(&forward),
+        Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
+    );
+
+    // Non-canonical constant.
+    let mut constant = header(1, 0, 1);
+    constant.extend_from_slice(&[0, 0]);
+    constant.extend_from_slice(&0u16.to_be_bytes());
+    constant.extend_from_slice(&[0xff; 32]);
+    assert_eq!(
+        Circuit::from_bytes(&constant),
+        Err(RUSTCRYPTO_ERR_INVALID_FIELD_ELEMENT)
+    );
+
+    // Trailing bytes.
+    let mut trailing = Circuit::new(1, 0).unwrap().to_bytes();
+    trailing.push(0);
+    assert_eq!(
+        Circuit::from_bytes(&trailing),
+        Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
+    );
+
+    // Revision-1 magic is never accepted by the revision-2 parser.
+    let mut revision1 = b"RCCIRB1\0".to_vec();
+    revision1.extend_from_slice(&1u32.to_be_bytes());
+    revision1.extend_from_slice(&0u32.to_be_bytes());
+    revision1.extend_from_slice(&0u32.to_be_bytes());
+    assert_eq!(
+        Circuit::from_bytes(&revision1),
+        Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
+    );
+}
+
+#[test]
+fn canonical_field_encoding_matches_canonical_big_endian() {
+    let value = fr(0x1234_5678_9abc_def0);
+    let bytes = field_bytes(&value);
+    let mut expected = [0u8; 32];
+    expected[24..].copy_from_slice(&0x1234_5678_9abc_def0u64.to_be_bytes());
+    assert_eq!(bytes, expected);
+    assert_eq!(parse_field(&bytes).unwrap(), value);
+    assert_eq!(parse_field(&[0xff; 32]), Err(RUSTCRYPTO_ERR_INVALID_FIELD_ELEMENT));
+}
+
+#[test]
+fn arithmetic_only_canonical_bounded_sum_proves_and_rejects_overflow() {
+    let mut circuit = Circuit::new(1, 2).unwrap();
+    let a = circuit.private(0).unwrap();
+    let b = circuit.private(1).unwrap();
+    let sum = circuit.bounded_sum(&[a, b], 8).unwrap();
+    circuit.equal(sum, circuit.public(0).unwrap()).unwrap();
+    let (pk, vk) = setup(&circuit, &mut rng(301)).unwrap();
+    let public = inputs(&[fr(255)]);
+    let witness = inputs(&[fr(200), fr(55)]);
+    let proof = prove(&circuit, &pk, &public, &witness, &mut rng(302)).unwrap();
+    assert_eq!(verify(&circuit, &vk, &proof, &public), RUSTCRYPTO_OK);
+    assert_eq!(
+        prove(&circuit, &pk, &inputs(&[fr(256)]), &inputs(&[fr(200), fr(56)]), &mut rng(303)),
+        Err(RUSTCRYPTO_ERR_VERIFICATION_FAILED)
+    );
+    assert_eq!(
+        prove(&circuit, &pk, &inputs(&[fr(256)]), &inputs(&[fr(256), fr(0)]), &mut rng(304)),
+        Err(RUSTCRYPTO_ERR_VERIFICATION_FAILED)
+    );
+}
+
+#[test]
+fn rejects_revision1_circuit_key_vk_and_proof_bytes() {
+    // Deleted revision-1 circuit bytes are never parsed as RCCIRB2.
+    let mut revision1_circuit = b"RCCIRB1\0".to_vec();
+    revision1_circuit.extend_from_slice(&1u32.to_be_bytes());
+    revision1_circuit.extend_from_slice(&0u32.to_be_bytes());
+    revision1_circuit.extend_from_slice(&0u32.to_be_bytes());
+    assert_eq!(
+        Circuit::from_bytes(&revision1_circuit),
+        Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
+    );
+
+    let circuit = poseidon_circuit();
+    let left = fr(1);
+    let right = fr(2);
+    let public = inputs(&[native_poseidon([left, right])]);
+    let private = inputs(&[left, right]);
+    let (pk, vk) = setup(&circuit, &mut rng(401)).unwrap();
+    let proof = prove(&circuit, &pk, &public, &private, &mut rng(402)).unwrap();
+
+    // Deleted revision-1 proving-key magic.
+    let mut revision1_pk = pk.clone();
+    revision1_pk[..8].copy_from_slice(b"RCG16B1K");
+    assert_eq!(
+        prove(&circuit, &revision1_pk, &public, &private, &mut rng(403)),
+        Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
+    );
+
+    // Deleted revision-1 verifying-key magic.
+    let mut revision1_vk = vk.clone();
+    revision1_vk[..8].copy_from_slice(b"RCG16B1V");
+    assert_eq!(
+        verify(&circuit, &revision1_vk, &proof, &public),
+        RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY
+    );
+
+    // Deleted revision-1 proof magic.
+    let mut revision1_proof = proof.clone();
+    revision1_proof[..8].copy_from_slice(b"RCG16B1P");
+    assert_eq!(
+        verify(&circuit, &vk, &revision1_proof, &public),
+        RUSTCRYPTO_ERR_INVALID_PROOF_FORMAT
+    );
+}
+
+/// T02: canonical field decoding, wrong-endian images, arity and truncation.
+#[test]
+fn t02_parser_rejects_noncanonical_field_wrong_endian_and_arity() {
+    let modulus = modulus_be();
+    for (label, value) in [
+        ("p", modulus),
+        ("p+1", increment_be(modulus)),
+    ] {
+        let mut constant = header(1, 0, 1);
+        constant.extend_from_slice(&[0, 0]);
+        constant.extend_from_slice(&0u16.to_be_bytes());
+        constant.extend_from_slice(&value);
+        assert_eq!(
+            Circuit::from_bytes(&constant),
+            Err(RUSTCRYPTO_ERR_INVALID_FIELD_ELEMENT),
+            "non-canonical constant {label} must be rejected"
+        );
+    }
+
+    // `p-2` is a canonical big-endian value ending in 0xff; its little-endian
+    // image starts with 0xff and is therefore >= p. The decoder is big-endian
+    // only, so the wrong-endian image fails closed instead of being byte-swapped
+    // or silently reduced.
+    let canonical = -Fr::from(2u64);
+    let big_endian = field_bytes(&canonical);
+    assert_eq!(parse_field(&big_endian), Ok(canonical));
+    let mut little_endian = big_endian;
+    little_endian.reverse();
+    assert_eq!(
+        parse_field(&little_endian),
+        Err(RUSTCRYPTO_ERR_INVALID_FIELD_ELEMENT),
+        "a wrong-endian image must not be accepted"
+    );
+
+    // Wrong widths are a length error, not a silent truncation/padding.
+    assert_eq!(
+        parse_field(&big_endian[..31]),
+        Err(RUSTCRYPTO_ERR_INVALID_LENGTH)
+    );
+    let mut too_long = big_endian.to_vec();
+    too_long.push(0);
+    assert_eq!(
+        parse_field(&too_long),
+        Err(RUSTCRYPTO_ERR_INVALID_LENGTH)
+    );
+
+    // Arity 0 and oversized arity for every fixed-arity opcode.
+    for (tag, argc) in [
+        (1u8, 0u16),
+        (2, 0),
+        (3, 0),
+        (5, 0),
+        (5, 2),
+        (6, 0),
+        (6, u16::MAX),
+        (7, 0),
+        (7, u16::MAX),
+        (8, 0),
+        (8, u16::MAX),
+    ] {
+        let mut bytes = header(1, 2, 1);
+        bytes.extend_from_slice(&[tag, 0]);
+        bytes.extend_from_slice(&argc.to_be_bytes());
+        assert_eq!(
+            Circuit::from_bytes(&bytes),
+            Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA),
+            "tag {tag} argc {argc} must be rejected before argument decoding"
+        );
+    }
+
+    // Truncated header/operation bodies.
+    assert_eq!(
+        Circuit::from_bytes(&header(1, 0, 1)),
+        Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
+    );
+    let mut truncated_args = header(1, 1, 1);
+    truncated_args.extend_from_slice(&[1, 0]);
+    truncated_args.extend_from_slice(&2u16.to_be_bytes());
+    truncated_args.extend_from_slice(&0u16.to_be_bytes());
+    assert_eq!(
+        Circuit::from_bytes(&truncated_args),
+        Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
+    );
+}
+
+/// T03: changed witness, fake output and mutated intermediate statement.
+#[test]
+fn t03_changed_witness_fake_output_and_intermediate_mutation_are_rejected() {
+    // public0 = (a + b) * c, public1 = a + b.
+    let mut circuit = Circuit::new(2, 3).unwrap();
+    let a = circuit.private(0).unwrap();
+    let b = circuit.private(1).unwrap();
+    let c = circuit.private(2).unwrap();
+    let sum = circuit.add(a, b).unwrap();
+    let product = circuit.mul(sum, c).unwrap();
+    circuit.equal(product, circuit.public(0).unwrap()).unwrap();
+    circuit.equal(sum, circuit.public(1).unwrap()).unwrap();
+
+    let (pk, vk) = setup(&circuit, &mut rng(501)).unwrap();
+    let public = inputs(&[fr(10), fr(5)]);
+    let witness = inputs(&[fr(2), fr(3), fr(2)]);
+    let proof = prove(&circuit, &pk, &public, &witness, &mut rng(502)).unwrap();
+    assert_eq!(verify(&circuit, &vk, &proof, &public), RUSTCRYPTO_OK);
+
+    // Changed secret for the same public statement.
+    assert_eq!(
+        prove(
+            &circuit,
+            &pk,
+            &public,
+            &inputs(&[fr(3), fr(3), fr(2)]),
+            &mut rng(503)
+        ),
+        Err(RUSTCRYPTO_ERR_VERIFICATION_FAILED)
+    );
+
+    // Fake output: the prover must refuse to build a proof for it.
+    let fake_output = inputs(&[fr(11), fr(5)]);
+    assert_eq!(
+        prove(&circuit, &pk, &fake_output, &witness, &mut rng(504)),
+        Err(RUSTCRYPTO_ERR_VERIFICATION_FAILED)
+    );
+    assert_eq!(
+        verify(&circuit, &vk, &proof, &fake_output),
+        RUSTCRYPTO_ERR_VERIFICATION_FAILED
+    );
+
+    // Mutating the public intermediate (the constrained sum) is rejected.
+    let fake_intermediate = inputs(&[fr(10), fr(6)]);
+    assert_eq!(
+        prove(&circuit, &pk, &fake_intermediate, &witness, &mut rng(505)),
+        Err(RUSTCRYPTO_ERR_VERIFICATION_FAILED)
+    );
+    assert_eq!(
+        verify(&circuit, &vk, &proof, &fake_intermediate),
+        RUSTCRYPTO_ERR_VERIFICATION_FAILED
+    );
+}
+
+/// T05/T06: fixed depth 32, direction/array mismatches and forward references.
+#[test]
+fn t05_t06_merkle_depth_array_mismatch_and_forward_reference_are_rejected() {
+    let mut circuit = Circuit::new(1, 65).unwrap();
+    let leaf = circuit.private(0).unwrap();
+    let siblings: Vec<Wire> = (1..33).map(|i| circuit.private(i).unwrap()).collect();
+    let directions: Vec<Wire> = (33..65).map(|i| circuit.private(i).unwrap()).collect();
+
+    // Depth 0 and 31/33 over the fixed depth-32 builder API.
+    assert_eq!(
+        circuit.merkle_root32(leaf, &[], &directions),
+        Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
+    );
+    assert_eq!(
+        circuit.merkle_root32(leaf, &siblings[..31], &directions),
+        Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
+    );
+    let siblings33 = vec![siblings[0]; 33];
+    assert_eq!(
+        circuit.merkle_root32(leaf, &siblings33, &directions),
+        Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
+    );
+    assert_eq!(
+        circuit.merkle_root32(leaf, &siblings, &directions[..31]),
+        Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
+    );
+    let directions33 = vec![directions[0]; 33];
+    assert_eq!(
+        circuit.merkle_root32(leaf, &siblings, &directions33),
+        Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
+    );
+
+    // The decoder rejects merkle32 arity 0/64/66 before any witness work.
+    for argc in [0u16, 64, 66] {
+        let mut bytes = header(1, 65, 1);
+        bytes.extend_from_slice(&[8, HASH_PROFILE_AUX]);
+        bytes.extend_from_slice(&argc.to_be_bytes());
+        for _ in 0..argc {
+            bytes.extend_from_slice(&0u32.to_be_bytes());
+        }
+        assert_eq!(
+            Circuit::from_bytes(&bytes),
+            Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA),
+            "merkle32 argc {argc} must be rejected"
+        );
+    }
+
+    // With public=1 and private=65 the first result slot is 66. A merkle
+    // argument referencing 66 is a forward reference.
+    let mut forward = header(1, 65, 1);
+    forward.extend_from_slice(&[8, HASH_PROFILE_AUX]);
+    forward.extend_from_slice(&(MERKLE_ARGC as u16).to_be_bytes());
+    for index in 0..MERKLE_ARGC {
+        let wire = if index == MERKLE_ARGC - 1 { 66u32 } else { 0 };
+        forward.extend_from_slice(&wire.to_be_bytes());
+    }
+    assert_eq!(
+        Circuit::from_bytes(&forward),
+        Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
+    );
+
+    // Direction `p-1` is not canonical 0/1 and must fail witness assignment
+    // before a proof can be produced.
+    let merkle = merkle_circuit();
+    let mut witness = vec![fr(7)];
+    witness.extend((0..MERKLE_DEPTH).map(|i| fr(100 + i as u64)));
+    witness.extend(core::iter::repeat_n(fr(0), MERKLE_DEPTH));
+    witness[1 + MERKLE_DEPTH] = -Fr::from(1u64);
+    let cs = ConstraintSystem::<Fr>::new_ref();
+    assert!(
+        Assigned::new(&merkle, vec![fr(0)], witness)
+            .generate_constraints(cs)
+            .is_err(),
+        "direction p-1 must be rejected by the canonical Boolean assignment"
+    );
+}
+
+/// T11: exact resource-cap boundaries and malformed byte strings.
+#[test]
+fn t11_resource_cap_boundaries_are_fail_closed() {
+    // Exactly MAX_NODES constant operations parse and stay under the byte cap.
+    let mut bytes = header(1, 0, MAX_NODES as u32);
+    for index in 0..MAX_NODES {
+        bytes.extend_from_slice(&[0, 0]);
+        bytes.extend_from_slice(&0u16.to_be_bytes());
+        bytes.extend_from_slice(&field_bytes(&fr(index as u64)));
+    }
+    assert!(bytes.len() <= MAX_CIRCUIT_BYTES);
+    let parsed = Circuit::from_bytes(&bytes).unwrap();
+    assert_eq!(parsed.estimated_constraints(), MAX_NODES);
+
+    // One more operation than MAX_NODES is rejected from the header.
+    assert_eq!(
+        Circuit::from_bytes(&header(1, 0, (MAX_NODES + 1) as u32)),
+        Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
+    );
+
+    // Exactly MAX_CONSTRAINTS is accepted; the next 2-constraint op is not.
+    let mut circuit = Circuit::new(1, 2).unwrap();
+    let a = circuit.private(0).unwrap();
+    let b = circuit.private(1).unwrap();
+    for _ in 0..42 {
+        circuit.range(a, 8).unwrap();
+    }
+    assert_eq!(circuit.estimated_constraints(), 42 * 768);
+    while circuit.estimated_constraints() < MAX_CONSTRAINTS {
+        circuit.add(a, b).unwrap();
+    }
+    assert_eq!(circuit.estimated_constraints(), MAX_CONSTRAINTS);
+    assert_eq!(circuit.add(a, b), Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA));
+
+    // Input-count boundaries.
+    assert!(Circuit::new(MAX_INPUTS, MAX_INPUTS).is_ok());
+    assert_eq!(
+        Circuit::new(MAX_INPUTS + 1, 0),
+        Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
+    );
+    assert_eq!(
+        Circuit::new(0, 0),
+        Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
+    );
+
+    // MAX_CIRCUIT_BYTES is a hard byte cap; truncation/trailing bytes fail.
+    assert_eq!(
+        Circuit::from_bytes(&vec![0u8; MAX_CIRCUIT_BYTES + 1]),
+        Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
+    );
+    let valid = Circuit::new(1, 0).unwrap().to_bytes();
+    let mut truncated = valid.clone();
+    truncated.pop();
+    assert_eq!(
+        Circuit::from_bytes(&truncated),
+        Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
+    );
+    let mut trailing = valid;
+    trailing.push(0);
+    assert_eq!(
+        Circuit::from_bytes(&trailing),
+        Err(RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
+    );
+}

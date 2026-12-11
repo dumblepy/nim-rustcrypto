@@ -3,12 +3,19 @@
 状態: **Proposed / BLOCKED（cap 変更・別 proof 統合は未承認）**。HMAC-SHA-256 は H3 の
 experimental PoC として実装済み。production / audit 承認ではない。
 
+> **2026-12-11 V2-CUTOVER 追記:** [ADR 0118](ADR-0118-groth16-bls12381-v2-cutover.md)
+> により Groth16/BLS12-381 は `RCCIRB2` / `RCG16B2K` / `RCG16B2P` / `RCG16B2V` の
+> 正規契約へ移行する。HMAC-SHA-256 は `RCCIRB2` に統合せず、本 ADR の
+> 「32,768 constraints cap を維持し、HMAC は別 profile / 別 proof 経路とする」
+> 決定を維持する。v2 cutover は本 ADR の A/B/C/D の選択を変更しない。
+
 日付: 2026-12-11
 
 関連:
 
 - Branch 124 ルール（2026-12-11 実装優先方針）
 - [ADR 0116](ADR-0116-experimental-hash-profile-selection.md)（experimental profile 選定）
+- [ADR 0118](ADR-0118-groth16-bls12381-v2-cutover.md)（v2-only cutover。HMAC は統合しない）
 - [H3 PRF 評価](../engineering/h3-prf-construction-evaluation.md)
 - [H3 HMAC-SHA-256 PoC](../engineering/h3-hmac-sha256-poc.md)
 - [docs/groth16-bls12381-prover.md](../groth16-bls12381-prover.md)

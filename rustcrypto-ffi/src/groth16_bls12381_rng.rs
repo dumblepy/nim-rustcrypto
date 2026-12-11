@@ -1,5 +1,5 @@
-//! Prover-side host entropy and CSPRNG shared by circuit revisions during cutover.
-//! No circuit parser, synthesis, key format or verifier dependency.
+//! Prover-side host entropy and CSPRNG for the canonical Groth16/BLS12-381
+//! prover. No circuit parser, synthesis, key format or verifier dependency.
 
 use crate::RUSTCRYPTO_ERR_RANDOM_FAILED;
 use rand_core::{CryptoRng, RngCore};

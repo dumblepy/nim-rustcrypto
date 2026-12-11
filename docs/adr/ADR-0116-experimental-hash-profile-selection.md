@@ -1,12 +1,25 @@
 # ADR 0116 — Experimental hash profile selection: Neptune / Filecoin Poseidon（BLS12-381 Fr）と H-FRI composites
 
 状態: **Experimental / provisional。実装・統合・試験を許可する。production / 実資産利用は未承認。**
+（2026-12-11 V2-CUTOVER により H1/H2 の実装先は v2 正規面へ移行。下記追記参照）
+
+> **2026-12-11 V2-CUTOVER 追記:** [ADR 0118](ADR-0118-groth16-bls12381-v2-cutover.md)
+> により `groth16_bls12381` は `RCCIRB2` / `RCG16B2K` / `RCG16B2P` / `RCG16B2V` を
+> 唯一の正規契約とし、`RCCIRB1` / `RCG16B1K` / `RCG16B1P` / `RCG16B1V` と
+> v1 API / C ABI / feature / Nim define は廃止する（後方互換なし）。
+> 本 ADR の profile 選定（Neptune / Filecoin Poseidon、L2、experimental）と
+> Gate D の非主張は維持する。H1/H2 の実装・evidence は v2 envelope で再生成が必要であり、
+> 本 ADR の status table にある未測定・未監査の項目を完了扱いにしない。
+> 実装・再生成・未完了の記録は
+> [v2-cutover](../engineering/v2-cutover.md) を参照する。
 
 日付: 2026-12-11
 
 関連:
 
 - Branch 124 ルール（2026-12-11 maintainer 規範方針）
+- [ADR 0118](ADR-0118-groth16-bls12381-v2-cutover.md)（v2-only cutover。v1 廃止）
+- [v2 cutover 実装・再生成記録](../engineering/v2-cutover.md)
 - [ADR 0114](ADR-0114-migration-priority.md)（BN254 廃止 → Goldilocks / Pasta → BLS fallback）
 - [ADR 0115](ADR-0115-bls12381-hash-profile-review.md)（BLS hash profile の条件付き採用方針）
 - [H0b: BLS12-381 hash 候補比較](../engineering/h0b-bls-hash-candidates.md)
@@ -66,8 +79,9 @@ PLONK-only、ark-crypto-primitives は BLS Fr の承認済み production paramet
    どちらも example/consumer であり、library の公開 API 追加ではない。
 6. **H1 / H2 は experimental 実装を進める。** 新 IR revision / capability、
    typed builder、Poseidon gadget、Merkle32 depth 32、independent KAT、
-   negative constraint tests を実装する。既存 `RCCIRB1` revision 1 の意味は
-   変更しない。
+   negative constraint tests を実装する。~~既存 `RCCIRB1` revision 1 の意味は
+   変更しない。~~ V2-CUTOVER（[ADR 0118](ADR-0118-groth16-bls12381-v2-cutover.md)）
+   により `RCCIRB1` は廃止し、H1/H2 は `RCCIRB2` の正規面で実装する。
 7. **H3 は field-native の公表仕様付き keyed construction を優先し、適切なものが
    なければ HMAC-SHA-256 を別 profile / API として実装する。** hash / commitment を
    PRF と呼ばない。H3 の完了を H1/H2/H-FRI の前提にしない。
@@ -138,5 +152,7 @@ PLONK-only、ark-crypto-primitives は BLS Fr の承認済み production paramet
 - [H3 HMAC-SHA-256 PoC](../engineering/h3-hmac-sha256-poc.md)
 - [H3 PRF evaluation](../engineering/h3-prf-construction-evaluation.md)
 - [ADR 0117: H3 HMAC constraint cap / integration](ADR-0117-h3-hmac-constraint-cap.md)
+- [ADR 0118: Groth16/BLS12-381 v2 cutover](ADR-0118-groth16-bls12381-v2-cutover.md)
+- [v2 cutover 実装・再生成記録](../engineering/v2-cutover.md)
 - Neptune: <https://github.com/lurk-lab/neptune>
 - Filecoin Poseidon spec: <https://spec.filecoin.io/algorithms/crypto/poseidon>

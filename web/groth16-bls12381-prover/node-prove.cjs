@@ -29,10 +29,10 @@ function decodeHex(text) {
 
 function checkProof(proof) {
   if (proof.length !== PROOF_LEN) throw new Error(`proof length ${proof.length} != ${PROOF_LEN}`);
-  if (Buffer.from(proof.subarray(0, 8)).toString('ascii') !== 'RCG16B1P') throw new Error('bad proof magic');
+  if (Buffer.from(proof.subarray(0, 8)).toString('ascii') !== 'RCG16B2P') throw new Error('bad proof magic');
   const view = new DataView(proof.buffer, proof.byteOffset, proof.byteLength);
-  if (view.getUint32(8, false) !== 1) throw new Error('bad proof codec version');
-  if (view.getUint32(12, false) !== 1) throw new Error('bad proof profile id');
+  if (view.getUint32(8, false) !== 2) throw new Error('bad proof codec version');
+  if (view.getUint32(12, false) !== 2) throw new Error('bad proof profile id');
   if (view.getUint32(80, false) !== BODY_LEN) throw new Error('bad proof body length');
 }
 
@@ -52,7 +52,7 @@ function checkProof(proof) {
   const wasm = await module.default({
     module_or_path: fs.readFileSync(path.join(__dirname, 'pkg/groth16_bls12381_browser_bg.wasm')),
   });
-  if (module.profile_id() !== 1 || module.codec_version() !== 1) {
+  if (module.profile_id() !== 2 || module.codec_version() !== 2) {
     throw new Error('unexpected profile/codec id');
   }
 

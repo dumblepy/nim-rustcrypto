@@ -1,6 +1,11 @@
 # Groth16 / BLS12-381 dependency / ABI / fixture inventory
 
-対象: Branch 119 の experimental Groth16/BLS12-381 profile（codec v1、profile id 1）。
+> **V2-CUTOVER 追記（2026-12-11）:** 本文は codec v1 / profile id 1 の履歴的な
+> inventory である。現在は [ADR-0118](../adr/ADR-0118-groth16-bls12381-v2-cutover.md)
+> により codec v2 / profile id 2（`RCG16B2P` / `RCG16B2V` / `RCG16B2K`、
+> `RCCIRB2`）が正規で、v1 wire は fail closed で拒否される。
+
+対象（履歴）: Branch 119 の experimental Groth16/BLS12-381 profile（codec v1、profile id 1）。
 本ファイルは実装時点の棚卸しであり、監査・性能・production 承認の記録ではない。
 設計判断は [ADR-0110](../adr/ADR-0110-groth16-bls12381.md) を参照する。
 

@@ -1,8 +1,10 @@
 # Groth16/BLS12-381 browser prover (experimental)
 
-A new, profile-specific wasm-bindgen prover for the experimental
-Groth16/BLS12-381 profile v1. It is modeled on `web/groth16-prover` but does
-**not** modify or replace the legacy Groth16/BN254 adapter.
+A profile-specific wasm-bindgen prover for the experimental canonical
+Groth16/BLS12-381 profile. The only circuit IR is `RCCIRB2`, the proving key is
+`RCG16B2K` and the proof envelope is `RCG16B2P` (profile id 2, codec version 2).
+It is modeled on `web/groth16-prover` but does **not** modify or replace the
+legacy Groth16/BN254 adapter.
 
 > Status: experimental. Not production-ready. No ceremony, audit, or key
 > provenance is claimed. BLS12-381 is a conditional classical-cryptography
@@ -12,12 +14,16 @@ Groth16/BLS12-381 profile v1. It is modeled on `web/groth16-prover` but does
 ## Exported surface
 
 `prove(circuit, key, public_inputs, witness) -> Uint8Array` returns a 276-byte
-`RCG16B1P` envelope:
+`RCG16B2P` envelope:
 
 ```text
-magic RCG16B1P(8) || version u32 BE || profile u32 BE=1 || circuit_digest 32
+magic RCG16B2P(8) || version u32 BE=2 || profile u32 BE=2 || circuit_digest 32
 || vk_digest 32 || body_len u32 BE=192 || A:G1 48 || B:G2 96 || C:G1 48
 ```
+
+The `key` argument must be a complete canonical `RCG16B2K` envelope. Deleted
+revision-1 data (`RCCIRB1`, `RCG16B1K`, `RCG16B1P`, `RCG16B1V`, codec version
+1) is rejected fail-closed; there is no compatibility fallback or conversion.
 
 The wasm build obtains fresh entropy from Web Crypto through `getrandom`'s `js`
 backend. There is **no seed parameter, no deterministic fallback, and no
@@ -26,11 +32,13 @@ prover core, but JavaScript/WASM copies may outlive the call.
 
 ## Test-only fixture key
 
-The committed fixture (`tests/fixtures/groth16_bls12381_v1.hex`) intentionally
-contains no proving key. `examples/fixture_keygen.rs` regenerates the
-development PK with the same fixed seed as the fixture generator, asserts that
-the regenerated VK is byte-identical to the committed VK, and writes smoke
-artifacts. That seed is deliberately insecure and test-only.
+The committed fixture (`tests/fixtures/groth16_bls12381_v1.hex`, regenerated
+with the canonical v2 envelopes and a
+`PROFILE=groth16-bls12381-rccirb2-rcg16b2` line) intentionally contains no
+proving key. `examples/fixture_keygen.rs` regenerates the development PK with
+the same fixed seed as the fixture generator, asserts that the regenerated VK is
+byte-identical to the committed VK, and writes smoke artifacts. That seed is
+deliberately insecure and test-only.
 
 ## Smoke scripts
 

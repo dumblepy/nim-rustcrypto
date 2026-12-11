@@ -1,8 +1,15 @@
-## Groth16 / BLS12-381 verifier (experimental, opt-in profile v1).
+## Groth16 / BLS12-381 verifier for the canonical `RCCIRB2` / `RCG16B2`
+## profile (experimental, opt-in).
 ##
 ## **Status:** experimental. Not a production approval, not proof that
 ## BLS12-381 meets a strict 128-bit target, and not a substitute for an
 ## independent audit. Legacy Groth16/BN254 remains a separate deprecated API.
+##
+## Only the canonical `RCG16B2P` proof and `RCG16B2V` verifying-key envelopes
+## with codec version 2 and profile id 2 are accepted. Revision-1
+## (`RCG16B1P`/`RCG16B1V`, codec version 1) bytes are rejected fail-closed; the
+## Nim layer delegates the magic/version/profile checks to the Rust verifier and
+## mirrors the length constants.
 ##
 ## The caller must supply the approved verifying key independently (for example
 ## a build-time pin). A proof only binds to its key by digest; it cannot make an
@@ -21,7 +28,7 @@ const
   Groth16Bls12381G1CompressedLen* = 48
   Groth16Bls12381G2CompressedLen* = 96
   Groth16Bls12381DigestLen* = 32
-  Groth16Bls12381ProofV1Len* = 276
+  Groth16Bls12381ProofLen* = 276
   Groth16Bls12381ProofHeaderLen* = 84
   Groth16Bls12381VkFixedLen* = 388
   Groth16Bls12381MaxIcLen* = 4096
@@ -29,8 +36,8 @@ const
   Groth16Bls12381VkMaxLen* =
     Groth16Bls12381VkFixedLen +
       Groth16Bls12381MaxIcLen * Groth16Bls12381G1CompressedLen
-  Groth16Bls12381ProfileId* = 1'u32
-  Groth16Bls12381CodecVersion* = 1'u32
+  Groth16Bls12381ProfileId* = 2'u32
+  Groth16Bls12381CodecVersion* = 2'u32
 
 type
   Groth16Bls12381* = object
@@ -73,7 +80,8 @@ proc publicInputsBuffer(publicInputs: openArray[Groth16Bls12381Fr]): seq[byte] =
 proc validateVerifyingKey*(
     T: type Groth16Bls12381; verifyingKey: openArray[byte]
   ): bool =
-  ## Validates the profile-v1 verifying-key envelope without a pairing check.
+  ## Validates the canonical `RCG16B2V` verifying-key envelope without a
+  ## pairing check.
   if verifyingKey.len < Groth16Bls12381VkFixedLen or
       verifyingKey.len > Groth16Bls12381VkMaxLen:
     return false
@@ -84,8 +92,8 @@ proc validateVerifyingKey*(
 proc validateProof*(
     T: type Groth16Bls12381; proof: openArray[byte]
   ): bool =
-  ## Validates the profile-v1 proof envelope without a pairing check.
-  if proof.len != Groth16Bls12381ProofV1Len:
+  ## Validates the canonical `RCG16B2P` proof envelope without a pairing check.
+  if proof.len != Groth16Bls12381ProofLen:
     return false
   groth16Bls12381ProofValidateRaw(
     bytesPtr(proof), csize_t(proof.len)
@@ -127,7 +135,7 @@ proc verify*(
     raise newException(
       ValueError, "Groth16Bls12381.verify: invalid verifying key length"
     )
-  if proof.len != Groth16Bls12381ProofV1Len:
+  if proof.len != Groth16Bls12381ProofLen:
     raise newException(
       ValueError, "Groth16Bls12381.verify: invalid proof length"
     )

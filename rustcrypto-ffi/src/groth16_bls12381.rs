@@ -1,4 +1,4 @@
-//! Groth16 over BLS12-381 (experimental, opt-in profile v1).
+//! Groth16 over BLS12-381 (experimental, opt-in canonical profile).
 //!
 //! # Scope and security status
 //!
@@ -6,6 +6,10 @@
 //! production approval, not a claim that BLS12-381 satisfies a strict 128-bit
 //! requirement, and not a replacement for an independent audit. The legacy
 //! Groth16/BN254 API remains a separate, deprecated compatibility surface.
+//!
+//! This is the canonical verifier for the `RCCIRB2` revision and the
+//! `RCG16B2K` proving-key envelope. Envelopes carrying the deleted revision-1
+//! magic (`RCG16B1P`/`RCG16B1V`) or codec version 1 are rejected fail-closed.
 //!
 //! # Profile identity
 //!
@@ -19,10 +23,10 @@
 //!
 //! # Wire formats
 //!
-//! ## Proof envelope (`RCG16B1P`)
+//! ## Proof envelope (`RCG16B2P`)
 //!
 //! ```text
-//! magic              8   "RCG16B1P"
+//! magic              8   "RCG16B2P"
 //! codec version      u32 big-endian
 //! profile id         u32 big-endian
 //! circuit digest     32  SHA-256 binding the exact circuit definition
@@ -31,10 +35,10 @@
 //! body               192 = A G1 compressed || B G2 compressed || C G1 compressed
 //! ```
 //!
-//! ## Verifying key envelope (`RCG16B1V`)
+//! ## Verifying key envelope (`RCG16B2V`)
 //!
 //! ```text
-//! magic              8   "RCG16B1V"
+//! magic              8   "RCG16B2V"
 //! codec version      u32 big-endian
 //! profile id         u32 big-endian
 //! circuit digest     32
@@ -89,17 +93,16 @@ use core::ffi::c_int;
 use sha2::{Digest, Sha256};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-pub const PROFILE_ID: u32 = 1;
-pub const CODEC_VERSION: u32 = 1;
-pub const PROOF_MAGIC: &[u8; 8] = b"RCG16B1P";
-pub const VK_MAGIC: &[u8; 8] = b"RCG16B1V";
-pub const PK_MAGIC: &[u8; 8] = b"RCG16B1K";
+pub const PROFILE_ID: u32 = 2;
+pub const CODEC_VERSION: u32 = 2;
+pub const PROOF_MAGIC: &[u8; 8] = b"RCG16B2P";
+pub const VK_MAGIC: &[u8; 8] = b"RCG16B2V";
 pub const DIGEST_LEN: usize = 32;
 pub const MAX_IC_LEN: usize = 4096;
 pub const MAX_PUBLIC_INPUTS: usize = MAX_IC_LEN - 1;
 pub const PROOF_BODY_LEN: usize = G1_COMPRESSED_LEN + G2_COMPRESSED_LEN + G1_COMPRESSED_LEN;
 pub const PROOF_HEADER_LEN: usize = 8 + 4 + 4 + DIGEST_LEN + DIGEST_LEN + 4;
-pub const PROOF_V1_LEN: usize = PROOF_HEADER_LEN + PROOF_BODY_LEN;
+pub const PROOF_LEN: usize = PROOF_HEADER_LEN + PROOF_BODY_LEN;
 pub const VK_FIXED_LEN: usize =
     8 + 4 + 4 + DIGEST_LEN + G1_COMPRESSED_LEN + 3 * G2_COMPRESSED_LEN + 4;
 pub const VK_MAX_LEN: usize = VK_FIXED_LEN + MAX_IC_LEN * G1_COMPRESSED_LEN;
@@ -310,7 +313,7 @@ fn verify_impl(
         Ok(bytes) => bytes,
         Err(err) => return err,
     };
-    if proof_len != PROOF_V1_LEN {
+    if proof_len != PROOF_LEN {
         return RUSTCRYPTO_ERR_INVALID_PROOF_FORMAT;
     }
     let proof_bytes = match aead_common::optional_input(proof_ptr, proof_len) {
@@ -380,7 +383,7 @@ fn validate_vk_impl(vk_ptr: *const u8, vk_len: usize) -> c_int {
 }
 
 fn validate_proof_impl(proof_ptr: *const u8, proof_len: usize) -> c_int {
-    if proof_len != PROOF_V1_LEN {
+    if proof_len != PROOF_LEN {
         return RUSTCRYPTO_ERR_INVALID_PROOF_FORMAT;
     }
     let bytes = match aead_common::optional_input(proof_ptr, proof_len) {
@@ -424,7 +427,7 @@ pub extern "C" fn rustcrypto_groth16_bls12381_verify(
     .unwrap_or(crate::RUSTCRYPTO_ERR_PANIC)
 }
 
-/// Validates a profile-v1 verifying-key envelope without a pairing check.
+/// Validates a canonical verifying-key envelope without a pairing check.
 #[unsafe(no_mangle)]
 pub extern "C" fn rustcrypto_groth16_bls12381_vk_validate(
     vk_ptr: *const u8,
@@ -434,7 +437,7 @@ pub extern "C" fn rustcrypto_groth16_bls12381_vk_validate(
         .unwrap_or(crate::RUSTCRYPTO_ERR_PANIC)
 }
 
-/// Validates a profile-v1 proof envelope without a pairing check.
+/// Validates a canonical proof envelope without a pairing check.
 #[unsafe(no_mangle)]
 pub extern "C" fn rustcrypto_groth16_bls12381_proof_validate(
     proof_ptr: *const u8,
@@ -514,7 +517,7 @@ pub fn encode_proof(
     circuit_digest: &[u8; 32],
     vk_digest: &[u8; 32],
 ) -> Vec<u8> {
-    let mut out = Vec::with_capacity(PROOF_V1_LEN);
+    let mut out = Vec::with_capacity(PROOF_LEN);
     out.extend_from_slice(PROOF_MAGIC);
     out.extend_from_slice(&CODEC_VERSION.to_be_bytes());
     out.extend_from_slice(&PROFILE_ID.to_be_bytes());
@@ -612,14 +615,14 @@ mod tests {
         );
 
         let mut bad_version = proof.clone();
-        bad_version[11] = 2;
+        bad_version[11] = 1;
         assert_eq!(
             verify(&vk, &bad_version, &inputs),
             RUSTCRYPTO_ERR_VERSION_MISMATCH
         );
 
         let mut bad_profile = proof.clone();
-        bad_profile[15] = 2;
+        bad_profile[15] = 1;
         assert_eq!(
             verify(&vk, &bad_profile, &inputs),
             RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE
@@ -671,7 +674,7 @@ mod tests {
         );
 
         let mut wrong_curve_vk = vk.clone();
-        wrong_curve_vk[12..16].copy_from_slice(&2u32.to_be_bytes());
+        wrong_curve_vk[12..16].copy_from_slice(&1u32.to_be_bytes());
         assert_eq!(
             verify(&wrong_curve_vk, &proof, &inputs),
             RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE
@@ -682,6 +685,20 @@ mod tests {
         assert_eq!(
             validate_vk_impl(wrong_vk_magic.as_ptr(), wrong_vk_magic.len()),
             RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY
+        );
+
+        // The deleted revision-1 VK magic and version are rejected.
+        let mut revision1_vk = vk.clone();
+        revision1_vk[..8].copy_from_slice(b"RCG16B1V");
+        assert_eq!(
+            validate_vk_impl(revision1_vk.as_ptr(), revision1_vk.len()),
+            RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY
+        );
+        let mut version1_vk = vk.clone();
+        version1_vk[8..12].copy_from_slice(&1u32.to_be_bytes());
+        assert_eq!(
+            validate_vk_impl(version1_vk.as_ptr(), version1_vk.len()),
+            RUSTCRYPTO_ERR_VERSION_MISMATCH
         );
     }
 
@@ -779,9 +796,12 @@ mod tests {
     }
 
     #[test]
-    fn verifies_independent_snarkjs_circom_vector() {
+    fn rejects_revision1_snarkjs_circom_vector() {
         // Generated by snarkjs 0.7.6 / circom 2.2.3 on `bls12381` for a
         // square circuit, converted by tools/groth16_bls12381_snarkjs_convert.cjs.
+        // The committed file still carries the deleted `RCG16B1P`/`RCG16B1V`
+        // envelopes, so it is a rejection input only. A fresh v2 envelope from
+        // the same raw vector can be built with the external-vector example.
         let text = include_str!("../../tests/fixtures/groth16_bls12381_snarkjs_v1.hex");
         let value = |name: &str| {
             text.lines()
@@ -802,6 +822,14 @@ mod tests {
         let proof = decode("PROOF");
         let inputs = decode("INPUTS");
         assert_eq!(
+            validate_vk_impl(vk.as_ptr(), vk.len()),
+            RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY
+        );
+        assert_eq!(
+            validate_proof_impl(proof.as_ptr(), proof.len()),
+            RUSTCRYPTO_ERR_INVALID_PROOF_FORMAT
+        );
+        assert_eq!(
             verify_impl(
                 vk.as_ptr(),
                 vk.len(),
@@ -811,21 +839,7 @@ mod tests {
                 inputs.len(),
                 1,
             ),
-            RUSTCRYPTO_OK
-        );
-        let mut wrong = inputs.clone();
-        wrong[31] = 10;
-        assert_eq!(
-            verify_impl(
-                vk.as_ptr(),
-                vk.len(),
-                proof.as_ptr(),
-                proof.len(),
-                wrong.as_ptr(),
-                wrong.len(),
-                1,
-            ),
-            RUSTCRYPTO_ERR_VERIFICATION_FAILED
+            RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY
         );
     }
 

@@ -1,8 +1,12 @@
-## Raw C ABI declarations for the experimental `groth16_bls12381_prover` archive.
+## Raw C ABI declarations for the canonical experimental
+## `groth16_bls12381_prover` archive (`RCCIRB2` / `RCG16B2K`).
 ##
-## Link registration comes from the manifest-aware resolver.  This archive is
+## Link registration comes from the manifest-aware resolver. This archive is
 ## only present in bundles built with `--features groth16-bls12381-prover`.
 ## Verify-only deployments must not import this module.
+##
+## The symbol names are the canonical, version-suffix-free C ABI. The deleted
+## `_v2_*` / `_key_*` / `_prove_prepared` roots do not exist.
 
 import ./link
 
@@ -21,17 +25,3 @@ proc groth16Bls12381SetupRaw*(
     key: ptr uint8; keyCap: csize_t; keyLen: ptr csize_t;
     vk: ptr uint8; vkCap: csize_t; vkLen: ptr csize_t
   ): cint {.cdecl, importc: "rustcrypto_groth16_bls12381_setup".}
-proc groth16Bls12381KeyPrepareRaw*(
-    circuit: ptr uint8; circuitLen: csize_t;
-    key: ptr uint8; keyLen: csize_t;
-    handle: ptr uint64
-  ): cint {.cdecl, importc: "rustcrypto_groth16_bls12381_key_prepare".}
-proc groth16Bls12381KeyReleaseRaw*(handle: uint64): cint {.
-  cdecl, importc: "rustcrypto_groth16_bls12381_key_release".}
-proc groth16Bls12381ProvePreparedRaw*(
-    handle: uint64;
-    publicInputs: ptr uint8; publicLen: csize_t;
-    witness: ptr uint8; witnessLen: csize_t;
-    random: Groth16Bls12381RandomCallback;
-    output: ptr uint8; outputLen: csize_t
-  ): cint {.cdecl, importc: "rustcrypto_groth16_bls12381_prove_prepared".}

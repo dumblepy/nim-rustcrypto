@@ -9,7 +9,7 @@
 //! wrong siblings, wrong directions and wrong roots are bound with
 //! `enforce_equal` and must make the R1CS unsatisfied.
 
-#![cfg(feature = "groth16-bls12381-hash")]
+#![cfg(feature = "groth16-bls12381-prover")]
 
 use ark_bls12_381::Fr;
 use ark_ff::{BigInteger, PrimeField as _};

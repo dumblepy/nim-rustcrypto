@@ -1,30 +1,30 @@
-//! C ABI integration tests for the experimental revision-2 (`RCCIRB2`) prover.
+//! C ABI integration tests for the canonical experimental `RCCIRB2` prover.
 //!
-//! These tests drive only the additive C ABI roots
-//! `rustcrypto_groth16_bls12381_v2_setup` and
-//! `rustcrypto_groth16_bls12381_v2_prove`, then verify the resulting proof and
-//! verifying key through the existing revision-1 verifier
-//! `rustcrypto_groth16_bls12381_verify`. They do not change revision-1
-//! semantics and add no Nim/FFI/WASM integration claim.
+//! These tests drive the canonical C ABI roots
+//! `rustcrypto_groth16_bls12381_setup` and
+//! `rustcrypto_groth16_bls12381_prove`, then verify the resulting proof and
+//! verifying key through `rustcrypto_groth16_bls12381_verify`. Deleted
+//! revision-1 circuit/key/VK/proof bytes are rejection inputs.
 //!
 //! The default suite is Poseidon-only to keep runtime bounded. The full
 //! 7,584-constraint Merkle32 roundtrip is available behind `#[ignore]`.
 
-#![cfg(feature = "groth16-bls12381-hash")]
+#![cfg(feature = "groth16-bls12381-prover")]
 
 use ark_bls12_381::Fr;
 use rust_crypto_ffi::groth16_bls12381::{
-    PROOF_HEADER_LEN, PROOF_V1_LEN, VK_MAX_LEN, rustcrypto_groth16_bls12381_verify,
+    PROOF_HEADER_LEN, PROOF_LEN, VK_MAX_LEN, rustcrypto_groth16_bls12381_verify,
 };
 use rust_crypto_ffi::groth16_bls12381_hash::{MERKLE_DEPTH, native_merkle_root32, native_poseidon};
-use rust_crypto_ffi::groth16_bls12381_prover_v2::{
-    encode_inputs_v2, rustcrypto_groth16_bls12381_v2_prove, rustcrypto_groth16_bls12381_v2_setup,
+use rust_crypto_ffi::groth16_bls12381_prover::{
+    encode_inputs, rustcrypto_groth16_bls12381_prove, rustcrypto_groth16_bls12381_setup,
 };
-use rust_crypto_ffi::groth16_circuit_v2::{
-    CircuitV2, FR_LEN, MAX_CIRCUIT_BYTES, MAX_INPUTS, MAX_KEY_BYTES, WireV2,
+use rust_crypto_ffi::groth16_circuit::{
+    Circuit, FR_LEN, MAX_CIRCUIT_BYTES, MAX_INPUTS, MAX_KEY_BYTES, Wire,
 };
 use rust_crypto_ffi::{
     RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA, RUSTCRYPTO_ERR_INVALID_CURVE_POINT,
+    RUSTCRYPTO_ERR_INVALID_PROOF_FORMAT, RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY,
     RUSTCRYPTO_ERR_NULL_INPUT_WITH_DATA, RUSTCRYPTO_ERR_NULL_OUTPUT,
     RUSTCRYPTO_ERR_OUTPUT_TOO_SHORT, RUSTCRYPTO_ERR_RANDOM_FAILED,
     RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE, RUSTCRYPTO_ERR_VERIFICATION_FAILED,
@@ -33,8 +33,8 @@ use rust_crypto_ffi::{
 use std::ptr;
 use std::sync::OnceLock;
 
-const PK_V2_MAGIC: &[u8; 8] = b"RCG16B2K";
-const VK_MAGIC: &[u8; 8] = b"RCG16B1V";
+const PK_MAGIC: &[u8; 8] = b"RCG16B2K";
+const VK_MAGIC: &[u8; 8] = b"RCG16B2V";
 
 unsafe extern "C" fn test_random(output: *mut u8, length: usize) -> i32 {
     if output.is_null() || length != 32 {
@@ -46,8 +46,13 @@ unsafe extern "C" fn test_random(output: *mut u8, length: usize) -> i32 {
     0
 }
 
-fn poseidon_circuit() -> CircuitV2 {
-    let mut circuit = CircuitV2::new(1, 2).unwrap();
+/// T12: a callback that cannot supply host entropy must fail closed.
+unsafe extern "C" fn failing_random(_output: *mut u8, _length: usize) -> i32 {
+    1
+}
+
+fn poseidon_circuit() -> Circuit {
+    let mut circuit = Circuit::new(1, 2).unwrap();
     let output = circuit
         .poseidon([circuit.private(0).unwrap(), circuit.private(1).unwrap()])
         .unwrap();
@@ -56,7 +61,7 @@ fn poseidon_circuit() -> CircuitV2 {
 }
 
 struct Fixture {
-    circuit: CircuitV2,
+    circuit: Circuit,
     circuit_bytes: Vec<u8>,
     key: Vec<u8>,
     vk: Vec<u8>,
@@ -75,7 +80,7 @@ fn fixture() -> &'static Fixture {
         let mut vk = vec![0u8; VK_MAX_LEN];
         let mut key_len = 0usize;
         let mut vk_len = 0usize;
-        let status = rustcrypto_groth16_bls12381_v2_setup(
+        let status = rustcrypto_groth16_bls12381_setup(
             circuit_bytes.as_ptr(),
             circuit_bytes.len(),
             Some(test_random),
@@ -92,10 +97,10 @@ fn fixture() -> &'static Fixture {
 
         let left = Fr::from(1u64);
         let right = Fr::from(2u64);
-        let public = encode_inputs_v2(&[native_poseidon([left, right])]);
-        let witness = encode_inputs_v2(&[left, right]);
-        let mut proof = vec![0u8; PROOF_V1_LEN];
-        let status = rustcrypto_groth16_bls12381_v2_prove(
+        let public = encode_inputs(&[native_poseidon([left, right])]);
+        let witness = encode_inputs(&[left, right]);
+        let mut proof = vec![0u8; PROOF_LEN];
+        let status = rustcrypto_groth16_bls12381_prove(
             circuit_bytes.as_ptr(),
             circuit_bytes.len(),
             key.as_ptr(),
@@ -123,8 +128,8 @@ fn fixture() -> &'static Fixture {
 }
 
 fn prove_with_key(fixture: &Fixture, circuit: &[u8], key: &[u8]) -> i32 {
-    let mut proof = vec![0u8; PROOF_V1_LEN];
-    rustcrypto_groth16_bls12381_v2_prove(
+    let mut proof = vec![0u8; PROOF_LEN];
+    rustcrypto_groth16_bls12381_prove(
         circuit.as_ptr(),
         circuit.len(),
         key.as_ptr(),
@@ -152,15 +157,15 @@ fn verify(fixture: &Fixture, proof: &[u8], public: &[u8]) -> i32 {
 }
 
 #[test]
-fn v2_setup_prove_and_existing_verifier_accept_cross_abi() {
+fn canonical_setup_prove_and_existing_verifier_accept_cross_abi() {
     let fixture = fixture();
-    assert_eq!(&fixture.key[..8], PK_V2_MAGIC);
+    assert_eq!(&fixture.key[..8], PK_MAGIC);
     assert_eq!(&fixture.vk[..8], VK_MAGIC);
-    assert_eq!(fixture.proof.len(), PROOF_V1_LEN);
+    assert_eq!(fixture.proof.len(), PROOF_LEN);
     assert_eq!(
         verify(fixture, &fixture.proof, &fixture.public),
         RUSTCRYPTO_OK,
-        "the revision-1 verifier must accept a revision-2 proof/VK pair"
+        "the canonical verifier must accept a canonical proof/VK pair"
     );
     assert_eq!(
         verify(fixture, &fixture.proof, &fixture.public),
@@ -177,11 +182,11 @@ fn v2_setup_prove_and_existing_verifier_accept_cross_abi() {
 }
 
 #[test]
-fn v2_setup_reports_required_lengths_before_short_buffer_error() {
+fn canonical_setup_reports_required_lengths_before_short_buffer_error() {
     let fixture = fixture();
     let mut key_len = 0usize;
     let mut vk_len = 0usize;
-    let status = rustcrypto_groth16_bls12381_v2_setup(
+    let status = rustcrypto_groth16_bls12381_setup(
         fixture.circuit_bytes.as_ptr(),
         fixture.circuit_bytes.len(),
         Some(test_random),
@@ -198,7 +203,7 @@ fn v2_setup_reports_required_lengths_before_short_buffer_error() {
 }
 
 #[test]
-fn v2_setup_validates_pointers_lengths_and_entropy() {
+fn canonical_setup_validates_pointers_lengths_and_entropy() {
     let fixture = fixture();
     let circuit = fixture.circuit_bytes.as_ptr();
     let circuit_len = fixture.circuit_bytes.len();
@@ -206,7 +211,7 @@ fn v2_setup_validates_pointers_lengths_and_entropy() {
     let mut vk_len = 0usize;
 
     assert_eq!(
-        rustcrypto_groth16_bls12381_v2_setup(
+        rustcrypto_groth16_bls12381_setup(
             circuit,
             circuit_len,
             Some(test_random),
@@ -220,7 +225,7 @@ fn v2_setup_validates_pointers_lengths_and_entropy() {
         RUSTCRYPTO_ERR_NULL_OUTPUT
     );
     assert_eq!(
-        rustcrypto_groth16_bls12381_v2_setup(
+        rustcrypto_groth16_bls12381_setup(
             circuit,
             circuit_len,
             Some(test_random),
@@ -234,7 +239,7 @@ fn v2_setup_validates_pointers_lengths_and_entropy() {
         RUSTCRYPTO_ERR_NULL_OUTPUT
     );
     assert_eq!(
-        rustcrypto_groth16_bls12381_v2_setup(
+        rustcrypto_groth16_bls12381_setup(
             ptr::null(),
             1,
             Some(test_random),
@@ -248,7 +253,7 @@ fn v2_setup_validates_pointers_lengths_and_entropy() {
         RUSTCRYPTO_ERR_NULL_INPUT_WITH_DATA
     );
     assert_eq!(
-        rustcrypto_groth16_bls12381_v2_setup(
+        rustcrypto_groth16_bls12381_setup(
             circuit,
             MAX_CIRCUIT_BYTES + 1,
             Some(test_random),
@@ -266,7 +271,7 @@ fn v2_setup_validates_pointers_lengths_and_entropy() {
     key_len = 0;
     vk_len = 0;
     assert_eq!(
-        rustcrypto_groth16_bls12381_v2_setup(
+        rustcrypto_groth16_bls12381_setup(
             circuit,
             circuit_len,
             None,
@@ -283,7 +288,7 @@ fn v2_setup_validates_pointers_lengths_and_entropy() {
 }
 
 #[test]
-fn v2_prove_rejects_short_null_and_oversized_buffers() {
+fn canonical_prove_rejects_short_null_and_oversized_buffers() {
     let fixture = fixture();
     let circuit = fixture.circuit_bytes.as_ptr();
     let circuit_len = fixture.circuit_bytes.len();
@@ -294,9 +299,9 @@ fn v2_prove_rejects_short_null_and_oversized_buffers() {
     let witness = fixture.witness.as_ptr();
     let witness_len = fixture.witness.len();
 
-    let mut short = vec![0u8; PROOF_V1_LEN - 1];
+    let mut short = vec![0u8; PROOF_LEN - 1];
     assert_eq!(
-        rustcrypto_groth16_bls12381_v2_prove(
+        rustcrypto_groth16_bls12381_prove(
             circuit,
             circuit_len,
             key,
@@ -312,9 +317,9 @@ fn v2_prove_rejects_short_null_and_oversized_buffers() {
         RUSTCRYPTO_ERR_OUTPUT_TOO_SHORT
     );
 
-    let mut output = vec![0u8; PROOF_V1_LEN];
+    let mut output = vec![0u8; PROOF_LEN];
     assert_eq!(
-        rustcrypto_groth16_bls12381_v2_prove(
+        rustcrypto_groth16_bls12381_prove(
             circuit,
             circuit_len,
             key,
@@ -330,7 +335,7 @@ fn v2_prove_rejects_short_null_and_oversized_buffers() {
         RUSTCRYPTO_ERR_NULL_OUTPUT
     );
     assert_eq!(
-        rustcrypto_groth16_bls12381_v2_prove(
+        rustcrypto_groth16_bls12381_prove(
             circuit,
             circuit_len,
             key,
@@ -347,7 +352,7 @@ fn v2_prove_rejects_short_null_and_oversized_buffers() {
     );
 
     assert_eq!(
-        rustcrypto_groth16_bls12381_v2_prove(
+        rustcrypto_groth16_bls12381_prove(
             ptr::null(),
             1,
             key,
@@ -363,7 +368,7 @@ fn v2_prove_rejects_short_null_and_oversized_buffers() {
         RUSTCRYPTO_ERR_NULL_INPUT_WITH_DATA
     );
     assert_eq!(
-        rustcrypto_groth16_bls12381_v2_prove(
+        rustcrypto_groth16_bls12381_prove(
             circuit,
             MAX_CIRCUIT_BYTES + 1,
             key,
@@ -379,7 +384,7 @@ fn v2_prove_rejects_short_null_and_oversized_buffers() {
         RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA
     );
     assert_eq!(
-        rustcrypto_groth16_bls12381_v2_prove(
+        rustcrypto_groth16_bls12381_prove(
             circuit,
             circuit_len,
             key,
@@ -395,7 +400,7 @@ fn v2_prove_rejects_short_null_and_oversized_buffers() {
         RUSTCRYPTO_ERR_NULL_INPUT_WITH_DATA
     );
     assert_eq!(
-        rustcrypto_groth16_bls12381_v2_prove(
+        rustcrypto_groth16_bls12381_prove(
             circuit,
             circuit_len,
             key,
@@ -411,7 +416,7 @@ fn v2_prove_rejects_short_null_and_oversized_buffers() {
         RUSTCRYPTO_ERR_NULL_INPUT_WITH_DATA
     );
     assert_eq!(
-        rustcrypto_groth16_bls12381_v2_prove(
+        rustcrypto_groth16_bls12381_prove(
             circuit,
             circuit_len,
             key,
@@ -429,7 +434,7 @@ fn v2_prove_rejects_short_null_and_oversized_buffers() {
 
     // Missing entropy must fail closed before proving.
     assert_eq!(
-        rustcrypto_groth16_bls12381_v2_prove(
+        rustcrypto_groth16_bls12381_prove(
             circuit,
             circuit_len,
             key,
@@ -447,7 +452,7 @@ fn v2_prove_rejects_short_null_and_oversized_buffers() {
 }
 
 #[test]
-fn v2_rejects_wrong_key_circuit_tampered_proof_and_wrong_public_input() {
+fn canonical_rejects_wrong_key_circuit_tampered_proof_and_wrong_public_input() {
     let fixture = fixture();
 
     // A different circuit definition cannot reuse the original key.
@@ -466,7 +471,7 @@ fn v2_rejects_wrong_key_circuit_tampered_proof_and_wrong_public_input() {
 
     // Wrong key codec/profile/revision/digest and wrong magic fail closed.
     let mut wrong = fixture.key.clone();
-    wrong[8..12].copy_from_slice(&2u32.to_be_bytes());
+    wrong[8..12].copy_from_slice(&1u32.to_be_bytes());
     assert_eq!(
         prove_with_key(fixture, &fixture.circuit_bytes, &wrong),
         RUSTCRYPTO_ERR_VERSION_MISMATCH
@@ -511,20 +516,205 @@ fn v2_rejects_wrong_key_circuit_tampered_proof_and_wrong_public_input() {
 
     // Wrong public input against an honest proof.
     let wrong_public =
-        encode_inputs_v2(&[native_poseidon([Fr::from(1u64), Fr::from(2u64)]) + Fr::from(1u64)]);
+        encode_inputs(&[native_poseidon([Fr::from(1u64), Fr::from(2u64)]) + Fr::from(1u64)]);
     assert_eq!(
         verify(fixture, &fixture.proof, &wrong_public),
         RUSTCRYPTO_ERR_VERIFICATION_FAILED
     );
 }
 
+/// T11: key/witness caps are checked before any buffer is decoded.
+#[test]
+fn t11_key_and_witness_caps_fail_closed() {
+    let fixture = fixture();
+    let mut output = vec![0u8; PROOF_LEN];
+
+    // A key longer than MAX_KEY_BYTES is rejected before dereferencing it.
+    assert_eq!(
+        rustcrypto_groth16_bls12381_prove(
+            fixture.circuit_bytes.as_ptr(),
+            fixture.circuit_bytes.len(),
+            fixture.key.as_ptr(),
+            MAX_KEY_BYTES + 1,
+            fixture.public.as_ptr(),
+            fixture.public.len(),
+            fixture.witness.as_ptr(),
+            fixture.witness.len(),
+            Some(test_random),
+            output.as_mut_ptr(),
+            output.len(),
+        ),
+        RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA
+    );
+
+    // Oversized witness input is rejected before decoding.
+    assert_eq!(
+        rustcrypto_groth16_bls12381_prove(
+            fixture.circuit_bytes.as_ptr(),
+            fixture.circuit_bytes.len(),
+            fixture.key.as_ptr(),
+            fixture.key.len(),
+            fixture.public.as_ptr(),
+            fixture.public.len(),
+            fixture.witness.as_ptr(),
+            MAX_INPUTS * FR_LEN + 1,
+            Some(test_random),
+            output.as_mut_ptr(),
+            output.len(),
+        ),
+        RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA
+    );
+
+    // At exactly MAX_KEY_BYTES the key is not rejected by the length cap; the
+    // malformed (all-zero) envelope still fails closed at magic validation.
+    let max_key = vec![0u8; MAX_KEY_BYTES];
+    assert_eq!(
+        rustcrypto_groth16_bls12381_prove(
+            fixture.circuit_bytes.as_ptr(),
+            fixture.circuit_bytes.len(),
+            max_key.as_ptr(),
+            max_key.len(),
+            fixture.public.as_ptr(),
+            fixture.public.len(),
+            fixture.witness.as_ptr(),
+            fixture.witness.len(),
+            Some(test_random),
+            output.as_mut_ptr(),
+            output.len(),
+        ),
+        RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA
+    );
+
+    // At exactly MAX_CIRCUIT_BYTES the byte cap is not the rejection reason,
+    // but the malformed body still fails closed without reading past the slice.
+    let malformed = vec![0u8; MAX_CIRCUIT_BYTES];
+    let mut key_len = 0usize;
+    let mut vk_len = 0usize;
+    assert_eq!(
+        rustcrypto_groth16_bls12381_setup(
+            malformed.as_ptr(),
+            malformed.len(),
+            Some(test_random),
+            ptr::null_mut(),
+            0,
+            &mut key_len,
+            ptr::null_mut(),
+            0,
+            &mut vk_len,
+        ),
+        RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA
+    );
+    assert_eq!((key_len, vk_len), (0, 0));
+}
+
+/// T12: an entropy callback failure aborts setup/prove with no output.
+#[test]
+fn t12_entropy_callback_failure_fails_closed() {
+    let fixture = fixture();
+    let mut key = vec![0u8; MAX_KEY_BYTES];
+    let mut vk = vec![0u8; VK_MAX_LEN];
+    let mut key_len = 0usize;
+    let mut vk_len = 0usize;
+    assert_eq!(
+        rustcrypto_groth16_bls12381_setup(
+            fixture.circuit_bytes.as_ptr(),
+            fixture.circuit_bytes.len(),
+            Some(failing_random),
+            key.as_mut_ptr(),
+            key.len(),
+            &mut key_len,
+            vk.as_mut_ptr(),
+            vk.len(),
+            &mut vk_len,
+        ),
+        RUSTCRYPTO_ERR_RANDOM_FAILED
+    );
+    assert_eq!((key_len, vk_len), (0, 0));
+
+    let mut output = vec![0u8; PROOF_LEN];
+    assert_eq!(
+        rustcrypto_groth16_bls12381_prove(
+            fixture.circuit_bytes.as_ptr(),
+            fixture.circuit_bytes.len(),
+            fixture.key.as_ptr(),
+            fixture.key.len(),
+            fixture.public.as_ptr(),
+            fixture.public.len(),
+            fixture.witness.as_ptr(),
+            fixture.witness.len(),
+            Some(failing_random),
+            output.as_mut_ptr(),
+            output.len(),
+        ),
+        RUSTCRYPTO_ERR_RANDOM_FAILED
+    );
+    assert_eq!(
+        output,
+        vec![0u8; PROOF_LEN],
+        "a failed prove call must not write a partial proof"
+    );
+}
+
+/// T14: the canonical C ABI has no version-suffixed or prepared-key symbols.
+#[test]
+fn t14_canonical_c_abi_has_no_legacy_or_prepared_symbols() {
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let files = [
+        "src/groth16_bls12381.rs",
+        "src/groth16_bls12381_prover.rs",
+        "src/groth16_bls12381_rng.rs",
+        "src/groth16_bls12381_codec.rs",
+        "src/groth16_circuit.rs",
+    ];
+    let mut source = String::new();
+    for file in files {
+        source.push_str(
+            &std::fs::read_to_string(manifest.join(file))
+                .unwrap_or_else(|error| panic!("cannot read {file}: {error}")),
+        );
+    }
+
+    for forbidden in [
+        "rustcrypto_groth16_bls12381_v2_setup",
+        "rustcrypto_groth16_bls12381_v2_prove",
+        "rustcrypto_groth16_bls12381_key_prepare",
+        "rustcrypto_groth16_bls12381_key_release",
+        "rustcrypto_groth16_bls12381_prove_prepared",
+    ] {
+        assert!(
+            !source.contains(forbidden),
+            "deleted C ABI symbol {forbidden} must not remain in the Groth16 sources"
+        );
+    }
+    assert!(
+        !source.contains("_v2_"),
+        "the Groth16 sources must not retain version-suffixed v2 names"
+    );
+
+    for canonical in [
+        "rustcrypto_groth16_bls12381_setup",
+        "rustcrypto_groth16_bls12381_prove",
+        "rustcrypto_groth16_bls12381_verify",
+        "rustcrypto_groth16_bls12381_vk_validate",
+        "rustcrypto_groth16_bls12381_proof_validate",
+        "rustcrypto_groth16_bls12381_vk_digest",
+        "rustcrypto_groth16_bls12381_profile_id",
+        "rustcrypto_groth16_bls12381_codec_version",
+    ] {
+        assert!(
+            source.contains(&format!("fn {canonical}(")),
+            "canonical C ABI symbol {canonical} is missing"
+        );
+    }
+}
+
 #[test]
 #[ignore = "7,584-constraint Merkle32 setup is too slow for the default FFI suite"]
-fn v2_merkle32_roundtrip_through_c_abi() {
-    let mut circuit = CircuitV2::new(1, 65).unwrap();
+fn canonical_merkle32_roundtrip_through_c_abi() {
+    let mut circuit = Circuit::new(1, 65).unwrap();
     let leaf = circuit.private(0).unwrap();
-    let siblings: Vec<WireV2> = (1..33).map(|i| circuit.private(i).unwrap()).collect();
-    let directions: Vec<WireV2> = (33..65).map(|i| circuit.private(i).unwrap()).collect();
+    let siblings: Vec<Wire> = (1..33).map(|i| circuit.private(i).unwrap()).collect();
+    let directions: Vec<Wire> = (33..65).map(|i| circuit.private(i).unwrap()).collect();
     let root = circuit.merkle_root32(leaf, &siblings, &directions).unwrap();
     circuit.equal(root, circuit.public(0).unwrap()).unwrap();
     let circuit_bytes = circuit.to_bytes();
@@ -542,15 +732,15 @@ fn v2_merkle32_roundtrip_through_c_abi() {
             .iter()
             .map(|bit| if *bit { Fr::from(1u64) } else { Fr::from(0u64) }),
     );
-    let public = encode_inputs_v2(&[root]);
-    let witness = encode_inputs_v2(&witness);
+    let public = encode_inputs(&[root]);
+    let witness = encode_inputs(&witness);
 
     let mut key = vec![0u8; MAX_KEY_BYTES];
     let mut vk = vec![0u8; VK_MAX_LEN];
     let mut key_len = 0usize;
     let mut vk_len = 0usize;
     assert_eq!(
-        rustcrypto_groth16_bls12381_v2_setup(
+        rustcrypto_groth16_bls12381_setup(
             circuit_bytes.as_ptr(),
             circuit_bytes.len(),
             Some(test_random),
@@ -566,9 +756,9 @@ fn v2_merkle32_roundtrip_through_c_abi() {
     key.truncate(key_len);
     vk.truncate(vk_len);
 
-    let mut proof = vec![0u8; PROOF_V1_LEN];
+    let mut proof = vec![0u8; PROOF_LEN];
     assert_eq!(
-        rustcrypto_groth16_bls12381_v2_prove(
+        rustcrypto_groth16_bls12381_prove(
             circuit_bytes.as_ptr(),
             circuit_bytes.len(),
             key.as_ptr(),
@@ -594,5 +784,70 @@ fn v2_merkle32_roundtrip_through_c_abi() {
             1,
         ),
         RUSTCRYPTO_OK
+    );
+}
+
+#[test]
+fn rejects_revision1_fixed_bytes() {
+    let fixture = fixture();
+
+    // Deleted revision-1 circuit bytes are rejected before setup/keygen.
+    let mut revision1_circuit = b"RCCIRB1\0".to_vec();
+    revision1_circuit.extend_from_slice(&1u32.to_be_bytes());
+    revision1_circuit.extend_from_slice(&0u32.to_be_bytes());
+    revision1_circuit.extend_from_slice(&0u32.to_be_bytes());
+    let mut key_len = 0usize;
+    let mut vk_len = 0usize;
+    assert_eq!(
+        rustcrypto_groth16_bls12381_setup(
+            revision1_circuit.as_ptr(),
+            revision1_circuit.len(),
+            Some(test_random),
+            ptr::null_mut(),
+            0,
+            &mut key_len,
+            ptr::null_mut(),
+            0,
+            &mut vk_len,
+        ),
+        RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA
+    );
+
+    // Deleted revision-1 proving-key magic.
+    let mut revision1_key = fixture.key.clone();
+    revision1_key[..8].copy_from_slice(b"RCG16B1K");
+    assert_eq!(
+        prove_with_key(fixture, &fixture.circuit_bytes, &revision1_key),
+        RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA
+    );
+
+    // Deleted revision-1 verifying-key and proof magic fail closed.
+    let mut revision1_vk = fixture.vk.clone();
+    revision1_vk[..8].copy_from_slice(b"RCG16B1V");
+    assert_eq!(
+        rustcrypto_groth16_bls12381_verify(
+            revision1_vk.as_ptr(),
+            revision1_vk.len(),
+            fixture.proof.as_ptr(),
+            fixture.proof.len(),
+            fixture.public.as_ptr(),
+            fixture.public.len(),
+            1,
+        ),
+        RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY
+    );
+    let mut revision1_proof = fixture.proof.clone();
+    revision1_proof[..8].copy_from_slice(b"RCG16B1P");
+    assert_eq!(
+        rustcrypto_groth16_bls12381_verify(
+            fixture.vk.as_ptr(),
+            fixture.vk.len(),
+            revision1_proof.as_ptr(),
+            revision1_proof.len(),
+            fixture.public.as_ptr(),
+            fixture.public.len(),
+            1,
+        ),
+        RUSTCRYPTO_ERR_INVALID_PROOF_FORMAT
     );
 }

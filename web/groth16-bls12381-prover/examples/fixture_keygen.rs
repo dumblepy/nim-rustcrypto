@@ -28,6 +28,13 @@ mod groth16_bls12381;
 mod groth16_bls12381_prover;
 #[path = "../../../rustcrypto-ffi/src/groth16_circuit.rs"]
 mod groth16_circuit;
+#[path = "../../../rustcrypto-ffi/src/groth16_bls12381_codec.rs"]
+mod groth16_bls12381_codec;
+#[path = "../../../rustcrypto-ffi/src/groth16_bls12381_rng.rs"]
+mod groth16_bls12381_rng;
+#[allow(dead_code)]
+#[path = "../../../rustcrypto-ffi/src/groth16_bls12381_hash.rs"]
+mod groth16_bls12381_hash;
 
 use groth16_bls12381_prover::{ProverRng, setup, verify};
 use groth16_circuit::Circuit;
@@ -79,7 +86,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let circuit = Circuit::from_bytes(&circuit_bytes).map_err(|e| format!("circuit: {e}"))?;
     if circuit.to_bytes() != circuit_bytes {
-        return Err("fixture circuit is not in canonical RCCIRB1 form".into());
+        return Err("fixture circuit is not in canonical RCCIRB2 form".into());
     }
 
     // Same fixed seed as rustcrypto-ffi/examples/groth16_bls12381_fixture.rs.
@@ -94,7 +101,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .into(),
         );
     }
-    if verify(&fixture_vk, &fixture_proof, &public_inputs, 1) != RUSTCRYPTO_OK {
+    if verify(&circuit, &fixture_vk, &fixture_proof, &public_inputs) != RUSTCRYPTO_OK {
         return Err("committed fixture proof does not verify under the committed VK".into());
     }
 
@@ -111,7 +118,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     write(
         "fixture-keygen.txt",
         format!(
-            "profile=groth16-bls12381-rccirb1-rcg16b1\n\
+            "profile=groth16-bls12381-rccirb2-rcg16b2\n\
              setup=test-only-regenerated-fixed-seed-NOT-PRODUCTION\n\
              source={}\n\
              vk_matches_committed_fixture=true\n\

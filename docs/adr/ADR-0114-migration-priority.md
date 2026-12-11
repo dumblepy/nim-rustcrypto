@@ -13,6 +13,8 @@
 - #119（Groth16/BLS12-381 の hash-free profile）、#123（field / hash 契約）
 - #124（BLS12-381 の hash-dependent gadget。experimental 実装許可）
 - [ADR 0110](ADR-0110-groth16-bls12381.md)（Groth16/BLS12-381 experimental profile）
+- [ADR 0118](ADR-0118-groth16-bls12381-v2-cutover.md)（v2-only cutover。v1 廃止）
+- [v2 cutover 実装・再生成記録](../engineering/v2-cutover.md)
 - [ADR 0111](ADR-0111-bn254-field-only-and-hash-profiles.md)（BN254 field-only と hash profile registry）
 - [ADR 0113](ADR-0113-bls12381-hash-gadget-blocked.md)（BLS12-381 hash gadget の条件付き不採用）
 - [docs/hash-profiles.md](../hash-profiles.md)（HP-3 Pasta / HP-4 Goldilocks / HP-5 BLS）
@@ -68,6 +70,8 @@ legacy の依存と配布を段階的に縮小する**ことである。
 
 - BLS12-381 / Groth16 は、Goldilocks / Pasta が statement・target・security の
   要件を満たせない場合の fallback とする。実験的・opt-in の位置づけを維持する。
+  wire / API は v2 専用（`RCCIRB2` / `RCG16B2K/P/V`）であり、v1 は
+  [ADR 0118](ADR-0118-groth16-bls12381-v2-cutover.md) で廃止する。
 - BLS12-381 の hash-dependent gadget は ADR-0115 に従い experimental 実装を進める。監査・独立 KAT の残検証は並行、production は別 gate。
 - BLS12-381 を採用する場合も、BN254 legacy を暗黙に有効化しない。
 
@@ -148,9 +152,11 @@ Stage D（migration window 後の削除）:
 | BN254 legacy | Groth16 / PLONK / Halo2 KZG / Halo2 IPA / Poseidon | deprecated legacy | **廃止対象（P0）** | 履歴検証のみ。新規資産に使わない |
 | Goldilocks (Plonky3) | FRI / Poseidon2 / Merkle / AIR | implemented（opt-in） | **P1** | HP-4。BN254 非依存。監査・128-bit は独立評価 |
 | Pasta (Zakura) | Halo2 IPA / Poseidon `P128Pow5T3` | implemented（opt-in） | **P2** | HP-3。BN254 非依存。Pasta IPA の security は別評価 |
-| BLS12-381 (Groth16) | pairing / Groth16 | experimental（opt-in） | **P3 fallback** | HP-5 hash は unsupported。ADR-0113 / ADR-0115 |
+| BLS12-381 (Groth16) | pairing / Groth16 | experimental（opt-in） | **P3 fallback** | v2（`RCCIRB2`）で Poseidon / Merkle32 を experimental 実装。PRF は unsupported。v1 は廃止。ADR-0118 |
 
-ADR-0115 の改訂で experimental 実装を包括承認した。HP-5 は現行 runtime 未実装。PoC 実装済み、独立 KAT・audit mapping・runtime/FFI/性能は残検証。
+ADR-0115 の改訂で experimental 実装を包括承認した。HP-5 は v2（`RCCIRB2`）で
+Poseidon / Merkle32 を実装済み、PRF は未対応。独立 KAT・audit mapping・
+runtime/FFI/性能は残検証（[ADR-0118](ADR-0118-groth16-bls12381-v2-cutover.md)）。
 
 ## Non-goals / non-claims
 

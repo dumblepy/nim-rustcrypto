@@ -1,6 +1,7 @@
-//! Browser/Node prover adapter for the experimental Groth16/BLS12-381 profile
-//! v1. This is a new profile-specific adapter and does not modify or replace the
-//! legacy Groth16/BN254 `web/groth16-prover` crate.
+//! Browser/Node prover adapter for the experimental canonical Groth16/BLS12-381
+//! profile (`RCCIRB2` circuit, `RCG16B2K` proving key, `RCG16B2P` proof). This
+//! is a profile-specific adapter and does not modify or replace the legacy
+//! Groth16/BN254 `web/groth16-prover` crate.
 //!
 //! The exported `prove` function obtains fresh entropy from Web Crypto through
 //! `getrandom`'s `js` backend on wasm. It exposes no seed parameter, no
@@ -27,6 +28,9 @@ mod groth16_circuit;
 mod groth16_bls12381_codec;
 #[path = "../../../rustcrypto-ffi/src/groth16_bls12381_rng.rs"]
 mod groth16_bls12381_rng;
+#[allow(dead_code)]
+#[path = "../../../rustcrypto-ffi/src/groth16_bls12381_hash.rs"]
+mod groth16_bls12381_hash;
 
 use groth16_bls12381_prover::prove as prove_core;
 use groth16_circuit::Circuit;
@@ -34,10 +38,10 @@ use wasm_bindgen::prelude::*;
 
 /// Proves a circuit-defined statement using fresh Web Crypto entropy.
 ///
-/// `circuit` is the canonical `RCCIRB1` definition, `key` is the complete
-/// development `RCG16B1K` proving key, and `public_inputs` / `witness` are
+/// `circuit` is the canonical `RCCIRB2` definition, `key` is the complete
+/// development `RCG16B2K` proving key, and `public_inputs` / `witness` are
 /// ordered 32-byte big-endian BLS12-381 `Fr` values. Returns the 276-byte
-/// `RCG16B1P` proof envelope.
+/// `RCG16B2P` proof envelope.
 ///
 /// Failure to obtain entropy is an error; there is intentionally no fallback
 /// seed or deterministic mode.

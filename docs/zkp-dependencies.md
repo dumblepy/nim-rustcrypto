@@ -8,7 +8,10 @@ proof formats. The versions below are pinned in `rustcrypto-ffi/Cargo.lock`.
 The `zakura` namespace is opt-in (`--features zakura`) and is not part of the
 default `full` build or default release bundle. The experimental
 `groth16-bls12381` / `groth16-bls12381-prover` profile is also opt-in and is not
-part of `full`; see [ADR-0110](adr/ADR-0110-groth16-bls12381.md).
+part of `full`. It is **v2-only** (`RCCIRB2` / `RCG16B2K` / `RCG16B2P` /
+`RCG16B2V`); revision 1 and the old `_v2` / prepared-key APIs are removed and
+rejected fail-closed. See [ADR-0110](adr/ADR-0110-groth16-bls12381.md) and
+[ADR-0118](adr/ADR-0118-groth16-bls12381-v2-cutover.md).
 
 Branch 85 additionally defines a transparent IPA profile and a Poseidon2 hash
 API. Both are implemented and exercised by native unit/Nim tests and by runtime
@@ -22,6 +25,10 @@ profiles/APIs, not replacements for the existing KZG/Groth16 verifiers.
 | `ark-groth16` | 0.5.0 | MIT OR Apache-2.0 | Groth16 verifier (BN254; optional BLS12-381) | all |
 | `ark-bls12-381` | 0.5.0 | MIT OR Apache-2.0 | BLS12-381 Fr/G1/G2/pairing (optional `groth16-bls12381`) | native / wasm32 (optional profile) |
 | `ark-r1cs-std` / `ark-relations` | 0.5.0 / 0.5.1 | MIT OR Apache-2.0 | BLS12-381 R1CS frontend (`ark-r1cs-std` is prover-only; `ark-relations` also arrives via `ark-groth16` in verify-only) | native / wasm32 (optional profile) |
+| `neptune` | 13.0.0 | MIT OR Apache-2.0 | Neptune / Filecoin Poseidon native + R1CS gadget (`groth16-bls12381-prover` only) | native / wasm32 (optional prover) |
+| `blstrs` | 0.7.1 | MIT OR Apache-2.0 | Native BLS12-381 scalar type used by `neptune` (`groth16-bls12381-prover` only) | native / wasm32 (optional prover) |
+| `chacha20` | 0.9.1 | MIT OR Apache-2.0 | Prover RNG / zeroizing entropy path (`groth16-bls12381-prover` only) | native / wasm32 (optional prover) |
+| `generic-array` | 0.14.9 | MIT | `neptune` arity typenum re-export (`groth16-bls12381-prover` only) | native / wasm32 (optional prover) |
 | `light-poseidon` | 0.4.1 | Apache-2.0 | Poseidon/BN254 (bn254_x5) | all |
 | `genshi-core` / `genshi-math` | 0.3.0 | MIT OR Apache-2.0 | fixed PLONKish/KZG/BN254 verifier | all |
 | `qp-plonky2` (crate name `plonky2`) | 1.6.0 | MIT OR Apache-2.0 | Plonky2/Goldilocks verifier | all |
@@ -103,8 +110,8 @@ roots in `rustcrypto-ffi/tools/archives.json` and validated by
 | `plonky3` (optional) | Plonky3 transparent STARK (prove/verify) | Separate optional bundle/profile. `plonky3-verify-only` omits the prove root. Not part of the standard bundle. |
 | `bulletproofs_r1cs` (optional) | Bulletproofs R1CS/Ristretto255 | Separate optional bundle/profile. Not part of the standard bundle. |
 | `lean_sphincs` / `lean_xmss` / `lean_vm` (optional) | leanEthereum PQ signatures and aggregation | Separate optional native-only bundle pinned to leanVM `bindings-v0.20.0`. XMSS needs a durable state store; leanVM is experimental. Not part of the standard bundle. |
-| `groth16_bls12381` (optional) | Groth16/BLS12-381 verifier (`verify`, `vk_validate`, `proof_validate`, `vk_digest`, `profile_id`, `codec_version`) | Optional `groth16-bls12381` bundle. `_prove` / `_setup` are forbidden. Not part of the standard bundle. |
-| `groth16_bls12381_prover` (optional) | Groth16/BLS12-381 setup/prover (`setup`, `prove`, `key_prepare`, `key_release`, `prove_prepared`) | Optional `groth16-bls12381-prover` bundle, additive to `groth16_bls12381`. Development single-party setup only. Not part of the standard bundle. |
+| `groth16_bls12381` (optional) | Groth16/BLS12-381 v2 verifier (`verify`, `vk_validate`, `proof_validate`, `vk_digest`, `profile_id`, `codec_version`) | Optional `groth16-bls12381` bundle. `_setup` / `_prove` and prover/hash/R1CS symbols are forbidden. Not part of the standard bundle. Rejects `RCG16B1P` / `RCG16B1V`. |
+| `groth16_bls12381_prover` (optional) | Groth16/BLS12-381 v2 setup/prover (`setup`, `prove`) | Optional `groth16-bls12381-prover` bundle, additive to `groth16_bls12381`. Owns the R1CS frontend and Neptune/Merkle32 gadgets. Development single-party setup only. There is no prepared-key API. Not part of the standard bundle. |
 
 The `poseidon2` and `groth16` boundaries are enforced physically, not only by
 documentation:
@@ -145,8 +152,11 @@ approval of any profile.
 - `bn254-legacy` is a named Cargo feature. `full` still includes it for
   compatibility; removing it from the default bundle is a later major-release
   step (ADR-0114 Stage C).
-- BLS12-381 hash gadgets are currently unsupported at the runtime API level;
-  experimental development and selection are authorized by ADR-0115/0116.
+- The Groth16/BLS12-381 runtime is now **v2-only** (`RCCIRB2`, `RCG16B2K`,
+  `RCG16B2P`, `RCG16B2V`, feature `groth16-bls12381-prover`). Revision 1 and the
+  old `_v2` / prepared-key APIs are removed and rejected fail-closed; consumers
+  must rebuild, re-setup, and re-prove ([ADR-0118](adr/ADR-0118-groth16-bls12381-v2-cutover.md),
+  [v2 cutover](engineering/v2-cutover.md)).
 - H0a/H0b evaluated Goldilocks/Pasta and BLS hash candidates; H0c
   [ADR-0116](adr/ADR-0116-experimental-hash-profile-selection.md) selects
   **Neptune / Filecoin Poseidon** as an experimental L2 profile. H0d verified the
@@ -155,10 +165,11 @@ approval of any profile.
   Third-party KAT, ADBK audit mapping, runtime WASM/FFI, and `R_P=55` margin
   re-evaluation remain Gate D items. H3 PRF evaluation completed; `prf` remains
   unsupported. P1 Goldilocks `SpendU128` and P2 Pasta `TwoPathU128Circuit`
-  implement 2-path Merkle32 + u128 2-in/2-out composites. H1/H2 now have an
-  experimental `RCCIRB2` IR, Rust setup/prove and C ABI. H3's HMAC-SHA-256 PoC
-  exceeds the 32,768-constraint cap; ADR-0117 keeps it a separate profile until
-  a cap/alternative decision.
+  implement 2-path Merkle32 + u128 2-in/2-out composites. H1/H2's `RCCIRB2` IR,
+  setup/prove and C ABI are consolidated into the canonical v2 surface; the
+  additive `_v2` path is removed. H3's HMAC-SHA-256 PoC exceeds the
+  32,768-constraint cap; ADR-0117 keeps it a separate profile until a
+  cap/alternative decision.
 
 See [ADR-0114](adr/ADR-0114-migration-priority.md),
 [ADR-0115](adr/ADR-0115-bls12381-hash-profile-review.md),
@@ -174,6 +185,8 @@ See [ADR-0114](adr/ADR-0114-migration-priority.md),
 [H1/H2 Nim](engineering/h1-h2-rccirb2-nim.md),
 [H3 HMAC PoC](engineering/h3-hmac-sha256-poc.md),
 [ADR-0117](adr/ADR-0117-h3-hmac-constraint-cap.md),
+[ADR-0118](adr/ADR-0118-groth16-bls12381-v2-cutover.md),
+[v2 cutover](engineering/v2-cutover.md),
 [H3](engineering/h3-prf-construction-evaluation.md), and
 [migration-priority evidence](engineering/migration-priority-evidence.md).
 
@@ -263,11 +276,19 @@ bundle are unchanged. See [ADR-0110](adr/ADR-0110-groth16-bls12381.md) and
 | `ark-ec` / `ark-ff` / `ark-serialize` | 0.5.0 | MIT OR Apache-2.0 | group/field/serialization | Existing 0.5 generation |
 | `ark-r1cs-std` | 0.5.0 | MIT OR Apache-2.0 | prover R1CS gadget | Only `groth16-bls12381-prover` |
 | `ark-relations` | 0.5.1 | MIT OR Apache-2.0 | R1CS constraint system | `ark-groth16` dependency (both profiles); `Cargo.toml` requirement is `0.5` |
+| `neptune` / `blstrs` | 13.0.0 / 0.7.1 | MIT OR Apache-2.0 | Poseidon native + R1CS gadget and BLS scalar type | Only `groth16-bls12381-prover` |
+| `chacha20` / `generic-array` | 0.9.1 / 0.14.9 | MIT OR Apache-2.0 / MIT | prover RNG / zeroizing path and `neptune` arity type | Only `groth16-bls12381-prover` |
 
 | Feature | Archive ID | Roots | Separation |
 |---|---|---|---|
-| `groth16-bls12381` | `groth16_bls12381` | `verify`, `vk_validate`, `proof_validate`, `vk_digest`, `profile_id`, `codec_version` | Verify-only. `_prove` / `_setup` forbidden. Links `-lm`. |
-| `groth16-bls12381-prover` | `groth16_bls12381_prover` | `setup`, `prove`, `key_prepare`, `key_release`, `prove_prepared` | Additive to the verifier archive. Pulls `ark-r1cs-std`, `ark-relations`, `chacha20`, `rand_core`. |
+| `groth16-bls12381` | `groth16_bls12381` | `verify`, `vk_validate`, `proof_validate`, `vk_digest`, `profile_id`, `codec_version` | Verify-only. `_setup` / `_prove` and prover/hash/R1CS symbols forbidden. Links `-lm`. Rejects `RCG16B1P` / `RCG16B1V`. |
+| `groth16-bls12381-prover` | `groth16_bls12381_prover` | `setup`, `prove` | Additive to the verifier archive. Owns the R1CS frontend and Neptune/Merkle32 gadgets. Pulls `ark-r1cs-std`, `ark-relations`, `chacha20`, `neptune`, `blstrs`. No prepared-key API. |
+
+The removed `groth16-bls12381-hash` feature must not be reintroduced; the v2
+prover and hash gadgets are one feature. The canonical proof/VK/PK magic is
+`RCG16B2P` / `RCG16B2V` / `RCG16B2K` (version 2, profile 2), and the circuit is
+`RCCIRB2`. Revision 1 (`RCG16B1P` / `RCG16B1V` / `RCG16B1K` / `RCCIRB1`) is
+fail-closed. See [ADR-0118](adr/ADR-0118-groth16-bls12381-v2-cutover.md).
 
 Build a dedicated bundle by enabling the feature explicitly, for example:
 
@@ -279,10 +300,9 @@ python3 tools/build_archives.py --target linux-x86_64 --profile release
 ```
 
 Use `groth16-bls12381-prover` instead of `groth16-bls12381` for the prover
-bundle. Do not add either feature to a verify-only canister build that also
-needs the prover roots. Consuming both profiles in one process is allowed at the
-wire level because the magic/profile/marker differ, but the archives must not be
-confused.
+bundle. Do not add the prover feature to a verify-only canister build. A
+verify-only consumer must link only the verifier archive; the prover archive is
+not a substitute for it.
 
 Audit status: **NONE**. No independent review of the upstream arkworks 0.5
 generation, the wrapper, the circuit IR, or the codec has been performed.

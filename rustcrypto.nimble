@@ -128,12 +128,6 @@ task testBls12381HashPoc, "Run the isolated H0d Neptune/Filecoin Poseidon R1CS b
 task testHmacSha256Poc, "Run the H3 HMAC-SHA-256 native/R1CS PoC":
   exec "cd examples/hmac-sha256-poc && cargo test --locked"
 
-task testBls12381HashV2, "Run the experimental RCCIRB2 hash IR / setup-prove tests":
-  exec "cd rustcrypto-ffi && cargo test --locked --no-default-features --features groth16-bls12381-hash --test groth16_bls12381_v2"
-
-task testGroth16Bls12381V2, "Run the Nim RCCIRB2 v2 prover tests (requires synced hash bundle)":
-  exec "nim c -r --hints:off --warnings:off --path:src tests/algorithm/test_groth16_bls12381_prover_v2.nim"
-
 task benchP1P2Composites, "Run the P1/P2 native prove/verify benchmark":
   exec "cd examples/plonky3-external-air && cargo run --locked --release --example bench_spend_u128"
   exec "cd examples/zakura-external-circuit && cargo run --locked --release --example bench_two_path_u128"
@@ -143,7 +137,7 @@ task testMigrationPriority, "Run the ADR-0114 BN254 boundary / preferred-profile
 
 task buildRustFfiGroth16Bls12381, "Build and sync the opt-in Groth16/BLS12-381 native/wasm bundle (overwrites the default vendor bundle)":
   exec "rustup target add wasm32-unknown-unknown wasm32-wasip1"
-  exec "cd rustcrypto-ffi && cargo build --locked --release --lib --features full,groth16-bls12381-hash"
+  exec "cd rustcrypto-ffi && cargo build --locked --release --lib --features full,groth16-bls12381-prover"
   when defined(linux) and defined(amd64):
     exec "cd rustcrypto-ffi && cargo build --locked --release --lib --features full,groth16-bls12381-prover --target wasm32-unknown-unknown"
     exec "cd rustcrypto-ffi && cargo build --locked --release --lib --features full,groth16-bls12381-prover --target wasm32-wasip1"

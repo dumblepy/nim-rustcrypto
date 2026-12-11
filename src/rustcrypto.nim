@@ -88,9 +88,3 @@ when defined(rustcryptoGroth16Bls12381):
   when defined(rustcryptoGroth16Bls12381Prover) and not defined(wasm32):
     import ./rustcrypto/algorithm/groth16_bls12381_prover
     export groth16_bls12381_prover
-  # Experimental revision-2 `RCCIRB2` Poseidon/Merkle32 prover. It requires the
-  # separate `groth16-bls12381-hash` build and an explicit opt-in define so a
-  # v1-only prover bundle does not get unresolved v2 symbols.
-  when defined(rustcryptoGroth16Bls12381ProverV2) and not defined(wasm32):
-    import ./rustcrypto/algorithm/groth16_bls12381_prover_v2
-    export groth16_bls12381_prover_v2

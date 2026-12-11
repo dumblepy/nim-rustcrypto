@@ -1,5 +1,11 @@
 # H1/H2 `RCCIRB2` C ABI（experimental）
 
+> **V2-CUTOVER 追記（2026-12-11）:** 本文の `_v2_setup` / `_v2_prove` と
+> `groth16-bls12381-hash` feature は履歴である。現在は
+> [ADR-0118](../adr/ADR-0118-groth16-bls12381-v2-cutover.md) により canonical
+> `rustcrypto_groth16_bls12381_setup` / `_prove` が v2 を実装し、旧 v2 名・
+> prepared-key ABI は存在しない。
+
 ## 位置づけ
 
 experimental な revision-2 circuit IR `RCCIRB2` の setup/prove を、既存の

@@ -16,7 +16,13 @@ ark-groth16 = { version = "0.5", default-features = false, features = ["std"] }
 ark-r1cs-std = "0.5"
 ark-relations = "0.5"
 ark-serialize = "0.5"
+# The canonical `RCCIRB2` prover links the pinned Neptune / Filecoin Poseidon
+# gadget core. These are the same versions pinned by `rustcrypto-ffi`'s
+# `groth16-bls12381-prover` feature; there is no alternative profile.
+blstrs = { version = "0.7", default-features = false }
 chacha20 = { version = "0.9", features = ["zeroize"] }
+generic-array = "0.14"
+neptune = { version = "=13.0.0", default-features = false, features = ["arity2"] }
 rand_core = "0.6"
 sha2 = "0.11.0"
 wasm-bindgen = "=0.2.129"

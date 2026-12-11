@@ -1,4 +1,4 @@
-//! Generates the committed experimental Groth16/BLS12-381 fixture.
+//! Generates the committed experimental Groth16/BLS12-381 v2 fixture.
 //!
 //! The fixture uses a fixed seed and is **test-only**. It is not a production
 //! setup, not a ceremony transcript, and must never be used for real assets.
@@ -9,7 +9,7 @@
 //!   --features groth16-bls12381-prover --example groth16_bls12381_fixture -- \
 //!   ../tests/fixtures/groth16_bls12381_v1.hex
 //! ```
-use rust_crypto_ffi::groth16_bls12381::{PROOF_V1_LEN, VK_MAX_LEN};
+use rust_crypto_ffi::groth16_bls12381::{PROOF_LEN, VK_MAX_LEN};
 use rust_crypto_ffi::groth16_bls12381_prover::{ProverRng, field_bytes, prove, setup, verify};
 use rust_crypto_ffi::groth16_circuit::Circuit;
 use std::fmt::Write as _;
@@ -26,7 +26,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = std::env::args()
         .nth(1)
         .ok_or("output fixture path required")?;
-    // Square commitment: public[0] = private[0]^2.
+    // Square commitment: public[0] = private[0]^2. This is a hash-free
+    // statement built with the canonical RCCIRB2 arithmetic opcodes.
     let mut circuit = Circuit::new(1, 1).map_err(|e| format!("circuit: {e}"))?;
     let secret = circuit.private(0).map_err(|e| format!("circuit: {e}"))?;
     let square = circuit
@@ -55,11 +56,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &mut prove_rng,
     )
     .map_err(|e| format!("prove: {e}"))?;
-    assert_eq!(proof.len(), PROOF_V1_LEN);
-    assert_eq!(verify(&vk, &proof, &public.concat(), 1), 0);
+    assert_eq!(proof.len(), PROOF_LEN);
+    assert_eq!(verify(&circuit, &vk, &proof, &public.concat()), 0);
 
     let text = format!(
-        "PROFILE=groth16-bls12381-rccirb1-rcg16b1\n\
+        "PROFILE=groth16-bls12381-rccirb2-rcg16b2\n\
          SETUP=development-fixed-seed-NOT-PRODUCTION\n\
          CIRCUIT={}\n\
          VK={}\n\

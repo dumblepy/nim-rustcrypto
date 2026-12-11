@@ -6,7 +6,7 @@
 // `fixture_keygen`, asks the Worker to prove the square statement
 // public[0] = private[0]^2 (9 = 3^2), and checks:
 //
-// - a 276-byte RCG16B1P envelope is returned,
+// - a 276-byte RCG16B2P envelope is returned,
 // - two proofs differ (fresh entropy, no deterministic fallback),
 // - a bad witness is rejected by the circuit constraints,
 // - a simulated getRandomValues failure fails closed,
@@ -72,10 +72,10 @@ function checkProof(proof) {
     throw new Error(`expected a 276-byte proof, got ${proof?.length}`);
   }
   const magic = new TextDecoder().decode(proof.subarray(0, 8));
-  if (magic !== "RCG16B1P") throw new Error(`bad proof magic: ${magic}`);
+  if (magic !== "RCG16B2P") throw new Error(`bad proof magic: ${magic}`);
   const view = new DataView(proof.buffer, proof.byteOffset, proof.byteLength);
-  if (view.getUint32(8, false) !== 1) throw new Error("bad codec version");
-  if (view.getUint32(12, false) !== 1) throw new Error("bad profile id");
+  if (view.getUint32(8, false) !== 2) throw new Error("bad codec version");
+  if (view.getUint32(12, false) !== 2) throw new Error("bad profile id");
   if (view.getUint32(80, false) !== 192) throw new Error("bad body length");
 }
 
@@ -97,7 +97,7 @@ async function run() {
   const worker = new Worker("./worker.mjs", { type: "module" });
   try {
     const info = await callWorker(worker, "info");
-    if (info.profile !== 1 || info.codecVersion !== 1) {
+    if (info.profile !== 2 || info.codecVersion !== 2) {
       throw new Error("unexpected profile/codec id from Worker");
     }
     if (info.metrics.inWorker !== true) throw new Error("info did not run in Worker");

@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
-# Experimental Groth16/BLS12-381 web + WASI + ICP smoke.
+# Experimental Groth16/BLS12-381 web + WASI + ICP smoke for the canonical v2
+# profile (`RCCIRB2` circuit, `RCG16B2K` proving key, `RCG16B2P` proof,
+# `RCG16B2V` verifying key).
 #
-# This is the new-profile companion to ci/test_groth16_web.sh. It does not
-# replace or modify the legacy Groth16/BN254 script or adapter.
+# This is the canonical-profile companion to ci/test_groth16_web.sh. It does
+# not replace or modify the legacy Groth16/BN254 script or adapter. Deleted
+# revision-1 data (`RCCIRB1`, `RCG16B1*`, codec version 1) is rejected
+# fail-closed; this script assumes and checks the v2 profile only.
 #
 # Requirements:
 #   - wasm-bindgen-cli 0.2.129
@@ -42,6 +46,13 @@ cargo run --locked --release --no-default-features \
   --features groth16-bls12381-prover --example groth16_bls12381_fixture -- \
   "$artifacts/fixture.hex"
 require_file "$artifacts/fixture.hex"
+
+# The fixture must carry the canonical v2 profile line. Anything else is a
+# stale v1 artifact and is rejected instead of being silently re-labelled.
+grep -Fxq 'PROFILE=groth16-bls12381-rccirb2-rcg16b2' "$artifacts/fixture.hex" || {
+  echo "fixture does not carry PROFILE=groth16-bls12381-rccirb2-rcg16b2 (v1 data is rejected)" >&2
+  exit 1
+}
 
 # 2. Materialize fixture bytes and regenerate the test-only proving key. The
 #    helper asserts that the regenerated VK matches the committed fixture VK.

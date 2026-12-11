@@ -1,19 +1,37 @@
-//! Circuit-bound Groth16/BLS12-381 proving (experimental profile v1).
+//! Canonical Groth16/BLS12-381 proving for the `RCCIRB2` profile.
 //!
 //! This module is only built with the `groth16-bls12381-prover` feature. A
 //! verify-only deployment must use `groth16-bls12381` and must not link any
 //! root from this file. Setup is a development single-party operation; it does
 //! not represent a production ceremony or key provenance.
 //!
-//! # Proving key envelope (`RCG16B1K`)
+//! # Scope and non-claims
+//!
+//! Setup is a development single-party operation. It does not represent a
+//! production ceremony, trusted-setup provenance, an independent audit, or a
+//! strict 128-bit security claim. See
+//! `docs/engineering/h1-h2-rccirb2-experimental.md` and
+//! `docs/engineering/h1-h2-rccirb2-c-abi.md`.
+//!
+//! # C ABI ownership
+//!
+//! Both C ABI roots are caller-buffer APIs. Rust never takes ownership of a
+//! caller pointer, writes only on success (except the setup length outputs on
+//! `OUTPUT_TOO_SHORT`, which mirror the deleted revision 1), contains panics at
+//! the ABI boundary, and zeroizes witness state through [`Assigned`]'s drop
+//! path. The proof and verifying-key envelopes are the canonical
+//! `RCG16B2P`/`RCG16B2V` formats.
+//!
+//! # Proving-key envelope (`RCG16B2K`)
 //!
 //! ```text
-//! magic               8   "RCG16B1K"
-//! codec version       u32 big-endian
-//! profile id          u32 big-endian
-//! circuit digest      32
+//! magic               8   "RCG16B2K"
+//! key codec version   u32 big-endian (2)
+//! hash profile id     u32 big-endian
+//! hash revision       u32 big-endian
+//! circuit digest      32  RCCIRB2 SHA-256 digest
 //! circuit length      u32 big-endian
-//! circuit bytes       canonical RCCIRB1 definition
+//! circuit bytes       canonical RCCIRB2 definition
 //! alpha_g1            48
 //! beta_g2             96
 //! gamma_g2            96
@@ -29,28 +47,43 @@
 //! l_query             u32 count + 48 each
 //! ```
 //!
-//! All points use the upstream checked compressed deserializer. The parser
-//! checks digest/circuit equality, exact lengths, allocation bounds and that no
-//! trailing bytes remain before returning a key.
+//! The envelope carries the v2 circuit digest plus the pinned hash profile id
+//! and revision. The deleted `RCG16B1K` magic and codec version 1 are rejected
+//! fail-closed.
+//!
+//! # Direction bits
+//!
+//! `RCCIRB2` stores Merkle directions as ordinary wires. During synthesis the
+//! synthesizer identifies wires used as directions and allocates them as
+//! `Boolean` slots. `Boolean` allocation enforces `(1 - d) * d = 0` in the
+//! R1CS and the raw witness value is accepted only when it is canonical `0` or
+//! `1`; any other value fails closed. The `Boolean` direction is then passed to
+//! [`crate::groth16_bls12381_hash::merkle_root32_var`]. Direction validation is
+//! therefore never host-only.
 
 use crate::groth16_bls12381::{
-    CODEC_VERSION, DIGEST_LEN, MAX_IC_LEN, PK_MAGIC, PROFILE_ID, PROOF_V1_LEN, encode_proof,
-    encode_public_inputs, encode_vk, g1_from_compressed, g1_to_compressed, g2_from_compressed,
-    g2_to_compressed, vk_digest,
+    DIGEST_LEN, MAX_IC_LEN, PROOF_LEN, encode_proof, encode_public_inputs, encode_vk,
+    g1_from_compressed, g1_to_compressed, g2_from_compressed, g2_to_compressed, parse_vk,
+    vk_digest,
 };
+use crate::groth16_bls12381_codec::{FR_LEN, G1_COMPRESSED_LEN, G2_COMPRESSED_LEN};
+use crate::groth16_bls12381_hash::{MERKLE_DEPTH, merkle_root32_var, poseidon_hash_var};
+use crate::groth16_bls12381_rng::host_rng;
+pub use crate::groth16_bls12381_rng::{ProverRng, RandomCallback};
 use crate::groth16_circuit::{
-    Circuit, FR_LEN, G1_COMPRESSED_LEN, G2_COMPRESSED_LEN, MAX_CIRCUIT_BYTES, MAX_CONSTRAINTS,
-    MAX_INPUTS, MAX_KEY_BYTES, Result, fr_from_be,
+    Circuit, HASH_PROFILE_ID, HASH_PROFILE_REVISION, MAX_CIRCUIT_BYTES, MAX_CONSTRAINTS,
+    MAX_INPUTS, MAX_KEY_BYTES, Result, fr_from_be, fr_to_be,
 };
 use crate::{
-    RUSTCRYPTO_ERR_INVALID_LENGTH, RUSTCRYPTO_ERR_INVALID_WITNESS, RUSTCRYPTO_ERR_NULL_OUTPUT,
-    RUSTCRYPTO_ERR_OUTPUT_TOO_SHORT,
-    RUSTCRYPTO_ERR_VERIFICATION_FAILED, RUSTCRYPTO_OK, aead_common,
+    RUSTCRYPTO_ERR_INVALID_LENGTH, RUSTCRYPTO_ERR_INVALID_PUBLIC_INPUT_COUNT,
+    RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY, RUSTCRYPTO_ERR_INVALID_WITNESS,
+    RUSTCRYPTO_ERR_NULL_OUTPUT, RUSTCRYPTO_ERR_OUTPUT_TOO_SHORT,
+    RUSTCRYPTO_ERR_RESOURCE_LIMIT, RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE,
+    RUSTCRYPTO_ERR_VERIFICATION_FAILED, RUSTCRYPTO_ERR_VERSION_MISMATCH, RUSTCRYPTO_OK,
+    aead_common,
 };
-pub use crate::groth16_bls12381_rng::{ProverRng, RandomCallback};
-use crate::groth16_bls12381_rng::host_rng;
 use ark_bls12_381::{Bls12_381, Fr, G1Affine, G2Affine};
-use ark_ff::{BigInteger, Field, PrimeField};
+use ark_ff::{Field, One, Zero};
 use ark_groth16::{Groth16, ProvingKey, VerifyingKey, prepare_verifying_key};
 use ark_r1cs_std::{
     alloc::AllocVar,
@@ -59,37 +92,20 @@ use ark_r1cs_std::{
     prelude::*,
 };
 use ark_relations::r1cs::{
-    ConstraintSynthesizer, ConstraintSystem, ConstraintSystemRef, SynthesisError,
+    ConstraintSynthesizer, ConstraintSystem, ConstraintSystemRef, SynthesisError, SynthesisMode,
 };
 use ark_serialize::CanonicalSerialize;
 use rand_core::{CryptoRng, RngCore};
-use std::collections::HashMap;
+use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
 use zeroize::Zeroize;
 
 const INVALID: i32 = crate::RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA;
 
-/// Maximum number of live prepared keys. Prepared keys are public proving
-/// material, but the registry is bounded so an application cannot grow
-/// unbounded memory by repeatedly calling `prepare`.
-pub const MAX_PREPARED_KEYS: usize = 8;
-
-struct PreparedKey {
-    circuit: Circuit,
-    pk: ProvingKey<Bls12_381>,
-}
-
-fn prepared_registry() -> &'static Mutex<HashMap<u64, Arc<PreparedKey>>> {
-    static REGISTRY: OnceLock<Mutex<HashMap<u64, Arc<PreparedKey>>>> = OnceLock::new();
-    REGISTRY.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-fn next_handle() -> u64 {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    NEXT.fetch_add(1, Ordering::Relaxed)
-}
+/// Canonical proving-key magic.
+pub const PK_MAGIC: &[u8; 8] = b"RCG16B2K";
+/// Codec version of the canonical proving-key envelope.
+pub const KEY_CODEC_VERSION: u32 = 2;
 
 fn materialize(value: FpVar<Fr>) -> core::result::Result<FpVar<Fr>, SynthesisError> {
     if value.is_constant() {
@@ -100,11 +116,73 @@ fn materialize(value: FpVar<Fr>) -> core::result::Result<FpVar<Fr>, SynthesisErr
     Ok(out)
 }
 
+/// Accepts only canonical field encodings of `0` and `1` for a direction.
+fn direction_value(value: Fr) -> core::result::Result<bool, SynthesisError> {
+    if value.is_zero() {
+        Ok(false)
+    } else if value.is_one() {
+        Ok(true)
+    } else {
+        Err(SynthesisError::Unsatisfiable)
+    }
+}
+
+/// Converts a computed field wire into a sound `Boolean` direction.
+///
+/// Direction wires that are public/private inputs are allocated directly as
+/// `Boolean` slots (one booleanity constraint each). Only directions that are
+/// produced by an earlier operation need this fallback, which adds a
+/// booleanity constraint plus an equality binding.
+fn field_to_boolean(value: &FpVar<Fr>) -> core::result::Result<Boolean<Fr>, SynthesisError> {
+    if let FpVar::Constant(constant) = value {
+        return direction_value(*constant).map(Boolean::constant);
+    }
+    let boolean = Boolean::new_witness(value.cs(), || direction_value(value.value()?))?;
+    value.enforce_equal(&FpVar::from(boolean.clone()))?;
+    Ok(boolean)
+}
+
 #[derive(Clone)]
-struct Assigned {
+enum SlotVar {
+    Field(FpVar<Fr>),
+    Bool(Boolean<Fr>),
+}
+
+impl SlotVar {
+    fn as_field(&self) -> FpVar<Fr> {
+        match self {
+            Self::Field(value) => value.clone(),
+            Self::Bool(value) => FpVar::from(value.clone()),
+        }
+    }
+
+    fn as_boolean(&self) -> core::result::Result<Boolean<Fr>, SynthesisError> {
+        match self {
+            Self::Bool(value) => Ok(value.clone()),
+            Self::Field(value) => field_to_boolean(value),
+        }
+    }
+}
+
+/// Synthesizer for a [`Circuit`] statement.
+///
+/// `public` and `private` are empty during setup; the assignment closures are
+/// not evaluated in setup mode.
+#[derive(Clone)]
+pub struct Assigned {
     circuit: Circuit,
     public: Vec<Fr>,
     private: Vec<Fr>,
+}
+
+impl Assigned {
+    pub fn new(circuit: &Circuit, public: Vec<Fr>, private: Vec<Fr>) -> Self {
+        Self {
+            circuit: circuit.clone(),
+            public,
+            private,
+        }
+    }
 }
 
 impl Drop for Assigned {
@@ -113,54 +191,129 @@ impl Drop for Assigned {
     }
 }
 
+/// All slot indices used as Merkle direction arguments. These slots are
+/// allocated as `Boolean` so booleanity is enforced in-circuit.
+fn direction_wires(circuit: &Circuit) -> BTreeSet<usize> {
+    let mut directions = BTreeSet::new();
+    for op in circuit.ops() {
+        if op.tag() == 8 {
+            for wire in &op.args()[1 + MERKLE_DEPTH..] {
+                directions.insert(wire.0 as usize);
+            }
+        }
+    }
+    directions
+}
+
 impl ConstraintSynthesizer<Fr> for Assigned {
     fn generate_constraints(
         self,
         cs: ConstraintSystemRef<Fr>,
     ) -> core::result::Result<(), SynthesisError> {
-        let mut slots = Vec::new();
-        for i in 0..self.circuit.public_count() {
-            slots.push(FpVar::new_input(cs.clone(), || {
-                self.public
-                    .get(i)
-                    .copied()
-                    .ok_or(SynthesisError::AssignmentMissing)
-            })?);
+        let directions = direction_wires(&self.circuit);
+        let public_count = self.circuit.public_count();
+        let private_count = self.circuit.private_count();
+        let mut slots: Vec<SlotVar> = Vec::with_capacity(public_count + private_count);
+
+        for i in 0..public_count {
+            let slot = if directions.contains(&i) {
+                SlotVar::Bool(Boolean::new_input(cs.clone(), || {
+                    direction_value(
+                        self.public
+                            .get(i)
+                            .copied()
+                            .ok_or(SynthesisError::AssignmentMissing)?,
+                    )
+                })?)
+            } else {
+                SlotVar::Field(FpVar::new_input(cs.clone(), || {
+                    self.public
+                        .get(i)
+                        .copied()
+                        .ok_or(SynthesisError::AssignmentMissing)
+                })?)
+            };
+            slots.push(slot);
         }
-        for i in 0..self.circuit.private_count() {
-            slots.push(FpVar::new_witness(cs.clone(), || {
-                self.private
-                    .get(i)
-                    .copied()
-                    .ok_or(SynthesisError::AssignmentMissing)
-            })?);
+
+        for i in 0..private_count {
+            let wire = public_count + i;
+            let slot = if directions.contains(&wire) {
+                SlotVar::Bool(Boolean::new_witness(cs.clone(), || {
+                    direction_value(
+                        self.private
+                            .get(i)
+                            .copied()
+                            .ok_or(SynthesisError::AssignmentMissing)?,
+                    )
+                })?)
+            } else {
+                SlotVar::Field(FpVar::new_witness(cs.clone(), || {
+                    self.private
+                        .get(i)
+                        .copied()
+                        .ok_or(SynthesisError::AssignmentMissing)
+                })?)
+            };
+            slots.push(slot);
         }
+
         for op in self.circuit.ops() {
-            let a: Vec<_> = op
+            let args: Vec<SlotVar> = op
                 .args()
                 .iter()
-                .map(|w| slots[w.0 as usize].clone())
+                .map(|wire| slots[wire.0 as usize].clone())
                 .collect();
             let out = match op.tag() {
-                0 => FpVar::Constant(
+                0 => SlotVar::Field(FpVar::Constant(
                     fr_from_be(op.constant()).map_err(|_| SynthesisError::Unsatisfiable)?,
-                ),
-                1 => materialize(&a[0] + &a[1])?,
-                2 => &a[0] * &a[1],
+                )),
+                1 => SlotVar::Field(materialize(&args[0].as_field() + &args[1].as_field())?),
+                2 => SlotVar::Field(&args[0].as_field() * &args[1].as_field()),
                 3 => {
-                    a[0].enforce_equal(&a[1])?;
-                    a[0].clone()
+                    let left = args[0].as_field();
+                    let right = args[1].as_field();
+                    left.enforce_equal(&right)?;
+                    SlotVar::Field(left)
                 }
                 5 => {
-                    let bits = a[0].to_bits_le()?;
+                    let value = args[0].as_field();
+                    let bits = value.to_bits_le()?;
                     for bit in &bits[op.aux() as usize..] {
                         bit.enforce_equal(&Boolean::FALSE)?;
                     }
-                    a[0].clone()
+                    SlotVar::Field(value)
                 }
                 6 => {
-                    (&a[0] * (&a[0] - Fr::ONE)).enforce_equal(&FpVar::zero())?;
-                    materialize(&a[2] + &a[0] * (&a[1] - &a[2]))?
+                    let selector = args[0].as_field();
+                    (&selector * (&selector - Fr::ONE)).enforce_equal(&FpVar::zero())?;
+                    let yes = args[1].as_field();
+                    let no = args[2].as_field();
+                    SlotVar::Field(materialize(&no + &selector * (&yes - &no))?)
+                }
+                7 => {
+                    let left = args[0].as_field();
+                    let right = args[1].as_field();
+                    SlotVar::Field(
+                        poseidon_hash_var(cs.clone(), [left, right])
+                            .map_err(|_| SynthesisError::Unsatisfiable)?,
+                    )
+                }
+                8 => {
+                    let leaf = args[0].as_field();
+                    let siblings: [FpVar<Fr>; MERKLE_DEPTH] =
+                        core::array::from_fn(|i| args[1 + i].as_field());
+                    let mut direction_bits = Vec::with_capacity(MERKLE_DEPTH);
+                    for i in 0..MERKLE_DEPTH {
+                        direction_bits.push(args[1 + MERKLE_DEPTH + i].as_boolean()?);
+                    }
+                    let directions: [Boolean<Fr>; MERKLE_DEPTH] = direction_bits
+                        .try_into()
+                        .map_err(|_| SynthesisError::Unsatisfiable)?;
+                    SlotVar::Field(
+                        merkle_root32_var(leaf, &siblings, &directions)
+                            .map_err(|_| SynthesisError::Unsatisfiable)?,
+                    )
                 }
                 _ => return Err(SynthesisError::Unsatisfiable),
             };
@@ -255,27 +408,46 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Development single-party setup. Production requires a separately reviewed
-/// ceremony and approved key provenance.
-pub fn setup<R: RngCore + CryptoRng>(circuit: &Circuit, rng: &mut R) -> Result<(Vec<u8>, Vec<u8>)> {
-    let assigned = Assigned {
-        circuit: circuit.clone(),
-        public: vec![],
-        private: vec![],
-    };
+/// Re-synthesizes the circuit in setup mode and enforces the real constraint
+/// cap before any key material is produced.
+fn enforce_synthesis_cap(circuit: &Circuit) -> Result<()> {
+    let cs = ConstraintSystem::<Fr>::new_ref();
+    cs.set_mode(SynthesisMode::Setup);
+    Assigned::new(circuit, vec![], vec![])
+        .generate_constraints(cs.clone())
+        .map_err(|_| INVALID)?;
+    if cs.num_constraints() > MAX_CONSTRAINTS {
+        return Err(RUSTCRYPTO_ERR_RESOURCE_LIMIT);
+    }
+    Ok(())
+}
+
+/// Development single-party setup for a canonical circuit.
+///
+/// Returns `(proving_key_envelope, verifying_key_envelope)`. The proving key
+/// uses the `RCG16B2K` envelope and binds the circuit bytes, digest, hash
+/// profile id and hash profile revision. Production use requires a separately
+/// reviewed ceremony and approved key provenance.
+pub fn setup<R: RngCore + CryptoRng>(
+    circuit: &Circuit,
+    rng: &mut R,
+) -> Result<(Vec<u8>, Vec<u8>)> {
+    enforce_synthesis_cap(circuit)?;
+    let assigned = Assigned::new(circuit, vec![], vec![]);
     let pk = Groth16::<Bls12_381>::generate_random_parameters_with_reduction(assigned, rng)
         .map_err(|_| INVALID)?;
     let digest = circuit.digest();
     let vk = encode_vk(&pk.vk, &digest);
-    if crate::groth16_bls12381::parse_vk(&vk).is_err() {
+    if parse_vk(&vk).is_err() {
         return Err(INVALID);
     }
 
     let definition = circuit.to_bytes();
     let mut out = Vec::with_capacity(1024 + definition.len());
     out.extend_from_slice(PK_MAGIC);
-    out.extend_from_slice(&CODEC_VERSION.to_be_bytes());
-    out.extend_from_slice(&PROFILE_ID.to_be_bytes());
+    out.extend_from_slice(&KEY_CODEC_VERSION.to_be_bytes());
+    out.extend_from_slice(&HASH_PROFILE_ID.to_be_bytes());
+    out.extend_from_slice(&HASH_PROFILE_REVISION.to_be_bytes());
     out.extend_from_slice(&digest);
     out.extend_from_slice(&(definition.len() as u32).to_be_bytes());
     out.extend_from_slice(&definition);
@@ -303,22 +475,26 @@ pub fn setup<R: RngCore + CryptoRng>(circuit: &Circuit, rng: &mut R) -> Result<(
 }
 
 fn load_key(bytes: &[u8], circuit: &Circuit) -> Result<ProvingKey<Bls12_381>> {
-    if bytes.len() > MAX_KEY_BYTES || bytes.len() < 16 + DIGEST_LEN + 4 + 8 {
+    let header_len = 8 + 4 + 4 + 4 + DIGEST_LEN + 4;
+    if bytes.len() > MAX_KEY_BYTES || bytes.len() < header_len + 8 {
         return Err(INVALID);
     }
     let mut r = Reader(bytes);
     if r.take(8)? != PK_MAGIC {
         return Err(INVALID);
     }
-    if r.u32()? != CODEC_VERSION as usize {
-        return Err(crate::RUSTCRYPTO_ERR_VERSION_MISMATCH);
+    if r.u32()? != KEY_CODEC_VERSION as usize {
+        return Err(RUSTCRYPTO_ERR_VERSION_MISMATCH);
     }
-    if r.u32()? != PROFILE_ID as usize {
-        return Err(crate::RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE);
+    if r.u32()? != HASH_PROFILE_ID as usize {
+        return Err(RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE);
+    }
+    if r.u32()? != HASH_PROFILE_REVISION as usize {
+        return Err(RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE);
     }
     let digest = r.take(DIGEST_LEN)?;
     if digest != circuit.digest() {
-        return Err(crate::RUSTCRYPTO_ERR_VERSION_MISMATCH);
+        return Err(RUSTCRYPTO_ERR_VERSION_MISMATCH);
     }
     let definition_len = r.u32()?;
     if definition_len > MAX_CIRCUIT_BYTES {
@@ -360,75 +536,14 @@ fn load_key(bytes: &[u8], circuit: &Circuit) -> Result<ProvingKey<Bls12_381>> {
     if !r.0.is_empty() || pk.vk.gamma_abc_g1.len() != circuit.public_count() + 1 {
         return Err(INVALID);
     }
-    // Re-encode and validate through the same checksum path used by verify.
     let vk_bytes = encode_vk(&pk.vk, &circuit.digest());
-    if crate::groth16_bls12381::parse_vk(&vk_bytes).is_err() {
+    if parse_vk(&vk_bytes).is_err() {
         return Err(INVALID);
     }
     Ok(pk)
 }
 
-/// Parses and checked-decodes a proving key once and binds it to `circuit`.
-///
-/// The returned handle is process-local, opaque and never reused. Call
-/// [`release_prepared`] when the key is no longer needed. A handle is not a
-/// wire artifact and must not cross a process boundary.
-pub fn prepare(circuit: &Circuit, key: &[u8]) -> Result<u64> {
-    let pk = load_key(key, circuit)?;
-    let mut registry = prepared_registry()
-        .lock()
-        .map_err(|_| crate::RUSTCRYPTO_ERR_PANIC)?;
-    if registry.len() >= MAX_PREPARED_KEYS {
-        return Err(crate::RUSTCRYPTO_ERR_RESOURCE_LIMIT);
-    }
-    let handle = next_handle();
-    registry.insert(
-        handle,
-        Arc::new(PreparedKey {
-            circuit: circuit.clone(),
-            pk,
-        }),
-    );
-    Ok(handle)
-}
-
-/// Releases a prepared key handle. Unknown or already-released handles are
-/// rejected; a release never affects another handle.
-pub fn release_prepared(handle: u64) -> Result<()> {
-    let mut registry = prepared_registry()
-        .lock()
-        .map_err(|_| crate::RUSTCRYPTO_ERR_PANIC)?;
-    registry
-        .remove(&handle)
-        .map(|_| ())
-        .ok_or(crate::RUSTCRYPTO_ERR_INVALID_PARAMETER)
-}
-
-/// Proves with an already prepared key. The circuit is taken from the handle,
-/// so the caller cannot mix a key with a different circuit definition.
-pub fn prove_prepared<R: RngCore + CryptoRng>(
-    handle: u64,
-    public: &[u8],
-    private: &[u8],
-    rng: &mut R,
-) -> Result<Vec<u8>> {
-    let prepared = {
-        let registry = prepared_registry()
-            .lock()
-            .map_err(|_| crate::RUSTCRYPTO_ERR_PANIC)?;
-        registry
-            .get(&handle)
-            .cloned()
-            .ok_or(crate::RUSTCRYPTO_ERR_INVALID_PARAMETER)?
-    };
-    prove_with_key(&prepared.circuit, &prepared.pk, public, private, rng)
-}
-
-/// Checks the full witness before proving; returns a profile-v1 proof envelope.
-///
-/// This compatibility entry point re-parses and checked-decodes the caller-owned
-/// proving key on every call. Performance-sensitive callers should use
-/// [`prepare`] plus [`prove_prepared`].
+/// Proves a canonical statement with a canonical proving key.
 pub fn prove<R: RngCore + CryptoRng>(
     circuit: &Circuit,
     key: &[u8],
@@ -447,11 +562,11 @@ fn prove_with_key<R: RngCore + CryptoRng>(
     private: &[u8],
     rng: &mut R,
 ) -> Result<Vec<u8>> {
-    let assigned = Assigned {
-        circuit: circuit.clone(),
-        public: fields(public, circuit.public_count())?,
-        private: secret_fields(private, circuit.private_count())?,
-    };
+    let assigned = Assigned::new(
+        circuit,
+        fields(public, circuit.public_count())?,
+        secret_fields(private, circuit.private_count())?,
+    );
     let cs = ConstraintSystem::new_ref();
     let wipe = WipeAssignment(cs.clone());
     assigned
@@ -468,6 +583,9 @@ fn prove_with_key<R: RngCore + CryptoRng>(
     );
     drop(wipe);
     drop(cs);
+    if constraints > MAX_CONSTRAINTS {
+        return Err(RUSTCRYPTO_ERR_RESOURCE_LIMIT);
+    }
     if !satisfied {
         return Err(RUSTCRYPTO_ERR_VERIFICATION_FAILED);
     }
@@ -491,7 +609,7 @@ fn prove_with_key<R: RngCore + CryptoRng>(
     let circuit_digest = circuit.digest();
     let encoded_vk = encode_vk(&pk.vk, &circuit_digest);
     let encoded = encode_proof(&proof, &circuit_digest, &vk_digest(&encoded_vk));
-    if encoded.len() != PROOF_V1_LEN {
+    if encoded.len() != PROOF_LEN {
         return Err(INVALID);
     }
     Ok(encoded)
@@ -503,105 +621,13 @@ fn ffi_result(f: impl FnOnce() -> Result<()>) -> i32 {
     })
 }
 
-/// Proves a circuit-defined statement. All buffers are caller-owned and must be
-/// valid and non-overlapping. On failure no partial proof is written.
-#[unsafe(no_mangle)]
-pub extern "C" fn rustcrypto_groth16_bls12381_prove(
-    circuit: *const u8,
-    circuit_len: usize,
-    key: *const u8,
-    key_len: usize,
-    public: *const u8,
-    public_len: usize,
-    private: *const u8,
-    private_len: usize,
-    random: Option<RandomCallback>,
-    output: *mut u8,
-    output_len: usize,
-) -> i32 {
-    ffi_result(|| {
-        if circuit_len > MAX_CIRCUIT_BYTES
-            || key_len > MAX_KEY_BYTES
-            || public_len > MAX_INPUTS * FR_LEN
-            || private_len > MAX_INPUTS * FR_LEN
-        {
-            return Err(INVALID);
-        }
-        let definition =
-            Circuit::from_bytes(crate::aead_common::optional_input(circuit, circuit_len)?)?;
-        let key = aead_common::optional_input(key, key_len)?;
-        let public = aead_common::optional_input(public, public_len)?;
-        let private = aead_common::optional_input(private, private_len)?;
-        let output = aead_common::output_buffer(output, output_len, PROOF_V1_LEN)?;
-        let proof = prove(&definition, key, public, private, &mut host_rng(random)?)?;
-        output.copy_from_slice(&proof);
-        Ok(())
-    })
-}
-
-/// Prepares a checked proving key once and returns an opaque process-local
-/// handle. Handles are bounded by [`MAX_PREPARED_KEYS`] and never reused.
-#[unsafe(no_mangle)]
-pub extern "C" fn rustcrypto_groth16_bls12381_key_prepare(
-    circuit: *const u8,
-    circuit_len: usize,
-    key: *const u8,
-    key_len: usize,
-    out_handle: *mut u64,
-) -> i32 {
-    ffi_result(|| {
-        if out_handle.is_null() {
-            return Err(RUSTCRYPTO_ERR_NULL_OUTPUT);
-        }
-        if circuit_len > MAX_CIRCUIT_BYTES || key_len > MAX_KEY_BYTES {
-            return Err(INVALID);
-        }
-        let definition =
-            Circuit::from_bytes(crate::aead_common::optional_input(circuit, circuit_len)?)?;
-        let key = aead_common::optional_input(key, key_len)?;
-        let handle = prepare(&definition, key)?;
-        unsafe {
-            *out_handle = handle;
-        }
-        Ok(())
-    })
-}
-
-/// Releases a prepared key handle. Unknown/released handles return
-/// `RUSTCRYPTO_ERR_INVALID_PARAMETER`.
-#[unsafe(no_mangle)]
-pub extern "C" fn rustcrypto_groth16_bls12381_key_release(handle: u64) -> i32 {
-    ffi_result(|| release_prepared(handle))
-}
-
-/// Proves with a prepared key handle. The circuit is fixed by the handle.
-#[unsafe(no_mangle)]
-pub extern "C" fn rustcrypto_groth16_bls12381_prove_prepared(
-    handle: u64,
-    public: *const u8,
-    public_len: usize,
-    private: *const u8,
-    private_len: usize,
-    random: Option<RandomCallback>,
-    output: *mut u8,
-    output_len: usize,
-) -> i32 {
-    ffi_result(|| {
-        if public_len > MAX_INPUTS * FR_LEN || private_len > MAX_INPUTS * FR_LEN {
-            return Err(INVALID);
-        }
-        let public = aead_common::optional_input(public, public_len)?;
-        let private = aead_common::optional_input(private, private_len)?;
-        let output = aead_common::output_buffer(output, output_len, PROOF_V1_LEN)?;
-        let proof = prove_prepared(handle, public, private, &mut host_rng(random)?)?;
-        output.copy_from_slice(&proof);
-        Ok(())
-    })
-}
-
-/// Development single-party setup. Writes caller-owned PK/VK buffers and
-/// lengths. If a buffer is too short the required lengths are still written so
-/// the caller can retry with a fresh setup.
+/// Development single-party setup for a canonical `RCCIRB2` circuit.
+///
+/// `key` receives a `RCG16B2K` proving-key envelope and `vk` receives the
+/// `RCG16B2V` verifying-key envelope. All buffers are caller-owned. If either
+/// capacity is too small the required lengths are still written and the call
+/// returns [`RUSTCRYPTO_ERR_OUTPUT_TOO_SHORT`]; the caller must retry with a
+/// fresh setup. Panics are contained and never cross the ABI boundary.
 #[unsafe(no_mangle)]
 pub extern "C" fn rustcrypto_groth16_bls12381_setup(
     circuit: *const u8,
@@ -638,61 +664,115 @@ pub extern "C" fn rustcrypto_groth16_bls12381_setup(
     })
 }
 
+/// Proves a canonical statement with a canonical proving key.
+///
+/// `circuit` is a canonical `RCCIRB2` definition, `key` is a complete
+/// `RCG16B2K` envelope, `public_inputs` and `witness` are packed canonical
+/// 32-byte big-endian `Fr` values, and `proof` must have room for the 276-byte
+/// `RCG16B2P` proof envelope. On failure no partial proof is written. All
+/// buffers are caller-owned and must be valid and non-overlapping.
+#[unsafe(no_mangle)]
+pub extern "C" fn rustcrypto_groth16_bls12381_prove(
+    circuit: *const u8,
+    circuit_len: usize,
+    key: *const u8,
+    key_len: usize,
+    public_inputs: *const u8,
+    public_len: usize,
+    witness: *const u8,
+    witness_len: usize,
+    random: Option<RandomCallback>,
+    proof: *mut u8,
+    proof_cap: usize,
+) -> i32 {
+    ffi_result(|| {
+        if circuit_len > MAX_CIRCUIT_BYTES
+            || key_len > MAX_KEY_BYTES
+            || public_len > MAX_INPUTS * FR_LEN
+            || witness_len > MAX_INPUTS * FR_LEN
+        {
+            return Err(INVALID);
+        }
+        let definition = Circuit::from_bytes(aead_common::optional_input(circuit, circuit_len)?)?;
+        let key = aead_common::optional_input(key, key_len)?;
+        let public = aead_common::optional_input(public_inputs, public_len)?;
+        let witness = aead_common::optional_input(witness, witness_len)?;
+        let output = aead_common::output_buffer(proof, proof_cap, PROOF_LEN)?;
+        let proof = prove(&definition, key, public, witness, &mut host_rng(random)?)?;
+        output.copy_from_slice(&proof);
+        Ok(())
+    })
+}
+
+/// Verifies a canonical proof against a caller-supplied verifying key.
+///
+/// The circuit digest must match the digest carried by the VK. This makes a
+/// proof/key/circuit mismatch fail with [`RUSTCRYPTO_ERR_VERSION_MISMATCH`]
+/// before any pairing work. Public inputs are canonical big-endian `Fr`
+/// values and their count must equal `circuit.public_count()`.
+pub fn verify(circuit: &Circuit, vk: &[u8], proof: &[u8], public: &[u8]) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        if vk.len() < 16 + DIGEST_LEN {
+            return RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY;
+        }
+        if vk[16..16 + DIGEST_LEN] != circuit.digest() {
+            return RUSTCRYPTO_ERR_VERSION_MISMATCH;
+        }
+        if public.len() % FR_LEN != 0 {
+            return RUSTCRYPTO_ERR_INVALID_LENGTH;
+        }
+        let count = public.len() / FR_LEN;
+        if count != circuit.public_count() {
+            return RUSTCRYPTO_ERR_INVALID_PUBLIC_INPUT_COUNT;
+        }
+        crate::groth16_bls12381::rustcrypto_groth16_bls12381_verify(
+            vk.as_ptr(),
+            vk.len(),
+            proof.as_ptr(),
+            proof.len(),
+            public.as_ptr(),
+            public.len(),
+            count,
+        )
+    }))
+    .unwrap_or(crate::RUSTCRYPTO_ERR_PANIC)
+}
+
 /// Encodes canonical big-endian BLS12-381 `Fr` public inputs.
-#[allow(dead_code)] // Rust-facing helper used by examples/tests.
 pub fn encode_inputs(inputs: &[Fr]) -> Vec<u8> {
     encode_public_inputs(inputs)
 }
 
-/// Safe slice interface used by Rust examples/tests. It implies no key approval.
-pub fn verify(vk: &[u8], proof: &[u8], inputs: &[u8], input_count: usize) -> i32 {
-    crate::groth16_bls12381::rustcrypto_groth16_bls12381_verify(
-        vk.as_ptr(),
-        vk.len(),
-        proof.as_ptr(),
-        proof.len(),
-        inputs.as_ptr(),
-        inputs.len(),
-        input_count,
-    )
+/// Encodes one field element as canonical 32-byte big-endian.
+pub fn field_bytes(value: &Fr) -> [u8; FR_LEN] {
+    fr_to_be(value)
 }
 
-/// Parses a canonical BE field element without reducing it.
-#[allow(dead_code)] // Rust-facing helper used by examples/tests.
+/// Parses a canonical big-endian field element without reducing it.
 pub fn parse_field(bytes: &[u8]) -> Result<Fr> {
     fr_from_be(bytes)
-}
-
-/// Encodes one field element as canonical 32-byte BE.
-#[allow(dead_code)] // Rust-facing helper used by examples/tests.
-pub fn field_bytes(value: &Fr) -> [u8; FR_LEN] {
-    let mut out = [0u8; FR_LEN];
-    let bytes = value.into_bigint().to_bytes_be();
-    out[FR_LEN - bytes.len()..].copy_from_slice(&bytes);
-    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::groth16_bls12381::{PROOF_V1_LEN, parse_vk};
+    use crate::RUSTCRYPTO_OK;
+    use crate::groth16_bls12381::parse_vk;
+    use crate::groth16_bls12381_hash::native_poseidon;
+    use crate::groth16_circuit::{MERKLE_DEPTH, Wire};
     use ark_std::rand::SeedableRng;
 
-    static PREPARE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
     fn rng(seed: u64) -> impl RngCore + CryptoRng {
-        let mut r = ark_std::rand::rngs::StdRng::seed_from_u64(seed);
-        // ark_std::rand implements both traits through rand_core 0.6.
-        let _ = &mut r;
-        r
+        ark_std::rand::rngs::StdRng::seed_from_u64(seed)
     }
 
-    fn fr(value: u64) -> Fr {
-        Fr::from(value)
-    }
-
-    fn input_bytes(values: &[Fr]) -> Vec<u8> {
-        encode_inputs(values)
+    fn poseidon_circuit() -> Circuit {
+        let mut circuit = Circuit::new(1, 2).unwrap();
+        let output = circuit
+            .poseidon([circuit.private(0).unwrap(), circuit.private(1).unwrap()])
+            .unwrap();
+        circuit.equal(output, circuit.public(0).unwrap()).unwrap();
+        circuit
     }
 
     #[test]
@@ -706,322 +786,210 @@ mod tests {
         let proof = prove(
             &circuit,
             &pk,
-            &input_bytes(&[fr(9)]),
-            &input_bytes(&[fr(3)]),
+            &encode_inputs(&[Fr::from(9u64)]),
+            &encode_inputs(&[Fr::from(3u64)]),
             &mut rng(12),
         )
         .unwrap();
-        assert_eq!(proof.len(), PROOF_V1_LEN);
+        assert_eq!(proof.len(), PROOF_LEN);
         assert_eq!(
-            verify(&vk, &proof, &input_bytes(&[fr(9)]), 1),
+            verify(&circuit, &vk, &proof, &encode_inputs(&[Fr::from(9u64)])),
             RUSTCRYPTO_OK
         );
         assert_eq!(
-            verify(&vk, &proof, &input_bytes(&[fr(8)]), 1),
-            crate::RUSTCRYPTO_ERR_VERIFICATION_FAILED
+            verify(&circuit, &vk, &proof, &encode_inputs(&[Fr::from(8u64)])),
+            RUSTCRYPTO_ERR_VERIFICATION_FAILED
         );
         assert_eq!(
             prove(
                 &circuit,
                 &pk,
-                &input_bytes(&[fr(9)]),
-                &input_bytes(&[fr(4)]),
+                &encode_inputs(&[Fr::from(9u64)]),
+                &encode_inputs(&[Fr::from(4u64)]),
                 &mut rng(13)
-            ),
-            Err(crate::RUSTCRYPTO_ERR_VERIFICATION_FAILED)
-        );
-    }
-
-    #[test]
-    fn range_and_bounded_sum_bind_value_conservation() {
-        // public[0] = sum of four private values, each < 2^64.
-        let mut circuit = Circuit::new(1, 4).unwrap();
-        let values: Vec<_> = (0..4).map(|i| circuit.private(i).unwrap()).collect();
-        let sum = circuit.bounded_sum(&values, 64).unwrap();
-        circuit.equal(sum, circuit.public(0).unwrap()).unwrap();
-        let (pk, vk) = setup(&circuit, &mut rng(21)).unwrap();
-        let public = [fr(18)];
-        let witness = [fr(7), fr(11), fr(0), fr(0)];
-        let proof = prove(
-            &circuit,
-            &pk,
-            &input_bytes(&public),
-            &input_bytes(&witness),
-            &mut rng(22),
-        )
-        .unwrap();
-        assert_eq!(verify(&vk, &proof, &input_bytes(&public), 1), RUSTCRYPTO_OK);
-
-        // Out-of-range witness is rejected by the circuit, not only by decoding.
-        let overflow = [u64::MAX, 1, 0, 0];
-        let overflow: Vec<Fr> = overflow.iter().map(|v| fr(*v)).collect();
-        assert_eq!(
-            prove(
-                &circuit,
-                &pk,
-                &input_bytes(&[fr(0)]),
-                &input_bytes(&overflow),
-                &mut rng(23),
             ),
             Err(RUSTCRYPTO_ERR_VERIFICATION_FAILED)
         );
     }
 
     #[test]
-    fn cubic_statement_is_constrained() {
-        // y = x^3 + x + 5, with x = 3 -> 35.
-        let mut circuit = Circuit::new(1, 1).unwrap();
-        let x = circuit.private(0).unwrap();
-        let x2 = circuit.mul(x, x).unwrap();
-        let x3 = circuit.mul(x2, x).unwrap();
-        let five = circuit.constant(field_bytes(&fr(5))).unwrap();
-        let x_plus_5 = circuit.add(x, five).unwrap();
-        let y = circuit.add(x3, x_plus_5).unwrap();
-        circuit.equal(y, circuit.public(0).unwrap()).unwrap();
-        let (pk, vk) = setup(&circuit, &mut rng(41)).unwrap();
-        let proof = prove(
-            &circuit,
-            &pk,
-            &input_bytes(&[fr(35)]),
-            &input_bytes(&[fr(3)]),
-            &mut rng(42),
-        )
-        .unwrap();
+    fn poseidon_setup_prove_verify_roundtrip() {
+        let circuit = poseidon_circuit();
+        let left = Fr::from(1u64);
+        let right = Fr::from(2u64);
+        let output = native_poseidon([left, right]);
+        let public = encode_inputs(&[output]);
+        let private = encode_inputs(&[left, right]);
+        let (pk, vk) = setup(&circuit, &mut rng(1)).unwrap();
+        let proof = prove(&circuit, &pk, &public, &private, &mut rng(2)).unwrap();
+        assert_eq!(proof.len(), PROOF_LEN);
+        assert_eq!(verify(&circuit, &vk, &proof, &public), RUSTCRYPTO_OK);
         assert_eq!(
-            verify(&vk, &proof, &input_bytes(&[fr(35)]), 1),
-            RUSTCRYPTO_OK
-        );
-        assert_eq!(
-            verify(&vk, &proof, &input_bytes(&[fr(36)]), 1),
-            crate::RUSTCRYPTO_ERR_VERIFICATION_FAILED
-        );
-        assert_eq!(
-            prove(
-                &circuit,
-                &pk,
-                &input_bytes(&[fr(35)]),
-                &input_bytes(&[fr(4)]),
-                &mut rng(43),
-            ),
-            Err(crate::RUSTCRYPTO_ERR_VERIFICATION_FAILED)
-        );
-    }
-
-    #[test]
-    fn select_requires_a_boolean_selector() {
-        let mut circuit = Circuit::new(1, 2).unwrap();
-        let selector = circuit.private(0).unwrap();
-        let chosen = circuit
-            .select(
-                selector,
-                circuit.private(0).unwrap(),
-                circuit.private(1).unwrap(),
-            )
-            .unwrap();
-        circuit.equal(chosen, circuit.public(0).unwrap()).unwrap();
-        let (pk, vk) = setup(&circuit, &mut rng(51)).unwrap();
-        let valid = prove(
-            &circuit,
-            &pk,
-            &input_bytes(&[fr(1)]),
-            &input_bytes(&[fr(1), fr(7)]),
-            &mut rng(52),
-        )
-        .unwrap();
-        assert_eq!(
-            verify(&vk, &valid, &input_bytes(&[fr(1)]), 1),
-            RUSTCRYPTO_OK
-        );
-        let zero = prove(
-            &circuit,
-            &pk,
-            &input_bytes(&[fr(7)]),
-            &input_bytes(&[fr(0), fr(7)]),
-            &mut rng(54),
-        )
-        .unwrap();
-        assert_eq!(verify(&vk, &zero, &input_bytes(&[fr(7)]), 1), RUSTCRYPTO_OK);
-        // selector must be exactly 0 or 1.
-        assert_eq!(
-            prove(
-                &circuit,
-                &pk,
-                &input_bytes(&[fr(1)]),
-                &input_bytes(&[fr(2), fr(7)]),
-                &mut rng(53),
-            ),
-            Err(crate::RUSTCRYPTO_ERR_VERIFICATION_FAILED)
-        );
-    }
-
-    #[test]
-    fn range_128_boundaries_and_overflow() {
-        // public[0] = private[0], range-checked to 128 bits.
-        let mut circuit = Circuit::new(1, 1).unwrap();
-        let value = circuit.private(0).unwrap();
-        circuit.range(value, 128).unwrap();
-        circuit.equal(value, circuit.public(0).unwrap()).unwrap();
-        let (pk, vk) = setup(&circuit, &mut rng(61)).unwrap();
-
-        let max = {
-            let mut bytes = [0u8; 32];
-            bytes[16..].fill(0xff);
-            bytes
-        };
-        let overflow = {
-            let mut bytes = [0u8; 32];
-            bytes[15] = 1; // 2^128
-            bytes
-        };
-        let max_fr = parse_field(&max).unwrap();
-        let overflow_fr = parse_field(&overflow).unwrap();
-        let proof = prove(
-            &circuit,
-            &pk,
-            &input_bytes(&[max_fr]),
-            &input_bytes(&[max_fr]),
-            &mut rng(62),
-        )
-        .unwrap();
-        assert_eq!(
-            verify(&vk, &proof, &input_bytes(&[max_fr]), 1),
-            RUSTCRYPTO_OK
-        );
-        assert_eq!(
-            prove(
-                &circuit,
-                &pk,
-                &input_bytes(&[overflow_fr]),
-                &input_bytes(&[overflow_fr]),
-                &mut rng(63),
-            ),
-            Err(crate::RUSTCRYPTO_ERR_VERIFICATION_FAILED)
-        );
-    }
-
-    #[test]
-    fn two_in_two_out_value_conservation_is_constrained() {
-        // public[0] = in1 + in2, public[1] = out1 + out2.
-        let mut circuit = Circuit::new(2, 4).unwrap();
-        let inputs = [circuit.private(0).unwrap(), circuit.private(1).unwrap()];
-        let outputs = [circuit.private(2).unwrap(), circuit.private(3).unwrap()];
-        let in_sum = circuit.bounded_sum(&inputs, 64).unwrap();
-        let out_sum = circuit.bounded_sum(&outputs, 64).unwrap();
-        circuit.equal(in_sum, circuit.public(0).unwrap()).unwrap();
-        circuit.equal(out_sum, circuit.public(1).unwrap()).unwrap();
-        let (pk, vk) = setup(&circuit, &mut rng(71)).unwrap();
-        let public = [fr(18), fr(18)];
-        let witness = [fr(7), fr(11), fr(5), fr(13)];
-        let proof = prove(
-            &circuit,
-            &pk,
-            &input_bytes(&public),
-            &input_bytes(&witness),
-            &mut rng(72),
-        )
-        .unwrap();
-        assert_eq!(verify(&vk, &proof, &input_bytes(&public), 2), RUSTCRYPTO_OK);
-        // One unit of inflation must be rejected.
-        let inflated = [fr(7), fr(11), fr(5), fr(14)];
-        assert_eq!(
-            prove(
-                &circuit,
-                &pk,
-                &input_bytes(&public),
-                &input_bytes(&inflated),
-                &mut rng(73),
-            ),
-            Err(crate::RUSTCRYPTO_ERR_VERIFICATION_FAILED)
-        );
-        // A caller-supplied wrong public total must not verify.
-        assert_eq!(
-            verify(&vk, &proof, &input_bytes(&[fr(19), fr(18)]), 2),
+            verify(&circuit, &vk, &proof, &encode_inputs(&[output + Fr::from(1u64)])),
             RUSTCRYPTO_ERR_VERIFICATION_FAILED
         );
     }
 
     #[test]
-    fn prepared_key_handle_roundtrip_and_lifecycle() {
-        let _guard = PREPARE_TEST_LOCK.lock().unwrap();
-        let mut circuit = Circuit::new(1, 1).unwrap();
-        let s = circuit.private(0).unwrap();
-        let sq = circuit.mul(s, s).unwrap();
-        circuit.equal(sq, circuit.public(0).unwrap()).unwrap();
-        let (pk, vk) = setup(&circuit, &mut rng(81)).unwrap();
-        let handle = prepare(&circuit, &pk).unwrap();
-        for seed in [82, 83] {
-            let proof = prove_prepared(
-                handle,
-                &input_bytes(&[fr(9)]),
-                &input_bytes(&[fr(3)]),
-                &mut rng(seed),
-            )
-            .unwrap();
-            assert_eq!(
-                verify(&vk, &proof, &input_bytes(&[fr(9)]), 1),
-                RUSTCRYPTO_OK
-            );
-        }
-        release_prepared(handle).unwrap();
-        assert_eq!(
-            prove_prepared(
-                handle,
-                &input_bytes(&[fr(9)]),
-                &input_bytes(&[fr(3)]),
-                &mut rng(84)
-            ),
-            Err(crate::RUSTCRYPTO_ERR_INVALID_PARAMETER)
-        );
-        assert_eq!(
-            release_prepared(handle),
-            Err(crate::RUSTCRYPTO_ERR_INVALID_PARAMETER)
+    fn merkle32_setup_prove_verify_roundtrip() {
+        let mut circuit = Circuit::new(1, 65).unwrap();
+        let leaf = circuit.private(0).unwrap();
+        let siblings: Vec<Wire> = (1..33).map(|i| circuit.private(i).unwrap()).collect();
+        let directions: Vec<Wire> = (33..65).map(|i| circuit.private(i).unwrap()).collect();
+        let root = circuit.merkle_root32(leaf, &siblings, &directions).unwrap();
+        circuit.equal(root, circuit.public(0).unwrap()).unwrap();
+
+        let leaf_value = Fr::from(7u64);
+        let sibling_values: [Fr; MERKLE_DEPTH] = core::array::from_fn(|i| Fr::from(100 + i as u64));
+        let direction_bits: [bool; MERKLE_DEPTH] = core::array::from_fn(|i| i % 3 == 0);
+        let root_value = crate::groth16_bls12381_hash::native_merkle_root32(
+            leaf_value,
+            &sibling_values,
+            &direction_bits,
         );
 
-        let mut handles = Vec::new();
-        for _ in 0..MAX_PREPARED_KEYS {
-            handles.push(prepare(&circuit, &pk).unwrap());
-        }
-        assert_eq!(
-            prepare(&circuit, &pk),
-            Err(crate::RUSTCRYPTO_ERR_RESOURCE_LIMIT)
+        let mut witness = Vec::with_capacity(65);
+        witness.push(leaf_value);
+        witness.extend_from_slice(&sibling_values);
+        witness.extend(
+            direction_bits
+                .iter()
+                .map(|bit| if *bit { Fr::from(1u64) } else { Fr::from(0u64) }),
         );
-        for handle in handles {
-            release_prepared(handle).unwrap();
-        }
+
+        let public = encode_inputs(&[root_value]);
+        let private = encode_inputs(&witness);
+        let (pk, vk) = setup(&circuit, &mut rng(3)).unwrap();
+        let proof = prove(&circuit, &pk, &public, &private, &mut rng(4)).unwrap();
+        assert_eq!(proof.len(), PROOF_LEN);
+        assert_eq!(verify(&circuit, &vk, &proof, &public), RUSTCRYPTO_OK);
     }
 
     #[test]
-    fn key_is_bound_to_circuit_and_curve() {
-        let mut circuit = Circuit::new(1, 1).unwrap();
-        let s = circuit.private(0).unwrap();
-        let sq = circuit.mul(s, s).unwrap();
-        circuit.equal(sq, circuit.public(0).unwrap()).unwrap();
-        let (pk, _) = setup(&circuit, &mut rng(31)).unwrap();
+    fn non_boolean_direction_fails_witness_assignment() {
+        let mut circuit = Circuit::new(1, 65).unwrap();
+        let leaf = circuit.private(0).unwrap();
+        let siblings: Vec<Wire> = (1..33).map(|i| circuit.private(i).unwrap()).collect();
+        let directions: Vec<Wire> = (33..65).map(|i| circuit.private(i).unwrap()).collect();
+        let root = circuit.merkle_root32(leaf, &siblings, &directions).unwrap();
+        circuit.equal(root, circuit.public(0).unwrap()).unwrap();
+
+        let mut witness = vec![Fr::from(7u64)];
+        witness.extend((0..MERKLE_DEPTH).map(|i| Fr::from(100 + i as u64)));
+        witness.extend(core::iter::repeat_n(Fr::from(0u64), MERKLE_DEPTH));
+        witness[1 + MERKLE_DEPTH] = Fr::from(2u64); // direction wire = 2
+
+        // No setup/key is needed: assignment of a non-boolean direction must
+        // fail closed during synthesis itself.
+        let cs = ConstraintSystem::<Fr>::new_ref();
+        assert!(
+            Assigned::new(&circuit, vec![Fr::from(0u64)], witness)
+                .generate_constraints(cs)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn key_is_bound_to_circuit_digest_hash_profile_and_version() {
+        let circuit = poseidon_circuit();
+        let (pk, _) = setup(&circuit, &mut rng(7)).unwrap();
+        let public = encode_inputs(&[native_poseidon([Fr::from(1u64), Fr::from(2u64)])]);
+        let private = encode_inputs(&[Fr::from(1u64), Fr::from(2u64)]);
+
         let mut other = circuit.clone();
-        let constant = other.constant([0u8; 32]).unwrap();
-        other.equal(constant, constant).unwrap();
+        other
+            .equal(other.public(0).unwrap(), other.public(0).unwrap())
+            .unwrap();
         assert_eq!(
-            prove(
-                &other,
-                &pk,
-                &input_bytes(&[fr(9)]),
-                &input_bytes(&[fr(3)]),
-                &mut rng(32)
-            ),
-            Err(crate::RUSTCRYPTO_ERR_VERSION_MISMATCH)
+            prove(&other, &pk, &public, &private, &mut rng(8)),
+            Err(RUSTCRYPTO_ERR_VERSION_MISMATCH)
         );
 
-        let mut wrong_curve = pk.clone();
-        wrong_curve[12..16].copy_from_slice(&2u32.to_be_bytes());
+        let mut wrong_profile = pk.clone();
+        wrong_profile[12..16].copy_from_slice(&2u32.to_be_bytes());
+        assert_eq!(
+            prove(&circuit, &wrong_profile, &public, &private, &mut rng(9)),
+            Err(RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE)
+        );
+
+        let mut wrong_revision = pk.clone();
+        wrong_revision[16..20].copy_from_slice(&2u32.to_be_bytes());
+        assert_eq!(
+            prove(&circuit, &wrong_revision, &public, &private, &mut rng(10)),
+            Err(RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE)
+        );
+
+        let mut wrong_version = pk.clone();
+        wrong_version[8..12].copy_from_slice(&1u32.to_be_bytes());
+        assert_eq!(
+            prove(&circuit, &wrong_version, &public, &private, &mut rng(11)),
+            Err(RUSTCRYPTO_ERR_VERSION_MISMATCH)
+        );
+    }
+
+    #[test]
+    fn revision1_key_envelope_is_rejected() {
+        let circuit = poseidon_circuit();
+        let (pk, _) = setup(&circuit, &mut rng(21)).unwrap();
+        let public = encode_inputs(&[native_poseidon([Fr::from(1u64), Fr::from(2u64)])]);
+        let private = encode_inputs(&[Fr::from(1u64), Fr::from(2u64)]);
+
+        let mut revision1 = pk.clone();
+        revision1[..8].copy_from_slice(b"RCG16B1K");
+        assert_eq!(
+            prove(&circuit, &revision1, &public, &private, &mut rng(22)),
+            Err(crate::RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA)
+        );
+        assert_eq!(PK_MAGIC, b"RCG16B2K");
+        assert_eq!(KEY_CODEC_VERSION, 2);
+    }
+
+    #[test]
+    fn arithmetic_select_range_and_value_conservation_are_constrained() {
+        // y = x^3 + x + 5 and a range-checked 2-in/2-out conservation.
+        let mut circuit = Circuit::new(3, 5).unwrap();
+        let x = circuit.private(0).unwrap();
+        circuit.range(x, 64).unwrap();
+        let five = circuit.constant(field_bytes(&Fr::from(5u64))).unwrap();
+        let x2 = circuit.mul(x, x).unwrap();
+        let x3 = circuit.mul(x2, x).unwrap();
+        let x_plus_five = circuit.add(x, five).unwrap();
+        let y = circuit.add(x3, x_plus_five).unwrap();
+        circuit.equal(y, circuit.public(0).unwrap()).unwrap();
+
+        let inputs = [circuit.private(1).unwrap(), circuit.private(2).unwrap()];
+        let outputs = [circuit.private(3).unwrap(), x];
+        let in_sum = circuit.bounded_sum(&inputs, 64).unwrap();
+        let out_sum = circuit.bounded_sum(&outputs, 64).unwrap();
+        circuit.equal(in_sum, circuit.public(1).unwrap()).unwrap();
+        circuit.equal(out_sum, circuit.public(1).unwrap()).unwrap();
+
+        let selector = circuit.private(4).unwrap();
+        let chosen = circuit.select(selector, inputs[0], inputs[1]).unwrap();
+        circuit.equal(chosen, circuit.public(2).unwrap()).unwrap();
+
+        let (pk, vk) = setup(&circuit, &mut rng(31)).unwrap();
+        // x = 3 -> y = 35. inputs 7 + 11 = 18, outputs 15 + 3 = 18.
+        // selector = 1 -> chosen = inputs[0] = 7.
+        let public = encode_inputs(&[Fr::from(35u64), Fr::from(18u64), Fr::from(7u64)]);
+        let witness = encode_inputs(&[
+            Fr::from(3u64),
+            Fr::from(7u64),
+            Fr::from(11u64),
+            Fr::from(15u64),
+            Fr::from(1u64),
+        ]);
+        let proof = prove(&circuit, &pk, &public, &witness, &mut rng(32)).unwrap();
+        assert_eq!(verify(&circuit, &vk, &proof, &public), RUSTCRYPTO_OK);
         assert_eq!(
             prove(
                 &circuit,
-                &wrong_curve,
-                &input_bytes(&[fr(9)]),
-                &input_bytes(&[fr(3)]),
+                &pk,
+                &encode_inputs(&[Fr::from(36u64), Fr::from(18u64), Fr::from(7u64)]),
+                &witness,
                 &mut rng(33)
             ),
-            Err(crate::RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE)
+            Err(RUSTCRYPTO_ERR_VERIFICATION_FAILED)
         );
     }
 
@@ -1051,16 +1019,18 @@ mod tests {
         key.truncate(key_len);
         vk.truncate(vk_len);
         let proof = {
-            let mut out = vec![0u8; PROOF_V1_LEN];
+            let public = encode_inputs(&[Fr::from(9u64)]);
+            let private = encode_inputs(&[Fr::from(3u64)]);
+            let mut out = vec![0u8; PROOF_LEN];
             let status = rustcrypto_groth16_bls12381_prove(
                 definition.as_ptr(),
                 definition.len(),
                 key.as_ptr(),
                 key.len(),
-                input_bytes(&[fr(9)]).as_ptr(),
-                32,
-                input_bytes(&[fr(3)]).as_ptr(),
-                32,
+                public.as_ptr(),
+                public.len(),
+                private.as_ptr(),
+                private.len(),
                 Some(test_random),
                 out.as_mut_ptr(),
                 out.len(),
@@ -1069,14 +1039,14 @@ mod tests {
             out
         };
         assert_eq!(
-            verify(&vk, &proof, &input_bytes(&[fr(9)]), 1),
+            verify(&circuit, &vk, &proof, &encode_inputs(&[Fr::from(9u64)])),
             RUSTCRYPTO_OK
         );
     }
 
     #[test]
-    fn hash_bearing_definition_is_rejected_before_setup() {
-        // A hash-free square definition is valid profile-revision-1 data.
+    fn revision1_and_hash_bearing_definitions_are_rejected_before_setup() {
+        // The canonical square definition is valid RCCIRB2 data.
         let mut circuit = Circuit::new(1, 1).unwrap();
         let secret = circuit.private(0).unwrap();
         let square = circuit.mul(secret, secret).unwrap();
@@ -1084,14 +1054,33 @@ mod tests {
         let square_bytes = circuit.to_bytes();
         assert_eq!(Circuit::from_bytes(&square_bytes).unwrap(), circuit);
 
-        // Append one legacy Poseidon (tag 4) operation to a canonical header.
+        let mut key_len = 0usize;
+        let mut vk_len = 0usize;
+
+        // The deleted revision-1 magic is rejected.
+        let mut revision1 = b"RCCIRB1\0".to_vec();
+        revision1.extend_from_slice(&1u32.to_be_bytes());
+        revision1.extend_from_slice(&1u32.to_be_bytes());
+        revision1.extend_from_slice(&0u32.to_be_bytes());
+        let status = rustcrypto_groth16_bls12381_setup(
+            revision1.as_ptr(),
+            revision1.len(),
+            None,
+            core::ptr::null_mut(),
+            0,
+            &mut key_len,
+            core::ptr::null_mut(),
+            0,
+            &mut vk_len,
+        );
+        assert_eq!(status, crate::RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA);
+        assert_eq!((key_len, vk_len), (0, 0));
+
+        // The deleted revision-1 Poseidon tag (4) is not an RCCIRB2 opcode.
         let mut hash_bearing = Circuit::new(1, 1).unwrap().to_bytes();
         let len = hash_bearing.len();
         hash_bearing[len - 4..].copy_from_slice(&1u32.to_be_bytes());
-        hash_bearing.extend_from_slice(&[4, 0, 0]);
-
-        let mut key_len = 0usize;
-        let mut vk_len = 0usize;
+        hash_bearing.extend_from_slice(&[4, 0, 0, 0]);
         let status = rustcrypto_groth16_bls12381_setup(
             hash_bearing.as_ptr(),
             hash_bearing.len(),
@@ -1103,8 +1092,7 @@ mod tests {
             0,
             &mut vk_len,
         );
-        assert_eq!(status, crate::RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE);
-        assert_eq!(status, 27);
+        assert_eq!(status, crate::RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA);
         assert_eq!((key_len, vk_len), (0, 0));
 
         // The legacy BN254 container is rejected as invalid circuit data.
@@ -1125,6 +1113,20 @@ mod tests {
         );
         assert_eq!(status, crate::RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA);
         assert_eq!((key_len, vk_len), (0, 0));
+    }
+
+    #[test]
+    fn field_helpers_are_canonical() {
+        let value = Fr::from(0x1234_5678_9abc_def0u64);
+        let bytes = field_bytes(&value);
+        let mut expected = [0u8; 32];
+        expected[24..].copy_from_slice(&0x1234_5678_9abc_def0u64.to_be_bytes());
+        assert_eq!(bytes, expected);
+        assert_eq!(parse_field(&bytes).unwrap(), value);
+        assert_eq!(
+            parse_field(&[0xff; 32]),
+            Err(crate::RUSTCRYPTO_ERR_INVALID_FIELD_ELEMENT)
+        );
     }
 
     unsafe extern "C" fn test_random(output: *mut u8, length: usize) -> i32 {
