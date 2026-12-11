@@ -19,26 +19,18 @@
 #![allow(dead_code)]
 
 use crate::{RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA, RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE};
-use ark_bls12_381::Fr;
-use ark_ff::{BigInteger, PrimeField};
+pub use crate::groth16_bls12381_codec::{CIRCUIT_DIGEST_LEN, FR_LEN, G1_COMPRESSED_LEN, G2_COMPRESSED_LEN, MAX_INPUTS};
+pub(crate) use crate::groth16_bls12381_codec::{fr_from_be, fr_to_be};
 use sha2::{Digest, Sha256};
 
-pub const MAX_INPUTS: usize = 256;
 pub const MAX_NODES: usize = 1024;
 pub const MAX_CONSTRAINTS: usize = 32768;
 pub const MAX_CIRCUIT_BYTES: usize = 65536;
 pub const MAX_KEY_BYTES: usize = 16 * 1024 * 1024;
 pub const CIRCUIT_MAGIC: &[u8; 8] = b"RCCIRB1\0";
-/// Canonical big-endian scalar length for BLS12-381 `Fr`.
-pub const FR_LEN: usize = 32;
-/// Upstream canonical compressed G1 length.
-pub const G1_COMPRESSED_LEN: usize = 48;
-/// Upstream canonical compressed G2 length.
-pub const G2_COMPRESSED_LEN: usize = 96;
 /// Domain separation for the circuit digest. The digest binds the exact
 /// canonical circuit bytes, including the profile marker and version fields.
 pub const CIRCUIT_DIGEST_DOMAIN: &[u8] = b"RCG16B1-CIRC-v1\0";
-pub const CIRCUIT_DIGEST_LEN: usize = 32;
 
 pub type Result<T> = core::result::Result<T, i32>;
 const INVALID: i32 = RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA;
@@ -293,30 +285,6 @@ impl<'a> Reader<'a> {
     fn u32(&mut self) -> Result<usize> {
         Ok(u32::from_be_bytes(self.take(4)?.try_into().map_err(|_| INVALID)?) as usize)
     }
-}
-
-/// Parses a canonical 32-byte big-endian BLS12-381 `Fr` value.
-///
-/// Values greater than or equal to the modulus are rejected; they are never
-/// reduced silently.
-pub(crate) fn fr_from_be(bytes: &[u8]) -> Result<Fr> {
-    if bytes.len() != 32 {
-        return Err(crate::RUSTCRYPTO_ERR_INVALID_LENGTH);
-    }
-    let value = Fr::from_be_bytes_mod_order(bytes);
-    if fr_to_be(&value) != bytes {
-        return Err(crate::RUSTCRYPTO_ERR_INVALID_FIELD_ELEMENT);
-    }
-    Ok(value)
-}
-
-/// Encodes a BLS12-381 `Fr` as canonical 32-byte big-endian bytes.
-pub(crate) fn fr_to_be(value: &Fr) -> [u8; 32] {
-    let mut out = [0u8; 32];
-    let bytes = value.into_bigint().to_bytes_be();
-    debug_assert!(bytes.len() <= 32);
-    out[32 - bytes.len()..].copy_from_slice(&bytes);
-    out
 }
 
 #[cfg(test)]

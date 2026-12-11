@@ -17,6 +17,14 @@ alwaysApply: false
 - [ ] V2-05 tests: v1 の正方向 regression を v2 の同等機能テストへ移植し、v1 circuit/PK/VK/proof、旧 manifest/profile、異なる circuit/key/public input、tampered bytes を拒否する負例を保持・追加する（旧 fixture は拒否試験専用に限り可）。Rust/Nim/FFI/archives、native/WASM/Browser/WASI/ICP、verify-only、resource caps、T01–T14 を実行し evidence を残す。旧互換実装の残存は完了阻害とする。
 - [ ] V2-06 docs / final audit: README、API guide、C header、ADR、engineering evidence、migration guide、examples、CI/release docs を v2-only 契約に同期し、旧 v1 仕様を現行仕様として案内しない。履歴 ADR は削除せず superseded を明示する。旧 consumer に破壊的変更、再ビルド・新 setup・再証明が必須であることを記録する。ソース・公開 exports・配布物・テスト・文書を横断監査し、v1 の実行可能経路が存在しないことを確認する。
 
+### V2-CUTOVER 進捗（2026-12-11、段階1・部分実装 / 未検証）
+
+- V2-01: 共有 Fr codec/サイズ定数を `groth16_bls12381_codec.rs`、host entropy/CSPRNG を `groth16_bls12381_rng.rs` に分離。v2 core と verifier は v1 circuit/parser/prover を直接参照しなくなった。verify-only feature と ICP adapter から v1 circuit module を除外。v2 Rust builder に transactional `bounded_sum` を追加（Nim v2 の既存同等 API に対応、各 summand と running sum の range 拘束、失敗時 rollback）。v1 prover と Browser adapter の切替は未実施。
+- V2-04: archive ownership 定義に共有 codec/RNG を追加し、verify-only archive に v2 prover roots が入らない forbidden prefix を追加。実際の archive split、feature 一本化、fresh consumer は未検証。
+- V2-05: v2 の旧 IR 拒否・digest 分離を v1 実装を呼ばない固定 bytes に変更、Fr codec の既知 BE 値・非canonical 拒否、bounded sum の rollback/forward wire/cap/overflow/正常 proof テストを追加。未実行。
+- 検証: 対象 HEAD のソースに対する静的差分確認と archives.json の JSON parse のみ。ローカル環境に cargo/rustc/Nim がなく、GitHub への DNS 解決も不可。GitHub API 経由で変更を commit/push。Rust/Nim build、CI、WASM/ICP 実行は NOT MEASURED。既存 proof/VK envelope と v1 prover はこの段階では変更していないため全 V2-01〜V2-06 は未完了のままとする。
+- 次の実行対象: toolchain のある環境で verifier-only/prover/hash feature、web/ICP adapter と archive split を検証し、v2 prepared-key/基礎演算 parity を確認後、v1 Rust/Nim API/ABI、Browser/WASM、fixtures、feature/配布の一括切替と v2 専用 VK/proof codec を実装する。旧 wire を再ラベルしない。H3/Gate D の残課題は維持。
+
 V2-CUTOVER は H1/H2 の残実装・H4–H6 と統合して最優先で進める。H3 および Gate D の既存未完了項目を完了扱いにせず、v2 一本化を本ブランチの完了必須条件とする。履歴中の v1 実績は過去の evidence としてのみ保持し、実装維持の根拠にしない。
 
 ## 2026-12-11 maintainer 規範方針 — 実装優先・選定権限の委譲

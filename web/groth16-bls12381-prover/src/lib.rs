@@ -23,6 +23,10 @@ mod groth16_bls12381;
 mod groth16_bls12381_prover;
 #[path = "../../../rustcrypto-ffi/src/groth16_circuit.rs"]
 mod groth16_circuit;
+#[path = "../../../rustcrypto-ffi/src/groth16_bls12381_codec.rs"]
+mod groth16_bls12381_codec;
+#[path = "../../../rustcrypto-ffi/src/groth16_bls12381_rng.rs"]
+mod groth16_bls12381_rng;
 
 use groth16_bls12381_prover::prove as prove_core;
 use groth16_circuit::Circuit;

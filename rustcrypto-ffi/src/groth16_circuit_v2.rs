@@ -68,8 +68,8 @@ use crate::{RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA, RUSTCRYPTO_ERR_UNSUPPORTED_PROF
 use ark_bls12_381::Fr;
 use sha2::{Digest, Sha256};
 
-/// Maximum public or private input count (same bound as revision 1).
-pub const MAX_INPUTS: usize = 256;
+pub use crate::groth16_bls12381_codec::{CIRCUIT_DIGEST_LEN, FR_LEN, MAX_INPUTS};
+pub(crate) use crate::groth16_bls12381_codec::{fr_from_be, fr_to_be};
 /// Maximum operation count (same bound as revision 1).
 pub const MAX_NODES: usize = 1024;
 /// Conservative pre-synthesis constraint cap (same bound as revision 1).
@@ -80,13 +80,9 @@ pub const MAX_CIRCUIT_BYTES: usize = 65536;
 pub const MAX_KEY_BYTES: usize = 16 * 1024 * 1024;
 /// Revision-2 circuit magic.
 pub const CIRCUIT_MAGIC: &[u8; 8] = b"RCCIRB2\0";
-/// Canonical big-endian scalar length for BLS12-381 `Fr`.
-pub const FR_LEN: usize = 32;
 /// Domain separation for the revision-2 circuit digest. The domain names the
 /// revision and the pinned hash profile, so it is disjoint from revision 1.
 pub const CIRCUIT_DIGEST_DOMAIN: &[u8] = b"RCG16B2-CIRC-v1-neptune-filecoin-poseidon13\0";
-/// Digest length in bytes.
-pub const CIRCUIT_DIGEST_LEN: usize = 32;
 
 /// Numeric identity of the pinned hash profile carried by the key envelope.
 pub const HASH_PROFILE_ID: u32 = 1;
@@ -228,6 +224,35 @@ impl CircuitV2 {
     /// Enforces selector in {0,1}; 1 selects `yes`, 0 selects `no`.
     pub fn select(&mut self, selector: WireV2, yes: WireV2, no: WireV2) -> Result<WireV2> {
         self.push(6, 0, &[selector, yes, no], [0; 32])
+    }
+
+    /// Each summand and each running sum is range constrained, so field
+    /// wraparound cannot satisfy the relation. A failed composite operation
+    /// leaves the builder unchanged.
+    pub fn bounded_sum(&mut self, values: &[WireV2], bits: u8) -> Result<WireV2> {
+        let next = self.public + self.private + self.ops.len();
+        if values.is_empty()
+            || !(1..=128).contains(&bits)
+            || values.iter().any(|wire| wire.0 as usize >= next)
+        {
+            return Err(INVALID);
+        }
+        let original_len = self.ops.len();
+        let original_cost = self.cost;
+        let result = (|| {
+            let mut sum = self.constant([0; 32])?;
+            for &value in values {
+                self.range(value, bits)?;
+                sum = self.add(sum, value)?;
+                self.range(sum, bits)?;
+            }
+            Ok(sum)
+        })();
+        if result.is_err() {
+            self.ops.truncate(original_len);
+            self.cost = original_cost;
+        }
+        result
     }
 
     /// Constrained pinned-profile Poseidon hash of exactly two wires.
@@ -379,23 +404,9 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Parses a canonical 32-byte big-endian BLS12-381 `Fr` value.
-///
-/// Values greater than or equal to the modulus are rejected by the shared
-/// revision-1 decoder; they are never reduced silently.
-pub(crate) fn fr_from_be(bytes: &[u8]) -> Result<Fr> {
-    crate::groth16_circuit::fr_from_be(bytes)
-}
-
-/// Encodes a BLS12-381 `Fr` as canonical 32-byte big-endian bytes.
-pub(crate) fn fr_to_be(value: &Fr) -> [u8; 32] {
-    crate::groth16_circuit::fr_to_be(value)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::groth16_circuit::Circuit as CircuitV1;
 
     fn header(public: u32, private: u32, ops: u32) -> Vec<u8> {
         let mut bytes = CIRCUIT_MAGIC.to_vec();
@@ -453,13 +464,18 @@ mod tests {
 
     #[test]
     fn revision2_digest_domain_is_separate_from_revision1() {
-        let v1 = CircuitV1::new(1, 0).unwrap();
+        // Frozen empty v1 circuit bytes, not a dependency on the old parser.
+        let mut legacy = b"RCCIRB1\0".to_vec();
+        legacy.extend_from_slice(&1u32.to_be_bytes());
+        legacy.extend_from_slice(&0u32.to_be_bytes());
+        legacy.extend_from_slice(&0u32.to_be_bytes());
+        let mut hasher = Sha256::new();
+        hasher.update(b"RCG16B1-CIRC-v1\0");
+        hasher.update(&legacy);
+        let legacy_digest: [u8; 32] = hasher.finalize().into();
         let v2 = CircuitV2::new(1, 0).unwrap();
-        assert_ne!(v1.digest(), v2.digest());
-        assert_ne!(
-            CIRCUIT_DIGEST_DOMAIN,
-            crate::groth16_circuit::CIRCUIT_DIGEST_DOMAIN
-        );
+        assert_ne!(legacy_digest, v2.digest());
+        assert_eq!(CircuitV2::from_bytes(&legacy), Err(INVALID));
     }
 
     #[test]
@@ -568,6 +584,23 @@ mod tests {
         legacy_bn254.extend_from_slice(&0u32.to_be_bytes());
         legacy_bn254.extend_from_slice(&0u32.to_be_bytes());
         assert_eq!(CircuitV2::from_bytes(&legacy_bn254), Err(INVALID));
+    }
+
+    #[test]
+    fn bounded_sum_is_transactional_and_rejects_forward_wires() {
+        let mut circuit = CircuitV2::new(1, 2).unwrap();
+        let a = circuit.private(0).unwrap();
+        let b = circuit.private(1).unwrap();
+        let before = circuit.clone();
+        assert_eq!(circuit.bounded_sum(&[], 8), Err(INVALID));
+        assert_eq!(circuit.bounded_sum(&[a], 0), Err(INVALID));
+        assert_eq!(circuit.bounded_sum(&[a, WireV2(3)], 8), Err(INVALID));
+        assert_eq!(circuit.bounded_sum(&[a; 32], 8), Err(INVALID));
+        assert_eq!(circuit, before);
+        let sum = circuit.bounded_sum(&[a, b], 8).unwrap();
+        circuit.equal(sum, circuit.public(0).unwrap()).unwrap();
+        assert_eq!(circuit.estimated_constraints(), 1 + 2 * (768 + 2 + 768) + 2);
+        assert_eq!(CircuitV2::from_bytes(&circuit.to_bytes()).unwrap(), circuit);
     }
 
     #[test]

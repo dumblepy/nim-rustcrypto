@@ -52,6 +52,10 @@ pub mod groth16_prover_ffi;
 #[cfg(feature = "groth16-bls12381")]
 pub mod groth16_bls12381;
 #[cfg(feature = "groth16-bls12381")]
+mod groth16_bls12381_codec;
+#[cfg(feature = "groth16-bls12381-prover")]
+mod groth16_bls12381_rng;
+#[cfg(feature = "groth16-bls12381-prover")]
 pub mod groth16_circuit;
 #[cfg(feature = "groth16-bls12381-prover")]
 pub mod groth16_bls12381_prover;

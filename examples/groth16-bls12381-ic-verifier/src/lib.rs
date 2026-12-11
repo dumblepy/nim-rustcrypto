@@ -29,8 +29,8 @@ pub use status::*;
 mod aead_common;
 #[path = "../../../rustcrypto-ffi/src/groth16_bls12381.rs"]
 mod groth16_bls12381;
-#[path = "../../../rustcrypto-ffi/src/groth16_circuit.rs"]
-mod groth16_circuit;
+#[path = "../../../rustcrypto-ffi/src/groth16_bls12381_codec.rs"]
+mod groth16_bls12381_codec;
 
 use core::ffi::c_int;
 use groth16_bls12381::{MAX_PUBLIC_INPUTS, PROOF_V1_LEN};
@@ -44,12 +44,12 @@ const APPROVED_VK: &[u8] = include_bytes!(env!("GROTH16_BLS12381_APPROVED_VK"));
 /// Exact profile-v1 proof envelope length.
 pub const PROOF_LEN: usize = PROOF_V1_LEN;
 /// Canonical big-endian `Fr` public-input length.
-pub const FR_LEN: usize = groth16_circuit::FR_LEN;
+pub const FR_LEN: usize = groth16_bls12381_codec::FR_LEN;
 
 /// Extra public-input cap for this adapter. The circuit frontend caps public
 /// slots at the same value, so a request that cannot describe a supported
 /// statement is rejected before decoding.
-pub const MAX_ADAPTER_PUBLIC_INPUTS: usize = groth16_circuit::MAX_INPUTS;
+pub const MAX_ADAPTER_PUBLIC_INPUTS: usize = groth16_bls12381_codec::MAX_INPUTS;
 
 /// Verifies a profile-v1 proof against the build-time pinned VK.
 ///

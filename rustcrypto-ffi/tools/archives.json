@@ -452,13 +452,15 @@
       "id": "groth16_bls12381",
       "title": "Groth16 BLS12-381 verifier (experimental)",
       "files": [
-        "src/groth16_bls12381.rs"
+        "src/groth16_bls12381.rs",
+        "src/groth16_bls12381_codec.rs"
       ],
       "optional": true,
       "forbiddenSymbolPrefixes": [
         "rustcrypto_groth16_bn254_",
         "rustcrypto_groth16_bls12381_prove",
         "rustcrypto_groth16_bls12381_setup",
+        "rustcrypto_groth16_bls12381_v2_",
         "rustcrypto_halo2_",
         "rustcrypto_bn254_",
         "rustcrypto_groth16_bls12381_key_",
@@ -473,6 +475,7 @@
       "title": "Groth16 BLS12-381 circuit-bound prover (experimental)",
       "files": [
         "src/groth16_bls12381_prover.rs",
+        "src/groth16_bls12381_rng.rs",
         "src/groth16_bls12381_prover_v2.rs",
         "src/groth16_bls12381_hash.rs",
         "src/groth16_circuit_v2.rs"

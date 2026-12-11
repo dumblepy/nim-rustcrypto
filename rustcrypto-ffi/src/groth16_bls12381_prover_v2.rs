@@ -74,8 +74,9 @@ use crate::groth16_bls12381::{
     vk_digest,
 };
 use crate::groth16_bls12381_hash::{MERKLE_DEPTH, merkle_root32_var, poseidon_hash_var};
-use crate::groth16_bls12381_prover::{ProverRng, RandomCallback};
-use crate::groth16_circuit::{FR_LEN, G1_COMPRESSED_LEN, G2_COMPRESSED_LEN};
+pub use crate::groth16_bls12381_rng::{ProverRng, RandomCallback};
+use crate::groth16_bls12381_rng::host_rng;
+use crate::groth16_bls12381_codec::{FR_LEN, G1_COMPRESSED_LEN, G2_COMPRESSED_LEN};
 use crate::groth16_circuit_v2::{
     CircuitV2, HASH_PROFILE_ID, HASH_PROFILE_REVISION, MAX_CIRCUIT_BYTES, MAX_CONSTRAINTS,
     MAX_INPUTS, MAX_KEY_BYTES, Result, fr_from_be, fr_to_be,
@@ -83,7 +84,7 @@ use crate::groth16_circuit_v2::{
 use crate::{
     RUSTCRYPTO_ERR_INVALID_LENGTH, RUSTCRYPTO_ERR_INVALID_PUBLIC_INPUT_COUNT,
     RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY, RUSTCRYPTO_ERR_INVALID_WITNESS,
-    RUSTCRYPTO_ERR_NULL_OUTPUT, RUSTCRYPTO_ERR_OUTPUT_TOO_SHORT, RUSTCRYPTO_ERR_RANDOM_FAILED,
+    RUSTCRYPTO_ERR_NULL_OUTPUT, RUSTCRYPTO_ERR_OUTPUT_TOO_SHORT,
     RUSTCRYPTO_ERR_RESOURCE_LIMIT, RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE,
     RUSTCRYPTO_ERR_VERIFICATION_FAILED, RUSTCRYPTO_ERR_VERSION_MISMATCH, RUSTCRYPTO_OK,
     aead_common,
@@ -619,19 +620,6 @@ fn prove_with_key_v2<R: RngCore + CryptoRng>(
         return Err(INVALID);
     }
     Ok(encoded)
-}
-
-/// Builds the revision-1 host CSPRNG from a caller entropy callback.
-///
-/// The callback contract and failure status match
-/// [`crate::groth16_bls12381_prover::RandomCallback`].
-fn host_rng(callback: Option<RandomCallback>) -> Result<ProverRng> {
-    let mut seed = zeroize::Zeroizing::new([0u8; 32]);
-    let callback = callback.ok_or(RUSTCRYPTO_ERR_RANDOM_FAILED)?;
-    if unsafe { callback(seed.as_mut_ptr(), 32) } != 0 {
-        return Err(RUSTCRYPTO_ERR_RANDOM_FAILED);
-    }
-    Ok(ProverRng::from_entropy(&seed))
 }
 
 fn ffi_result(f: impl FnOnce() -> Result<()>) -> i32 {

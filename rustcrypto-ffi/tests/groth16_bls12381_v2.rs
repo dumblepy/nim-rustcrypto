@@ -17,7 +17,7 @@ use rand_core::{CryptoRng, RngCore};
 use rust_crypto_ffi::groth16_bls12381::{PROOF_HEADER_LEN, PROOF_V1_LEN};
 use rust_crypto_ffi::groth16_bls12381_hash::{MERKLE_DEPTH, native_merkle_root32, native_poseidon};
 use rust_crypto_ffi::groth16_bls12381_prover_v2::{
-    AssignedV2, encode_inputs_v2, field_bytes_v2, prove_v2, setup_v2, verify_v2,
+    AssignedV2, encode_inputs_v2, field_bytes_v2, parse_field_v2, prove_v2, setup_v2, verify_v2,
 };
 use rust_crypto_ffi::groth16_circuit_v2::{
     CIRCUIT_MAGIC, CircuitV2, HASH_PROFILE_AUX, MAX_NODES, MERKLE_ARGC,
@@ -428,15 +428,33 @@ fn v2_parser_rejects_malformed_encodings() {
 
 #[test]
 fn v2_field_encoding_matches_canonical_big_endian() {
-    // The v2 helper reuses the revision-1 canonical BE codec.
     let value = fr(0x1234_5678_9abc_def0);
     let bytes = field_bytes_v2(&value);
+    let mut expected = [0u8; 32];
+    expected[24..].copy_from_slice(&0x1234_5678_9abc_def0u64.to_be_bytes());
+    assert_eq!(bytes, expected);
+    assert_eq!(parse_field_v2(&bytes).unwrap(), value);
+    assert_eq!(parse_field_v2(&[0xff; 32]), Err(RUSTCRYPTO_ERR_INVALID_FIELD_ELEMENT));
+}
+
+#[test]
+fn arithmetic_only_v2_bounded_sum_proves_and_rejects_overflow() {
+    let mut circuit = CircuitV2::new(1, 2).unwrap();
+    let a = circuit.private(0).unwrap();
+    let b = circuit.private(1).unwrap();
+    let sum = circuit.bounded_sum(&[a, b], 8).unwrap();
+    circuit.equal(sum, circuit.public(0).unwrap()).unwrap();
+    let (pk, vk) = setup_v2(&circuit, &mut rng(301)).unwrap();
+    let public = inputs(&[fr(255)]);
+    let witness = inputs(&[fr(200), fr(55)]);
+    let proof = prove_v2(&circuit, &pk, &public, &witness, &mut rng(302)).unwrap();
+    assert_eq!(verify_v2(&circuit, &vk, &proof, &public), RUSTCRYPTO_OK);
     assert_eq!(
-        bytes,
-        rust_crypto_ffi::groth16_bls12381_prover::field_bytes(&value)
+        prove_v2(&circuit, &pk, &inputs(&[fr(256)]), &inputs(&[fr(200), fr(56)]), &mut rng(303)),
+        Err(RUSTCRYPTO_ERR_INVALID_WITNESS)
     );
     assert_eq!(
-        rust_crypto_ffi::groth16_bls12381_prover::parse_field(&bytes).unwrap(),
-        value
+        prove_v2(&circuit, &pk, &inputs(&[fr(256)]), &inputs(&[fr(256), fr(0)]), &mut rng(304)),
+        Err(RUSTCRYPTO_ERR_INVALID_WITNESS)
     );
 }

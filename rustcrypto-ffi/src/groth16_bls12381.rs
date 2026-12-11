@@ -71,7 +71,7 @@
 // not link any prover root.
 #![allow(dead_code)]
 
-use crate::groth16_circuit::{
+use crate::groth16_bls12381_codec::{
     CIRCUIT_DIGEST_LEN, FR_LEN, G1_COMPRESSED_LEN, G2_COMPRESSED_LEN, fr_from_be, fr_to_be,
 };
 use crate::{
