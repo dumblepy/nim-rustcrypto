@@ -20,8 +20,10 @@
 //! ```
 use rust_crypto_ffi::groth16_bls12381::{PROOF_LEN, VK_MAX_LEN};
 use rust_crypto_ffi::groth16_bls12381_hash::{native_merkle_root32, native_prf, MERKLE_DEPTH};
-use rust_crypto_ffi::groth16_bls12381_prover::{field_bytes, prove, setup, verify, ProverRng};
-use rust_crypto_ffi::groth16_circuit::{Circuit, Wire};
+use rust_crypto_ffi::groth16_bls12381_prover::{
+    ProverRng, circuit_constraint_count, field_bytes, prove, setup, verify,
+};
+use rust_crypto_ffi::groth16_circuit::{Circuit, MAX_CONSTRAINTS, Wire};
 use std::fmt::Write as _;
 
 fn hex(bytes: &[u8]) -> String {
@@ -153,6 +155,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .flat_map(|value| field_bytes(value))
         .collect();
 
+    // Record the builder estimate and the actual synthesis count. The actual
+    // count is frozen to the T10 measurement; update deliberately if the
+    // synthesis changes. This does not generate a proof or touch key material.
+    let estimated_constraints = circuit.estimated_constraints();
+    let actual_constraints = circuit_constraint_count(&circuit, &public, &witness)
+        .map_err(|e| format!("constraint count: {e}"))?;
+    assert!(estimated_constraints <= MAX_CONSTRAINTS);
+    assert!(actual_constraints <= MAX_CONSTRAINTS);
+    assert_eq!(actual_constraints, 21212);
+
     // Fixed test seed. Deliberately insecure; only for a stable fixture.
     let mut setup_rng = ProverRng::from_entropy(&[0x42; 32]);
     let (pk, vk) = setup(&circuit, &mut setup_rng).map_err(|e| format!("setup: {e}"))?;
@@ -168,13 +180,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
          PROFILE=rccirb2-h3-poseidon-keyed-sponge-prf\n\
          SETUP=development-fixed-seed-NOT-PRODUCTION\n\
          ESTIMATED_CONSTRAINTS={}\n\
+         CONSTRAINTS_ESTIMATED={}\n\
+         CONSTRAINTS_ACTUAL={}\n\
          PK_BYTES={}\n\
          CIRCUIT={}\n\
          VK={}\n\
          PROOF={}\n\
          INPUTS={}\n\
          WITNESS={}\n",
-        circuit.estimated_constraints(),
+        estimated_constraints,
+        estimated_constraints,
+        actual_constraints,
         pk.len(),
         hex(&circuit.to_bytes()),
         hex(&vk),

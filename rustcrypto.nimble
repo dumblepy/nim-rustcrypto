@@ -125,6 +125,9 @@ task testGroth16Bls12381, "Run the opt-in Groth16/BLS12-381 isolation and Rust/N
 task testGroth16Bls12381PrfWeb, "Run the H3 PRF/T10 Groth16/BLS12-381 web/WASI/ICP cross-runtime gate":
   exec "bash ci/test_groth16_bls12381_prf_web.sh"
 
+task testGroth16Bls12381Fuzz, "Run the RCCIRB2/PRF deterministic fuzz and robustness gate":
+  exec "bash ci/test_groth16_bls12381_fuzz.sh"
+
 task testBls12381HashPoc, "Run the isolated H0d Neptune/Filecoin Poseidon R1CS bridge PoC":
   exec "cd examples/bls12381-hash-poc && cargo test --locked"
 

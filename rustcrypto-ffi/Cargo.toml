@@ -401,6 +401,10 @@ name = "groth16_bls12381_prf_fixture"
 required-features = ["groth16-bls12381-prover"]
 
 [[example]]
+name = "groth16_bls12381_h3_bench"
+required-features = ["groth16-bls12381-prover"]
+
+[[example]]
 name = "groth16_bls12381_external_vector"
 required-features = ["groth16-bls12381"]
 

@@ -20,7 +20,8 @@ use rust_crypto_ffi::groth16_bls12381_hash::{
     validate_prf_key,
 };
 use rust_crypto_ffi::groth16_bls12381_prover::{
-    Assigned, encode_inputs, field_bytes, parse_field, prove, setup, verify,
+    Assigned, circuit_constraint_count, encode_inputs, field_bytes, parse_field, prove, setup,
+    verify,
 };
 use rust_crypto_ffi::groth16_circuit::{
     CIRCUIT_MAGIC, Circuit, HASH_PROFILE_AUX, MAX_CIRCUIT_BYTES, MAX_CONSTRAINTS, MAX_INPUTS,
@@ -912,6 +913,95 @@ fn prf_rejects_non_canonical_key_encoding() {
         ),
         Err(RUSTCRYPTO_ERR_INVALID_FIELD_ELEMENT)
     );
+}
+
+/// Fast evidence check for the public constraint counter: a PRF-only statement
+/// must report the same count as a direct witnessed synthesis, and the count
+/// must be the frozen 237 PRF gadget cost. This deliberately does not build or
+/// prove T10.
+#[test]
+fn prf_constraint_count_helper_matches_num_constraints() {
+    let mut circuit = Circuit::new(1, 3).unwrap();
+    let domain_wire = circuit.private(0).unwrap();
+    let key_wire = circuit.private(1).unwrap();
+    let context_wire = circuit.private(2).unwrap();
+    circuit
+        .prf(domain_wire, key_wire, context_wire)
+        .unwrap();
+
+    let domain = fr(2);
+    let key = fr(1);
+    let context = fr(3);
+    let output = native_prf(key, domain, context);
+    let public = inputs(&[output]);
+    let private = inputs(&[domain, key, context]);
+
+    let counted = circuit_constraint_count(&circuit, &public, &private).unwrap();
+    assert_eq!(counted, PRF_CONSTRAINTS);
+    assert_eq!(counted, 237);
+    assert!(counted <= MAX_CONSTRAINTS);
+
+    let cs = ConstraintSystem::<Fr>::new_ref();
+    Assigned::new(&circuit, vec![output], vec![domain, key, context])
+        .generate_constraints(cs.clone())
+        .unwrap();
+    assert_eq!(counted, cs.num_constraints());
+
+    // Length/canonical validation is reused from the proving path.
+    assert_eq!(
+        circuit_constraint_count(&circuit, &public[..31], &private),
+        Err(RUSTCRYPTO_ERR_INVALID_LENGTH)
+    );
+}
+
+/// Fast evidence check for the bench `prf` case: the domain is a circuit
+/// constant, key/context are private, and the PRF output is bound to one public
+/// input. The builder estimate is 240 (constant 1 + PRF 237 + equal 2); the
+/// measured synthesis is frozen here. This deliberately does not build or prove
+/// T10.
+#[test]
+fn prf_constant_circuit_constraint_count_matches_estimate() {
+    let domain_value = fr(0x2222);
+    let key_value = fr(0x1111);
+    let context_value = fr(0x3333);
+
+    let mut circuit = Circuit::new(1, 2).unwrap();
+    let domain = circuit.constant(field_bytes(&domain_value)).unwrap();
+    let key = circuit.private(0).unwrap();
+    let context = circuit.private(1).unwrap();
+    let digest = circuit.prf(domain, key, context).unwrap();
+    let without_equal = circuit.clone();
+    circuit.equal(digest, circuit.public(0).unwrap()).unwrap();
+
+    let output = native_prf(key_value, domain_value, context_value);
+    let public = inputs(&[output]);
+    let private = inputs(&[key_value, context_value]);
+
+    let estimated = circuit.estimated_constraints();
+    assert_eq!(estimated, 240);
+
+    // Measured breakdown: constant op = 0, constant-domain PRF = 234,
+    // public `equal` binding = 1, total = 235.
+    let mut constant_only = Circuit::new(1, 2).unwrap();
+    constant_only.constant(field_bytes(&domain_value)).unwrap();
+    assert_eq!(
+        circuit_constraint_count(&constant_only, &public, &private).unwrap(),
+        0
+    );
+    let prf_only = circuit_constraint_count(&without_equal, &public, &private).unwrap();
+    assert_eq!(prf_only, 234);
+
+    let actual = circuit_constraint_count(&circuit, &public, &private).unwrap();
+    assert_eq!(actual, 235);
+    assert_eq!(actual - prf_only, 1);
+    assert!(actual <= MAX_CONSTRAINTS);
+    assert!(actual <= estimated);
+
+    let cs = ConstraintSystem::<Fr>::new_ref();
+    Assigned::new(&circuit, vec![output], vec![key_value, context_value])
+        .generate_constraints(cs.clone())
+        .unwrap();
+    assert_eq!(actual, cs.num_constraints());
 }
 
 /// Measured constraint count of T10: 2 Merkle32 (2 * 7584), 2 PRF (2 * 237),

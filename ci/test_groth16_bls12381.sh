@@ -435,6 +435,11 @@ run_in_crate cargo-test-reject.log \
   --features groth16-bls12381-prover --test groth16_bls12381_reject
 pass "Rust v1 circuit/key/proof/VK rejection tests"
 
+run_in_crate cargo-test-fuzz.log \
+  cargo test --locked --no-default-features \
+  --features groth16-bls12381-prover --test groth16_bls12381_fuzz
+pass "Rust RCCIRB2/PRF deterministic fuzz and robustness tests"
+
 # ---------------------------------------------------------------------------
 echo "==> Build prover profile ($native_target)"
 run_in_crate build-prover.log \

@@ -299,4 +299,54 @@ console.log(
 NODE
 
 echo "T10/H3 PRF cross-runtime evidence: $report"
+
+# 4. Cross-runtime verification matrix: 3 proof sources (fixture, Node WASM,
+#    Chromium Worker) x 3 verifier runtimes (native, WASI, PocketIC). The
+#    existing pipeline above is unchanged; this adds the combo evidence and
+#    per-runtime tampered-proof / wrong-public-input rejection checks.
+cargo_target_dir="${CARGO_TARGET_DIR:-$repo_root/rustcrypto-ffi/target}"
+mkdir -p "$cargo_target_dir"
+export CARGO_TARGET_DIR="$(cd "$cargo_target_dir" && pwd)"
+
+wasi_verifier="$CARGO_TARGET_DIR/wasm32-wasip1/release/groth16_bls12381_verify_stdin.wasm"
+ic_verifier="$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/groth16_bls12381_ic_verifier.wasm"
+native_verifier="$CARGO_TARGET_DIR/release/groth16_bls12381_verify_stdin"
+matrix_report="$work_dir/cross-runtime-matrix.json"
+
+for required in "$wasi_verifier" "$ic_verifier" "$artifacts/verifying-key.bin"; do
+  if [[ ! -s "$required" ]]; then
+    echo "FAIL: matrix prerequisite is missing: $required" >&2
+    exit 1
+  fi
+done
+
+echo "Building native verify-only binary for the matrix..."
+GROTH16_BLS12381_APPROVED_VK="$artifacts/verifying-key.bin" \
+  cargo build --locked --release \
+  --manifest-path "$repo_root/examples/groth16-bls12381-ic-verifier/Cargo.toml" \
+  --bin groth16_bls12381_verify_stdin
+if [[ ! -x "$native_verifier" ]]; then
+  echo "FAIL: native verifier was not built: $native_verifier" >&2
+  exit 1
+fi
+
+matrix_args=(
+  --artifacts "$artifacts"
+  --fixture "$artifacts/fixture.hex"
+  --native "$native_verifier"
+  --wasi "$wasi_verifier"
+  --report "$matrix_report"
+)
+if [[ -s "$ic_verifier" ]]; then
+  matrix_args+=(--ic "$ic_verifier")
+fi
+
+echo "Running cross-runtime verification matrix..."
+node "$repo_root/web/groth16-bls12381-prover/ic-matrix.cjs" "${matrix_args[@]}"
+if [[ ! -s "$matrix_report" ]]; then
+  echo "FAIL: matrix report was not written: $matrix_report" >&2
+  exit 1
+fi
+
+echo "Cross-runtime matrix: $matrix_report"
 echo "Web pipeline log: $log"

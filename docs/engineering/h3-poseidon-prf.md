@@ -275,6 +275,12 @@ native Rust の core 実測（§7）。
 初回 run は Node 74,494 ms / PocketIC 326,864,118 instructions であり、run 間で数 % の
 変動がある。単一環境の参考値として扱い、p50/p95 の代用にしない。
 
+cross-runtime **verification matrix**（fixture/Node/Worker × native/WASI/PocketIC）は
+9/9 PASS、tampered/wrong public input は全 verifier で拒否。詳細は
+[h3-cross-runtime-matrix](h3-cross-runtime-matrix.md)。Node/Worker は同じ Rust
+prover core、native/WASI は同じ verifier binary を使うため、生成元・verifier 実装の
+暗号学的独立性は主張しない。
+
 ### 9.3 square 回帰（非 PRF、`ci/test_groth16_bls12381_web.sh` PASS）
 
 | runtime | 実測 |
@@ -294,11 +300,15 @@ native Rust の core 実測（§7）。
 | Chromium 158 Worker（PRF T10） | **MEASURED**（web 担当） |
 | PocketIC verify（PRF T10） | **MEASURED**（web 担当） |
 | Nim builder / PRF test | **MEASURED**（Nim `prf` builder、prover 15 tests / verifier 15 tests PASS。unknown tag/wrong aux/cap を含む） |
-| PRF p50/p95 分布 | **NOT MEASURED**（単発〜2 サンプル） |
+| PRF/T10 native p50/p95 | **MEASURED**（PRF prove p95 323.194 ms、T10 prove p95 21,421.492 ms、T10 RSS 110,304 KiB。[h3-prf-benchmarks](h3-prf-benchmarks.md)） |
+| PRF/T10 WASM/Worker p50/p95 | **NOT MEASURED**（単発〜2 サンプル） |
 | mobile/desktop 実機、mainnet ICP | **NOT MEASURED**（対象外） |
 
 Chromium/Playwright と `@dfinity/pic` は利用可能で、上記スクリプトの NOT MEASURED
-は 0 件。ただし p50/p95 分布は未計測であり、性能の統計的代表値としては扱わない。
+は 0 件。native PRF/T10 の p50/p95 は
+[h3-prf-benchmarks](h3-prf-benchmarks.md) で計測済み。WASM/Worker の p50/p95 は
+未計測であり、性能の統計的代表値としては扱わない。RCCIRB2/PRF の deterministic
+fuzz は [h3-fuzz-robustness](h3-fuzz-robustness.md)（10,000 corpus、panic 0）。
 
 ## 10. 再現コマンド
 
@@ -346,7 +356,7 @@ nim c -r tests/algorithm/test_groth16_bls12381_prover.nim
 | C2 | native + 独立参照実装 KAT 7（reference permutation / Neptune / R1CS / 固定期待値の 4 者一致）、T07/T08、237 constraints、canonical codec、zeroization | **DONE（第三者 KAT は NONE）** |
 | C3 | builder/parser/synthesis/opcode 9/cost/typed digest/binding、Rust/Nim/C ABI/archives、unknown profile/wrong aux/旧 v1 拒否 | **DONE（Rust/Nim/C ABI/archives）** |
 | C4 | T10 単一 proof、estimated 21,808 / actual 21,212、cap、全 mutation 拒否 | **DONE（core 実測）** |
-| C5 | native/C ABI、Node WASM/Chromium/WASI/PocketIC の PRF T10、bytes、RSS/linear memory、ICP instructions | **DONE（cross-runtime 実測。p50/p95・mobile・mainnet は NOT MEASURED）** |
+| C5 | native/C ABI、Node WASM/Chromium/WASI/PocketIC の PRF T10、bytes、RSS/linear memory、ICP instructions、native p50/p95、9/9 verification matrix | **DONE（native p50/p95 測定済み。WASM/Worker p50/p95・mobile・mainnet は NOT MEASURED）** |
 
 ## 12. 残リスク
 
@@ -360,6 +370,8 @@ nim c -r tests/algorithm/test_groth16_bls12381_prover.nim
 - 単一 Fr 出力は約 `2^-127.5` で strict 128-bit ではない。
 - zero key / `-CAP_TAG` 拒否は高レベル API 依存。回路単体では保証しない。
 - zeroization は利用 primitive の内部状態まで保証しない。
-- PRF の p50/p95 分布、mobile/desktop 実機、mainnet ICP は未測定。web 実測は
+- native PRF/T10 の p50/p95 は測定済み（[h3-prf-benchmarks](h3-prf-benchmarks.md)）。
+  WASM/Worker の p50/p95、mobile/desktop 実機、mainnet ICP は未測定。web 実測は
   単発〜2 サンプルであり、統計的代表値ではない。
+- deterministic fuzz は coverage-guided ではない（[h3-fuzz-robustness](h3-fuzz-robustness.md)）。
 - production / 実資産利用は不可。

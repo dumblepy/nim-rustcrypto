@@ -132,6 +132,15 @@ try {
   await page.goto(origin, { waitUntil: "load", timeout: 60_000 });
   await page.waitForFunction(() => window.__bls12381Result !== undefined, null, { timeout: 600_000 });
   result = await page.evaluate(() => window.__bls12381Result);
+  // Persist the Worker proof as soon as it exists. The cross-runtime matrix
+  // consumes browser-proof.bin and a later assertion failure must not remove
+  // evidence of the proof that was actually produced.
+  if (Array.isArray(result?.proof) && result.proof.length === 276) {
+    await writeFile(join(artifactDir, "browser-proof.bin"), Buffer.from(result.proof));
+  }
+  if (Array.isArray(result?.inputs) && result.inputs.length > 0) {
+    await writeFile(join(artifactDir, "public-inputs.bin"), Buffer.from(result.inputs));
+  }
   assert.deepEqual(pageErrors, [], `page errors: ${pageErrors.join("\n")}`);
 } finally {
   await browser?.close();

@@ -348,6 +348,42 @@ impl Drop for WipeAssignment {
     }
 }
 
+/// Counts the constraints of a canonical statement for evidence and tests.
+///
+/// This is an **evidence/test helper**, not a proving or verification path. It
+/// parses canonical big-endian `public`/`private` assignments, synthesizes the
+/// same [`Assigned`] statement used by [`prove`], and returns
+/// `ConstraintSystem::num_constraints()`. It does not create a proof, does not
+/// read or write key material, and does not alter the canonical
+/// [`setup`]/[`prove`]/[`verify`] behavior. The caller owns witness memory; the
+/// witness parsed here is zeroized through [`Assigned`] and [`WipeAssignment`].
+///
+/// Length and canonical-encoding validation reuse the same helpers as the
+/// proving path, so a malformed assignment fails closed.
+pub fn circuit_constraint_count(
+    circuit: &Circuit,
+    public: &[u8],
+    private: &[u8],
+) -> Result<usize> {
+    let assigned = Assigned::new(
+        circuit,
+        fields(public, circuit.public_count())?,
+        secret_fields(private, circuit.private_count())?,
+    );
+    let cs = ConstraintSystem::new_ref();
+    let wipe = WipeAssignment(cs.clone());
+    assigned
+        .generate_constraints(cs.clone())
+        .map_err(|_| RUSTCRYPTO_ERR_INVALID_WITNESS)?;
+    let constraints = cs.num_constraints();
+    drop(wipe);
+    drop(cs);
+    if constraints > MAX_CONSTRAINTS {
+        return Err(RUSTCRYPTO_ERR_RESOURCE_LIMIT);
+    }
+    Ok(constraints)
+}
+
 fn secret_fields(bytes: &[u8], count: usize) -> Result<Vec<Fr>> {
     if bytes.len() != count * FR_LEN {
         return Err(RUSTCRYPTO_ERR_INVALID_LENGTH);

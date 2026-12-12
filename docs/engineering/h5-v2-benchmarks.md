@@ -324,7 +324,9 @@ query/MSM の最適化、API 設計（prepared handle を再導入するなら V
   単一 proof の T10 として実装・検証済み。constraints は estimated 21,808 /
   actual 21,212（<= 32,768）。PRF は ADR-0119 の keyed sponge（237 constraints）。
   cross-runtime は Node WASM prove 72,404 ms、Chromium Worker 71,135/69,432 ms、
-  PocketIC 326,844,556 instructions。**PRF/T10 の p50/p95 分布は NOT MEASURED**
+  PocketIC 326,844,556 instructions。native p50/p95 は PRF prove p95 323.194 ms、
+  T10 prove p95 21,421.492 ms、T10 peak RSS 110,304 KiB
+  （[H3 benchmark](h3-prf-benchmarks.md)）。**WASM/Worker の p50/p95 は NOT MEASURED**
   （単発〜2 サンプル）。詳細は [H3 evidence](h3-poseidon-prf.md)。
 - **macOS arm64 / 他 CPU**: NOT MEASURED。
 - **独立監査 / Gate D**: NONE。
