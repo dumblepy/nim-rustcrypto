@@ -22,6 +22,13 @@
 //! path. The proof and verifying-key envelopes are the canonical
 //! `RCG16B2P`/`RCG16B2V` formats.
 //!
+//! # Rust-only prepared proving-key cache
+//!
+//! [`prepare`] parses a canonical `RCG16B2K` once and [`prove_prepared`] reuses
+//! it for the same circuit digest. These are Rust-only optimization APIs: no C
+//! ABI or Nim symbol is added, and they are not the deleted revision-1
+//! prepared-key handle. See ADR 0120.
+//!
 //! # Proving-key envelope (`RCG16B2K`)
 //!
 //! ```text
@@ -79,10 +86,9 @@ use crate::groth16_circuit::{
 use crate::{
     RUSTCRYPTO_ERR_INVALID_LENGTH, RUSTCRYPTO_ERR_INVALID_PUBLIC_INPUT_COUNT,
     RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY, RUSTCRYPTO_ERR_INVALID_WITNESS,
-    RUSTCRYPTO_ERR_NULL_OUTPUT, RUSTCRYPTO_ERR_OUTPUT_TOO_SHORT,
-    RUSTCRYPTO_ERR_RESOURCE_LIMIT, RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE,
-    RUSTCRYPTO_ERR_VERIFICATION_FAILED, RUSTCRYPTO_ERR_VERSION_MISMATCH, RUSTCRYPTO_OK,
-    aead_common,
+    RUSTCRYPTO_ERR_NULL_OUTPUT, RUSTCRYPTO_ERR_OUTPUT_TOO_SHORT, RUSTCRYPTO_ERR_RESOURCE_LIMIT,
+    RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE, RUSTCRYPTO_ERR_VERIFICATION_FAILED,
+    RUSTCRYPTO_ERR_VERSION_MISMATCH, RUSTCRYPTO_OK, aead_common,
 };
 use ark_bls12_381::{Bls12_381, Fr, G1Affine, G2Affine};
 use ark_ff::{Field, One, Zero};
@@ -98,7 +104,7 @@ use ark_relations::r1cs::{
 };
 use ark_serialize::CanonicalSerialize;
 use rand_core::{CryptoRng, RngCore};
-use std::collections::BTreeSet;
+use sha2::{Digest, Sha256};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use zeroize::Zeroize;
 
@@ -108,6 +114,12 @@ const INVALID: i32 = crate::RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA;
 pub const PK_MAGIC: &[u8; 8] = b"RCG16B2K";
 /// Codec version of the canonical proving-key envelope.
 pub const KEY_CODEC_VERSION: u32 = 2;
+/// Domain separation for the identifier of a cached proving key.
+///
+/// The identifier is SHA-256 over this domain, the envelope length and the
+/// canonical `RCG16B2K` bytes. It is a cache/debug identity for public key
+/// material, not a security commitment.
+const PK_DIGEST_DOMAIN: &[u8] = b"RCG16B2K-PK-DIGEST-v1\0";
 
 fn materialize(value: FpVar<Fr>) -> core::result::Result<FpVar<Fr>, SynthesisError> {
     if value.is_constant() {
@@ -193,14 +205,21 @@ impl Drop for Assigned {
     }
 }
 
-/// All slot indices used as Merkle direction arguments. These slots are
+/// Marks every slot index used as a Merkle direction argument. These slots are
 /// allocated as `Boolean` so booleanity is enforced in-circuit.
-fn direction_wires(circuit: &Circuit) -> BTreeSet<usize> {
-    let mut directions = BTreeSet::new();
+///
+/// Slots produced by earlier operations are outside the input range and are
+/// handled by [`field_to_boolean`] instead; the flag vector is therefore sized
+/// to `public + private` and out-of-range wires are ignored exactly as the
+/// previous `BTreeSet` membership check was.
+fn direction_slots(circuit: &Circuit) -> Vec<bool> {
+    let mut directions = vec![false; circuit.public_count() + circuit.private_count()];
     for op in circuit.ops() {
         if op.tag() == 8 {
             for wire in &op.args()[1 + MERKLE_DEPTH..] {
-                directions.insert(wire.0 as usize);
+                if let Some(flag) = directions.get_mut(wire.0 as usize) {
+                    *flag = true;
+                }
             }
         }
     }
@@ -212,13 +231,16 @@ impl ConstraintSynthesizer<Fr> for Assigned {
         self,
         cs: ConstraintSystemRef<Fr>,
     ) -> core::result::Result<(), SynthesisError> {
-        let directions = direction_wires(&self.circuit);
+        let directions = direction_slots(&self.circuit);
         let public_count = self.circuit.public_count();
         let private_count = self.circuit.private_count();
-        let mut slots: Vec<SlotVar> = Vec::with_capacity(public_count + private_count);
+        // One slot per input plus one result slot per operation, allocated up
+        // front so the synthesis loop never reallocates.
+        let mut slots: Vec<SlotVar> =
+            Vec::with_capacity(public_count + private_count + self.circuit.ops().len());
 
         for i in 0..public_count {
-            let slot = if directions.contains(&i) {
+            let slot = if directions[i] {
                 SlotVar::Bool(Boolean::new_input(cs.clone(), || {
                     direction_value(
                         self.public
@@ -240,7 +262,7 @@ impl ConstraintSynthesizer<Fr> for Assigned {
 
         for i in 0..private_count {
             let wire = public_count + i;
-            let slot = if directions.contains(&wire) {
+            let slot = if directions[wire] {
                 SlotVar::Bool(Boolean::new_witness(cs.clone(), || {
                     direction_value(
                         self.private
@@ -261,25 +283,29 @@ impl ConstraintSynthesizer<Fr> for Assigned {
         }
 
         for op in self.circuit.ops() {
-            let args: Vec<SlotVar> = op
-                .args()
-                .iter()
-                .map(|wire| slots[wire.0 as usize].clone())
-                .collect();
+            // Read arguments by reference from `slots` instead of collecting a
+            // temporary `Vec<SlotVar>` (which cloned every argument). `args` is
+            // a borrowed slice; the builder/parser guarantees the indices are
+            // in range and backwards-only.
+            let args = op.args();
             let out = match op.tag() {
                 0 => SlotVar::Field(FpVar::Constant(
                     fr_from_be(op.constant()).map_err(|_| SynthesisError::Unsatisfiable)?,
                 )),
-                1 => SlotVar::Field(materialize(&args[0].as_field() + &args[1].as_field())?),
-                2 => SlotVar::Field(&args[0].as_field() * &args[1].as_field()),
+                1 => SlotVar::Field(materialize(
+                    &slots[args[0].0 as usize].as_field() + &slots[args[1].0 as usize].as_field(),
+                )?),
+                2 => SlotVar::Field(
+                    &slots[args[0].0 as usize].as_field() * &slots[args[1].0 as usize].as_field(),
+                ),
                 3 => {
-                    let left = args[0].as_field();
-                    let right = args[1].as_field();
+                    let left = slots[args[0].0 as usize].as_field();
+                    let right = slots[args[1].0 as usize].as_field();
                     left.enforce_equal(&right)?;
                     SlotVar::Field(left)
                 }
                 5 => {
-                    let value = args[0].as_field();
+                    let value = slots[args[0].0 as usize].as_field();
                     let bits = value.to_bits_le()?;
                     for bit in &bits[op.aux() as usize..] {
                         bit.enforce_equal(&Boolean::FALSE)?;
@@ -287,40 +313,38 @@ impl ConstraintSynthesizer<Fr> for Assigned {
                     SlotVar::Field(value)
                 }
                 6 => {
-                    let selector = args[0].as_field();
+                    let selector = slots[args[0].0 as usize].as_field();
                     (&selector * (&selector - Fr::ONE)).enforce_equal(&FpVar::zero())?;
-                    let yes = args[1].as_field();
-                    let no = args[2].as_field();
+                    let yes = slots[args[1].0 as usize].as_field();
+                    let no = slots[args[2].0 as usize].as_field();
                     SlotVar::Field(materialize(&no + &selector * (&yes - &no))?)
                 }
                 7 => {
-                    let left = args[0].as_field();
-                    let right = args[1].as_field();
+                    let left = slots[args[0].0 as usize].as_field();
+                    let right = slots[args[1].0 as usize].as_field();
                     SlotVar::Field(
                         poseidon_hash_var(cs.clone(), [left, right])
                             .map_err(|_| SynthesisError::Unsatisfiable)?,
                     )
                 }
                 9 => {
-                    let domain = args[0].as_field();
-                    let key = args[1].as_field();
-                    let context = args[2].as_field();
+                    let domain = slots[args[0].0 as usize].as_field();
+                    let key = slots[args[1].0 as usize].as_field();
+                    let context = slots[args[2].0 as usize].as_field();
                     SlotVar::Field(
                         prf_keyed_sponge_var(domain, key, context)
                             .map_err(|_| SynthesisError::Unsatisfiable)?,
                     )
                 }
                 8 => {
-                    let leaf = args[0].as_field();
+                    let leaf = slots[args[0].0 as usize].as_field();
                     let siblings: [FpVar<Fr>; MERKLE_DEPTH] =
-                        core::array::from_fn(|i| args[1 + i].as_field());
-                    let mut direction_bits = Vec::with_capacity(MERKLE_DEPTH);
-                    for i in 0..MERKLE_DEPTH {
-                        direction_bits.push(args[1 + MERKLE_DEPTH + i].as_boolean()?);
+                        core::array::from_fn(|i| slots[args[1 + i].0 as usize].as_field());
+                    let mut directions: [Boolean<Fr>; MERKLE_DEPTH] =
+                        core::array::from_fn(|_| Boolean::FALSE);
+                    for (i, direction) in directions.iter_mut().enumerate() {
+                        *direction = slots[args[1 + MERKLE_DEPTH + i].0 as usize].as_boolean()?;
                     }
-                    let directions: [Boolean<Fr>; MERKLE_DEPTH] = direction_bits
-                        .try_into()
-                        .map_err(|_| SynthesisError::Unsatisfiable)?;
                     SlotVar::Field(
                         merkle_root32_var(leaf, &siblings, &directions)
                             .map_err(|_| SynthesisError::Unsatisfiable)?,
@@ -360,11 +384,7 @@ impl Drop for WipeAssignment {
 ///
 /// Length and canonical-encoding validation reuse the same helpers as the
 /// proving path, so a malformed assignment fails closed.
-pub fn circuit_constraint_count(
-    circuit: &Circuit,
-    public: &[u8],
-    private: &[u8],
-) -> Result<usize> {
+pub fn circuit_constraint_count(circuit: &Circuit, public: &[u8], private: &[u8]) -> Result<usize> {
     let assigned = Assigned::new(
         circuit,
         fields(public, circuit.public_count())?,
@@ -475,10 +495,7 @@ fn enforce_synthesis_cap(circuit: &Circuit) -> Result<()> {
 /// uses the `RCG16B2K` envelope and binds the circuit bytes, digest, hash
 /// profile id and hash profile revision. Production use requires a separately
 /// reviewed ceremony and approved key provenance.
-pub fn setup<R: RngCore + CryptoRng>(
-    circuit: &Circuit,
-    rng: &mut R,
-) -> Result<(Vec<u8>, Vec<u8>)> {
+pub fn setup<R: RngCore + CryptoRng>(circuit: &Circuit, rng: &mut R) -> Result<(Vec<u8>, Vec<u8>)> {
     enforce_synthesis_cap(circuit)?;
     let assigned = Assigned::new(circuit, vec![], vec![]);
     let pk = Groth16::<Bls12_381>::generate_random_parameters_with_reduction(assigned, rng)
@@ -660,6 +677,86 @@ fn prove_with_key<R: RngCore + CryptoRng>(
         return Err(INVALID);
     }
     Ok(encoded)
+}
+
+/// A parsed and validated proving key bound to one canonical circuit.
+///
+/// This is a Rust-only optimization surface (ADR-0120). It is not exposed
+/// through the C ABI or the Nim wrapper, and it is **not** the revision-1
+/// prepared-key handle that V2-CUTOVER deleted: there is no opaque C handle,
+/// no release call, and no cross-process/persistence contract. The proving key
+/// is public material, so the parsed key is not zeroized.
+pub struct PreparedProvingKey {
+    circuit_digest: [u8; DIGEST_LEN],
+    pk_digest: [u8; DIGEST_LEN],
+    proving_key: ProvingKey<Bls12_381>,
+}
+
+impl PreparedProvingKey {
+    /// `RCCIRB2` digest the key was validated against during [`prepare`].
+    pub fn prepared_circuit_digest(&self) -> [u8; DIGEST_LEN] {
+        self.circuit_digest
+    }
+
+    /// Cache identity of the canonical `RCG16B2K` envelope supplied to
+    /// [`prepare`]. Deterministic for identical bytes.
+    pub fn prepared_pk_digest(&self) -> [u8; DIGEST_LEN] {
+        self.pk_digest
+    }
+}
+
+impl core::fmt::Debug for PreparedProvingKey {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("PreparedProvingKey")
+            .field("circuit_digest", &self.circuit_digest)
+            .field("pk_digest", &self.pk_digest)
+            .finish()
+    }
+}
+
+fn proving_key_digest(bytes: &[u8]) -> [u8; DIGEST_LEN] {
+    let mut hasher = Sha256::new();
+    hasher.update(PK_DIGEST_DOMAIN);
+    hasher.update((bytes.len() as u64).to_be_bytes());
+    hasher.update(bytes);
+    hasher.finalize().into()
+}
+
+/// Parses and validates a `RCG16B2K` envelope once and binds it to `circuit`.
+///
+/// The returned key is only usable with [`prove_prepared`] for the same
+/// `circuit` (the digest is re-checked). Validation, error codes and the
+/// accepted envelope are exactly those of [`prove`]; the only difference is
+/// that the caller can reuse the parsed key across proofs instead of paying
+/// the checked decode on every call.
+pub fn prepare(circuit: &Circuit, key: &[u8]) -> Result<PreparedProvingKey> {
+    let proving_key = load_key(key, circuit)?;
+    Ok(PreparedProvingKey {
+        circuit_digest: circuit.digest(),
+        pk_digest: proving_key_digest(key),
+        proving_key,
+    })
+}
+
+/// Proves a statement using a [`PreparedProvingKey`].
+///
+/// The circuit digest stored by [`prepare`] must equal `circuit.digest()`;
+/// otherwise `RUSTCRYPTO_ERR_VERSION_MISMATCH` is returned before witness
+/// parsing. The proof envelope and error codes are identical to [`prove`].
+pub fn prove_prepared<R: RngCore + CryptoRng>(
+    circuit: &Circuit,
+    prepared: &PreparedProvingKey,
+    public: &[u8],
+    private: &[u8],
+    rng: &mut R,
+) -> Result<Vec<u8>> {
+    if prepared.circuit_digest != circuit.digest() {
+        return Err(RUSTCRYPTO_ERR_VERSION_MISMATCH);
+    }
+    if prepared.proving_key.vk.gamma_abc_g1.len() != circuit.public_count() + 1 {
+        return Err(INVALID);
+    }
+    prove_with_key(circuit, &prepared.proving_key, public, private, rng)
 }
 
 fn ffi_result(f: impl FnOnce() -> Result<()>) -> i32 {
@@ -872,7 +969,12 @@ mod tests {
         assert_eq!(proof.len(), PROOF_LEN);
         assert_eq!(verify(&circuit, &vk, &proof, &public), RUSTCRYPTO_OK);
         assert_eq!(
-            verify(&circuit, &vk, &proof, &encode_inputs(&[output + Fr::from(1u64)])),
+            verify(
+                &circuit,
+                &vk,
+                &proof,
+                &encode_inputs(&[output + Fr::from(1u64)])
+            ),
             RUSTCRYPTO_ERR_VERIFICATION_FAILED
         );
     }

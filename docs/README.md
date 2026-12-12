@@ -70,6 +70,7 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [ADR-0117: H3 HMAC-SHA-256 の constraint cap と統合方針（BLOCKED）](adr/ADR-0117-h3-hmac-constraint-cap.md)
 - [ADR-0118: Groth16/BLS12-381 v2 cutover（v2-only 正規化・v1 廃止）](adr/ADR-0118-groth16-bls12381-v2-cutover.md)
 - [ADR-0119: H3 field-native PRF（Poseidon keyed sponge, secret capacity / rate 2）](adr/ADR-0119-h3-poseidon-keyed-sponge-prf.md)
+- [ADR-0120: Groth16/BLS12-381 prepared-key cache / parallel MSM（Rust-only, constraint-invariant）](adr/ADR-0120-groth16-prepared-key-cache.md)
 - [Groth16 / BN254 verifier](groth16-bn254.md)（deprecated legacy）
 - [Groth16 / BN254 prover](groth16-prover.md)（deprecated legacy）
 - [Groth16 / BLS12-381 verifier (experimental, opt-in)](groth16-bls12381.md) — [ADR-0110](adr/ADR-0110-groth16-bls12381.md), [ADR-0118](adr/ADR-0118-groth16-bls12381-v2-cutover.md), [C header](groth16-bls12381.h)
@@ -131,6 +132,9 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [H3: T10 actual constraints evidence](engineering/h3-t10-constraints.md)
 - [H3: RCCIRB2/PRF fuzz and robustness evidence](engineering/h3-fuzz-robustness.md)
 - [H3: T10/PRF cross-runtime verification matrix](engineering/h3-cross-runtime-matrix.md)
+- [P1: Goldilocks/Plonky3 field-native PRF（keyed sponge, Poseidon2）](engineering/goldilocks-prf.md)
+- [P2: Pasta/Zakura field-native PRF（keyed sponge, P128Pow5T3）](engineering/pasta-prf.md)
+- [Groth16/BLS12-381 PK cache / parallel MSM / synthesis allocation optimization](engineering/groth16-optimization.md)
 - [H1/H2: BLS Poseidon / Merkle32 R1CS gadget core](engineering/h1-bls-poseidon-gadget.md)
 - [H1/H2: RCCIRB2 experimental circuit IR / setup-prove integration](engineering/h1-h2-rccirb2-experimental.md)
 - [H1/H2: RCCIRB2 C ABI / archive ownership](engineering/h1-h2-rccirb2-c-abi.md)

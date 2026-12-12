@@ -61,6 +61,32 @@ Poseidon permutations; the profile accepts `k = 14..=15`.
 **NOT MEASURED.** No performance, audit, or production-security claim is made
 for this circuit. It is an experimental consumer example.
 
+## Field-native PRF (experimental)
+
+`src/prf.rs` implements the Pasta `Fp` **keyed sponge with secret capacity**
+used by the H3 field-native workstream. It reuses the existing upstream
+`P128Pow5T3` permutation (width 3, rate 2, capacity lane `state[2]`) and does
+not add constants, a new permutation, or reduced rounds.
+
+- initial state `[0, 0, key + CAPACITY_TAG]`,
+- absorb `[domain, context]` into the two rate lanes,
+- one permutation, output `state[0]`,
+- `CAPACITY_TAG` is derived from the ASCII tag `"RCG-PASTA-PRF-CAP/v1"`,
+- `validate_key` rejects `key = 0`, `key = -CAPACITY_TAG`, and the
+  `ConstantLength<2>` Merkle-capacity collision.
+
+`PrfCircuit` allocates `key`, `domain`, `context`, and `expected` as advice,
+binds the capacity lane to the key in-circuit, and constrains the output to one
+public instance value. Tests use `MockProver` for honest and invalid statements
+and store self-generated native regression vectors (not third-party KATs).
+
+```sh
+cargo test --locked --test prf
+```
+
+See [docs/engineering/pasta-prf.md](../../docs/engineering/pasta-prf.md).
+**Experimental, not audited, no production use.**
+
 ## Why keys live in handles
 
 Upstream `zakura-halo2-proofs` 4.0.0 exposes no public VK/PK serialization. The
@@ -72,7 +98,8 @@ processes or cold starts. See `docs/zakura.md` and ADR-0105 for details.
 
 - Experimental consumer example, **not audited**.
 - No production use and no security, performance, or audit claim.
-- PRF is not part of this example; it is only a plain squaring relation.
+- The PRF in `src/prf.rs` is an experimental keyed-sponge construction with
+  self-generated regression vectors only; there is no third-party KAT.
 - No BN254/Zcash compatibility, no runtime circuit loading, no Nim/JS external
   circuit registration.
 - The circuit id and digest are example values; a real application must pick a

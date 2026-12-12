@@ -128,6 +128,10 @@ task testGroth16Bls12381PrfWeb, "Run the H3 PRF/T10 Groth16/BLS12-381 web/WASI/I
 task testGroth16Bls12381Fuzz, "Run the RCCIRB2/PRF deterministic fuzz and robustness gate":
   exec "bash ci/test_groth16_bls12381_fuzz.sh"
 
+task benchGroth16Bls12381Opt, "Run the native Groth16/BLS12-381 PK-cache / parallel-MSM bench (PRF, serial + parallel)":
+  exec "cd rustcrypto-ffi && cargo run --locked --release --no-default-features --features groth16-bls12381-prover --example groth16_bls12381_opt_bench -- --case prf --runs 20 --warmup 2"
+  exec "cd rustcrypto-ffi && cargo run --locked --release --no-default-features --features groth16-bls12381-prover,groth16-bls12381-parallel --example groth16_bls12381_opt_bench -- --case prf --runs 20 --warmup 2"
+
 task testBls12381HashPoc, "Run the isolated H0d Neptune/Filecoin Poseidon R1CS bridge PoC":
   exec "cd examples/bls12381-hash-poc && cargo test --locked"
 
