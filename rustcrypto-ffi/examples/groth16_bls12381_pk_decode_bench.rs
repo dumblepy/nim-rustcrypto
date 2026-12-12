@@ -1,11 +1,16 @@
 //! Native p50/p95 benchmark for the Groth16/BLS12-381 `RCG16B2K` checked decode
-//! (`prepare`, i.e. the PK decode) before and after the batched point check.
+//! (`prepare`, i.e. the PK decode) with **cold vs warm** separation, a
+//! `canonical prove` vs `prove_prepared` **decode share**, and the R05
+//! prepared-memory estimate.
 //!
 //! This example is intentionally narrower than `groth16_bls12381_opt_bench`:
-//! it measures only [`prepare`] (PK decode), then produces one proof through
-//! [`prove_prepared`] to record the proof size, verify it, and compare it with
-//! the canonical [`prove`] path. Setup is performed once per case (fixed seed)
-//! and is not part of the reported samples.
+//! it measures the PK decode itself, then proves the same statement through
+//! [`prove`] (which decodes the key on every call) and [`prove_prepared`]
+//! (which does not). Because both paths use the same PK envelope, witness,
+//! public inputs and per-run seed, the difference in prove time isolates the
+//! decode cost on top of the prepared proof and the two proofs must be
+//! byte-identical. Setup is performed once per case (fixed seed) and is not
+//! part of the reported samples.
 //!
 //! Cases (canonical `RCCIRB2`, same shape as the integration tests):
 //!
@@ -13,24 +18,31 @@
 //! * `t10` — 2 real Merkle32 memberships, 2 PRFs, u128 bounded sums and
 //!   2-in/2-out conservation. Actual constraints: **21,212**. Heavy: use 3 runs.
 //!
-//! `--release` is expected. Build without `groth16-bls12381-parallel` for the
-//! serial batch check and with it for the rayon batch check; the JSON records
-//! which one was measured. The actual constraint count is checked against the
-//! frozen value so a semantic synthesis change fails the benchmark.
+//! This is profiling only. It does not claim a serial decode improvement; the
+//! measurements are recorded as-is. `--release` is expected. Build without
+//! `groth16-bls12381-parallel` for the serial batch check and with it for the
+//! rayon batch check; the JSON records which one was measured. The actual
+//! constraint count is checked against the frozen value so a semantic
+//! synthesis change fails the benchmark.
+//!
+//! Cold decode is the **first** `prepare` call in this process (1 sample);
+//! warm decode is every later call. Run each `--case` in its own process so
+//! the cold sample is not borrowed from a previous case.
 //!
 //! ```sh
 //! cargo run --locked --release --no-default-features \
 //!   --features groth16-bls12381-prover \
-//!   --example groth16_bls12381_pk_decode_bench -- --case t10 --runs 3
+//!   --example groth16_bls12381_pk_decode_bench -- --case t10 --runs 3 --warmup 1
 //! cargo run --locked --release --no-default-features \
 //!   --features groth16-bls12381-prover,groth16-bls12381-parallel \
-//!   --example groth16_bls12381_pk_decode_bench -- --case t10 --runs 3
+//!   --example groth16_bls12381_pk_decode_bench -- --case t10 --runs 3 --warmup 1
 //! ```
 use ark_bls12_381::Fr;
 use rust_crypto_ffi::groth16_bls12381::VK_MAX_LEN;
 use rust_crypto_ffi::groth16_bls12381_hash::{MERKLE_DEPTH, native_merkle_root32, native_prf};
 use rust_crypto_ffi::groth16_bls12381_prover::{
-    ProverRng, circuit_constraint_count, field_bytes, prepare, prove, prove_prepared, setup, verify,
+    ProverRng, circuit_constraint_count, estimate_prepared_memory, field_bytes, prepare, prove,
+    prove_prepared, setup, verify,
 };
 use rust_crypto_ffi::groth16_circuit::{Circuit, Wire};
 use std::fmt::Write as _;
@@ -309,47 +321,136 @@ fn run_case(case: &Case, runs: usize, warmup: usize) -> Result<String, Box<dyn s
         .map_err(|e| format!("{} setup: {e}", case.name))?;
     assert!(vk.len() <= VK_MAX_LEN);
 
+    // ---- cold decode: the first `prepare` call in this process ----
+    let cold_start = Instant::now();
+    let mut prepared = prepare(&case.circuit, &pk)
+        .map_err(|e| format!("{} prepare cold: {e}", case.name))?;
+    let prepare_cold_ms = cold_start.elapsed().as_secs_f64() * 1e3;
+
+    // Warm up the allocator/batch-check path after the single cold sample.
     for _ in 0..warmup {
-        prepare(&case.circuit, &pk).map_err(|e| format!("{} prepare warmup: {e}", case.name))?;
+        prepare(&case.circuit, &pk)
+            .map_err(|e| format!("{} prepare warmup: {e}", case.name))?;
     }
-    let mut decode_times = Vec::with_capacity(runs);
-    let mut prepared = None;
+    let mut prepare_warm_times = Vec::with_capacity(runs);
     for _ in 0..runs {
         let start = Instant::now();
-        let key = prepare(&case.circuit, &pk).map_err(|e| format!("{} prepare: {e}", case.name))?;
-        decode_times.push(start.elapsed().as_secs_f64() * 1e3);
-        prepared = Some(key);
+        let key =
+            prepare(&case.circuit, &pk).map_err(|e| format!("{} prepare: {e}", case.name))?;
+        prepare_warm_times.push(start.elapsed().as_secs_f64() * 1e3);
+        // Drop the previous key after the timing boundary.
+        prepared = key;
     }
-    let prepared = prepared.ok_or("prepare produced no key")?;
 
-    // Same seed for both paths: the proof bytes must match.
-    let prepared_proof = prove_prepared(
-        &case.circuit,
-        &prepared,
-        &case.public,
-        &case.private,
-        &mut seeded_rng(0x66, 0, 0),
-    )
-    .map_err(|e| format!("{} prove_prepared: {e}", case.name))?;
-    let canonical_proof = prove(
-        &case.circuit,
-        &pk,
-        &case.public,
-        &case.private,
-        &mut seeded_rng(0x66, 0, 0),
-    )
-    .map_err(|e| format!("{} prove: {e}", case.name))?;
-    let proofs_match = prepared_proof == canonical_proof;
-    let verified = verify(&case.circuit, &vk, &prepared_proof, &case.public) == 0;
-    if !proofs_match || !verified {
+    // Warm up both prove paths with the same key material. The warmup proofs
+    // are verified but not reported.
+    for index in 0..warmup {
+        let canonical = prove(
+            &case.circuit,
+            &pk,
+            &case.public,
+            &case.private,
+            &mut seeded_rng(0x66, index as u8, index as u64),
+        )
+        .map_err(|e| format!("{} prove warmup: {e}", case.name))?;
+        if verify(&case.circuit, &vk, &canonical, &case.public) != 0 {
+            return Err(format!("{} prove warmup did not verify", case.name).into());
+        }
+        let cached = prove_prepared(
+            &case.circuit,
+            &prepared,
+            &case.public,
+            &case.private,
+            &mut seeded_rng(0x67, index as u8, index as u64),
+        )
+        .map_err(|e| format!("{} prove_prepared warmup: {e}", case.name))?;
+        if verify(&case.circuit, &vk, &cached, &case.public) != 0 {
+            return Err(format!("{} prove_prepared warmup did not verify", case.name).into());
+        }
+    }
+
+    // ---- same-run canonical prove vs prepared prove (decode share) ----
+    //
+    // Each run uses the same public/private assignment, the same PK envelope
+    // and the same seed for both calls, so the only difference in work is the
+    // checked `load_key` inside `prove`. The per-run difference is therefore
+    // the decode cost paid by the canonical path; its ratio to the canonical
+    // prove time is the decode share of a prove-every-call workload.
+    let mut prove_canonical_times = Vec::with_capacity(runs);
+    let mut prove_prepared_times = Vec::with_capacity(runs);
+    let mut decode_share_ms = Vec::with_capacity(runs);
+    let mut decode_share_ratio = Vec::with_capacity(runs);
+    let mut all_canonical_verified = true;
+    let mut all_prepared_verified = true;
+    let mut proofs_match = true;
+    let mut last_proof_len = 0usize;
+    for run in 0..runs {
+        let start = Instant::now();
+        let canonical = prove(
+            &case.circuit,
+            &pk,
+            &case.public,
+            &case.private,
+            &mut seeded_rng(0x66, 0, run as u64),
+        )
+        .map_err(|e| format!("{} prove: {e}", case.name))?;
+        let canonical_ms = start.elapsed().as_secs_f64() * 1e3;
+        prove_canonical_times.push(canonical_ms);
+        all_canonical_verified &= verify(&case.circuit, &vk, &canonical, &case.public) == 0;
+        last_proof_len = canonical.len();
+
+        let start = Instant::now();
+        let cached = prove_prepared(
+            &case.circuit,
+            &prepared,
+            &case.public,
+            &case.private,
+            &mut seeded_rng(0x66, 0, run as u64),
+        )
+        .map_err(|e| format!("{} prove_prepared: {e}", case.name))?;
+        let cached_ms = start.elapsed().as_secs_f64() * 1e3;
+        prove_prepared_times.push(cached_ms);
+        all_prepared_verified &= verify(&case.circuit, &vk, &cached, &case.public) == 0;
+        proofs_match &= canonical == cached;
+
+        let share_ms = canonical_ms - cached_ms;
+        decode_share_ms.push(share_ms);
+        decode_share_ratio.push(if canonical_ms > 0.0 {
+            share_ms / canonical_ms
+        } else {
+            0.0
+        });
+    }
+    if !all_canonical_verified || !all_prepared_verified {
         return Err(format!(
-            "{} prepared proof mismatch (match={proofs_match}, verified={verified})",
+            "{} honest proof did not verify (canonical={}, prepared={})",
+            case.name, all_canonical_verified, all_prepared_verified
+        )
+        .into());
+    }
+    if !proofs_match {
+        return Err(format!(
+            "{} prove and prove_prepared proof bytes differ",
             case.name
         )
         .into());
     }
 
-    let decode_stats = stats(decode_times.clone());
+    let cold_stats = stats(vec![prepare_cold_ms]);
+    let warm_stats = stats(prepare_warm_times.clone());
+    let canonical_stats = stats(prove_canonical_times.clone());
+    let prepared_stats = stats(prove_prepared_times.clone());
+    let share_ms_stats = stats(decode_share_ms.clone());
+    let share_ratio_stats = stats(decode_share_ratio.clone());
+    let warm_over_cold = if prepare_cold_ms > 0.0 {
+        warm_stats.p50 / prepare_cold_ms
+    } else {
+        0.0
+    };
+
+    // R05 conservative accounting estimate. These are budget bytes, not RSS.
+    let estimate = estimate_prepared_memory(&case.circuit, pk.len());
+
     let rss = peak_rss_kib();
     let rss_field = match rss {
         Some(value) => value.to_string(),
@@ -363,28 +464,90 @@ fn run_case(case: &Case, runs: usize, warmup: usize) -> Result<String, Box<dyn s
 \"actual_constraints\":{actual_constraints},\
 \"circuit_bytes\":{circuit_bytes},\"proof_bytes\":{proof_bytes},\
 \"vk_bytes\":{vk_bytes},\"pk_bytes\":{pk_bytes},\
-\"decode_runs\":{runs},\"decode_warmup\":{warmup},\
-\"prepare_ms_p50\":{p50},\"prepare_ms_p95\":{p95},\
-\"prepare_ms_mean\":{mean},\"prepare_ms_min\":{min},\
-\"prepare_ms_max\":{max},\"prepare_ms_samples\":[{samples}],\
+\"prepare_cold_runs\":1,\"prepare_cold_ms\":{cold_ms},\
+\"prepare_warm_runs\":{runs},\"prepare_warmup\":{warmup},\
+\"prepare_warm_ms_p50\":{warm_p50},\"prepare_warm_ms_p95\":{warm_p95},\
+\"prepare_warm_ms_mean\":{warm_mean},\"prepare_warm_ms_min\":{warm_min},\
+\"prepare_warm_ms_max\":{warm_max},\"prepare_warm_ms_samples\":[{warm_samples}],\
+\"prepare_warm_over_cold_ratio_p50\":{warm_over_cold},\
+\"prepare_ms_p50\":{warm_p50},\"prepare_ms_p95\":{warm_p95},\
+\"prepare_ms_mean\":{warm_mean},\"prepare_ms_min\":{warm_min},\
+\"prepare_ms_max\":{warm_max},\"prepare_ms_samples\":[{warm_samples}],\
+\"prove_canonical_runs\":{runs},\
+\"prove_canonical_ms_p50\":{canonical_p50},\"prove_canonical_ms_p95\":{canonical_p95},\
+\"prove_canonical_ms_mean\":{canonical_mean},\"prove_canonical_ms_min\":{canonical_min},\
+\"prove_canonical_ms_max\":{canonical_max},\
+\"prove_canonical_ms_samples\":[{canonical_samples}],\
+\"prove_prepared_runs\":{runs},\
+\"prove_prepared_ms_p50\":{prepared_p50},\"prove_prepared_ms_p95\":{prepared_p95},\
+\"prove_prepared_ms_mean\":{prepared_mean},\"prove_prepared_ms_min\":{prepared_min},\
+\"prove_prepared_ms_max\":{prepared_max},\
+\"prove_prepared_ms_samples\":[{prepared_samples}],\
+\"decode_share_ms_p50\":{share_p50},\"decode_share_ms_p95\":{share_p95},\
+\"decode_share_ms_mean\":{share_mean},\"decode_share_ms_min\":{share_min},\
+\"decode_share_ms_max\":{share_max},\"decode_share_ms_samples\":[{share_samples}],\
+\"decode_share_ratio_p50\":{ratio_p50},\"decode_share_ratio_p95\":{ratio_p95},\
+\"decode_share_ratio_mean\":{ratio_mean},\
+\"decode_share_ratio_samples\":[{ratio_samples}],\
+\"decode_share_from_p50\":{share_from_p50},\
+\"estimated_memory\":{{\"reservation_bytes\":{reservation_bytes},\
+\"parsed_bytes\":{parsed_bytes},\"decode_scratch_bytes\":{decode_scratch_bytes},\
+\"prepared_envelope_bytes\":{envelope_bytes}}},\
+\"all_canonical_proofs_verify\":{all_canonical_verified},\
+\"all_prepared_proofs_verify\":{all_prepared_verified},\
 \"proofs_match_canonical_prove\":{proofs_match},\
-\"proof_verifies\":{verified},\
 \"peak_rss_kib_at_case_end\":{rss_field}}}",
         name = json_string(case.name),
         statement = json_string(case.statement),
         public_inputs = case.circuit.public_count(),
         private_inputs = case.circuit.private_count(),
-        proof_bytes = prepared_proof.len(),
+        proof_bytes = last_proof_len,
         vk_bytes = vk.len(),
         pk_bytes = pk.len(),
+        cold_ms = cold_stats.p50,
         runs = runs,
         warmup = warmup,
-        p50 = decode_stats.p50,
-        p95 = decode_stats.p95,
-        mean = decode_stats.mean,
-        min = decode_stats.min,
-        max = decode_stats.max,
-        samples = sample_array(&decode_times),
+        warm_p50 = warm_stats.p50,
+        warm_p95 = warm_stats.p95,
+        warm_mean = warm_stats.mean,
+        warm_min = warm_stats.min,
+        warm_max = warm_stats.max,
+        warm_samples = sample_array(&prepare_warm_times),
+        warm_over_cold = warm_over_cold,
+        canonical_p50 = canonical_stats.p50,
+        canonical_p95 = canonical_stats.p95,
+        canonical_mean = canonical_stats.mean,
+        canonical_min = canonical_stats.min,
+        canonical_max = canonical_stats.max,
+        canonical_samples = sample_array(&prove_canonical_times),
+        prepared_p50 = prepared_stats.p50,
+        prepared_p95 = prepared_stats.p95,
+        prepared_mean = prepared_stats.mean,
+        prepared_min = prepared_stats.min,
+        prepared_max = prepared_stats.max,
+        prepared_samples = sample_array(&prove_prepared_times),
+        share_p50 = share_ms_stats.p50,
+        share_p95 = share_ms_stats.p95,
+        share_mean = share_ms_stats.mean,
+        share_min = share_ms_stats.min,
+        share_max = share_ms_stats.max,
+        share_samples = sample_array(&decode_share_ms),
+        ratio_p50 = share_ratio_stats.p50,
+        ratio_p95 = share_ratio_stats.p95,
+        ratio_mean = share_ratio_stats.mean,
+        ratio_samples = sample_array(&decode_share_ratio),
+        share_from_p50 = if canonical_stats.p50 > 0.0 {
+            share_ms_stats.p50 / canonical_stats.p50
+        } else {
+            0.0
+        },
+        reservation_bytes = estimate.reservation_bytes,
+        parsed_bytes = estimate.parsed_bytes,
+        decode_scratch_bytes = estimate.decode_scratch_bytes,
+        envelope_bytes = pk.len(),
+        all_canonical_verified = all_canonical_verified,
+        all_prepared_verified = all_prepared_verified,
+        proofs_match = proofs_match,
     ))
 }
 
@@ -483,7 +646,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let benchmark_grade = args.runs >= 20 && args.warmup >= 2;
     let json = format!(
         "{{\"profile\":\"groth16-bls12381-rccirb2-rcg16b2\",\
-\"benchmark\":\"pk-decode-batch-check-native-p50-p95\",\
+\"benchmark\":\"pk-decode-cold-warm-decode-share-native-p50-p95\",\
 \"setup\":\"development-fixed-seed-NOT-PRODUCTION\",\
 \"seed_policy\":\"ChaCha20 ProverRng seeded per run index; reproducible, not secure\",\
 \"case_selection\":{case_selection},\"runs\":{runs},\"warmup\":{warmup},\
@@ -493,7 +656,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 \"peak_rss_kib\":{final_rss},\
 \"peak_rss_source\":\"Linux /proc/self/status VmHWM; run each --case in its own process for a case-specific value\",\
 \"constraints_note\":\"actual cs.num_constraints() is measured once per case and must equal the frozen 235 (prf) / 21212 (t10)\",\
+\"cold_note\":\"prepare_cold_ms is the first prepare() call in this process (1 sample, includes cold page/allocator effects); prepare_warm_* is every later call. Run one --case per process for a process-cold sample.\",\
 \"decode_note\":\"prepare() is the checked RCG16B2K decode; parallel_feature selects ark-serialize/parallel for the batched point check\",\
+\"decode_share_note\":\"per run, decode_share_ms = prove() - prove_prepared() with the same PK envelope, public/private assignment and seed; decode_share_ratio = decode_share_ms / prove(). It isolates load_key on top of the prepared proof, not synthesis/FFT/MSM alone.\",\
+\"memory_note\":\"estimated_memory is the R05 conservative accounting budget (parsed_bytes + decode_scratch_bytes + envelope), not RSS or WASM linear memory; it excludes prove-time MSM/FFT scratch, caller buffers and allocator fragmentation\",\
 \"security_note\":\"experimental; no independent audit; not a production approval\",\
 \"cases\":[{records}]}}",
         case_selection = json_string(&args.case),

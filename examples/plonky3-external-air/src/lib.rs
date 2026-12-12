@@ -19,6 +19,7 @@ pub mod ffi;
 pub mod merkle_pair;
 pub mod spend;
 pub mod spend_u128;
+pub mod spend_u128_prf;
 pub mod spend_v2;
 
 const ROWS: u32 = 128;

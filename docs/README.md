@@ -72,6 +72,8 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [ADR-0119: H3 field-native PRF（Poseidon keyed sponge, secret capacity / rate 2）](adr/ADR-0119-h3-poseidon-keyed-sponge-prf.md)
 - [ADR-0120: Groth16/BLS12-381 prepared-key cache / parallel MSM（Rust-only, constraint-invariant）](adr/ADR-0120-groth16-prepared-key-cache.md)
 - [ADR-0121: Groth16/BLS12-381 v2 prepared-key C ABI（lifecycle / cap / concurrency）](adr/ADR-0121-groth16-prepared-key-c-abi.md)
+- [ADR-0122: Goldilocks/Plonky3 PRF key space v2（3-element typed key, revision 2）](adr/ADR-0122-goldilocks-prf-key-space-v2.md)
+- [ADR-0123: Groth16/BLS12-381 prepared-key memory budget（estimated reservation）](adr/ADR-0123-groth16-prepared-key-memory-budget.md)
 - [Groth16 / BN254 verifier](groth16-bn254.md)（deprecated legacy）
 - [Groth16 / BN254 prover](groth16-prover.md)（deprecated legacy）
 - [Groth16 / BLS12-381 verifier (experimental, opt-in)](groth16-bls12381.md) — [ADR-0110](adr/ADR-0110-groth16-bls12381.md), [ADR-0118](adr/ADR-0118-groth16-bls12381-v2-cutover.md), [C header](groth16-bls12381.h)
@@ -134,11 +136,20 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [H3: RCCIRB2/PRF fuzz and robustness evidence](engineering/h3-fuzz-robustness.md)
 - [H3: T10/PRF cross-runtime verification matrix](engineering/h3-cross-runtime-matrix.md)
 - [P1: Goldilocks/Plonky3 field-native PRF（keyed sponge, Poseidon2）](engineering/goldilocks-prf.md)
+- [P1: Goldilocks SpendU128 + PRF×2 composite（single AIR）](engineering/goldilocks-spend-u128-prf.md)
 - [P2: Pasta/Zakura field-native PRF（keyed sponge, P128Pow5T3）](engineering/pasta-prf.md)
+- [P2: Pasta TwoPathU128 + PRF×2 composite（single circuit）](engineering/pasta-prf-composite.md)
+- [P1/P2/P3: independent reference KATs and classification](engineering/prf-independent-kat.md)
+- [P1/P2: PRF real proof / negative matrix（R04）](engineering/p1-p2-prf-real-proof-matrix.md)
+- [P1/P2: PRF target suitability matrix（native/Nim/FFI/WASM/ICP, R08）](engineering/p1-p2-prf-target-matrix.md)
+- [T01: Groth16/BLS12-381 cross-runtime KAT（Rust/Nim/WASM/gadget）](engineering/t01-cross-runtime-kat.md)
 - [Groth16/BLS12-381 PK cache / parallel MSM / synthesis allocation optimization](engineering/groth16-optimization.md)
+- [Groth16/BLS12-381 PK decode profiling（cold/warm, decode share, R09）](engineering/groth16-pk-decode-profiling.md)
 - [Groth16/BLS12-381 prepared-key C ABI（handles / memory cap / concurrency）](engineering/groth16-prepared-key-ffi.md)
+- [Groth16/BLS12-381 prepared-key memory budget（estimated reservation）](engineering/groth16-prepared-key-memory.md)
 - [Groth16/BLS12-381 prepared-key Nim wrapper](engineering/groth16-prepared-key-nim.md)
 - [Browser Worker PK cache（WASM lifecycle / memory cap / timings）](engineering/browser-pk-cache.md)
+- [Browser / WASM prepared-key cache profiling（prepare / prove / linear memory, R10）](engineering/browser-pk-cache-profiling.md)
 - [H1/H2: BLS Poseidon / Merkle32 R1CS gadget core](engineering/h1-bls-poseidon-gadget.md)
 - [H1/H2: RCCIRB2 experimental circuit IR / setup-prove integration](engineering/h1-h2-rccirb2-experimental.md)
 - [H1/H2: RCCIRB2 C ABI / archive ownership](engineering/h1-h2-rccirb2-c-abi.md)
@@ -149,6 +160,7 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [BN254 Stage C/D migration plan（#115、未実行）](engineering/bn254-stage-c-d-plan.md)
 - [Migration priority evidence（BN254 境界 / Goldilocks / Pasta）](engineering/migration-priority-evidence.md)
 - [P1 / P2 composite native benchmark](engineering/p1-p2-composite-benchmark.md)
+- [R11 performance matrix（BLS/P1/P2/Browser/WASI/ICP）](engineering/r11-performance-matrix.md)
 - [FRI external hash separation PoC 調査（BLOCKED）](engineering/fri-external-hash-poc.md)
 
 設計判断は [`adr/`](adr) を参照する。

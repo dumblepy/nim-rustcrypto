@@ -34,7 +34,8 @@ pub mod security;
 // Explicit generic re-exports. Fixed v1 identities, AIR IDs, wire magics and
 // domains are intentionally absent from the library surface.
 pub use application_prf::{
-    PRF_CAPACITY_TAG, PRF_DOMAIN, PRF_MESSAGE_LEN, eval_prf, prf_bytes, prf_key_is_acceptable,
+    PRF_CAPACITY_TAG_ASCII, PRF_CAPACITY_TAGS, PRF_DOMAIN, PRF_KEY_ELEMS, PRF_MESSAGE_LEN,
+    PRF_REVISION, PrfKey, eval_prf, prf_bytes, prf_initial_state, prf_key_is_acceptable,
     prf_native, validate_prf_key, write_prf_row,
 };
 pub use profile::{

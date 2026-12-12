@@ -148,6 +148,17 @@ task benchP1P2Composites, "Run the P1/P2 native prove/verify benchmark":
   exec "cd examples/plonky3-external-air && cargo run --locked --release --example bench_spend_u128"
   exec "cd examples/zakura-external-circuit && cargo run --locked --release --example bench_two_path_u128"
 
+task benchP1P2PrfComposites, "Run the P1/P2 PRF composite benchmark (RUNS=20 WARMUP=2)":
+  exec "cd examples/plonky3-external-air && RUNS=20 WARMUP=2 cargo run --locked --release --example bench_spend_u128_prf"
+  exec "cd examples/zakura-external-circuit && RUNS=20 WARMUP=2 cargo run --locked --release --example bench_two_path_u128_prf"
+
+task benchBrowserPrepared, "Run the Browser/PK-cache decode benchmark (Node WASM, 20 samples)":
+  exec "cd web/groth16-bls12381-prover && node bench-decode.mjs --runs 20"
+
+task benchGroth16Bls12381NimHash, "Run the Nim BLS PRF and native Poseidon/Merkle32 microbench (20 samples)":
+  exec "cd rustcrypto-ffi && RUNS=20 WARMUP=2 cargo run --locked --release --no-default-features --features groth16-bls12381-prover --example groth16_bls12381_hash_bench"
+  exec "RUNS=20 WARMUP=2 nim r --hints:off --warnings:off --path:src ci/groth16_bls12381_prf_bench.nim"
+
 task testMigrationPriority, "Run the ADR-0114 BN254 boundary / preferred-profile gate":
   exec "bash ci/test_migration_priority.sh"
 

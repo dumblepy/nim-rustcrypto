@@ -18,6 +18,7 @@
 
 pub mod prf;
 pub mod two_path_u128;
+pub mod two_path_u128_prf;
 
 use halo2_proofs::circuit::{Layouter, SimpleFloorPlanner, Value};
 use halo2_proofs::pasta::Fp;

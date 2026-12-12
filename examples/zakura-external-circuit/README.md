@@ -87,6 +87,45 @@ cargo test --locked --test prf
 See [docs/engineering/pasta-prf.md](../../docs/engineering/pasta-prf.md).
 **Experimental, not audited, no production use.**
 
+## Combined two-path / PRF×2 circuit (experimental)
+
+`src/two_path_u128_prf.rs` adds a **new** circuit (`circuit_id = 0x2_0003`,
+version `1`) that keeps the two-path Merkle32 / u128 / 2-in/2-out conservation
+constraints and integrates two field-native keyed-sponge PRFs in the same
+single proof. It does not change or reinterpret the existing `0x2_0002`
+circuit.
+
+- Public instances (one column, six values):
+  `[root, total_in, total_out, fee, prf0, prf1]`.
+- Witness (2320 bytes):
+  the existing 2256-byte two-path witness followed by `key0 || key1`, where
+  each key is a canonical **little-endian** `Fp`.
+- `prf_i = PRF(key_i, PRF_DOMAIN, leaf_i)` with the same pinned
+  `P128Pow5T3` keyed sponge and capacity tag as `src/prf.rs`. The context is
+  the exact leaf cell that enters Merkle path `i`, so key/domain/context/output
+  are all constrained in-circuit.
+- `PRF_DOMAIN` is a fixed public constant derived from
+  `"RCG-PASTA-T10-PRF-DOMAIN/v1"`; it is distinct from the capacity tag and
+  the upstream Merkle domain.
+- The circuit digest is `[0x9e; 32]`, a fresh setup pin for this circuit.
+
+```sh
+cargo test --locked --test two_path_u128_prf
+```
+
+The tests cover native `prf_native`/circuit agreement for both outputs,
+honest `MockProver` and real prepare/prove/verify roundtrips, all six public
+instance mutations, key/domain/context/sibling/direction/amount/carry
+mutations, u128 overflow/underflow, non-canonical keys, wrong witness lengths
+(including the old base length), tampered proofs and stale handles. Measured
+`CircuitGates` metadata at `k = 14`: `custom_constraints=42`, `gates=17`.
+
+A single `Fp` PRF output has a generic bound near `2^-127.5`; this is **not**
+strict 128-bit security, and no multi-element digest is used by this P2
+profile. See
+[docs/engineering/pasta-prf-composite.md](../../docs/engineering/pasta-prf-composite.md).
+**Experimental, not audited, no production use.**
+
 ## Why keys live in handles
 
 Upstream `zakura-halo2-proofs` 4.0.0 exposes no public VK/PK serialization. The
@@ -104,3 +143,29 @@ processes or cold starts. See `docs/zakura.md` and ADR-0105 for details.
   circuit registration.
 - The circuit id and digest are example values; a real application must pick a
   unique id/version and pin the digest out of band.
+
+## Target suitability (R08, 2026-12-12)
+
+This crate registers external circuits at compile time, so P2 has **no** C ABI,
+Nim, JS, WASI or ICP registration path. The measured target behaviour is:
+
+| target | status | evidence |
+|---|---|---|
+| native linux-x86_64 | PASS | `cargo check --locked --lib`; `cargo test --locked --test two_path_u128_prf` (14 passed) |
+| wasm32-unknown-unknown | FAIL (dependency features) | `cargo check --locked --target wasm32-unknown-unknown --lib` fails in `zakura-pasta-curves` / `maybe_rayon` (`current_num_threads`, `par_chunks*`) because this crate enables `zakura-halo2-proofs`'s `multicore` feature unconditionally |
+| wasm32-wasip1 | NOT MEASURED | same `multicore` dependency assumption; no wasm-specific feature split in this crate |
+| Nim / C ABI | NOT SUPPORTED | external circuits are Rust compile-time only; no `rustcrypto_zakura_*` external-circuit root and no Nim binding |
+| Node WASM / Browser Worker | NOT SUPPORTED | no external-circuit wasm-bindgen adapter; the built-in `zakura-web` adapter exposes only the library circuits |
+| ICP verify-only | NOT SUPPORTED | no external-circuit canister entry point |
+
+The wasm failure is a **feature selection** issue, not a constraint or witness
+defect: `rustcrypto-ffi` selects `multicore` only on non-wasm targets
+(`[target.'cfg(not(target_arch = "wasm32"))'.dependencies]`), while this example
+declares `features = ["batch", "multicore"]` for all targets. Resume by moving
+`multicore` into a non-wasm target dependency block (or adding a wasm feature
+set) and then re-running the wasm check. Do not claim wasm support before that
+check passes.
+
+The circuit is not linked into the core library or the `plonky3_app` bundle;
+see `docs/engineering/p1-p2-prf-target-matrix.md` for the archive-isolation
+checks and the full P1/P2 matrix.

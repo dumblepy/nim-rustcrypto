@@ -9,6 +9,8 @@
 // Crypto through getrandom; this script does not pass a seed.
 //
 // The script exercises the v2 WASM prepared-key cache API:
+//   0. `prf_digest_hex` T01 cross-runtime KAT (2 pinned Rust `prf_kat_cases`
+//      vectors, re-encoded as canonical big-endian Fr hex).
 //   1. `prepare` a `RCG16B2K` envelope (checked decode) -> u32 handle,
 //   2. `prepared_prove` twice with the same handle (first vs cached timing),
 //   3. a third `prepare` fails at the MAX_BROWSER_PREPARED_KEYS cap (2),
@@ -24,6 +26,27 @@ const { performance } = require('node:perf_hooks');
 
 const PROOF_LEN = 276;
 const BODY_LEN = 192;
+
+// T01 cross-runtime KAT. The expected digests are the pinned Rust
+// `prf_kat_cases` literals (canonical little-endian Fr) re-encoded as
+// 32-byte big-endian hex; `prf_digest_hex` consumes and returns big-endian.
+const T01_CASES = [
+  {
+    label: 'small_key_domain_context',
+    key: '00'.repeat(31) + '01',
+    domain: '00'.repeat(31) + '02',
+    context: '00'.repeat(31) + '03',
+    expected: '5085d7ca2c1e620672c2da442fd6c6b2181d660231c7ac75eebac0dd305a9048',
+  },
+  {
+    label: 'zero_key_and_inputs',
+    key: '00'.repeat(32),
+    domain: '00'.repeat(32),
+    context: '00'.repeat(32),
+    expected: '2d760560a0179f6afb6c050cd4b7dfcf01e56eb7a388835356c2b6a62bf1c2b8',
+  },
+];
+const T01_HEX = /^[0-9a-f]{64}$/;
 
 function fixtureField(text, key) {
   const prefix = `${key}=`;
@@ -82,6 +105,39 @@ function expectError(label, fn) {
   if (module.prepared_count() !== 0 || module.prepared_bytes() !== 0) {
     throw new Error('fresh WASM module already had cached prepared keys');
   }
+
+  // 0. T01 direct KAT through the WASM diagnostic export. No proof and no
+  //    prepared key are involved; the digest must equal the Rust native value.
+  const t01Wasm = T01_CASES.map(testCase => ({
+    label: testCase.label,
+    digest: module.prf_digest_hex(testCase.key, testCase.domain, testCase.context),
+  }));
+  for (const [index, testCase] of T01_CASES.entries()) {
+    const actual = t01Wasm[index].digest;
+    if (!T01_HEX.test(actual)) throw new Error(`T01 KAT ${testCase.label} returned non-lowercase-32-byte hex: ${actual}`);
+    if (actual !== testCase.expected) {
+      throw new Error(`T01 KAT ${testCase.label} mismatch: ${actual} != ${testCase.expected}`);
+    }
+  }
+  const rejectsT01ShortHex = expectError('a 63-character T01 key', () =>
+    module.prf_digest_hex('0'.repeat(63), T01_CASES[0].domain, T01_CASES[0].context),
+  );
+  const rejectsT01NonHex = expectError('a non-hex T01 key', () =>
+    module.prf_digest_hex('zz'.repeat(32), T01_CASES[0].domain, T01_CASES[0].context),
+  );
+  const rejectsT01NonCanonical = expectError('a non-canonical (0xff..) T01 key', () =>
+    module.prf_digest_hex('ff'.repeat(32), T01_CASES[0].domain, T01_CASES[0].context),
+  );
+  const t01Kat = {
+    cases: T01_CASES.length,
+    matches: t01Wasm.every((entry, index) => entry.digest === T01_CASES[index].expected),
+    wasm: t01Wasm,
+    rejectsShortHex: rejectsT01ShortHex,
+    rejectsNonHex: rejectsT01NonHex,
+    rejectsNonCanonical: rejectsT01NonCanonical,
+    encoding: 'canonical 32-byte big-endian Fr hex',
+    source: 'Rust prf_kat_cases literals re-encoded big-endian',
+  };
 
   // 1. One checked decode, two live handles for the cap check.
   const prepareStart = performance.now();
@@ -185,5 +241,6 @@ function expectError(label, fn) {
     rejectsReleaseAfterClear,
     profile: module.profile_id(),
     codecVersion: module.codec_version(),
+    t01Kat,
   }));
 })().catch(error => { console.error(error); process.exitCode = 1; });

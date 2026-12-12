@@ -241,3 +241,20 @@ wasm の p50/p95・runtime は **NOT MEASURED**。parallel feature は wasm で
 - `PreparedProvingKey` は Rust-only であり、C ABI/Nim の互換や v1 prepared-key
   handle の復活ではない。
 - 単一 `Fr` digest を strict 128-bit と表示しない。
+
+## 10. 追記: R09 PK decode cold/warm profiling（2026-12-12）
+
+§5 の数値は当時の測定としてそのまま保持し、置き換えない。R09 で PK decode の
+cold/warm 分離、`prove` と `prove_prepared` の差による decode share、R05 の
+memory estimate を追加測定した。詳細・実測値・不採用候補・NOT MEASURED は
+[groth16-pk-decode-profiling](groth16-pk-decode-profiling.md) を正とする。
+
+要点のみ:
+
+- serial/parallel の decode は依然として canonical prove の大部分を占める
+  （PRF 約 6–7 割、T10 約 8 割）。
+- **serial decode の改善は主張しない。** 本追記で serial 最適化は採用していない。
+- 追加した負例（非canonical / 非subgroup / infinity 配置 / truncated envelope /
+  wrong digest / wrong VK count）で `prepare` の失敗と reservation 非漏洩を確認した。
+- 上記 R09 の数値は単一マシン・日付・dirty working tree の reference であり、
+  本節 §5 の過去値を上書きしない。

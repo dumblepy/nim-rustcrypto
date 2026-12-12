@@ -25,6 +25,10 @@ const
   ## profile revision; both AIR revision 1 and 2 are supported.
   Plonky3AppAirDepositLike* = 3'u32
   Plonky3AppAirSpendLike* = 4'u32
+  ## The P1 u128 2-in/2-out composite (revision 1 only).
+  Plonky3AppAirSpendU128* = 6'u32
+  ## The P1 composite plus two Goldilocks PRFs (revision 1 only).
+  Plonky3AppAirSpendU128Prf* = 7'u32
   ## AIR revision 1 (also see `Plonky3AppRevisionV2`); not the profile revision.
   Plonky3AppAirRevision* = 1'u32
   ## AIR revision 2 (also see `Plonky3AppAirRevision`); not the profile revision.
@@ -39,18 +43,36 @@ const
   ## 4 output_1 + 4 fee limbs + 1 recipient + 1 expiry = 27.
   ## `examples/plonky3-external-air/src/spend.rs` pins `PUBLIC_COUNT` to 27.
   Plonky3SpendLikePublicFieldCount* = 27
+  ## SpendU128: 1 context + 4 root + 8 total_input + 8 total_output +
+  ## 4 fee = 25. `src/spend_u128.rs` pins the same count.
+  Plonky3SpendU128PublicFieldCount* = 25
+  ## SpendU128Prf: the same 25 fields plus 4 `prf_0` + 4 `prf_1` = 33.
+  ## `src/spend_u128_prf.rs` pins the same count.
+  Plonky3SpendU128PrfPublicFieldCount* = 33
 
   ## Exact canonical witness lengths from the same Rust descriptors.
   ## DepositLike: key + nonce + amount, each as eight LE u16 limbs.
   Plonky3DepositLikeWitnessLen* = 3 * 8 * 2
   ## SpendLike: four 24-byte notes, two flags, and two depth-32 paths.
   Plonky3SpendLikeWitnessLen* = 4 * 24 + 2 + 2 * (32 * 32 + 32)
+  ## SpendU128: two notes (own, rho, u128), two u128 outputs, and two
+  ## depth-32 paths (32 field digests + 32 direction bytes each).
+  Plonky3SpendU128WitnessLen* = 2 * (8 + 8 + 8 * 2) + 2 * 8 * 2 +
+    2 * (32 * 32 + 32)
+  ## SpendU128Prf: the SpendU128 witness followed by two 3 x 8-byte
+  ## canonical little-endian Goldilocks PRF keys.
+  Plonky3SpendU128PrfWitnessLen* = Plonky3SpendU128WitnessLen + 2 * 3 * 8
 
   ## Offsets of the only non-field public schema items.
   DepositAmountFirst = 1
   DepositAmountLimbs = 8
   SpendFeeFirst = 21
   SpendFeeLimbs = 4
+  ## SpendU128 / SpendU128Prf share `[context, root, total_input,
+  ## total_output, fee, ...]`; the totals are eight u16 limbs each.
+  SpendU128TotalInputFirst = 5
+  SpendU128TotalOutputFirst = 13
+  SpendU128AmountLimbs = 8
 
 type
   ## Namespace marker for the fixed DepositLike AIR (3, revision 1).
@@ -61,6 +83,10 @@ type
   Plonky3DepositLikeV2* = object
   ## Namespace marker for the compact SpendV2 AIR (4, revision 2).
   Plonky3SpendLikeV2* = object
+  ## Namespace marker for the P1 u128 composite AIR (6, revision 1).
+  Plonky3SpendU128* = object
+  ## Namespace marker for the P1 PRF composite AIR (7, revision 1).
+  Plonky3SpendU128Prf* = object
 
 proc publicEnvelopeLen(fieldCount: int): int =
   Plonky3AppHeaderLen + fieldCount * 8
@@ -69,6 +95,13 @@ proc checkAirRevision(airId, revision: uint32) =
   case airId
   of Plonky3AppAirDepositLike, Plonky3AppAirSpendLike:
     if revision != Plonky3AppAirRevision and revision != Plonky3AppRevisionV2:
+      raise newException(
+        ValueError,
+        "Plonky3ExampleBackend: unsupported AIR revision " & $revision &
+          " for AIR " & $airId,
+      )
+  of Plonky3AppAirSpendU128, Plonky3AppAirSpendU128Prf:
+    if revision != Plonky3AppAirRevision:
       raise newException(
         ValueError,
         "Plonky3ExampleBackend: unsupported AIR revision " & $revision &
@@ -86,6 +119,10 @@ proc expectedWitnessLen(airId, revision: uint32; operation: string): int =
     Plonky3DepositLikeWitnessLen
   of Plonky3AppAirSpendLike:
     Plonky3SpendLikeWitnessLen
+  of Plonky3AppAirSpendU128:
+    Plonky3SpendU128WitnessLen
+  of Plonky3AppAirSpendU128Prf:
+    Plonky3SpendU128PrfWitnessLen
   else:
     raise newException(
       ValueError, operation & ": unknown AIR id " & $airId
@@ -532,3 +569,247 @@ proc encodePublicValues*(T: type Plonky3SpendLikeV2;
   checkU16Limbs(fields, SpendFeeFirst, SpendFeeLimbs, operation)
   Plonky3ExampleBackend.encodePublicValues(Plonky3AppAirSpendLike,
     Plonky3AppRevisionV2, descriptorDigest, fields)
+
+# ---------------------------------------------------------------------------
+# P1 u128 composite (AIR 6) and PRF composite (AIR 7)
+# ---------------------------------------------------------------------------
+# Both AIRs are revision 1 only and are owned by the example crate. Their
+# public layout is `[context, root(4), total_input(8), total_output(8),
+# fee(4)]`; AIR 7 appends `prf_0(4)` and `prf_1(4)`.
+
+proc checkSpendU128Limbs(fields: openArray[uint64]; operation: string) =
+  checkU16Limbs(
+    fields, SpendU128TotalInputFirst, SpendU128AmountLimbs, operation
+  )
+  checkU16Limbs(
+    fields, SpendU128TotalOutputFirst, SpendU128AmountLimbs, operation
+  )
+  checkU16Limbs(fields, SpendFeeFirst, SpendFeeLimbs, operation)
+
+proc verify*(
+    T: type Plonky3SpendU128;
+    proof, expectedValues: openArray[byte];
+  ): bool =
+  ## Verifies a SpendU128 (AIR 6, revision 1) proof against the exact
+  ## 25-field public-value schema.
+  checkAirRevision(Plonky3AppAirSpendU128, Plonky3AppAirRevision)
+  checkExactPublicLength(
+    expectedValues,
+    Plonky3SpendU128PublicFieldCount,
+    "Plonky3SpendU128.verify",
+  )
+  Plonky3ExampleBackend.verify(
+    Plonky3AppAirSpendU128,
+    Plonky3AppAirRevision,
+    proof,
+    expectedValues,
+  )
+
+proc verify*(
+    T: type Plonky3SpendU128Prf;
+    proof, expectedValues: openArray[byte];
+  ): bool =
+  ## Verifies a SpendU128Prf (AIR 7, revision 1) proof against the exact
+  ## 33-field public-value schema.
+  checkAirRevision(Plonky3AppAirSpendU128Prf, Plonky3AppAirRevision)
+  checkExactPublicLength(
+    expectedValues,
+    Plonky3SpendU128PrfPublicFieldCount,
+    "Plonky3SpendU128Prf.verify",
+  )
+  Plonky3ExampleBackend.verify(
+    Plonky3AppAirSpendU128Prf,
+    Plonky3AppAirRevision,
+    proof,
+    expectedValues,
+  )
+
+proc verify*(
+    T: type Plonky3SpendU128;
+    proof: Plonky3Proof;
+    expectedValues: Plonky3PublicInputs;
+  ): bool =
+  ## Typed SpendU128 verification overload.
+  Plonky3SpendU128.verify(proof.asBytes, expectedValues.asBytes)
+
+proc verify*(
+    T: type Plonky3SpendU128Prf;
+    proof: Plonky3Proof;
+    expectedValues: Plonky3PublicInputs;
+  ): bool =
+  ## Typed SpendU128Prf verification overload.
+  Plonky3SpendU128Prf.verify(proof.asBytes, expectedValues.asBytes)
+
+when Plonky3AppProverEnabled:
+  proc prove*(
+      T: type Plonky3SpendU128;
+      witness, expectedValues: openArray[byte];
+    ): Plonky3Proof =
+    ## Proves the fixed SpendU128 statement (AIR 6, revision 1).
+    const operation = "Plonky3SpendU128.prove"
+    checkWitnessInput(
+      Plonky3AppAirSpendU128,
+      Plonky3AppAirRevision,
+      witness,
+      operation,
+    )
+    checkExactPublicLength(
+      expectedValues,
+      Plonky3SpendU128PublicFieldCount,
+      operation,
+    )
+    Plonky3ExampleBackend.prove(
+      Plonky3AppAirSpendU128,
+      Plonky3AppAirRevision,
+      witness,
+      expectedValues,
+    )
+
+  proc prove*(
+      T: type Plonky3SpendU128Prf;
+      witness, expectedValues: openArray[byte];
+    ): Plonky3Proof =
+    ## Proves the fixed SpendU128Prf statement (AIR 7, revision 1).
+    const operation = "Plonky3SpendU128Prf.prove"
+    checkWitnessInput(
+      Plonky3AppAirSpendU128Prf,
+      Plonky3AppAirRevision,
+      witness,
+      operation,
+    )
+    checkExactPublicLength(
+      expectedValues,
+      Plonky3SpendU128PrfPublicFieldCount,
+      operation,
+    )
+    Plonky3ExampleBackend.prove(
+      Plonky3AppAirSpendU128Prf,
+      Plonky3AppAirRevision,
+      witness,
+      expectedValues,
+    )
+
+proc validateProof*(T: type Plonky3SpendU128; proof: openArray[byte]): bool =
+  ## Structural SpendU128 proof-envelope validation. Not verification.
+  checkAirRevision(Plonky3AppAirSpendU128, Plonky3AppAirRevision)
+  Plonky3ExampleBackend.validateProof(
+    Plonky3AppAirSpendU128,
+    Plonky3AppAirRevision,
+    proof,
+  )
+
+proc validateProof*(
+    T: type Plonky3SpendU128Prf; proof: openArray[byte]
+  ): bool =
+  ## Structural SpendU128Prf proof-envelope validation. Not verification.
+  checkAirRevision(Plonky3AppAirSpendU128Prf, Plonky3AppAirRevision)
+  Plonky3ExampleBackend.validateProof(
+    Plonky3AppAirSpendU128Prf,
+    Plonky3AppAirRevision,
+    proof,
+  )
+
+proc validateProof*(T: type Plonky3SpendU128; proof: Plonky3Proof): bool =
+  ## Typed structural SpendU128 proof validation. This is not verification.
+  Plonky3SpendU128.validateProof(proof.asBytes)
+
+proc validateProof*(T: type Plonky3SpendU128Prf; proof: Plonky3Proof): bool =
+  ## Typed structural SpendU128Prf proof validation. This is not verification.
+  Plonky3SpendU128Prf.validateProof(proof.asBytes)
+
+proc validatePublicValues*(
+    T: type Plonky3SpendU128; expectedValues: openArray[byte]
+  ): bool =
+  ## Structural SpendU128 public-value validation. Not verification.
+  checkAirRevision(Plonky3AppAirSpendU128, Plonky3AppAirRevision)
+  if expectedValues.len != publicEnvelopeLen(Plonky3SpendU128PublicFieldCount):
+    return false
+  Plonky3ExampleBackend.validatePublicValues(
+    Plonky3AppAirSpendU128,
+    Plonky3AppAirRevision,
+    expectedValues,
+  )
+
+proc validatePublicValues*(
+    T: type Plonky3SpendU128Prf; expectedValues: openArray[byte]
+  ): bool =
+  ## Structural SpendU128Prf public-value validation. Not verification.
+  checkAirRevision(Plonky3AppAirSpendU128Prf, Plonky3AppAirRevision)
+  if expectedValues.len !=
+      publicEnvelopeLen(Plonky3SpendU128PrfPublicFieldCount):
+    return false
+  Plonky3ExampleBackend.validatePublicValues(
+    Plonky3AppAirSpendU128Prf,
+    Plonky3AppAirRevision,
+    expectedValues,
+  )
+
+proc validatePublicValues*(
+    T: type Plonky3SpendU128; expectedValues: Plonky3PublicInputs
+  ): bool =
+  ## Typed structural SpendU128 public-value validation. Not verification.
+  Plonky3SpendU128.validatePublicValues(expectedValues.asBytes)
+
+proc validatePublicValues*(
+    T: type Plonky3SpendU128Prf; expectedValues: Plonky3PublicInputs
+  ): bool =
+  ## Typed structural SpendU128Prf public-value validation. Not verification.
+  Plonky3SpendU128Prf.validatePublicValues(expectedValues.asBytes)
+
+proc inspect*(T: type Plonky3SpendU128): seq[byte] =
+  ## Returns the canonical SpendU128 descriptor manifest.
+  checkAirRevision(Plonky3AppAirSpendU128, Plonky3AppAirRevision)
+  Plonky3ExampleBackend.inspect(Plonky3AppAirSpendU128, Plonky3AppAirRevision)
+
+proc inspect*(T: type Plonky3SpendU128Prf): seq[byte] =
+  ## Returns the canonical SpendU128Prf descriptor manifest.
+  checkAirRevision(Plonky3AppAirSpendU128Prf, Plonky3AppAirRevision)
+  Plonky3ExampleBackend.inspect(
+    Plonky3AppAirSpendU128Prf, Plonky3AppAirRevision
+  )
+
+proc encodePublicValues*(
+    T: type Plonky3SpendU128;
+    descriptorDigest: openArray[byte];
+    fields: openArray[uint64];
+  ): seq[byte] =
+  ## Builds a `RCP3PUB2` envelope for the exact SpendU128 25-field schema.
+  const operation = "Plonky3SpendU128.encodePublicValues"
+  checkAirRevision(Plonky3AppAirSpendU128, Plonky3AppAirRevision)
+  if descriptorDigest.len != Plonky3AppDigestLen:
+    raise newException(
+      ValueError,
+      operation & ": descriptor digest must be " & $Plonky3AppDigestLen &
+        " bytes, got " & $descriptorDigest.len,
+    )
+  checkFieldCount(fields, Plonky3SpendU128PublicFieldCount, operation)
+  checkSpendU128Limbs(fields, operation)
+  Plonky3ExampleBackend.encodePublicValues(
+    Plonky3AppAirSpendU128,
+    Plonky3AppAirRevision,
+    descriptorDigest,
+    fields,
+  )
+
+proc encodePublicValues*(
+    T: type Plonky3SpendU128Prf;
+    descriptorDigest: openArray[byte];
+    fields: openArray[uint64];
+  ): seq[byte] =
+  ## Builds a `RCP3PUB2` envelope for the exact SpendU128Prf 33-field schema.
+  const operation = "Plonky3SpendU128Prf.encodePublicValues"
+  checkAirRevision(Plonky3AppAirSpendU128Prf, Plonky3AppAirRevision)
+  if descriptorDigest.len != Plonky3AppDigestLen:
+    raise newException(
+      ValueError,
+      operation & ": descriptor digest must be " & $Plonky3AppDigestLen &
+        " bytes, got " & $descriptorDigest.len,
+    )
+  checkFieldCount(fields, Plonky3SpendU128PrfPublicFieldCount, operation)
+  checkSpendU128Limbs(fields, operation)
+  Plonky3ExampleBackend.encodePublicValues(
+    Plonky3AppAirSpendU128Prf,
+    Plonky3AppAirRevision,
+    descriptorDigest,
+    fields,
+  )

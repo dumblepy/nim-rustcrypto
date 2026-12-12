@@ -17,10 +17,13 @@
 //! passed across the C ABI, and the existing [`prove`] entry point is
 //! unchanged. See `docs/engineering/browser-pk-cache.md`.
 //!
-//! - At most [`MAX_BROWSER_PREPARED_KEYS`] handles and
-//!   [`MAX_BROWSER_PREPARED_BYTES`] of canonical `RCG16B2K` bytes may be
-//!   cached at once.
-//! - `prepare` runs the same checked decode as `prove` exactly once.
+//! - At most [`MAX_BROWSER_PREPARED_KEYS`] handles,
+//!   [`MAX_BROWSER_PREPARED_BYTES`] of canonical `RCG16B2K` bytes and
+//!   [`MAX_BROWSER_PREPARED_MEMORY_BYTES`] of estimated parsed/decoded memory
+//!   may be cached at once.
+//! - `prepare` runs the same checked decode as `prove` exactly once. The
+//!   memory reservation is acquired before decode and released when the last
+//!   `Arc` drops; a failed or panicking decode rolls it back.
 //! - `prepared_prove` clones the `Arc`, releases the lock and then proves, so a
 //!   concurrent `release_prepared` cannot invalidate an in-flight proof. Every
 //!   call obtains fresh Web Crypto entropy; there is no deterministic fallback.
@@ -55,13 +58,14 @@ mod groth16_bls12381_rng;
 #[path = "../../../rustcrypto-ffi/src/groth16_circuit.rs"]
 mod groth16_circuit;
 
+use ark_ff::{BigInteger, PrimeField as _};
 use groth16_bls12381_prover::{
-    PreparedProvingKey, prepare as prepare_core, prove as prove_core,
+    PreparedProvingKey, estimate_prepared_memory, prepare as prepare_core, prove as prove_core,
     prove_prepared as prove_prepared_core,
 };
 use groth16_circuit::Circuit;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use wasm_bindgen::prelude::*;
 
@@ -72,14 +76,61 @@ pub const MAX_BROWSER_PREPARED_KEYS: usize = 2;
 /// Two T10 proving keys (6,203,284 B each) fit; the cap is checked before any
 /// decode and again before insertion.
 pub const MAX_BROWSER_PREPARED_BYTES: usize = 16 * 1024 * 1024;
+/// Maximum estimated memory charged to cached prepared keys in one module.
+///
+/// This is the conservative [`estimate_prepared_memory`] budget, not WASM
+/// linear memory. Two T10 keys fit under this bound. The cap is checked before
+/// decode and the reservation is released when the last `Arc` drops.
+pub const MAX_BROWSER_PREPARED_MEMORY_BYTES: usize = 64 * 1024 * 1024;
+
+struct CacheEntryInner {
+    prepared: PreparedProvingKey,
+    /// Estimated bytes charged to [`CACHE_MEMORY`]. Released when the last
+    /// `Arc` drops, including an in-flight prepared proof.
+    reservation_bytes: usize,
+}
+
+impl Drop for CacheEntryInner {
+    fn drop(&mut self) {
+        CACHE_MEMORY
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+                Some(current.saturating_sub(self.reservation_bytes))
+            })
+            .ok();
+    }
+}
 
 struct CacheEntry {
-    prepared: Arc<PreparedProvingKey>,
+    prepared: Arc<CacheEntryInner>,
     key_len: usize,
 }
 
 static CACHE: OnceLock<Mutex<HashMap<u32, CacheEntry>>> = OnceLock::new();
 static NEXT_HANDLE: AtomicU32 = AtomicU32::new(1);
+static CACHE_MEMORY: AtomicUsize = AtomicUsize::new(0);
+
+/// Holds a WASM cache memory reservation until it is transferred to a
+/// [`CacheEntryInner`]. On an error or panic before the transfer, dropping the
+/// guard rolls the atomic counter back.
+struct CacheReservation {
+    bytes: usize,
+}
+
+impl CacheReservation {
+    fn transfer(self) {
+        core::mem::forget(self);
+    }
+}
+
+impl Drop for CacheReservation {
+    fn drop(&mut self) {
+        CACHE_MEMORY
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+                Some(current.saturating_sub(self.bytes))
+            })
+            .ok();
+    }
+}
 
 fn cache() -> MutexGuard<'static, HashMap<u32, CacheEntry>> {
     match CACHE.get_or_init(|| Mutex::new(HashMap::new())).lock() {
@@ -98,13 +149,30 @@ fn cached_bytes(map: &HashMap<u32, CacheEntry>) -> usize {
     map.values().map(|entry| entry.key_len).sum()
 }
 
+/// Atomically reserves `bytes` in [`CACHE_MEMORY`] if the result would stay
+/// within [`MAX_BROWSER_PREPARED_MEMORY_BYTES`].
+///
+/// The caller holds the cache lock while calling this, so the count/byte checks
+/// and the memory reservation are one critical section for this module.
+fn reserve_cache_memory(bytes: usize) -> Result<CacheReservation, JsValue> {
+    let reserved = CACHE_MEMORY.try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+        let next = current.saturating_add(bytes);
+        (next <= MAX_BROWSER_PREPARED_MEMORY_BYTES).then_some(next)
+    });
+    match reserved {
+        Ok(_) => Ok(CacheReservation { bytes }),
+        Err(_) => Err(prepared_fail("prepared-key memory cap reached")),
+    }
+}
+
 /// Parses and validates a canonical `RCG16B2K` proving key once and returns a
 /// non-zero `u32` handle for [`prepared_prove`].
 ///
 /// The key must match `circuit`; validation and failure modes are those of
-/// [`prove`]. The cache is bounded to [`MAX_BROWSER_PREPARED_KEYS`] entries and
-/// [`MAX_BROWSER_PREPARED_BYTES`] total canonical key bytes. Exceeding either
-/// limit is an error and no handle is returned.
+/// [`prove`]. The cache is bounded to [`MAX_BROWSER_PREPARED_KEYS`] entries,
+/// [`MAX_BROWSER_PREPARED_BYTES`] total canonical key bytes and
+/// [`MAX_BROWSER_PREPARED_MEMORY_BYTES`] estimated parsed/decoded memory.
+/// Exceeding any limit is an error and no handle is returned.
 #[wasm_bindgen]
 pub fn prepare(circuit: &[u8], key: &[u8]) -> Result<u32, JsValue> {
     if key.is_empty() {
@@ -124,17 +192,42 @@ pub fn prepare(circuit: &[u8], key: &[u8]) -> Result<u32, JsValue> {
     }
 
     let circuit = Circuit::from_bytes(circuit).map_err(prepared_fail)?;
+    let estimate = estimate_prepared_memory(&circuit, key.len());
+    // Reserve the conservative memory budget before the dominant decode cost.
+    // The reservation is rolled back on an error or panic before transfer.
+    let reservation = {
+        let map = cache();
+        // Re-check count/bytes under the same lock as the memory reservation.
+        if map.len() >= MAX_BROWSER_PREPARED_KEYS {
+            return Err(prepared_fail("prepared-key handle cap reached"));
+        }
+        if cached_bytes(&map).saturating_add(key.len()) > MAX_BROWSER_PREPARED_BYTES {
+            return Err(prepared_fail("prepared-key byte cap reached"));
+        }
+        reserve_cache_memory(estimate.reservation_bytes)?
+    };
     // The checked decode runs outside the lock: it is the dominant cost
     // (~16 s for T10) and must not block an in-flight prepared_prove.
-    let prepared = Arc::new(prepare_core(&circuit, key).map_err(prepared_fail)?);
+    let prepared = {
+        let prepared = prepare_core(&circuit, key).map_err(prepared_fail)?;
+        Arc::new(CacheEntryInner {
+            prepared,
+            reservation_bytes: estimate.reservation_bytes,
+        })
+    };
+    reservation.transfer();
 
     let mut map = cache();
     // Re-check under the lock in case another call inserted meanwhile.
     if map.len() >= MAX_BROWSER_PREPARED_KEYS {
+        // `map` drops before `prepared`, so its Drop can release the memory.
         return Err(prepared_fail("prepared-key handle cap reached"));
     }
     if cached_bytes(&map).saturating_add(key.len()) > MAX_BROWSER_PREPARED_BYTES {
         return Err(prepared_fail("prepared-key byte cap reached"));
+    }
+    if CACHE_MEMORY.load(Ordering::Relaxed) > MAX_BROWSER_PREPARED_MEMORY_BYTES {
+        return Err(prepared_fail("prepared-key memory cap reached"));
     }
     let handle = loop {
         let candidate = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
@@ -178,19 +271,34 @@ pub fn prepared_prove(
     getrandom::getrandom(seed.as_mut())
         .map_err(|_| JsValue::from_str("Web Crypto entropy unavailable"))?;
     let mut rng = groth16_bls12381_prover::ProverRng::from_entropy(&seed);
-    prove_prepared_core(&circuit, &prepared, public_inputs, &witness, &mut rng)
-        .map_err(prepared_fail)
+    prove_prepared_core(
+        &circuit,
+        &prepared.prepared,
+        public_inputs,
+        &witness,
+        &mut rng,
+    )
+    .map_err(prepared_fail)
 }
 
 /// Releases a handle. Releasing an unknown, already released or cleared handle
-/// is an error (double release is rejected).
+/// is an error (double release is rejected). The estimated memory reservation
+/// stays charged while an in-flight prepared proof still holds the `Arc`.
 #[wasm_bindgen]
 pub fn release_prepared(handle: u32) -> Result<(), JsValue> {
-    let mut map = cache();
-    if map.remove(&handle).is_none() {
-        return Err(prepared_fail("invalid or already released prepared handle"));
+    let removed = {
+        let mut map = cache();
+        map.remove(&handle)
+    };
+    // Drop outside the cache lock; `CacheEntryInner::drop` updates the atomic
+    // memory counter.
+    match removed {
+        Some(entry) => {
+            drop(entry);
+            Ok(())
+        }
+        None => Err(prepared_fail("invalid or already released prepared handle")),
     }
-    Ok(())
 }
 
 /// Number of currently cached prepared keys.
@@ -205,11 +313,31 @@ pub fn prepared_bytes() -> usize {
     cached_bytes(&cache())
 }
 
+/// Current estimated prepared-key memory (conservative budget, not WASM
+/// linear memory). Returned as an `f64` because `u64` would be a JS `BigInt`.
+#[wasm_bindgen]
+pub fn prepared_memory_bytes() -> f64 {
+    CACHE_MEMORY.load(Ordering::Relaxed) as f64
+}
+
+/// Maximum estimated prepared-key memory for this module instance.
+#[wasm_bindgen]
+pub fn prepared_memory_limit() -> f64 {
+    MAX_BROWSER_PREPARED_MEMORY_BYTES as f64
+}
+
 /// Drops every cached prepared key. Subsequent `prepared_prove` /
-/// `release_prepared` calls for old handles are errors.
+/// `release_prepared` calls for old handles are errors. Memory reservations
+/// held by in-flight proofs are released when their `Arc` drops.
 #[wasm_bindgen]
 pub fn clear_prepared() {
-    cache().clear();
+    let removed = {
+        let mut map = cache();
+        core::mem::take(&mut *map)
+    };
+    // Drop outside the cache lock; every `CacheEntryInner::drop` updates the
+    // atomic memory counter.
+    drop(removed);
 }
 
 /// Proves a circuit-defined statement using fresh Web Crypto entropy.
@@ -236,6 +364,69 @@ pub fn prove(
         .map_err(|_| JsValue::from_str("Web Crypto entropy unavailable"))?;
     let mut rng = groth16_bls12381_prover::ProverRng::from_entropy(&seed);
     prove_core(&circuit, key, public_inputs, &witness, &mut rng).map_err(fail)
+}
+
+fn prf_diagnostic_fail(code: impl core::fmt::Display) -> JsValue {
+    JsValue::from_str(&format!("Groth16/BLS12-381 PRF diagnostic error: {code}"))
+}
+
+/// Decodes a canonical 32-byte big-endian BLS12-381 `Fr` hex string.
+///
+/// Non-hex, wrong-length and non-canonical (>= p) encodings are rejected; no
+/// value is silently reduced modulo the field.
+fn parse_canonical_fr_be_hex(label: &str, text: &str) -> Result<ark_bls12_381::Fr, JsValue> {
+    if text.len() != 64 {
+        return Err(prf_diagnostic_fail(format!(
+            "{label} must be 64 hex characters (32-byte canonical big-endian Fr), got {} characters",
+            text.len()
+        )));
+    }
+    let mut bytes = [0u8; 32];
+    for (index, byte) in bytes.iter_mut().enumerate() {
+        let pair = &text[index * 2..index * 2 + 2];
+        *byte = u8::from_str_radix(pair, 16)
+            .map_err(|_| prf_diagnostic_fail(format!("{label} is not valid hex")))?;
+    }
+    let value = <ark_bls12_381::Fr as ark_ff::PrimeField>::from_be_bytes_mod_order(&bytes);
+    if value.into_bigint().to_bytes_be().as_slice() != bytes.as_slice() {
+        return Err(prf_diagnostic_fail(format!(
+            "{label} is not a canonical BLS12-381 Fr element (>= p)"
+        )));
+    }
+    Ok(value)
+}
+
+/// Computes the experimental H3 field-native keyed-sponge PRF digest:
+/// `Poseidon([key + CAP_TAG, domain, context])[1]`.
+///
+/// `key_hex`, `domain_hex` and `context_hex` are canonical 32-byte big-endian
+/// BLS12-381 `Fr` values (64 lowercase/uppercase hex characters). Non-canonical
+/// (`>= p`), wrong-length and non-hex inputs return a `JsValue` error. The
+/// return value is the 32-byte big-endian lowercase hex digest.
+///
+/// This is a **diagnostic/test export of the experimental browser prover crate**
+/// (T01 cross-runtime KAT). It is **not** part of the canonical C ABI
+/// (`docs/groth16-bls12381.h`, `archives.json`): no C ABI symbol, Nim wrapper,
+/// archive ownership or wire/profile semantics change. It calls the same
+/// [`groth16_bls12381_hash::native_prf`] reference used by the Rust native and
+/// R1CS gadget KATs; it does not participate in proving and does not alter the
+/// `prove` / prepared-key cache semantics.
+#[wasm_bindgen]
+pub fn prf_digest_hex(
+    key_hex: &str,
+    domain_hex: &str,
+    context_hex: &str,
+) -> Result<String, JsValue> {
+    let key = parse_canonical_fr_be_hex("key_hex", key_hex)?;
+    let domain = parse_canonical_fr_be_hex("domain_hex", domain_hex)?;
+    let context = parse_canonical_fr_be_hex("context_hex", context_hex)?;
+    let digest = groth16_bls12381_hash::native_prf(key, domain, context);
+    Ok(digest
+        .into_bigint()
+        .to_bytes_be()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
 }
 
 /// Returns the experimental profile id implemented by this adapter.

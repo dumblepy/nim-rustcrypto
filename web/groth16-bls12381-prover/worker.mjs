@@ -20,6 +20,7 @@ import init, {
   prepared_bytes,
   prepared_count,
   prepared_prove,
+  prf_digest_hex,
   profile_id,
   release_prepared,
 } from "./pkg/groth16_bls12381_browser.js";
@@ -116,6 +117,19 @@ self.onmessage = async ({ data }) => {
         },
         [proof.buffer],
       );
+      return;
+    }
+
+    if (op === "prfKat") {
+      // T01 direct KAT: diagnostic PRF digest, no proving key or proof.
+      const started = performance.now();
+      const digest = prf_digest_hex(data.key, data.domain, data.context);
+      self.postMessage({
+        id,
+        op,
+        digest,
+        metrics: metrics(started),
+      });
       return;
     }
 

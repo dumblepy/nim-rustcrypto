@@ -58,6 +58,11 @@ rm -f "$repo_root/src/rustcrypto/vendor/rustcrypto-ffi/$native_target/librust_cr
 find "$repo_root/src/rustcrypto/vendor/rustcrypto-ffi/$native_target" -maxdepth 1 -type f \
   -name 'librust_crypto_ffi-*.a' -delete
 
+echo "==> External Zakura circuit PRF regression"
+cargo test --locked --release \
+  --manifest-path "$repo_root/examples/zakura-external-circuit/Cargo.toml" \
+  --test two_path_u128_prf --test prf_independent_kat
+
 echo "==> Nim zakura integration tests"
 cd "$repo_root"
 nim c -r --hints:off --warnings:off --path:src -d:rustcryptoZakura \

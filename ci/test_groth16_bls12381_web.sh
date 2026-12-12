@@ -127,6 +127,8 @@ const file = process.argv[2];
 const report = JSON.parse(fs.readFileSync(file, "utf8"));
 const cache = report.wasmCache;
 if (!cache) throw new Error("node-measurements.json has no wasmCache section");
+const t01 = report.node && report.node.t01Kat;
+if (!t01) throw new Error("node-measurements.json has no T01 KAT section");
 const requireTrue = (value, label) => {
   if (value !== true) throw new Error(`WASM cache check failed: ${label}`);
 };
@@ -150,6 +152,21 @@ requireEqual(cache.maxPreparedBytes, 16 * 1024 * 1024, "MAX_BROWSER_PREPARED_BYT
 if (!(cache.prepareMs > 0 && cache.firstProveMs > 0 && cache.cachedProveMs > 0)) {
   throw new Error("WASM cache timings were not recorded");
 }
+// T01 cross-runtime KAT: the WASM diagnostic export must reproduce the Rust
+// native `prf_kat_cases` digest exactly (not a proof-verification substitute).
+requireTrue(t01.matches, "T01 KAT digests match Rust native");
+requireTrue(t01.rejectsShortHex, "T01 KAT rejects a short key");
+requireTrue(t01.rejectsNonHex, "T01 KAT rejects a non-hex key");
+requireTrue(t01.rejectsNonCanonical, "T01 KAT rejects a non-canonical key");
+requireEqual(t01.cases, 2, "T01 KAT case count");
+if (!Array.isArray(t01.wasm) || t01.wasm.length !== 2) {
+  throw new Error("WASM cache check failed: T01 KAT did not record two WASM digests");
+}
+for (const entry of t01.wasm) {
+  if (!/^[0-9a-f]{64}$/.test(entry.digest)) {
+    throw new Error(`WASM cache check failed: T01 KAT ${entry.label} is not 32-byte lowercase hex`);
+  }
+}
 console.log(JSON.stringify({
   wasmCache: {
     prepareMs: cache.prepareMs,
@@ -160,6 +177,7 @@ console.log(JSON.stringify({
     proofsDiffer: cache.proofsDiffer,
     negatives: true,
   },
+  t01Kat: t01,
 }));
 NODE
 
@@ -198,6 +216,28 @@ fi
 
 if [[ "$browser_ready" == "1" ]]; then
   node smoke.mjs "$artifacts" "$wasi_verifier" "$artifacts/browser-measurements.json"
+
+  # 7b. Independent T01 KAT check on the recorded Chromium Worker result. The
+  #     smoke asserts it too; this fails the script instead of trusting only
+  #     the smoke's exit status.
+  node - "$artifacts/browser-measurements.json" <<'NODE'
+const fs = require("node:fs");
+const report = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+const expected = [
+  "5085d7ca2c1e620672c2da442fd6c6b2181d660231c7ac75eebac0dd305a9048",
+  "2d760560a0179f6afb6c050cd4b7dfcf01e56eb7a388835356c2b6a62bf1c2b8",
+];
+const kat = report.t01Kat;
+if (!kat) throw new Error("browser-measurements.json has no T01 KAT section");
+if (kat.matches !== true) throw new Error("Chromium Worker T01 KAT did not match");
+if (kat.cases !== 2) throw new Error(`Chromium Worker T01 KAT cases ${kat.cases} != 2`);
+if (kat.inWorker !== true) throw new Error("T01 KAT did not run in the Chromium Worker");
+const digests = Array.isArray(kat.wasm) ? kat.wasm.map(entry => entry.digest) : [];
+if (digests.length !== 2 || digests[0] !== expected[0] || digests[1] !== expected[1]) {
+  throw new Error(`Chromium Worker T01 KAT digests drifted: ${JSON.stringify(digests)}`);
+}
+console.log(JSON.stringify({ t01Kat: kat }));
+NODE
 else
   echo "NOT MEASURED: browser Worker smoke. Reason: Playwright/Chromium unavailable or BLS12381_BROWSER_DEPS_INSTALLED was not provisioned. Node WASM smoke above is not a browser run." >&2
 fi

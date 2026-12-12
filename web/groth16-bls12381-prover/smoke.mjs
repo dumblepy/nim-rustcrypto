@@ -29,6 +29,14 @@ if (!artifactDir || !wasiPath || !reportPath) {
 }
 const pkgDir = join(webDir, "pkg");
 
+// T01 cross-runtime KAT expected digests: the Rust `prf_kat_cases` literals
+// re-encoded as canonical 32-byte big-endian Fr hex. The Worker must return
+// these exact strings from `prf_digest_hex`.
+const T01_EXPECTED = [
+  "5085d7ca2c1e620672c2da442fd6c6b2181d660231c7ac75eebac0dd305a9048",
+  "2d760560a0179f6afb6c050cd4b7dfcf01e56eb7a388835356c2b6a62bf1c2b8",
+];
+
 const [indexHtml, pageMjs, workerMjs, pkgJs, wasm] = await Promise.all([
   readFile(join(webDir, "index.html")),
   readFile(join(webDir, "page.mjs")),
@@ -154,6 +162,15 @@ assert.equal(result.inWorker, true, "prove did not run in a Worker");
 assert.equal(result.crossOriginIsolated, false, "expected a non-isolated origin");
 assert.equal(result.profile, 2);
 assert.equal(result.codecVersion, 2);
+assert.ok(result.t01Kat, "missing T01 cross-runtime KAT result");
+assert.equal(result.t01Kat.cases, 2, "T01 KAT did not run two cases");
+assert.equal(result.t01Kat.matches, true, "T01 KAT did not match the Rust native digest");
+assert.equal(result.t01Kat.inWorker, true, "T01 KAT did not run in the Worker");
+assert.deepEqual(
+  result.t01Kat.wasm.map(entry => entry.digest),
+  T01_EXPECTED,
+  "T01 KAT Worker digests drifted from the pinned Rust vectors",
+);
 assert.equal(result.proofBytes, 276);
 assert.equal(result.proof.length, 276);
 assert.equal(result.proofsDiffer, true, "two proofs were identical");
@@ -187,6 +204,7 @@ assert.equal(tamperedVerify.code, 1, "WASI verifier accepted a tampered browser 
 const report = {
   browserVersion,
   nodeVersion: process.version,
+  t01Kat: result.t01Kat,
   browser: {
     prepareMs: result.metrics.prepareMs,
     firstProveMs: result.metrics.firstProveMs,

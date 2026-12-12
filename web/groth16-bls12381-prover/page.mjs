@@ -23,6 +23,25 @@
 const CALL_TIMEOUT_MS = 600_000;
 let nextId = 1;
 
+// T01 cross-runtime KAT: the pinned Rust `prf_kat_cases` digests re-encoded as
+// canonical 32-byte big-endian Fr hex. `prf_digest_hex` takes and returns BE.
+const T01_CASES = [
+  {
+    label: "small_key_domain_context",
+    key: "00".repeat(31) + "01",
+    domain: "00".repeat(31) + "02",
+    context: "00".repeat(31) + "03",
+    expected: "5085d7ca2c1e620672c2da442fd6c6b2181d660231c7ac75eebac0dd305a9048",
+  },
+  {
+    label: "zero_key_and_inputs",
+    key: "00".repeat(32),
+    domain: "00".repeat(32),
+    context: "00".repeat(32),
+    expected: "2d760560a0179f6afb6c050cd4b7dfcf01e56eb7a388835356c2b6a62bf1c2b8",
+  },
+];
+
 function callWorker(worker, op, payload = {}, transfer = []) {
   const id = nextId++;
   return new Promise((resolve, reject) => {
@@ -121,6 +140,39 @@ async function run() {
     if (info.preparedCount !== 0 || info.preparedBytes !== 0) {
       throw new Error("a fresh Worker module already had cached prepared keys");
     }
+
+    // 0. T01 direct KAT in the Worker. This does not involve a proving key or
+    //    a proof; the adapter must return the Rust native digest exactly.
+    const t01Wasm = [];
+    for (const testCase of T01_CASES) {
+      const reply = await callWorker(worker, "prfKat", {
+        key: testCase.key,
+        domain: testCase.domain,
+        context: testCase.context,
+      });
+      if (typeof reply.digest !== "string" || !/^[0-9a-f]{64}$/.test(reply.digest)) {
+        throw new Error(`T01 KAT ${testCase.label} returned invalid hex: ${reply.digest}`);
+      }
+      if (reply.metrics?.inWorker !== true) {
+        throw new Error(`T01 KAT ${testCase.label} did not run in the Worker`);
+      }
+      if (reply.digest !== testCase.expected) {
+        throw new Error(
+          `T01 KAT ${testCase.label} mismatch: ${reply.digest} != ${testCase.expected}`,
+        );
+      }
+      t01Wasm.push({ label: testCase.label, digest: reply.digest });
+    }
+    const t01Kat = {
+      cases: T01_CASES.length,
+      matches: t01Wasm.every(
+        (entry, index) => entry.digest === T01_CASES[index].expected,
+      ),
+      inWorker: t01Wasm.length === T01_CASES.length,
+      wasm: t01Wasm,
+      encoding: "canonical 32-byte big-endian Fr hex",
+      source: "Rust prf_kat_cases literals re-encoded big-endian",
+    };
 
     // 1. Decode the RCG16B2K envelope once.
     const prepared = await callWorker(worker, "prepare", { circuit, key });
@@ -228,6 +280,7 @@ async function run() {
     const result = {
       ok:
         inWorker &&
+        t01Kat.matches &&
         proved.proofBytes === 276 &&
         rejectsBadWitness &&
         rejectsDoubleRelease &&
@@ -257,6 +310,7 @@ async function run() {
       preparedCountAfterPrepare: prepared.preparedCount,
       preparedBytesAfterPrepare: prepared.preparedBytes,
       keyBytes: key.length,
+      t01Kat,
       metrics: {
         prepareMs: prepared.metrics.milliseconds,
         firstProveMs: proved.metrics.milliseconds,

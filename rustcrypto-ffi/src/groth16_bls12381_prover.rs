@@ -785,6 +785,102 @@ impl core::fmt::Debug for PreparedProvingKey {
     }
 }
 
+/// Conservative memory estimate for one prepared proving key.
+///
+/// These values are an **accounting budget**, not a measurement of resident set
+/// size (RSS) or WASM linear memory. They cover the parsed `ProvingKey` and the
+/// transient duplicate point vectors used by the checked decode / batch check.
+/// They do **not** cover prove-time MSM/FFT scratch, caller-owned envelope and
+/// witness buffers, or allocator fragmentation.
+///
+/// The point sizes use the in-memory `size_of::<G1Affine>()` /
+/// `size_of::<G2Affine>()` (104 / 200 bytes on the tested target) rather than
+/// the compressed wire sizes (48 / 96 bytes), so the estimate does not
+/// undercount the parsed affine vectors. A `Vec` header is added per retained
+/// vector.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PreparedMemoryEstimate {
+    /// Estimated bytes held by the parsed `ProvingKey` vectors.
+    pub parsed_bytes: usize,
+    /// Estimated transient bytes for the unchecked decode and batch check.
+    pub decode_scratch_bytes: usize,
+    /// Total bytes reserved before decode and charged until the last `Arc`
+    /// drops: `parsed_bytes + decode_scratch_bytes + envelope_len`.
+    pub reservation_bytes: usize,
+}
+
+const PK_ENVELOPE_FIXED_HEADER_LEN: usize = 8 + 4 + 4 + 4 + DIGEST_LEN + 4;
+const PK_QUERY_COUNT_FIELDS_LEN: usize = 5 * 4;
+const VEC_HEADER_BYTES: usize = 3 * core::mem::size_of::<usize>();
+/// The parsed key retains `gamma_abc_g1`, `a_query`, `b_g1_query`,
+/// `b_g2_query`, `h_query` and `l_query`.
+const PARSED_KEY_VEC_COUNT: usize = 6;
+const READER_VEC_COUNT: usize = 2;
+
+fn checked_mul(a: usize, b: usize) -> usize {
+    a.checked_mul(b).unwrap_or(usize::MAX)
+}
+
+fn checked_sum(values: &[usize]) -> usize {
+    values
+        .iter()
+        .try_fold(0usize, |acc, value| acc.checked_add(*value))
+        .unwrap_or(usize::MAX)
+}
+
+/// Length of the fixed part of a canonical `RCG16B2K` envelope, excluding the
+/// five query point arrays.
+///
+/// This is derived from the canonical circuit definition rather than by
+/// parsing `envelope_len` bytes, so `estimate_prepared_memory` itself does not
+/// copy or decode the key.
+fn prepared_envelope_header_len(circuit: &Circuit) -> usize {
+    let definition_len = circuit.to_bytes().len();
+    let ic_count = circuit.public_count().saturating_add(1);
+    checked_sum(&[
+        PK_ENVELOPE_FIXED_HEADER_LEN,
+        definition_len,
+        G1_COMPRESSED_LEN,     // alpha_g1
+        3 * G2_COMPRESSED_LEN, // beta_g2 / gamma_g2 / delta_g2
+        4,                     // ic count
+        checked_mul(ic_count, G1_COMPRESSED_LEN),
+        2 * G1_COMPRESSED_LEN, // beta_g1 / delta_g1
+        PK_QUERY_COUNT_FIELDS_LEN,
+    ])
+}
+
+/// Estimates the memory needed to hold and decode one prepared proving key.
+///
+/// The query vectors are bounded from the envelope length, not from the
+/// circuit's constraint estimate: `load_key` accepts query counts that do not
+/// match the circuit until proving time, so a circuit-only estimate could
+/// undercount a present-but-unusable envelope. The bound assumes every point
+/// byte could belong to a G1 point, which dominates the per-byte G2 footprint
+/// (104/48 > 200/96). It is conservative for canonical keys and saturates to
+/// `usize::MAX` on arithmetic overflow (which then fails the cap check).
+pub fn estimate_prepared_memory(circuit: &Circuit, envelope_len: usize) -> PreparedMemoryEstimate {
+    let header_len = prepared_envelope_header_len(circuit);
+    let remaining = envelope_len.saturating_sub(header_len);
+    // The smallest compressed point is 48 B; using it as the divisor is an
+    // upper bound on the number of points regardless of the G1/G2 mix.
+    let max_points = remaining / G1_COMPRESSED_LEN;
+    let point_bytes = checked_mul(max_points, core::mem::size_of::<G1Affine>());
+
+    let parsed_bytes = checked_sum(&[
+        point_bytes,
+        checked_mul(PARSED_KEY_VEC_COUNT, VEC_HEADER_BYTES),
+    ]);
+    let decode_scratch_bytes =
+        checked_sum(&[point_bytes, checked_mul(READER_VEC_COUNT, VEC_HEADER_BYTES)]);
+    let reservation_bytes = checked_sum(&[parsed_bytes, decode_scratch_bytes, envelope_len]);
+
+    PreparedMemoryEstimate {
+        parsed_bytes,
+        decode_scratch_bytes,
+        reservation_bytes,
+    }
+}
+
 fn proving_key_digest(bytes: &[u8]) -> [u8; DIGEST_LEN] {
     let mut hasher = Sha256::new();
     hasher.update(PK_DIGEST_DOMAIN);
@@ -840,18 +936,64 @@ fn ffi_result(f: impl FnOnce() -> Result<()>) -> i32 {
 pub const MAX_PREPARED_KEYS: usize = 8;
 /// Maximum total canonical `RCG16B2K` envelope bytes held by live prepared keys.
 pub const MAX_PREPARED_BYTES: usize = 64 * 1024 * 1024;
+/// Maximum estimated memory held by live prepared keys.
+///
+/// This is a conservative accounting budget from
+/// [`estimate_prepared_memory`], not an RSS limit. It is deliberately above the
+/// worst case implied by [`MAX_PREPARED_BYTES`] for the current estimate so the
+/// existing envelope-byte cap keeps its ordering: four synthetic 16 MiB-class
+/// envelopes (used by the byte-cap regression) must still all fit. Eight T10
+/// prepared keys are also within this budget.
+pub const MAX_PREPARED_MEMORY_BYTES: usize = 384 * 1024 * 1024;
+
+struct PreparedEntryInner {
+    key: PreparedProvingKey,
+    /// Estimated bytes charged from [`PreparedState::memory_bytes`]. It is
+    /// released when the last `Arc` drops, including an in-flight proof.
+    reservation_bytes: usize,
+}
+
+impl Drop for PreparedEntryInner {
+    fn drop(&mut self) {
+        // Recover from a poisoned registry in the same way as `lock_prepared`.
+        // Callers must never drop an entry while already holding the lock.
+        let mut state = lock_prepared();
+        state.memory_bytes = state.memory_bytes.saturating_sub(self.reservation_bytes);
+    }
+}
 
 struct PreparedEntry {
-    key: Arc<PreparedProvingKey>,
+    key: Arc<PreparedEntryInner>,
     /// Canonical `RCG16B2K` envelope length, counted against
     /// [`MAX_PREPARED_BYTES`]. The parsed key is public material.
     bytes: usize,
+}
+
+/// Holds a memory reservation until it is transferred to a
+/// [`PreparedEntryInner`]. On an error or panic before that transfer, dropping
+/// this guard rolls the counter back.
+struct PreparedReservation {
+    bytes: usize,
+}
+
+impl PreparedReservation {
+    fn transfer(self) {
+        core::mem::forget(self);
+    }
+}
+
+impl Drop for PreparedReservation {
+    fn drop(&mut self) {
+        let mut state = lock_prepared();
+        state.memory_bytes = state.memory_bytes.saturating_sub(self.bytes);
+    }
 }
 
 #[derive(Default)]
 struct PreparedState {
     keys: HashMap<u64, PreparedEntry>,
     bytes: usize,
+    memory_bytes: usize,
 }
 
 fn prepared_state() -> &'static Mutex<PreparedState> {
@@ -863,6 +1005,40 @@ fn lock_prepared() -> MutexGuard<'static, PreparedState> {
     prepared_state()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Reserves `reservation` estimated bytes under the registry lock.
+///
+/// Count and envelope-byte checks are repeated here because this is the
+/// authoritative pre-decode gate; the caller may have checked them earlier to
+/// avoid parsing a key that cannot fit.
+fn reserve_prepared_memory(
+    envelope_len: usize,
+    reservation: usize,
+) -> core::result::Result<PreparedReservation, i32> {
+    let mut state = lock_prepared();
+    if state.keys.len() >= MAX_PREPARED_KEYS
+        || state.bytes.saturating_add(envelope_len) > MAX_PREPARED_BYTES
+        || state.memory_bytes.saturating_add(reservation) > MAX_PREPARED_MEMORY_BYTES
+    {
+        return Err(RUSTCRYPTO_ERR_RESOURCE_LIMIT);
+    }
+    state.memory_bytes = state.memory_bytes.saturating_add(reservation);
+    Ok(PreparedReservation { bytes: reservation })
+}
+
+/// Returns the current estimated memory charged to live prepared keys.
+///
+/// This is the conservative [`estimate_prepared_memory`] budget, not RSS. It
+/// includes an `Arc` held by an in-flight prepared proof until that proof
+/// finishes. A contained panic reports `0`.
+pub fn prepared_memory_bytes() -> usize {
+    catch_unwind(AssertUnwindSafe(|| lock_prepared().memory_bytes)).unwrap_or(0)
+}
+
+/// Returns [`MAX_PREPARED_MEMORY_BYTES`].
+pub fn prepared_memory_limit() -> usize {
+    MAX_PREPARED_MEMORY_BYTES
 }
 
 /// Non-zero handle source. Starts at 1; a wrap to 0 is skipped so handle 0 is
@@ -886,9 +1062,10 @@ fn next_prepared_handle() -> u64 {
 /// [`RUSTCRYPTO_OK`]. The handle must be released exactly once with
 /// [`rustcrypto_groth16_bls12381_prepared_release`] (or dropped in bulk by
 /// [`rustcrypto_groth16_bls12381_prepared_clear`]). At most
-/// [`MAX_PREPARED_KEYS`] keys and [`MAX_PREPARED_BYTES`] total envelope bytes
-/// may be live; exceeding either cap returns
-/// [`RUSTCRYPTO_ERR_RESOURCE_LIMIT`] without storing anything.
+/// [`MAX_PREPARED_KEYS`] keys, [`MAX_PREPARED_BYTES`] total envelope bytes and
+/// [`MAX_PREPARED_MEMORY_BYTES`] estimated parsed/decoded memory may be live;
+/// exceeding any cap returns [`RUSTCRYPTO_ERR_RESOURCE_LIMIT`] without storing
+/// anything.
 #[unsafe(no_mangle)]
 pub extern "C" fn rustcrypto_groth16_bls12381_prepare(
     circuit: *const u8,
@@ -916,13 +1093,30 @@ pub extern "C" fn rustcrypto_groth16_bls12381_prepare(
         }
         let definition = Circuit::from_bytes(aead_common::optional_input(circuit, circuit_len)?)?;
         let key_bytes = aead_common::optional_input(key, key_len)?;
-        let prepared = Arc::new(prepare(&definition, key_bytes)?);
+        let estimate = estimate_prepared_memory(&definition, key_len);
+        // Reserve the conservative memory budget before the expensive decode.
+        // `PreparedReservation` rolls the counter back on an error or panic
+        // before ownership is transferred to the entry.
+        let reservation = reserve_prepared_memory(key_len, estimate.reservation_bytes)?;
+        let prepared = {
+            let key = prepare(&definition, key_bytes)?;
+            Arc::new(PreparedEntryInner {
+                key,
+                reservation_bytes: estimate.reservation_bytes,
+            })
+        };
+        reservation.transfer();
         let handle = next_prepared_handle();
         {
             let mut state = lock_prepared();
+            // Re-check under the lock: a concurrent prepare may have inserted
+            // another entry while the decode ran outside the lock.
             if state.keys.len() >= MAX_PREPARED_KEYS
                 || state.bytes.saturating_add(key_len) > MAX_PREPARED_BYTES
+                || state.memory_bytes > MAX_PREPARED_MEMORY_BYTES
             {
+                // `state` drops before `prepared`, so the entry's Drop can
+                // re-lock the registry and roll back the reservation.
                 return Err(RUSTCRYPTO_ERR_RESOURCE_LIMIT);
             }
             state.bytes += key_len;
@@ -981,7 +1175,13 @@ pub extern "C" fn rustcrypto_groth16_bls12381_prepared_prove(
         let public = aead_common::optional_input(public_inputs, public_len)?;
         let witness = aead_common::optional_input(witness, witness_len)?;
         let output = aead_common::output_buffer(proof, proof_cap, PROOF_LEN)?;
-        let proof = prove_prepared(&definition, &key, public, witness, &mut host_rng(random)?)?;
+        let proof = prove_prepared(
+            &definition,
+            &key.key,
+            public,
+            witness,
+            &mut host_rng(random)?,
+        )?;
         output.copy_from_slice(&proof);
         Ok(())
     })
@@ -989,14 +1189,26 @@ pub extern "C" fn rustcrypto_groth16_bls12381_prepared_prove(
 
 /// Releases one prepared handle. Double release, an unknown handle and handle
 /// `0` return [`RUSTCRYPTO_ERR_INVALID_PARAMETER`]. Releasing a handle does not
-/// affect an already started [`rustcrypto_groth16_bls12381_prepared_prove`].
+/// affect an already started [`rustcrypto_groth16_bls12381_prepared_prove`];
+/// the estimated memory stays charged until the last in-flight `Arc` drops.
 #[unsafe(no_mangle)]
 pub extern "C" fn rustcrypto_groth16_bls12381_prepared_release(handle: u64) -> i32 {
     ffi_result(|| {
-        let mut state = lock_prepared();
-        match state.keys.remove(&handle) {
+        let removed = {
+            let mut state = lock_prepared();
+            match state.keys.remove(&handle) {
+                Some(entry) => {
+                    state.bytes = state.bytes.saturating_sub(entry.bytes);
+                    Some(entry)
+                }
+                None => None,
+            }
+        };
+        // Drop outside the registry lock: `PreparedEntryInner::drop` re-locks
+        // to release the memory reservation.
+        match removed {
             Some(entry) => {
-                state.bytes = state.bytes.saturating_sub(entry.bytes);
+                drop(entry);
                 Ok(())
             }
             None => Err(crate::RUSTCRYPTO_ERR_INVALID_PARAMETER),
@@ -1022,13 +1234,20 @@ pub extern "C" fn rustcrypto_groth16_bls12381_prepared_bytes() -> usize {
 
 /// Drops every live prepared handle. Already running prepared proofs keep
 /// their `Arc` and finish normally; subsequent calls with old handles return
-/// [`RUSTCRYPTO_ERR_INVALID_PARAMETER`].
+/// [`RUSTCRYPTO_ERR_INVALID_PARAMETER`]. Envelope bytes are released
+/// immediately and each estimated-memory reservation is released when its last
+/// `Arc` drops.
 #[unsafe(no_mangle)]
 pub extern "C" fn rustcrypto_groth16_bls12381_prepared_clear() -> i32 {
     ffi_result(|| {
-        let mut state = lock_prepared();
-        state.keys.clear();
-        state.bytes = 0;
+        let removed = {
+            let mut state = lock_prepared();
+            state.bytes = 0;
+            // Move the map out and drop it after the lock is released:
+            // each entry's Drop re-locks the same registry.
+            core::mem::take(&mut state.keys)
+        };
+        drop(removed);
         Ok(())
     })
 }

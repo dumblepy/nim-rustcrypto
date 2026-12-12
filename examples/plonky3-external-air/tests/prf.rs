@@ -5,6 +5,7 @@
 //! to public values and checks the constraints with `check_all_constraints`.
 //! It does not add a fixed AIR or descriptor to the library.
 //!
+//! Profile revision 2 uses a typed three-element key (three key columns).
 //! The construction is experimental and self-generated regression only; see
 //! `docs/engineering/goldilocks-prf.md`.
 
@@ -14,8 +15,8 @@ use p3_matrix::dense::RowMajorMatrix;
 use rust_crypto_ffi::plonky3::{
     application_hash::SpongeBlock,
     application_prf::{
-        PRF_CAPACITY_TAG, PRF_DOMAIN, eval_prf, prf_bytes, prf_key_is_acceptable, prf_native,
-        write_prf_row,
+        PRF_CAPACITY_TAGS, PRF_DOMAIN, PRF_KEY_ELEMS, PrfKey, eval_prf, prf_bytes,
+        prf_key_is_acceptable, prf_native, write_prf_row,
     },
     config::Val,
     profile::{DIGEST_BYTES, DIGEST_ELEMS},
@@ -23,10 +24,10 @@ use rust_crypto_ffi::plonky3::{
 
 const TRACE_ROWS: usize = 128;
 
-const KEY_COL: usize = 0;
-const DOMAIN_COL: usize = 1;
-const CONTEXT_COL: usize = 2;
-const HASH_COL: usize = 3;
+const KEY_COLS: usize = PRF_KEY_ELEMS;
+const DOMAIN_COL: usize = KEY_COLS;
+const CONTEXT_COL: usize = KEY_COLS + 1;
+const HASH_COL: usize = KEY_COLS + 2;
 
 fn trace_width() -> usize {
     HASH_COL + SpongeBlock::width()
@@ -56,7 +57,11 @@ impl<AB: AirBuilder<F = Val>> Air<AB> for PrfAir {
         let digest = eval_prf(
             builder,
             &local[HASH_COL..],
-            local[KEY_COL].into(),
+            [
+                local[0].into(),
+                local[1].into(),
+                local[2].into(),
+            ],
             local[DOMAIN_COL].into(),
             local[CONTEXT_COL].into(),
         );
@@ -67,16 +72,16 @@ impl<AB: AirBuilder<F = Val>> Air<AB> for PrfAir {
     }
 }
 
-fn row(key: Val, domain: Val, context: Val) -> Vec<Val> {
+fn row(key: &PrfKey, domain: Val, context: Val) -> Vec<Val> {
     let mut row = vec![Val::ZERO; trace_width()];
-    row[KEY_COL] = key;
+    row[..PRF_KEY_ELEMS].copy_from_slice(key.limbs());
     row[DOMAIN_COL] = domain;
     row[CONTEXT_COL] = context;
     let _ = write_prf_row(&mut row[HASH_COL..], key, domain, context).unwrap();
     row
 }
 
-fn trace(key: Val, domain: Val, context: Val) -> RowMajorMatrix<Val> {
+fn trace(key: &PrfKey, domain: Val, context: Val) -> RowMajorMatrix<Val> {
     let row = row(key, domain, context);
     RowMajorMatrix::new(row.repeat(TRACE_ROWS), trace_width())
 }
@@ -85,13 +90,21 @@ fn passes(trace: &RowMajorMatrix<Val>, digest: &[Val]) -> bool {
     check_all_constraints(&PrfAir, trace, digest, Some(1)).is_ok()
 }
 
+fn key() -> PrfKey {
+    PrfKey::from_limbs([
+        Val::new(0x0123_4567_89ab_cdef),
+        Val::new(0xfedc_ba98_7654_3210),
+        Val::new(0x0f1e_2d3c_4b5a_6978),
+    ])
+}
+
 #[test]
 fn prf_air_accepts_honest_trace_and_binds_public_digest() {
-    let key = Val::new(0x0123_4567_89ab_cdef);
+    let key = key();
     let domain = Val::new(PRF_DOMAIN as u64);
     let context = Val::new(0x1111_2222_3333_4444);
-    let honest = trace(key, domain, context);
-    let digest = prf_native(key, domain, context);
+    let honest = trace(&key, domain, context);
+    let digest = prf_native(&key, domain, context);
     assert_eq!(digest.len(), DIGEST_ELEMS);
     assert_eq!(DIGEST_BYTES, 32);
     assert!(
@@ -110,23 +123,25 @@ fn prf_air_accepts_honest_trace_and_binds_public_digest() {
 }
 
 #[test]
-fn prf_air_rejects_key_domain_and_context_mutations() {
-    let key = Val::new(0xdead_beef_cafe_babe);
+fn prf_air_rejects_all_key_lanes_domain_and_context_mutations() {
+    let key = key();
     let domain = Val::new(0x0fed_cba9_8765_4321);
     let context = Val::new(0x1111_2222_3333_4444);
-    let digest = prf_native(key, domain, context);
-    assert!(passes(&trace(key, domain, context), &digest));
+    let digest = prf_native(&key, domain, context);
+    assert!(passes(&trace(&key, domain, context), &digest));
 
-    let mut wrong_key = trace(key, domain, context);
-    for row in wrong_key.rows_mut() {
-        row[KEY_COL] += Val::ONE;
+    for lane in 0..PRF_KEY_ELEMS {
+        let mut wrong_key = trace(&key, domain, context);
+        for row in wrong_key.rows_mut() {
+            row[lane] += Val::ONE;
+        }
+        assert!(
+            !passes(&wrong_key, &digest),
+            "wrong key lane {lane} was accepted by the consumer AIR"
+        );
     }
-    assert!(
-        !passes(&wrong_key, &digest),
-        "wrong key was accepted by the consumer AIR"
-    );
 
-    let mut wrong_domain = trace(key, domain, context);
+    let mut wrong_domain = trace(&key, domain, context);
     for row in wrong_domain.rows_mut() {
         row[DOMAIN_COL] += Val::ONE;
     }
@@ -135,7 +150,7 @@ fn prf_air_rejects_key_domain_and_context_mutations() {
         "wrong domain was accepted by the consumer AIR"
     );
 
-    let mut wrong_context = trace(key, domain, context);
+    let mut wrong_context = trace(&key, domain, context);
     for row in wrong_context.rows_mut() {
         row[CONTEXT_COL] += Val::ONE;
     }
@@ -143,16 +158,34 @@ fn prf_air_rejects_key_domain_and_context_mutations() {
         !passes(&wrong_context, &digest),
         "wrong context was accepted by the consumer AIR"
     );
+
+    // Mutate the final permutation state and bind the recomputed digest so only
+    // the permutation constraint can reject the trace.
+    let mut wrong_round = trace(&key, domain, context);
+    for row in wrong_round.rows_mut() {
+        row[HASH_COL + SpongeBlock::digest_offset()] += Val::ONE;
+    }
+    let mutated_digest: [Val; DIGEST_ELEMS] = {
+        let first = wrong_round.row_slices().next().unwrap();
+        core::array::from_fn(|i| first[HASH_COL + SpongeBlock::digest_offset() + i])
+    };
+    assert_ne!(mutated_digest, digest);
+    assert!(
+        !passes(&wrong_round, &mutated_digest),
+        "mutated final permutation state was accepted"
+    );
 }
 
 #[test]
 fn consumer_uses_canonical_bytes_and_key_policy() {
-    let key = Val::new(0x0123_4567_89ab_cdef);
+    let key = key();
     let domain = Val::new(PRF_DOMAIN as u64);
     let context = Val::new(0x1111_2222_3333_4444);
-    let digest = prf_native(key, domain, context);
+    let digest = prf_native(&key, domain, context);
+    let key_bytes = key.to_canonical_bytes();
+    assert_eq!(PrfKey::from_canonical_bytes(key_bytes), Some(key));
     let bytes = prf_bytes(
-        key.as_canonical_u64().to_le_bytes(),
+        &key_bytes,
         domain.as_canonical_u64().to_le_bytes(),
         context.as_canonical_u64().to_le_bytes(),
     )
@@ -164,7 +197,22 @@ fn consumer_uses_canonical_bytes_and_key_policy() {
         .collect::<Vec<_>>();
     assert_eq!(bytes.as_slice(), expected.as_slice());
 
-    assert!(prf_key_is_acceptable(key));
-    assert!(!prf_key_is_acceptable(Val::ZERO));
-    assert!(!prf_key_is_acceptable(-PRF_CAPACITY_TAG));
+    assert!(prf_key_is_acceptable(&key));
+    assert!(!prf_key_is_acceptable(&PrfKey::from_limbs([
+        Val::ZERO,
+        Val::ZERO,
+        Val::ZERO
+    ])));
+    for lane in 0..PRF_KEY_ELEMS {
+        let mut limbs = [Val::ZERO; PRF_KEY_ELEMS];
+        limbs[lane] = -PRF_CAPACITY_TAGS[lane];
+        if lane == 0 {
+            limbs[1] = Val::ONE;
+        }
+        assert!(!prf_key_is_acceptable(&PrfKey::from_limbs(limbs)));
+    }
+
+    let mut noncanonical = key_bytes;
+    noncanonical[16..24].copy_from_slice(&Val::ORDER_U64.to_le_bytes());
+    assert!(prf_bytes(&noncanonical, [0u8; 8], [0u8; 8]).is_none());
 }

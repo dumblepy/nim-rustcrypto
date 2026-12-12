@@ -449,6 +449,16 @@ run_in_crate cargo-test-prepared-ffi.log \
   --features groth16-bls12381-prover --test groth16_bls12381_ffi prepared_
 pass "Rust v2 prepared-key C ABI lifecycle/cap/concurrency tests"
 
+run_in_crate cargo-test-prepared-memory.log \
+  cargo test --locked --no-default-features \
+  --features groth16-bls12381-prover --test groth16_bls12381_prepared_memory
+pass "Rust prepared-key memory estimate/boundary/rollback/concurrency tests (R05)"
+
+run_in_crate cargo-test-pk-decode-negative.log \
+  cargo test --locked --no-default-features \
+  --features groth16-bls12381-prover --test groth16_bls12381_pk_decode_negative
+pass "Rust PK decode canonical/subgroup/infinity negative tests (R09)"
+
 run_in_crate cargo-test-reject.log \
   cargo test --locked --no-default-features \
   --features groth16-bls12381-prover --test groth16_bls12381_reject

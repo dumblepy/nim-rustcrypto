@@ -275,3 +275,73 @@ fixture / Node / Chromium Worker × native / WASI / PocketIC の **9/9 PASS**。
   ほぼない。2 回目以降で decode が消える。
 - 単一 `Fr` digest を strict 128-bit と表示しない。
 - T10 は合成 fixture であり、所有権・台帳・nullifier の意味を提供しない。
+
+## 11. 実メモリ予算（R05、追記）
+
+ADR-0123 で、canonical `RCG16B2K` envelope bytes とは別に、parsed key と
+decode 一時領域の保守的な見積もり予算を追加した。既存の数値・API・lifecycle
+は変更しない。
+
+```text
+MAX_BROWSER_PREPARED_KEYS         = 2      （不変）
+MAX_BROWSER_PREPARED_BYTES        = 16 MiB （不変。canonical envelope）
+MAX_BROWSER_PREPARED_MEMORY_BYTES = 64 MiB （新規。見積もり予算）
+```
+
+- 見積もりは `groth16_bls12381_prover::estimate_prepared_memory(circuit,
+  key.len())`。envelope 残長から点数の上界を取り、`size_of::<G1Affine>()` を
+  使って parsed key と `Reader` の複製を加算する。実 WASM linear memory の
+  測定値ではない。
+- 5 public・T10 envelope 6,203,284 B の計算上界は 33,080,820 B/個。2 個で
+  66,161,640 B < 64 MiB（余裕は約 0.9 MiB）。
+- `prepare` は decode 前に count / bytes / memory を確認し、`AtomicUsize` の
+  counter を予約する。decode 失敗・挿入時再確認失敗・panic では予約を
+  rollback する。
+- `CacheEntryInner` の Drop が最後の `Arc` の解放時に counter を減算する。
+  `prepared_prove` が in-flight の間は、`release_prepared` /
+  `clear_prepared` 後も予約が残る。
+- `release_prepared` / `clear_prepared` は map から外した entry を cache lock
+  の外で drop する（Drop が atomic counter を更新するため）。
+- 追加 observation: `prepared_memory_bytes() -> f64`、
+  `prepared_memory_limit() -> f64`。既存 `prepared_bytes()` は envelope bytes
+  のままで、意味を変えない。
+- 失敗時は既存と同じ `JsValue` error を返し、handle を返さない。double
+  release / invalid handle / clear 後 handle の semantics は不変。
+
+**NOT MEASURED**: 本追記の実装に対する WASM linear memory の増分、Node /
+Chromium Worker の再実行、mobile / 非 Chromium ブラウザ。既存 §8 の測定値は
+この memory budget 追加前の記録であり、履歴として残す。
+
+## 12. R10 profiling（追記）
+
+`bench-decode.mjs` による prepare / cached prove / コピー / linear memory の
+分離計測を [browser-pk-cache-profiling.md](browser-pk-cache-profiling.md) に
+記録した。本節は要約のみで、§8 / §11 の数値・API・cap・lifecycle は変更しない。
+
+- 方法: 1 sample = fresh Node process + fresh WASM instance、各 sample で
+  `prepare` 2 回（2 個目も実 decode）、`prepared_prove` first / cached、
+  3 個目 prepare 拒否、double release、clear 後 memory 0 を assert。n=3、p50。
+- T10/H3 PRF（PK 6,203,284 B、5 public、21,212 constraints）:
+  `prepare` p50 **66,695 ms**、2 個目 prepare **64,118 ms**、first prove
+  **13,474 ms**、cached prove **12,886 ms**。
+- 見積もり予算: **33,077,188 B/key**、2 個で **66,154,376 B**（64 MiB limit に
+  954,488 B の余裕）。§11 の 33,080,820 B/個は短い定義を使った保守的上界で、
+  実 T10 定義での実測はこれより小さい（既存値は履歴として維持）。
+- WASM linear memory は instantiate 1,114,112 B → cap 2 **86,835,200 B** →
+  cached prove 後 **103,284,736 B**。`clear_prepared` 後も縮まない一方、cache
+  会計（count / bytes / `prepared_memory_bytes`）は 0 に戻ることを assert。
+- process peak RSS **172,088 KiB**。2 key の見積もり 66 MB を大きく超えるのは
+  prove の MSM/FFT 一時領域と Node/V8 heap を含むためで、§11 の予算が RSS 上限
+  ではないことを実測で確認した。
+- JS → WASM コピー: T10 で 1 sample 合計 **6,215,624 B**（prepare の PK
+  6,204,120 B が支配的、prove 入力は 1 回 5,476 B、proof 276 B）。数十秒の
+  decode / 約 13 s の prove に対して相対的に小さく、コピー削減を目的に API を
+  変える根拠にはならない。
+- SIMD / Worker 並列化 / WASM threads は**採用しない**。現行 wasm の target
+  features に `simd128` / `threads` / `atomics` / `shared-memory` はなく、rayon
+  は native opt-in のみ、smoke は COOP/COEP なし・`crossOriginIsolated === false`
+  を assert、cache は単一スレッド前提の `Ordering::Relaxed` atomics で cap を
+  会計する。判断理由と再開条件は profiling 文書 §4.1。**同じ暗号仕様の serial
+  経路**を維持し、entropy 不在・cap 超過は従来どおり fail closed。
+- **NOT MEASURED**: 実 Chromium Worker の再計測（本 profiling は Node のみ）、
+  mobile / 非 Chromium、SAB / threads、wasm SIMD 有効 build、長期 RSS。

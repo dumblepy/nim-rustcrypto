@@ -153,7 +153,19 @@ if (nodeCache.preparedBytes !== 2 * statBytes("proving-key.bin")) {
 if (!(nodeCache.prepareMs > 0 && nodeCache.firstProveMs > 0 && nodeCache.cachedProveMs > 0)) {
   throw new Error("WASM cache prepare/first/cached prove timings are missing");
 }
+// T01 cross-runtime KAT (WASM diagnostic PRF export vs Rust native vectors).
+const nodeT01 = nodeMeasurements.node?.t01Kat ?? null;
+if (!nodeT01 || nodeT01.matches !== true) {
+  throw new Error("Node WASM T01 KAT did not match the Rust native digest");
+}
+if (nodeT01.cases !== 2) {
+  throw new Error(`Node WASM T01 KAT cases ${nodeT01.cases} != 2`);
+}
 const browserMeasurements = tryJson("browser-measurements.json");
+const browserT01 = browserMeasurements?.t01Kat ?? null;
+if (browserMeasurements && (!browserT01 || browserT01.matches !== true || browserT01.cases !== 2)) {
+  throw new Error("Chromium Worker T01 KAT did not match the two Rust native vectors");
+}
 const icMeasurements = tryJson("ic-measurements.json");
 
 // Optional wasm artefacts. Resolve the target dir the same way the web script
@@ -199,6 +211,10 @@ const evidence = {
   generatedAt: new Date().toISOString(),
   profile,
   target: "groth16-bls12381 T10/H3 PRF cross-runtime",
+  t01Kat: {
+    node: nodeT01,
+    chromiumWorker: browserT01,
+  },
   fixture: {
     path: fixturePath,
     sha256: sha256(fixtureText),
@@ -243,6 +259,7 @@ const evidence = {
     profile: node.profile,
     codecVersion: node.codecVersion,
     proofBytes: node.proofBytes,
+    t01Kat: nodeT01,
     cache: {
       prepareMs: node.prepareMs,
       secondPrepareMs: node.secondPrepareMs,
@@ -276,6 +293,7 @@ const evidence = {
     ? {
         status: "PASS",
         browserVersion: browserMeasurements.browserVersion,
+        t01Kat: browserT01,
         proveMs: browser.proveMs,
         secondProveMs: browser.secondProveMs,
         prepareMs: browser.prepareMs,
