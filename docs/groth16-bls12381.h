@@ -30,7 +30,9 @@
  * arbitrary VK trustworthy.
  *
  * See docs/groth16-bls12381.md, docs/groth16-bls12381-prover.md and
- * docs/adr/ADR-0110-groth16-bls12381.md.
+ * docs/adr/ADR-0110-groth16-bls12381.md. The prepared-key ABI and its
+ * lifecycle/caps are specified by docs/adr/ADR-0121-groth16-prepared-key-c-abi.md
+ * and docs/engineering/groth16-prepared-key-ffi.md.
  */
 #include <stddef.h>
 #include <stdint.h>
@@ -170,10 +172,12 @@ uint32_t rustcrypto_groth16_bls12381_codec_version(void);
 /*                                                                           */
 /* These symbols exist only in the optional groth16_bls12381_prover archive  */
 /* built with feature groth16-bls12381-prover. A verify-only deployment must */
-/* not link them. There is no prepared-key API. setup is a DEVELOPMENT       */
-/* SINGLE-PARTY operation: it is not a production ceremony, has no           */
-/* participant transcript and no approved key provenance. Never use it for   */
-/* real assets.                                                              */
+/* not link them. The prepared-key functions below are the v2-only API; the  */
+/* deleted revision-1 `_key_prepare` / `_key_release` / `_prove_prepared`    */
+/* symbols are intentionally absent and are not coming back. setup is a      */
+/* DEVELOPMENT SINGLE-PARTY operation: it is not a production ceremony, has  */
+/* no participant transcript and no approved key provenance. Never use it    */
+/* for real assets.                                                          */
 /* ------------------------------------------------------------------------- */
 
 /* Must fill the entire requested buffer and return 0 on success. Use OS
@@ -207,6 +211,86 @@ int rustcrypto_groth16_bls12381_prove(
     const uint8_t *witness, size_t witness_len,
     rustcrypto_groth16_bls12381_random_cb random,
     uint8_t *output, size_t output_len);
+
+/* ------------------------------------------------------------------------- */
+/* v2 PREPARED PROVING KEY (PROVER ONLY / EXPERIMENTAL).                     */
+/*                                                                           */
+/* This is a new v2-only API. It is not the deleted revision-1 prepared-key  */
+/* ABI: the old _key_prepare / _key_release / _prove_prepared symbols and    */
+/* their opaque-handle contract do not exist and are not accepted as        */
+/* aliases. Existing setup/prove/verify behavior, status codes and          */
+/* RCG16B2P/RCG16B2V envelopes are unchanged.                               */
+/*                                                                           */
+/* Purpose: parse a canonical RCG16B2K envelope once and reuse the checked  */
+/* key across proofs. `prepare` performs the same validation as `prove`'s   */
+/* checked key decode (magic, codec/profile/revision, circuit digest and    */
+/* bytes, query lengths, point decoding and one batched on-curve/subgroup   */
+/* check). `prepared_prove` then only checks the circuit digest before      */
+/* generating the same 276-byte proof as `prove`.                           */
+/*                                                                           */
+/* Handle lifecycle:                                                        */
+/*   - `prepare` writes a non-zero handle on success. Handle 0 is invalid.  */
+/*   - `prepared_prove` may be called any number of times while the handle  */
+/*     is live, including concurrently from multiple threads.               */
+/*   - `prepared_release` must be called exactly once per handle. Double    */
+/*     release, released/cleared handles and handle 0 return               */
+/*     RUSTCRYPTO_ERR_INVALID_PARAMETER (15).                               */
+/*   - `prepared_clear` drops every live handle. Handles become invalid;    */
+/*     already running prepared proofs still finish safely.                 */
+/*                                                                           */
+/* Memory caps (per process): at most 8 live handles and at most 64 MiB of  */
+/* total canonical RCG16B2K envelope bytes. `prepare` checks both before    */
+/* the expensive decode and again under the registry lock; exceeding either */
+/* cap returns RUSTCRYPTO_ERR_RESOURCE_LIMIT (28) and stores nothing.       */
+/* `prepared_count` / `prepared_bytes` are observation helpers. The parsed  */
+/* key is public material and is not zeroized.                              */
+/*                                                                           */
+/* Concurrency: an in-flight `prepared_prove` clones the parsed key before  */
+/* releasing the registry lock, so releasing or clearing its handle from    */
+/* another thread cannot invalidate the call or cause a use-after-free.     */
+/* Different handles may prove concurrently. Rust panics never cross the    */
+/* ABI boundary.                                                            */
+/*                                                                           */
+/* Output/error contract: `prepared_prove` validates buffers and entropy    */
+/* exactly like `prove`, writes the 276-byte proof only on success, and     */
+/* returns the same status codes (INVALID_CIRCUIT_DATA 25, RANDOM_FAILED    */
+/* 19, INVALID_WITNESS 26, VERIFICATION_FAILED 8, ...). A circuit/key       */
+/* binding mismatch returns VERSION_MISMATCH (32). Invalid handles return    */
+/* INVALID_PARAMETER (15).                                                  */
+/* ------------------------------------------------------------------------- */
+#define RUSTCRYPTO_GROTH16_BLS12381_MAX_PREPARED_KEYS 8u
+#define RUSTCRYPTO_GROTH16_BLS12381_MAX_PREPARED_BYTES \
+  (64u * 1024u * 1024u)
+
+/* Parses an RCG16B2K key once for the canonical RCCIRB2 circuit. Writes the
+ * non-zero handle to *handle_out only on success. handle_out must be non-NULL
+ * (NULL_OUTPUT, 1). Returns RESOURCE_LIMIT (28) when the count/byte caps would
+ * be exceeded, and the same INVALID/UNSUPPORTED/VERSION codes as prove for a
+ * malformed circuit or key. */
+int rustcrypto_groth16_bls12381_prepare(
+    const uint8_t *circuit, size_t circuit_len,
+    const uint8_t *key, size_t key_len,
+    uint64_t *handle_out);
+
+/* Proves with a live prepared handle. Same inputs/output contract as prove.
+ * Unknown/released/cleared handles return INVALID_PARAMETER (15). */
+int rustcrypto_groth16_bls12381_prepared_prove(
+    uint64_t handle,
+    const uint8_t *circuit, size_t circuit_len,
+    const uint8_t *public_inputs, size_t public_len,
+    const uint8_t *witness, size_t witness_len,
+    rustcrypto_groth16_bls12381_random_cb random,
+    uint8_t *output, size_t output_len);
+
+/* Releases one handle. Returns OK (0) once, INVALID_PARAMETER (15) otherwise. */
+int rustcrypto_groth16_bls12381_prepared_release(uint64_t handle);
+
+/* Live handle count / total canonical key bytes held. */
+size_t rustcrypto_groth16_bls12381_prepared_count(void);
+size_t rustcrypto_groth16_bls12381_prepared_bytes(void);
+
+/* Drops every live handle. Returns OK (0) (panics are contained). */
+int rustcrypto_groth16_bls12381_prepared_clear(void);
 
 #ifdef __cplusplus
 } /* extern "C" */

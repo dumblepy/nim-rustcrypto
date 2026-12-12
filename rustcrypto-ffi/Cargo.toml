@@ -343,6 +343,13 @@ groth16-bls12381-prover = [
   # `neptune` parameterizes its constants by a typenum arity; this re-exports
   # `typenum::U2` without adding a separate typenum dependency.
   "dep:generic-array",
+  # The prover's `rand_core` entropy path needs `getrandom` on wasm32. The
+  # dependency is declared under the wasm32 target with its required `js`
+  # feature; pulling it into this feature makes the standalone
+  # `--no-default-features --features groth16-bls12381-prover` wasm profile
+  # buildable (previously only `full` enabled it). Native targets are
+  # unaffected because the dependency is target-gated.
+  "dep:getrandom",
 ]
 # Native-only opt-in for parallel MSM/FFT. This enables arkworks' `parallel`
 # feature (rayon) for the Groth16 prover; it is deliberately *not* part of
@@ -354,6 +361,10 @@ groth16-bls12381-parallel = [
   "groth16-bls12381-prover",
   "ark-ec/parallel",
   "ark-groth16/parallel",
+  # `Valid::batch_check` (used by the PK decoder) runs point validation on
+  # rayon when ark-serialize's own `parallel` feature is on. This affects only
+  # the native opt-in build; wasm keeps the serial batch check.
+  "ark-serialize/parallel",
 ]
 
 [[example]]
@@ -417,6 +428,10 @@ required-features = ["groth16-bls12381-prover"]
 
 [[example]]
 name = "groth16_bls12381_opt_bench"
+required-features = ["groth16-bls12381-prover"]
+
+[[example]]
+name = "groth16_bls12381_pk_decode_bench"
 required-features = ["groth16-bls12381-prover"]
 
 [[example]]

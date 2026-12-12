@@ -70,8 +70,7 @@
 
 use crate::groth16_bls12381::{
     DIGEST_LEN, MAX_IC_LEN, PROOF_LEN, encode_proof, encode_public_inputs, encode_vk,
-    g1_from_compressed, g1_to_compressed, g2_from_compressed, g2_to_compressed, parse_vk,
-    vk_digest,
+    g1_to_compressed, g2_to_compressed, parse_vk, vk_digest,
 };
 use crate::groth16_bls12381_codec::{FR_LEN, G1_COMPRESSED_LEN, G2_COMPRESSED_LEN};
 use crate::groth16_bls12381_hash::{
@@ -91,6 +90,7 @@ use crate::{
     RUSTCRYPTO_ERR_VERSION_MISMATCH, RUSTCRYPTO_OK, aead_common,
 };
 use ark_bls12_381::{Bls12_381, Fr, G1Affine, G2Affine};
+use ark_ec::AffineRepr;
 use ark_ff::{Field, One, Zero};
 use ark_groth16::{Groth16, ProvingKey, VerifyingKey, prepare_verifying_key};
 use ark_r1cs_std::{
@@ -102,10 +102,13 @@ use ark_r1cs_std::{
 use ark_relations::r1cs::{
     ConstraintSynthesizer, ConstraintSystem, ConstraintSystemRef, SynthesisError, SynthesisMode,
 };
-use ark_serialize::CanonicalSerialize;
+use ark_serialize::{CanonicalDeserialize, CanonicalSerialize, Valid};
 use rand_core::{CryptoRng, RngCore};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use zeroize::Zeroize;
 
 const INVALID: i32 = crate::RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA;
@@ -434,15 +437,37 @@ fn write_points<T: CanonicalSerialize>(out: &mut Vec<u8>, values: &[T]) -> Resul
     Ok(())
 }
 
-struct Reader<'a>(&'a [u8]);
+/// Sequential envelope reader that defers curve validation.
+///
+/// Compressed points are decoded with [`CanonicalDeserialize`]'s *unchecked*
+/// mode, which still enforces the canonical field encoding and the existence of
+/// a square root for `x` but skips the per-point on-curve/subgroup check. Every
+/// decoded point is retained and validated once with [`Valid::batch_check`]
+/// after the whole envelope has been read. On native builds with the
+/// `groth16-bls12381-parallel` feature this batch check runs on rayon; the
+/// wasm and default builds stay serial. The error code for a bad point is
+/// unchanged ([`RUSTCRYPTO_ERR_INVALID_CURVE_POINT`]).
+struct Reader<'a> {
+    bytes: &'a [u8],
+    g1_points: Vec<G1Affine>,
+    g2_points: Vec<G2Affine>,
+}
 
 impl<'a> Reader<'a> {
+    fn new(bytes: &'a [u8]) -> Self {
+        Self {
+            bytes,
+            g1_points: Vec::new(),
+            g2_points: Vec::new(),
+        }
+    }
+
     fn take(&mut self, n: usize) -> Result<&'a [u8]> {
-        if n > self.0.len() {
+        if n > self.bytes.len() {
             return Err(INVALID);
         }
-        let (out, rest) = self.0.split_at(n);
-        self.0 = rest;
+        let (out, rest) = self.bytes.split_at(n);
+        self.bytes = rest;
         Ok(out)
     }
 
@@ -450,28 +475,62 @@ impl<'a> Reader<'a> {
         Ok(u32::from_be_bytes(self.take(4)?.try_into().map_err(|_| INVALID)?) as usize)
     }
 
-    fn g1(&mut self) -> Result<G1Affine> {
-        g1_from_compressed(self.take(G1_COMPRESSED_LEN)?, true)
+    fn take_g1(&mut self, allow_infinity: bool) -> Result<G1Affine> {
+        let bytes = self.take(G1_COMPRESSED_LEN)?;
+        let mut reader = bytes;
+        let point = G1Affine::deserialize_compressed_unchecked(&mut reader)
+            .map_err(|_| crate::RUSTCRYPTO_ERR_INVALID_CURVE_POINT)?;
+        if !reader.is_empty() {
+            return Err(crate::RUSTCRYPTO_ERR_INVALID_CURVE_POINT);
+        }
+        if !allow_infinity && point.is_zero() {
+            return Err(crate::RUSTCRYPTO_ERR_INVALID_CURVE_POINT);
+        }
+        self.g1_points.push(point);
+        Ok(point)
     }
 
-    fn g2(&mut self) -> Result<G2Affine> {
-        g2_from_compressed(self.take(G2_COMPRESSED_LEN)?, true)
+    fn take_g2(&mut self, allow_infinity: bool) -> Result<G2Affine> {
+        let bytes = self.take(G2_COMPRESSED_LEN)?;
+        let mut reader = bytes;
+        let point = G2Affine::deserialize_compressed_unchecked(&mut reader)
+            .map_err(|_| crate::RUSTCRYPTO_ERR_INVALID_CURVE_POINT)?;
+        if !reader.is_empty() {
+            return Err(crate::RUSTCRYPTO_ERR_INVALID_CURVE_POINT);
+        }
+        if !allow_infinity && point.is_zero() {
+            return Err(crate::RUSTCRYPTO_ERR_INVALID_CURVE_POINT);
+        }
+        self.g2_points.push(point);
+        Ok(point)
     }
 
-    fn points_g1(&mut self) -> Result<Vec<G1Affine>> {
+    fn points_g1(&mut self, allow_infinity: bool) -> Result<Vec<G1Affine>> {
         let count = self.u32()?;
-        if count > 2 * MAX_CONSTRAINTS || count > self.0.len() / G1_COMPRESSED_LEN {
+        if count > 2 * MAX_CONSTRAINTS || count > self.bytes.len() / G1_COMPRESSED_LEN {
             return Err(INVALID);
         }
-        (0..count).map(|_| self.g1()).collect()
+        (0..count).map(|_| self.take_g1(allow_infinity)).collect()
     }
 
-    fn points_g2(&mut self) -> Result<Vec<G2Affine>> {
+    fn points_g2(&mut self, allow_infinity: bool) -> Result<Vec<G2Affine>> {
         let count = self.u32()?;
-        if count > 2 * MAX_CONSTRAINTS || count > self.0.len() / G2_COMPRESSED_LEN {
+        if count > 2 * MAX_CONSTRAINTS || count > self.bytes.len() / G2_COMPRESSED_LEN {
             return Err(INVALID);
         }
-        (0..count).map(|_| self.g2()).collect()
+        (0..count).map(|_| self.take_g2(allow_infinity)).collect()
+    }
+
+    /// Validates every decoded point in one batch.
+    ///
+    /// The reader is consumed so a caller cannot forget the check. G1 points
+    /// are checked before G2 points; the error code is the same for either.
+    fn finish(self) -> Result<()> {
+        G1Affine::batch_check(self.g1_points.iter())
+            .map_err(|_| crate::RUSTCRYPTO_ERR_INVALID_CURVE_POINT)?;
+        G2Affine::batch_check(self.g2_points.iter())
+            .map_err(|_| crate::RUSTCRYPTO_ERR_INVALID_CURVE_POINT)?;
+        Ok(())
     }
 }
 
@@ -543,7 +602,7 @@ fn load_key(bytes: &[u8], circuit: &Circuit) -> Result<ProvingKey<Bls12_381>> {
     if bytes.len() > MAX_KEY_BYTES || bytes.len() < header_len + 8 {
         return Err(INVALID);
     }
-    let mut r = Reader(bytes);
+    let mut r = Reader::new(bytes);
     if r.take(8)? != PK_MAGIC {
         return Err(INVALID);
     }
@@ -568,17 +627,26 @@ fn load_key(bytes: &[u8], circuit: &Circuit) -> Result<ProvingKey<Bls12_381>> {
     if definition != circuit.to_bytes() {
         return Err(INVALID);
     }
-    let alpha_g1 = r.g1()?;
-    let beta_g2 = r.g2()?;
-    let gamma_g2 = r.g2()?;
-    let delta_g2 = r.g2()?;
+    // `parse_vk` rejects the point at infinity in every verifying-key point,
+    // and the old load_key path reported that as INVALID (not
+    // INVALID_CURVE_POINT) after reading the envelope. Keep the same status by
+    // recording VK infinity here and checking it with the structural checks
+    // below; the batched point check still covers on-curve/subgroup validity.
+    let alpha_g1 = r.take_g1(true)?;
+    let beta_g2 = r.take_g2(true)?;
+    let gamma_g2 = r.take_g2(true)?;
+    let delta_g2 = r.take_g2(true)?;
+    let mut vk_has_infinity =
+        alpha_g1.is_zero() || beta_g2.is_zero() || gamma_g2.is_zero() || delta_g2.is_zero();
     let ic_count = r.u32()?;
     if ic_count == 0 || ic_count > MAX_IC_LEN {
         return Err(INVALID);
     }
     let mut gamma_abc_g1 = Vec::with_capacity(ic_count);
     for _ in 0..ic_count {
-        gamma_abc_g1.push(r.g1()?);
+        let point = r.take_g1(true)?;
+        vk_has_infinity |= point.is_zero();
+        gamma_abc_g1.push(point);
     }
     let vk = VerifyingKey {
         alpha_g1,
@@ -589,19 +657,22 @@ fn load_key(bytes: &[u8], circuit: &Circuit) -> Result<ProvingKey<Bls12_381>> {
     };
     let pk = ProvingKey {
         vk,
-        beta_g1: r.g1()?,
-        delta_g1: r.g1()?,
-        a_query: r.points_g1()?,
-        b_g1_query: r.points_g1()?,
-        b_g2_query: r.points_g2()?,
-        h_query: r.points_g1()?,
-        l_query: r.points_g1()?,
+        beta_g1: r.take_g1(true)?,
+        delta_g1: r.take_g1(true)?,
+        a_query: r.points_g1(true)?,
+        b_g1_query: r.points_g1(true)?,
+        b_g2_query: r.points_g2(true)?,
+        h_query: r.points_g1(true)?,
+        l_query: r.points_g1(true)?,
     };
-    if !r.0.is_empty() || pk.vk.gamma_abc_g1.len() != circuit.public_count() + 1 {
-        return Err(INVALID);
-    }
-    let vk_bytes = encode_vk(&pk.vk, &circuit.digest());
-    if parse_vk(&vk_bytes).is_err() {
+    // Validate all decoded points before the trailing/count checks, matching
+    // the previous ordering where each point was checked as it was read.
+    let has_trailing_bytes = !r.bytes.is_empty();
+    r.finish()?;
+    if has_trailing_bytes
+        || vk_has_infinity
+        || pk.vk.gamma_abc_g1.len() != circuit.public_count() + 1
+    {
         return Err(INVALID);
     }
     Ok(pk)
@@ -762,6 +833,203 @@ pub fn prove_prepared<R: RngCore + CryptoRng>(
 fn ffi_result(f: impl FnOnce() -> Result<()>) -> i32 {
     catch_unwind(AssertUnwindSafe(f)).map_or(crate::RUSTCRYPTO_ERR_PANIC, |r| {
         r.err().unwrap_or(RUSTCRYPTO_OK)
+    })
+}
+
+/// Maximum number of live prepared proving keys in one process.
+pub const MAX_PREPARED_KEYS: usize = 8;
+/// Maximum total canonical `RCG16B2K` envelope bytes held by live prepared keys.
+pub const MAX_PREPARED_BYTES: usize = 64 * 1024 * 1024;
+
+struct PreparedEntry {
+    key: Arc<PreparedProvingKey>,
+    /// Canonical `RCG16B2K` envelope length, counted against
+    /// [`MAX_PREPARED_BYTES`]. The parsed key is public material.
+    bytes: usize,
+}
+
+#[derive(Default)]
+struct PreparedState {
+    keys: HashMap<u64, PreparedEntry>,
+    bytes: usize,
+}
+
+fn prepared_state() -> &'static Mutex<PreparedState> {
+    static STATE: OnceLock<Mutex<PreparedState>> = OnceLock::new();
+    STATE.get_or_init(|| Mutex::new(PreparedState::default()))
+}
+
+fn lock_prepared() -> MutexGuard<'static, PreparedState> {
+    prepared_state()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Non-zero handle source. Starts at 1; a wrap to 0 is skipped so handle 0 is
+/// never valid.
+static NEXT_PREPARED_HANDLE: AtomicU64 = AtomicU64::new(1);
+
+fn next_prepared_handle() -> u64 {
+    loop {
+        let handle = NEXT_PREPARED_HANDLE.fetch_add(1, Ordering::Relaxed);
+        if handle != 0 {
+            return handle;
+        }
+    }
+}
+
+/// Parses a canonical `RCG16B2K` envelope once and stores it behind an opaque
+/// handle. This is the v2 prepared-key C ABI ([`rustcrypto_groth16_bls12381_prepared_prove`]),
+/// not the deleted revision-1 `_key_prepare`/`_prove_prepared` surface.
+///
+/// On success writes a non-zero handle to `*handle_out` and returns
+/// [`RUSTCRYPTO_OK`]. The handle must be released exactly once with
+/// [`rustcrypto_groth16_bls12381_prepared_release`] (or dropped in bulk by
+/// [`rustcrypto_groth16_bls12381_prepared_clear`]). At most
+/// [`MAX_PREPARED_KEYS`] keys and [`MAX_PREPARED_BYTES`] total envelope bytes
+/// may be live; exceeding either cap returns
+/// [`RUSTCRYPTO_ERR_RESOURCE_LIMIT`] without storing anything.
+#[unsafe(no_mangle)]
+pub extern "C" fn rustcrypto_groth16_bls12381_prepare(
+    circuit: *const u8,
+    circuit_len: usize,
+    key: *const u8,
+    key_len: usize,
+    handle_out: *mut u64,
+) -> i32 {
+    ffi_result(|| {
+        if handle_out.is_null() {
+            return Err(RUSTCRYPTO_ERR_NULL_OUTPUT);
+        }
+        if circuit_len > MAX_CIRCUIT_BYTES || key_len > MAX_KEY_BYTES {
+            return Err(INVALID);
+        }
+        // Cheap capacity gate before the expensive checked decode. It is
+        // repeated under the lock at insertion time to close the race.
+        {
+            let state = lock_prepared();
+            if state.keys.len() >= MAX_PREPARED_KEYS
+                || state.bytes.saturating_add(key_len) > MAX_PREPARED_BYTES
+            {
+                return Err(RUSTCRYPTO_ERR_RESOURCE_LIMIT);
+            }
+        }
+        let definition = Circuit::from_bytes(aead_common::optional_input(circuit, circuit_len)?)?;
+        let key_bytes = aead_common::optional_input(key, key_len)?;
+        let prepared = Arc::new(prepare(&definition, key_bytes)?);
+        let handle = next_prepared_handle();
+        {
+            let mut state = lock_prepared();
+            if state.keys.len() >= MAX_PREPARED_KEYS
+                || state.bytes.saturating_add(key_len) > MAX_PREPARED_BYTES
+            {
+                return Err(RUSTCRYPTO_ERR_RESOURCE_LIMIT);
+            }
+            state.bytes += key_len;
+            state.keys.insert(
+                handle,
+                PreparedEntry {
+                    key: prepared,
+                    bytes: key_len,
+                },
+            );
+        }
+        unsafe {
+            *handle_out = handle;
+        }
+        Ok(())
+    })
+}
+
+/// Proves with a handle returned by [`rustcrypto_groth16_bls12381_prepare`].
+///
+/// The entry is cloned out of the registry (an `Arc`) and the lock is released
+/// before proving, so a concurrent release/clear cannot invalidate an in-flight
+/// call and different handles can prove concurrently. An unknown, released or
+/// cleared handle returns [`RUSTCRYPTO_ERR_INVALID_PARAMETER`]. Buffer
+/// validation, entropy failure, error codes and the 276-byte `RCG16B2P` output
+/// are the same as [`rustcrypto_groth16_bls12381_prove`]; no partial proof is
+/// written on failure.
+#[unsafe(no_mangle)]
+pub extern "C" fn rustcrypto_groth16_bls12381_prepared_prove(
+    handle: u64,
+    circuit: *const u8,
+    circuit_len: usize,
+    public_inputs: *const u8,
+    public_len: usize,
+    witness: *const u8,
+    witness_len: usize,
+    random: Option<RandomCallback>,
+    proof: *mut u8,
+    proof_cap: usize,
+) -> i32 {
+    ffi_result(|| {
+        let key = {
+            let state = lock_prepared();
+            match state.keys.get(&handle) {
+                Some(entry) => Arc::clone(&entry.key),
+                None => return Err(crate::RUSTCRYPTO_ERR_INVALID_PARAMETER),
+            }
+        };
+        if circuit_len > MAX_CIRCUIT_BYTES
+            || public_len > MAX_INPUTS * FR_LEN
+            || witness_len > MAX_INPUTS * FR_LEN
+        {
+            return Err(INVALID);
+        }
+        let definition = Circuit::from_bytes(aead_common::optional_input(circuit, circuit_len)?)?;
+        let public = aead_common::optional_input(public_inputs, public_len)?;
+        let witness = aead_common::optional_input(witness, witness_len)?;
+        let output = aead_common::output_buffer(proof, proof_cap, PROOF_LEN)?;
+        let proof = prove_prepared(&definition, &key, public, witness, &mut host_rng(random)?)?;
+        output.copy_from_slice(&proof);
+        Ok(())
+    })
+}
+
+/// Releases one prepared handle. Double release, an unknown handle and handle
+/// `0` return [`RUSTCRYPTO_ERR_INVALID_PARAMETER`]. Releasing a handle does not
+/// affect an already started [`rustcrypto_groth16_bls12381_prepared_prove`].
+#[unsafe(no_mangle)]
+pub extern "C" fn rustcrypto_groth16_bls12381_prepared_release(handle: u64) -> i32 {
+    ffi_result(|| {
+        let mut state = lock_prepared();
+        match state.keys.remove(&handle) {
+            Some(entry) => {
+                state.bytes = state.bytes.saturating_sub(entry.bytes);
+                Ok(())
+            }
+            None => Err(crate::RUSTCRYPTO_ERR_INVALID_PARAMETER),
+        }
+    })
+}
+
+/// Returns the number of live prepared handles.
+///
+/// Observation helper; a contained panic reports `0` instead of crossing the
+/// ABI boundary.
+#[unsafe(no_mangle)]
+pub extern "C" fn rustcrypto_groth16_bls12381_prepared_count() -> usize {
+    catch_unwind(AssertUnwindSafe(|| lock_prepared().keys.len())).unwrap_or(0)
+}
+
+/// Returns the total canonical key-envelope bytes held by live prepared keys.
+/// A contained panic reports `0`.
+#[unsafe(no_mangle)]
+pub extern "C" fn rustcrypto_groth16_bls12381_prepared_bytes() -> usize {
+    catch_unwind(AssertUnwindSafe(|| lock_prepared().bytes)).unwrap_or(0)
+}
+
+/// Drops every live prepared handle. Already running prepared proofs keep
+/// their `Arc` and finish normally; subsequent calls with old handles return
+/// [`RUSTCRYPTO_ERR_INVALID_PARAMETER`].
+#[unsafe(no_mangle)]
+pub extern "C" fn rustcrypto_groth16_bls12381_prepared_clear() -> i32 {
+    ffi_result(|| {
+        let mut state = lock_prepared();
+        state.keys.clear();
+        state.bytes = 0;
+        Ok(())
     })
 }
 

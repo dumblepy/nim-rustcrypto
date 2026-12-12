@@ -38,6 +38,10 @@ type
   Groth16Bls12381KeyPair* = object
     ## `RCG16B2K` proving key and `RCG16B2V` verifying key envelopes.
     provingKey*, verifyingKey*: seq[byte]
+  Groth16Bls12381PreparedKey* = object
+    ## Opaque v2 prepared proving-key handle from `prepare`. Handle 0 is never
+    ## valid; release a live handle exactly once with `release`.
+    handle*: uint64
 
 const
   Groth16Bls12381CircuitMagic* = "RCCIRB2\0"
@@ -54,6 +58,7 @@ const
   Groth16Bls12381PrfArgCount* = 3
   Groth16Bls12381PrfConstraints* = 237
   Groth16Bls12381PrfProfile* = "RCCIRB2/H3/Poseidon-keyed-sponge/v1"
+  Groth16Bls12381MaxPreparedKeys* = 8
 
 # Volatile writes prevent dead-store elimination before releasing temporary
 # buffers.
@@ -442,3 +447,142 @@ proc prove*(
   )
   if status != RustCryptoOk:
     raiseRustCryptoStatus(status, "Groth16Bls12381Prover.prove")
+
+proc prepare*(
+    T: type Groth16Bls12381Prover;
+    circuit: Groth16Bls12381Circuit;
+    provingKey: openArray[byte];
+  ): Groth16Bls12381PreparedKey =
+  ## Parses a canonical `RCG16B2K` envelope once and returns a v2 prepared-key
+  ## handle for repeated proofs of the same circuit.
+  ##
+  ## This is the v2-only prepared-key API backed by the canonical C ABI
+  ## `rustcrypto_groth16_bls12381_prepare`. It is not the deleted revision-1
+  ## `_key_prepare` ABI. The same magic / codec / profile / revision / circuit
+  ## digest / point checks as `prove` run here exactly once.
+  ##
+  ## Handles are process-global and capped at
+  ## `Groth16Bls12381MaxPreparedKeys` (8) and 64 MiB of canonical key bytes.
+  ## Exceeding a cap raises `ValueError` (RustCrypto `RESOURCE_LIMIT`).
+  ## Release every live handle with `release` (or drop them with
+  ## `clearPrepared`).
+  if provingKey.len == 0 or
+      provingKey.len > Groth16Bls12381ProverMaxKeyBytes:
+    raise newException(
+      ValueError, "Groth16Bls12381Prover prepare: invalid key length"
+    )
+  let definition = circuit.toBytes()
+  if definition.len > Groth16Bls12381MaxCircuitBytes:
+    raise newException(
+      ValueError, "Groth16Bls12381Prover prepare: circuit too large"
+    )
+  var handle: uint64
+  let status = groth16Bls12381PrepareRaw(
+    bytesPtr(definition),
+    csize_t(definition.len),
+    bytesPtr(provingKey),
+    csize_t(provingKey.len),
+    addr handle,
+  )
+  if status != RustCryptoOk:
+    raiseRustCryptoStatus(status, "Groth16Bls12381Prover.prepare")
+  if handle == 0:
+    raise newException(
+      ValueError, "Groth16Bls12381Prover prepare: zero handle"
+    )
+  Groth16Bls12381PreparedKey(handle: handle)
+
+proc prove*(
+    T: type Groth16Bls12381Prover;
+    prepared: var Groth16Bls12381PreparedKey;
+    circuit: Groth16Bls12381Circuit;
+    publicInputs, witness: openArray[Groth16Bls12381Fr];
+  ): array[Groth16Bls12381ProofLen, byte] =
+  ## Proves with a live prepared handle and returns the same `RCG16B2P` proof
+  ## as `prove`.
+  ##
+  ## A handle is reusable for any number of proofs while it is live. Failure
+  ## raises `ValueError` and leaves the handle untouched (it remains live).
+  ## An invalid, released or cleared handle raises `ValueError`
+  ## (RustCrypto `INVALID_PARAMETER`). Handle 0 is rejected before the C call.
+  if prepared.handle == 0:
+    raise newException(
+      ValueError, "Groth16Bls12381Prover prepared prove: invalid handle"
+    )
+  if publicInputs.len != circuit.publicCount or
+      witness.len != circuit.privateCount:
+    raise newException(
+      ValueError, "Groth16Bls12381Prover prepared prove: invalid input length"
+    )
+  for value in publicInputs:
+    if not Groth16Bls12381.isCanonicalFr(value):
+      raise newException(
+        ValueError,
+        "Groth16Bls12381Prover prepared prove: non-canonical public input",
+      )
+  for value in witness:
+    if not Groth16Bls12381.isCanonicalFr(value):
+      raise newException(
+        ValueError,
+        "Groth16Bls12381Prover prepared prove: non-canonical witness",
+      )
+  let definition = circuit.toBytes()
+  if definition.len > Groth16Bls12381MaxCircuitBytes:
+    raise newException(
+      ValueError, "Groth16Bls12381Prover prepared prove: circuit too large"
+    )
+  let inputs = encodeFields(publicInputs)
+  var secrets = encodeFields(witness)
+  defer:
+    if secrets.len > 0:
+      wipeSecret(addr secrets[0], csize_t(secrets.len))
+  let status = groth16Bls12381PreparedProveRaw(
+    prepared.handle,
+    bytesPtr(definition),
+    csize_t(definition.len),
+    bytesPtr(inputs),
+    csize_t(inputs.len),
+    bytesPtr(secrets),
+    csize_t(secrets.len),
+    hostRandom,
+    addr result[0],
+    csize_t(result.len),
+  )
+  if status != RustCryptoOk:
+    raiseRustCryptoStatus(
+      status, "Groth16Bls12381Prover.preparedProve"
+    )
+
+proc release*(
+    T: type Groth16Bls12381Prover;
+    prepared: var Groth16Bls12381PreparedKey;
+  ) =
+  ## Releases one live prepared handle and resets `prepared.handle` to 0.
+  ##
+  ## Handle 0 and a double release raise `ValueError`. Releasing a handle does
+  ## not invalidate an already running prepared proof; the C ABI keeps it
+  ## alive internally.
+  if prepared.handle == 0:
+    raise newException(
+      ValueError, "Groth16Bls12381Prover release: invalid handle"
+    )
+  let status = groth16Bls12381PreparedReleaseRaw(prepared.handle)
+  if status != RustCryptoOk:
+    raiseRustCryptoStatus(status, "Groth16Bls12381Prover.release")
+  prepared.handle = 0
+
+proc preparedCount*(T: type Groth16Bls12381Prover): int =
+  ## Number of live prepared handles in this process (observation helper).
+  int(groth16Bls12381PreparedCountRaw())
+
+proc preparedBytes*(T: type Groth16Bls12381Prover): int =
+  ## Total canonical `RCG16B2K` envelope bytes held by live prepared handles.
+  ## This is not process RSS.
+  int(groth16Bls12381PreparedBytesRaw())
+
+proc clearPrepared*(T: type Groth16Bls12381Prover) =
+  ## Drops every live prepared handle. Handles become invalid immediately;
+  ## already running prepared proofs still finish safely. Idempotent.
+  let status = groth16Bls12381PreparedClearRaw()
+  if status != RustCryptoOk:
+    raiseRustCryptoStatus(status, "Groth16Bls12381Prover.clearPrepared")

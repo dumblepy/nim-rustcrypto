@@ -321,7 +321,8 @@ pub fn native_poseidon(inputs: [Fr; ARITY]) -> Fr {
 pub fn native_prf(key: Fr, domain: Fr, context: Fr) -> Fr {
     let key_scalar = fr_to_scalar(&key).expect("PRF key must be canonical BLS12-381 Fr");
     let domain_scalar = fr_to_scalar(&domain).expect("PRF domain must be canonical BLS12-381 Fr");
-    let context_scalar = fr_to_scalar(&context).expect("PRF context must be canonical BLS12-381 Fr");
+    let context_scalar =
+        fr_to_scalar(&context).expect("PRF context must be canonical BLS12-381 Fr");
     let capacity_scalar = fr_to_scalar(&cap_tag()).expect("CAP_TAG must be canonical");
 
     let mut poseidon = Poseidon::<Scalar, U2>::new(neptune_constants());
@@ -543,11 +544,7 @@ mod tests {
             .collect()
     }
 
-    fn prf_gadget(
-        domain: Fr,
-        key: Fr,
-        context: Fr,
-    ) -> (FpVar<Fr>, ConstraintSystemRef<Fr>) {
+    fn prf_gadget(domain: Fr, key: Fr, context: Fr) -> (FpVar<Fr>, ConstraintSystemRef<Fr>) {
         let cs = ConstraintSystem::<Fr>::new_ref();
         let domain = witness(cs.clone(), domain);
         let key = witness(cs.clone(), key);
@@ -714,7 +711,10 @@ mod tests {
                 native,
                 "R1CS PRF != native for {label}"
             );
-            assert!(cs.is_satisfied().unwrap(), "R1CS PRF unsatisfied for {label}");
+            assert!(
+                cs.is_satisfied().unwrap(),
+                "R1CS PRF unsatisfied for {label}"
+            );
             assert_eq!(
                 cs.num_constraints(),
                 PRF_CONSTRAINTS,
@@ -752,7 +752,10 @@ mod tests {
         let (out, cs) = prf_gadget(domain, key, context + Fr::from(1u64));
         let expected = public_input(cs.clone(), output);
         out.enforce_equal(&expected).unwrap();
-        assert!(!cs.is_satisfied().unwrap(), "wrong context must be rejected");
+        assert!(
+            !cs.is_satisfied().unwrap(),
+            "wrong context must be rejected"
+        );
 
         // Wrong output binding for the honest inputs.
         let (out, cs) = prf_gadget(domain, key, context);

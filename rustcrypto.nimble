@@ -132,6 +132,12 @@ task benchGroth16Bls12381Opt, "Run the native Groth16/BLS12-381 PK-cache / paral
   exec "cd rustcrypto-ffi && cargo run --locked --release --no-default-features --features groth16-bls12381-prover --example groth16_bls12381_opt_bench -- --case prf --runs 20 --warmup 2"
   exec "cd rustcrypto-ffi && cargo run --locked --release --no-default-features --features groth16-bls12381-prover,groth16-bls12381-parallel --example groth16_bls12381_opt_bench -- --case prf --runs 20 --warmup 2"
 
+task benchGroth16Bls12381PkDecode, "Run the native Groth16/BLS12-381 PK decode (batch check) bench (PRF + T10, serial + parallel)":
+  exec "cd rustcrypto-ffi && cargo run --locked --release --no-default-features --features groth16-bls12381-prover --example groth16_bls12381_pk_decode_bench -- --case prf --runs 20 --warmup 2"
+  exec "cd rustcrypto-ffi && cargo run --locked --release --no-default-features --features groth16-bls12381-prover,groth16-bls12381-parallel --example groth16_bls12381_pk_decode_bench -- --case prf --runs 20 --warmup 2"
+  exec "cd rustcrypto-ffi && cargo run --locked --release --no-default-features --features groth16-bls12381-prover --example groth16_bls12381_pk_decode_bench -- --case t10 --runs 3 --warmup 1"
+  exec "cd rustcrypto-ffi && cargo run --locked --release --no-default-features --features groth16-bls12381-prover,groth16-bls12381-parallel --example groth16_bls12381_pk_decode_bench -- --case t10 --runs 3 --warmup 1"
+
 task testBls12381HashPoc, "Run the isolated H0d Neptune/Filecoin Poseidon R1CS bridge PoC":
   exec "cd examples/bls12381-hash-poc && cargo test --locked"
 

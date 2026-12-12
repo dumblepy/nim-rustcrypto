@@ -8,6 +8,15 @@
 // commit a large PK. The wasm adapter always obtains fresh entropy from Web
 // Crypto through getrandom; this script does not pass a seed.
 //
+// The script exercises the v2 WASM prepared-key cache API:
+//   1. `prepare` a `RCG16B2K` envelope (checked decode) -> u32 handle,
+//   2. `prepared_prove` twice with the same handle (first vs cached timing),
+//   3. a third `prepare` fails at the MAX_BROWSER_PREPARED_KEYS cap (2),
+//   4. double `release`, a released handle, handle 0 and an unknown handle are
+//      rejected,
+//   5. `clear_prepared` drops the remaining handle and a cleared handle is
+//      rejected.
+//
 // Usage: node node-prove.cjs <artifact-dir> <fixture.hex>
 const fs = require('node:fs');
 const path = require('node:path');
@@ -37,6 +46,15 @@ function checkProof(proof) {
   if (view.getUint32(80, false) !== BODY_LEN) throw new Error('bad proof body length');
 }
 
+function expectError(label, fn) {
+  try {
+    fn();
+  } catch {
+    return true;
+  }
+  throw new Error(`${label} was accepted`);
+}
+
 (async () => {
   const [artifactDir, fixturePath] = process.argv.slice(2);
   if (!artifactDir || !fixturePath) throw new Error('usage: node-prove.cjs <artifact-dir> <fixture.hex>');
@@ -61,22 +79,110 @@ function checkProof(proof) {
   if (module.profile_id() !== 2 || module.codec_version() !== 2) {
     throw new Error('unexpected profile/codec id');
   }
+  if (module.prepared_count() !== 0 || module.prepared_bytes() !== 0) {
+    throw new Error('fresh WASM module already had cached prepared keys');
+  }
 
-  const start = performance.now();
+  // 1. One checked decode, two live handles for the cap check.
+  const prepareStart = performance.now();
+  const handle = module.prepare(circuit, key);
+  const prepareMs = performance.now() - prepareStart;
+  if (!Number.isInteger(handle) || handle <= 0 || handle > 0xffffffff) {
+    throw new Error(`invalid prepared handle: ${handle}`);
+  }
+  const prepare2Start = performance.now();
+  const secondHandle = module.prepare(circuit, key);
+  const secondPrepareMs = performance.now() - prepare2Start;
+  if (secondHandle === handle) throw new Error('prepared handles were reused');
+  if (module.prepared_count() !== 2) throw new Error('two prepares did not cache two handles');
+  if (module.prepared_bytes() !== key.length * 2) {
+    throw new Error(`prepared_bytes ${module.prepared_bytes()} != ${key.length * 2}`);
+  }
+  const peakPreparedBytes = module.prepared_bytes();
+  const peakPreparedCount = module.prepared_count();
+
+  // 3. A third prepare exceeds MAX_BROWSER_PREPARED_KEYS = 2.
+  const rejectsThirdPrepare = expectError('a third prepare beyond the handle cap', () =>
+    module.prepare(circuit, key),
+  );
+
+  // 2. First vs cached proof with the same prepared key.
+  const witness1 = Buffer.from(witness);
+  const firstStart = performance.now();
   let proof;
   try {
-    proof = module.prove(circuit, key, inputs, witness);
+    proof = module.prepared_prove(handle, circuit, inputs, witness1);
   } finally {
-    witness.fill(0);
+    witness1.fill(0);
   }
-  const ms = performance.now() - start;
+  const firstProveMs = performance.now() - firstStart;
   checkProof(proof);
+
+  const witness2 = Buffer.from(witness);
+  const cachedStart = performance.now();
+  let cachedProof;
+  try {
+    cachedProof = module.prepared_prove(handle, circuit, inputs, witness2);
+  } finally {
+    witness2.fill(0);
+  }
+  const cachedProveMs = performance.now() - cachedStart;
+  checkProof(cachedProof);
+  const proofsDiffer = proof.some((byte, index) => byte !== cachedProof[index]);
+  if (!proofsDiffer) throw new Error('two proofs were identical; entropy regression');
+
+  // 4. Lifecycle negatives.
+  module.release_prepared(handle);
+  if (module.prepared_count() !== 1) throw new Error('release did not decrement the cache count');
+  const rejectsDoubleRelease = expectError('a double release', () =>
+    module.release_prepared(handle),
+  );
+  const rejectsReleasedHandle = expectError('a released handle', () =>
+    module.prepared_prove(handle, circuit, inputs, Buffer.from(witness)),
+  );
+  const rejectsZeroHandle = expectError('handle 0', () =>
+    module.prepared_prove(0, circuit, inputs, Buffer.from(witness)),
+  );
+  const rejectsUnknownHandle = expectError('an unknown handle', () =>
+    module.prepared_prove(0xffffffff, circuit, inputs, Buffer.from(witness)),
+  );
+
+  // 5. clear_prepared drops the remaining handle.
+  module.clear_prepared();
+  if (module.prepared_count() !== 0 || module.prepared_bytes() !== 0) {
+    throw new Error('clear_prepared did not empty the cache');
+  }
+  const rejectsClearedHandle = expectError('a cleared handle', () =>
+    module.prepared_prove(secondHandle, circuit, inputs, Buffer.from(witness)),
+  );
+  const rejectsReleaseAfterClear = expectError('release after clear', () =>
+    module.release_prepared(secondHandle),
+  );
+
   fs.writeFileSync(path.join(artifactDir, 'node-proof.bin'), proof);
   console.log(JSON.stringify({
-    ms,
+    prepareMs,
+    secondPrepareMs,
+    firstProveMs,
+    cachedProveMs,
+    ms: firstProveMs,
     wasmLinearMemoryHighWaterBytes: wasm.memory.buffer.byteLength,
     processPeakRssKiB: process.resourceUsage().maxRSS,
     proofBytes: proof.length,
+    preparedBytes: peakPreparedBytes,
+    preparedCount: peakPreparedCount,
+    keyBytes: key.length,
+    preparedBytesAfterClear: module.prepared_bytes(),
+    preparedCountAfterClear: module.prepared_count(),
+    handle,
+    proofsDiffer,
+    rejectsThirdPrepare,
+    rejectsDoubleRelease,
+    rejectsReleasedHandle,
+    rejectsZeroHandle,
+    rejectsUnknownHandle,
+    rejectsClearedHandle,
+    rejectsReleaseAfterClear,
     profile: module.profile_id(),
     codecVersion: module.codec_version(),
   }));

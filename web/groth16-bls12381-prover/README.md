@@ -30,6 +30,60 @@ backend. There is **no seed parameter, no deterministic fallback, and no
 setup/keygen export**. The witness is zeroized inside this adapter and the
 prover core, but JavaScript/WASM copies may outlive the call.
 
+## Prepared-key cache (v2 cache API)
+
+Decoding a `RCG16B2K` envelope (point decompression, subgroup checks, VK
+re-encode/parse) dominates `prove` for large circuits: about 16 s for the
+21,212-constraint T10 composite. The adapter therefore exports an in-module
+cache. It is **not** the deleted revision-1 prepared-key C ABI: handles are
+`u32` (never `u64`), scoped to one WASM module instance, and never cross the C
+ABI. The existing `prove` entry point is unchanged.
+
+```js
+import init, {
+  prepare,
+  prepared_prove,
+  release_prepared,
+  prepared_count,
+  prepared_bytes,
+  clear_prepared,
+} from "./pkg/groth16_bls12381_browser.js";
+
+await init();
+
+const handle = prepare(circuit, key);        // checked decode once, u32 > 0
+const proof1 = prepared_prove(handle, circuit, publicInputs, witness1);
+const proof2 = prepared_prove(handle, circuit, publicInputs, witness2);
+release_prepared(handle);                    // double release is an error
+clear_prepared();                            // drops everything
+prepared_count();                            // 0
+prepared_bytes();                            // 0
+```
+
+- `MAX_BROWSER_PREPARED_KEYS = 2` and
+  `MAX_BROWSER_PREPARED_BYTES = 16 MiB` (sum of canonical `RCG16B2K` bytes).
+  Both caps are checked before the decode and again before insertion. The third
+  concurrent `prepare` and any over-budget key are errors.
+- `prepare` runs the same checked decode and failure modes as `prove`. It
+  returns a non-zero handle; `0` is never valid and handles are not reused
+  while cached.
+- `prepared_prove` clones the internal `Arc`, releases the lock, then proves.
+  A racing `release_prepared` cannot invalidate an in-flight proof. Unknown,
+  released and cleared handles are errors.
+- Every `prepared_prove` call obtains fresh Web Crypto entropy. There is no
+  deterministic mode.
+- The cache is per module instance. Terminating the Worker drops it; separate
+  Workers have separate caches and nothing is shared. It is single-threaded
+  (no `SharedArrayBuffer`, no COOP/COEP requirement).
+- The witness is zeroized in the adapter, as before.
+
+The cache is only useful when the same key signs more than one proof:
+`prepare + 1 proof` costs roughly the same as one `prove`; from the second proof
+on the decode is gone. See
+[`docs/engineering/browser-pk-cache.md`](../../docs/engineering/browser-pk-cache.md)
+for measured Node/Chromium numbers and the non-claims.
+
+
 ## Test-only fixture key
 
 The committed fixture (`tests/fixtures/groth16_bls12381_v1.hex`, regenerated

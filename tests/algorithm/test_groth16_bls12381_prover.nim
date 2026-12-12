@@ -550,3 +550,196 @@ suite "Groth16 BLS12-381 canonical prover":
     check witness == [
       default(Groth16Bls12381Fr), default(Groth16Bls12381Fr)
     ]
+
+proc squareCircuit(): Groth16Bls12381Circuit =
+  result = Groth16Bls12381Prover.circuit(1, 1)
+  let secret = result.privateInput(0)
+  let squared = result.mul(secret, secret)
+  result.enforceEqual(squared, result.publicInput(0))
+
+suite "Groth16 BLS12-381 prepared proving key":
+  test "prepare, repeated prove, verify and single release":
+    let circuit = squareCircuit()
+    let keys = Groth16Bls12381Prover.setup(circuit)
+    check Groth16Bls12381.validateVerifyingKey(keys.verifyingKey)
+
+    Groth16Bls12381Prover.clearPrepared()
+    let baseCount = Groth16Bls12381Prover.preparedCount
+    let baseBytes = Groth16Bls12381Prover.preparedBytes
+    check baseCount == 0
+    check baseBytes == 0
+
+    var prepared = Groth16Bls12381Prover.prepare(circuit, keys.provingKey)
+    check prepared.handle != 0
+    check Groth16Bls12381Prover.preparedCount == baseCount + 1
+    check Groth16Bls12381Prover.preparedBytes ==
+      baseBytes + keys.provingKey.len
+
+    # The same live handle can prove more than once.
+    let firstProof = Groth16Bls12381Prover.prove(
+      prepared, circuit, [fr(9)], [fr(3)]
+    )
+    let secondProof = Groth16Bls12381Prover.prove(
+      prepared, circuit, [fr(9)], [fr(3)]
+    )
+    for proof in [firstProof, secondProof]:
+      check proof.len == Groth16Bls12381ProofLen
+      check Groth16Bls12381.validateProof(proof)
+      check Groth16Bls12381.verify(keys.verifyingKey, proof, [fr(9)])
+      check not Groth16Bls12381.verify(keys.verifyingKey, proof, [fr(8)])
+
+    # Wrong witness fails but keeps the handle live.
+    expect ValueError:
+      discard Groth16Bls12381Prover.prove(
+        prepared, circuit, [fr(9)], [fr(4)]
+      )
+    check prepared.handle != 0
+    check Groth16Bls12381Prover.preparedCount == baseCount + 1
+    let thirdProof = Groth16Bls12381Prover.prove(
+      prepared, circuit, [fr(9)], [fr(3)]
+    )
+    check Groth16Bls12381.verify(keys.verifyingKey, thirdProof, [fr(9)])
+
+    Groth16Bls12381Prover.release(prepared)
+    check prepared.handle == 0
+    check Groth16Bls12381Prover.preparedCount == baseCount
+    check Groth16Bls12381Prover.preparedBytes == baseBytes
+
+    # Released handles are invalid for both prove and a second release.
+    expect ValueError:
+      discard Groth16Bls12381Prover.prove(
+        prepared, circuit, [fr(9)], [fr(3)]
+      )
+    expect ValueError:
+      Groth16Bls12381Prover.release(prepared)
+
+  test "prepared prove validates inputs like the canonical prove":
+    let circuit = squareCircuit()
+    let keys = Groth16Bls12381Prover.setup(circuit)
+    var prepared = Groth16Bls12381Prover.prepare(circuit, keys.provingKey)
+    defer:
+      if prepared.handle != 0:
+        Groth16Bls12381Prover.release(prepared)
+
+    expect ValueError:
+      discard Groth16Bls12381Prover.prove(
+        prepared, circuit, [], [fr(3)]
+      )
+    expect ValueError:
+      discard Groth16Bls12381Prover.prove(
+        prepared, circuit, [fr(9)], []
+      )
+    expect ValueError:
+      discard Groth16Bls12381Prover.prove(
+        prepared, circuit, [nonCanonicalFr()], [fr(3)]
+      )
+    expect ValueError:
+      discard Groth16Bls12381Prover.prove(
+        prepared, circuit, [fr(9)], [nonCanonicalFr()]
+      )
+    check prepared.handle != 0
+    let proof = Groth16Bls12381Prover.prove(
+      prepared, circuit, [fr(9)], [fr(3)]
+    )
+    check Groth16Bls12381.verify(keys.verifyingKey, proof, [fr(9)])
+
+  test "prepared key cap is 8 and release recovers capacity":
+    let circuit = squareCircuit()
+    let keys = Groth16Bls12381Prover.setup(circuit)
+    Groth16Bls12381Prover.clearPrepared()
+    check Groth16Bls12381Prover.preparedCount == 0
+    check Groth16Bls12381Prover.preparedBytes == 0
+
+    var prepared: array[
+      Groth16Bls12381MaxPreparedKeys, Groth16Bls12381PreparedKey
+    ]
+    for i in 0 ..< Groth16Bls12381MaxPreparedKeys:
+      prepared[i] = Groth16Bls12381Prover.prepare(circuit, keys.provingKey)
+      check prepared[i].handle != 0
+    check Groth16Bls12381Prover.preparedCount ==
+      Groth16Bls12381MaxPreparedKeys
+    check Groth16Bls12381Prover.preparedBytes ==
+      Groth16Bls12381MaxPreparedKeys * keys.provingKey.len
+
+    # The 9th live handle exceeds the process cap; nothing is stored.
+    expect ValueError:
+      discard Groth16Bls12381Prover.prepare(circuit, keys.provingKey)
+    check Groth16Bls12381Prover.preparedCount ==
+      Groth16Bls12381MaxPreparedKeys
+    check Groth16Bls12381Prover.preparedBytes ==
+      Groth16Bls12381MaxPreparedKeys * keys.provingKey.len
+
+    Groth16Bls12381Prover.release(prepared[0])
+    check Groth16Bls12381Prover.preparedCount ==
+      Groth16Bls12381MaxPreparedKeys - 1
+    var replacement = Groth16Bls12381Prover.prepare(circuit, keys.provingKey)
+    check replacement.handle != 0
+    check Groth16Bls12381Prover.preparedCount ==
+      Groth16Bls12381MaxPreparedKeys
+
+    Groth16Bls12381Prover.release(replacement)
+    for i in 1 ..< Groth16Bls12381MaxPreparedKeys:
+      Groth16Bls12381Prover.release(prepared[i])
+    check Groth16Bls12381Prover.preparedCount == 0
+    check Groth16Bls12381Prover.preparedBytes == 0
+
+  test "wrong circuit, wrong key, invalid handle and clear":
+    let circuit = squareCircuit()
+    let keys = Groth16Bls12381Prover.setup(circuit)
+    Groth16Bls12381Prover.clearPrepared()
+    check Groth16Bls12381Prover.preparedCount == 0
+
+    # Same shape, different circuit digest: the key is not bound to it.
+    var otherCircuit = Groth16Bls12381Prover.circuit(1, 1)
+    let otherSecret = otherCircuit.privateInput(0)
+    let otherSquared = otherCircuit.mul(otherSecret, otherSecret)
+    otherCircuit.enforceEqual(otherSquared, otherCircuit.publicInput(0))
+    otherCircuit.enforceEqual(
+      otherCircuit.publicInput(0), otherCircuit.publicInput(0)
+    )
+    expect ValueError:
+      discard Groth16Bls12381Prover.prepare(otherCircuit, keys.provingKey)
+    check Groth16Bls12381Prover.preparedCount == 0
+    check Groth16Bls12381Prover.preparedBytes == 0
+
+    # Malformed RCG16B2K bytes and an empty key are rejected.
+    var wrongKey = keys.provingKey
+    wrongKey[0] = wrongKey[0] xor 0xff
+    expect ValueError:
+      discard Groth16Bls12381Prover.prepare(circuit, wrongKey)
+    expect ValueError:
+      discard Groth16Bls12381Prover.prepare(circuit, newSeq[byte](0))
+    check Groth16Bls12381Prover.preparedCount == 0
+
+    # Handle 0 is invalid before the C call; unknown non-zero handles are
+    # rejected by the C ABI with INVALID_PARAMETER.
+    var zeroHandle = Groth16Bls12381PreparedKey(handle: 0)
+    expect ValueError:
+      discard Groth16Bls12381Prover.prove(
+        zeroHandle, circuit, [fr(9)], [fr(3)]
+      )
+    expect ValueError:
+      Groth16Bls12381Prover.release(zeroHandle)
+    var unknownHandle = Groth16Bls12381PreparedKey(handle: high(uint64))
+    expect ValueError:
+      discard Groth16Bls12381Prover.prove(
+        unknownHandle, circuit, [fr(9)], [fr(3)]
+      )
+
+    var prepared = Groth16Bls12381Prover.prepare(circuit, keys.provingKey)
+    check Groth16Bls12381Prover.preparedCount == 1
+    check Groth16Bls12381Prover.preparedBytes == keys.provingKey.len
+
+    # clearPrepared drops every live handle and is idempotent.
+    Groth16Bls12381Prover.clearPrepared()
+    check Groth16Bls12381Prover.preparedCount == 0
+    check Groth16Bls12381Prover.preparedBytes == 0
+    Groth16Bls12381Prover.clearPrepared()
+    check Groth16Bls12381Prover.preparedCount == 0
+
+    expect ValueError:
+      discard Groth16Bls12381Prover.prove(
+        prepared, circuit, [fr(9)], [fr(3)]
+      )
+    expect ValueError:
+      Groth16Bls12381Prover.release(prepared)

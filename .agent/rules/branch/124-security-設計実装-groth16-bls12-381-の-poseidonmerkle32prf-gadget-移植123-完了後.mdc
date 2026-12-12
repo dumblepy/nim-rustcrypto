@@ -54,13 +54,14 @@ alwaysApply: false
 - P1 Goldilocks/Plonky3 PRF: `plonky3_prf` **7 passed**、plonky3 lib **48 passed**、consumer AIR **3 passed**。AIR 372 constraints（public 拘束 376）、wasm32 check PASS。
 - P2 Pasta/Zakura PRF: `prf` **8 passed（1 ignored）**、既存 `two_path_u128` **10 passed**。native/circuit 一致、wrong key/domain/context/expected 拒否。
 - Groth16 最適化: `PreparedProvingKey` / `prepare` / `prove_prepared`、`groth16-bls12381-parallel`、synthesis allocation。制約不変（PRF 235 / T10 21,212）。PRF prove p50 258.8→92.1 ms（serial）/59.8 ms（parallel）、T10 19.43→3.87 s（serial）/1.48 s（parallel）。parallel/wasm check PASS。
-- `bash ci/test_groth16_bls12381.sh`: **PASS（exit 0、13 summary items）**。Rust 23 + 24 + 9 + 19 + 13（1 ignored）+ 5 + 7（fuzz）tests、Nim verifier/prover 15 + 15 tests、T10 integration 1,796.04 秒。
-- `bash ci/test_groth16_bls12381_web.sh` + `bash ci/test_groth16_bls12381_prf_web.sh`: **PASS**。Node WASM、Chromium 158 Worker、WASI、PocketIC、cross-runtime matrix **9/9 PASS**。tampered/wrong input は全 verifier で拒否。
+- Groth16 最適化の Nim/WASM 展開: C ABI v2 prepared key（8 handles / 64MiB、Arc concurrency）、PK decode batch check（T10 prepare 15.78→7.74 s、約2.1x）、wasm32 prover-only 修正、Browser Worker cache（T10 prepare 57.8s + cached prove 12.0s、cache なし 74.3s 比 約6.2x、Node/Chromium）、Nim `Groth16Bls12381PreparedKey`（19 tests）。
+- `bash ci/test_groth16_bls12381.sh`: **PASS（exit 0、14 summary items）**。Rust 23 + 24 + 9 + 19 + 18（1 ignored）+ 6（prepared subset）+ 5 + 7（fuzz）tests、Nim verifier/prover 19 + 15 tests、T10 integration 1,808.36 秒。
+- `bash ci/test_groth16_bls12381_web.sh` + `bash ci/test_groth16_bls12381_prf_web.sh`: **PASS**。Node WASM、Chromium 158 Worker、WASI、PocketIC、cross-runtime matrix **9/9 PASS**。T10: Node prepare 57,791 ms / first 12,102 / cached 11,968 ms、Chromium prepare 61,921 / first 12,171 / cached 12,429 ms、PocketIC 326,856,387 instructions。square: Node prepare 27.3 / first 44.9 / cached 25.8 ms。tampered/wrong input は全 verifier で拒否。
 - native p50/p95（H3）: PRF prove p95 **323.194 ms**、T10 prove p95 **21,421.492 ms**（`prove_prepared` は T10 p95 3.93 s serial / 1.89 s parallel）。T10 peak RSS **110,304 KiB**。
 - actual constraints: PRF 回路全体 **235**、T10 **21,212**（estimated 21,808）。fixture に `CONSTRAINTS_ACTUAL=21212` を自動記録。
 - fuzz: 10,000 corpus、panic 0、構造 mutation 62/62 拒否、C ABI 6,000 拒否。
 - static: `git diff --check`、bash syntax、YAML/JSON parse、docs link（コード片の false positive 4 件のみ）。
-- 残: Gate D（外部監査・ceremony/key provenance・release 承認）、P0 Stage C/D（#115）、単発 prove の p95 未達（prepared cache で改善済み）、WASM/Worker p50/p95・mobile/mainnet ICP。
+- 残: Gate D（外部監査・ceremony/key provenance・release 承認）、P0 Stage C/D（#115）、単発 prove の p95 未達（prepared cache で改善済み）、WASM/Worker の統計的 p50/p95・mobile/mainnet ICP。
 - 本番・実資産利用の承認ではない。`git add` / `git commit` は未実行。
 
 ### 未完了・停止理由と再開条件（2026-12-11）
@@ -112,6 +113,15 @@ V2-CUTOVER は H1/H2 の残実装・H4–H6 と統合して最優先で進める
 - [x] P1 PRF: Goldilocks/Plonky3 の keyed sponge PRF（secret capacity, Poseidon2 width 12 / rate 8、capacity lane 8、`PRF_DOMAIN=0x50524631`、`PRF_CAPACITY_TAG="RCG-GOLD"`）を実装。`prf_native` / `prf_bytes` / `write_prf_row` / `eval_prf`、KAT 7、AIR 372 constraints（public 拘束 376）、consumer AIR 3 tests。wasm32-unknown-unknown check PASS。単一 Fp ではなく 4-element digest。
 - [x] P2 PRF: Pasta/Zakura の keyed sponge PRF（P128Pow5T3 width 3 / rate 2、capacity `state[2]`、`CAPACITY_TAG="RCG-PASTA-PRF-CAP/v1"`）を実装。native reference + `PrfCircuit`、KAT 7、MockProver の wrong key/domain/context/expected 拒否、既存 two_path_u128 10 tests 回帰 PASS。単一 Fp 出力は約 2^-127.5 で strict 128-bit 非主張。
 - [x] Groth16 最適化: Rust-only `PreparedProvingKey`（`prepare` / `prove_prepared`、circuit/PK digest binding、C ABI/Nim なし、v1 prepared ABI 復活ではない）、native-only `groth16-bls12381-parallel` feature、synthesis allocation 最適化を実装。制約系は不変（PRF 235 / T10 21,212）。PRF prove p50 258.8→92.1ms（serial）/59.8ms（parallel）、T10 prove p50 19.43s→3.87s（serial）/1.48s（parallel）。wasm は parallel off で PASS。Gate D は未了。
+
+### 2026-12-12 Groth16 最適化の Nim / WASM 展開
+
+- [x] C ABI v2 Prepared Key: `rustcrypto_groth16_bls12381_prepare` / `_prepared_prove` / `_prepared_release` / `_prepared_count` / `_prepared_bytes` / `_prepared_clear` を追加。`MAX_PREPARED_KEYS=8` / `MAX_PREPARED_BYTES=64MiB`、非ゼロ u64 handle、Arc clone による in-flight 安全性、invalid handle は `INVALID_PARAMETER`、cap は `RESOURCE_LIMIT`。旧 v1 `_key_*` / `_prove_prepared` は復活させない（ADR-0121）。
+- [x] PK decode 高速化: compressed point を unchecked で読み、`G1/G2Affine::batch_check` で一括検証。`ark-serialize/parallel` を parallel feature に追加。T10 prepare 15.78s→7.74s（p50、約2.1x）、PRF 180.7→86.4ms（約1.9x）。serial は改善なし。
+- [x] wasm32 prover-only 修正: `groth16-bls12381-prover` に `dep:getrandom` を追加し、`--no-default-features --features groth16-bls12381-prover --target wasm32-unknown-unknown` と wasm32-wasip1 が PASS。
+- [x] Browser Worker PK cache: WASM `prepare`/`prepared_prove`/`release_prepared`/`prepared_count`/`prepared_bytes`/`clear_prepared`（u32 handle、MAX 2 / 16MiB）。T10 は cache なし prove 74.3s → prepare 60.7s + cached prove 13.6/12.6s（2回目以降約5.9x）。Node/Chromium/WASI/PocketIC と matrix 9/9 PASS。
+- [x] Nim Prepared Key: `Groth16Bls12381PreparedKey`、`prepare`/`prove(prepared)`/`release`/`preparedCount`/`preparedBytes`/`clearPrepared`。Nim prover tests 19 passed、verifier 15 passed。8 handle cap、double release、wrong circuit/key、clear 後 invalid を検証。p50/p95 は NOT MEASURED。
+- [x] lifecycle/memory/concurrency: C ABI の 8 handle / 64MiB cap、4 threads 同時 prepared_prove、in-flight と release の競合、double release、clear 後 invalid を Rust FFI tests で検証。Browser は single-thread Worker と複数 Worker 分離を doc 化。
 - [x] P3 / H0c–H0d: Neptune 13.0.0/Filecoin Poseidon の PoC を継続し、exact profile・L2 分類・残リスクを ADR-0116 に記録。独立参照 KAT、lifecycle/reentrancy/cleanup/並列性、性能を検証。audit mapping / 第三者 KAT / runtime WASM/FFI は Gate D 残課題。
 - [x] V2-CUTOVER: V2-01–V2-06 を実装・検証し、v1 互換経路を廃止した（ADR-0118）。旧 `RCCIRB1`/`RCG16B1K/P/V`/`_v2_*`/prepared-key/`-hash` feature/`...ProverV2` define は存在しない。
 - [x] H1: Poseidon native/R1CS gadget・canonical builder・`RCCIRB2` capability・独立参照 KAT（H0d）・negative constraint tests を実装し、Nim/FFI/WASM/ICP へ同期した。

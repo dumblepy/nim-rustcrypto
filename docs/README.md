@@ -71,6 +71,7 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [ADR-0118: Groth16/BLS12-381 v2 cutover（v2-only 正規化・v1 廃止）](adr/ADR-0118-groth16-bls12381-v2-cutover.md)
 - [ADR-0119: H3 field-native PRF（Poseidon keyed sponge, secret capacity / rate 2）](adr/ADR-0119-h3-poseidon-keyed-sponge-prf.md)
 - [ADR-0120: Groth16/BLS12-381 prepared-key cache / parallel MSM（Rust-only, constraint-invariant）](adr/ADR-0120-groth16-prepared-key-cache.md)
+- [ADR-0121: Groth16/BLS12-381 v2 prepared-key C ABI（lifecycle / cap / concurrency）](adr/ADR-0121-groth16-prepared-key-c-abi.md)
 - [Groth16 / BN254 verifier](groth16-bn254.md)（deprecated legacy）
 - [Groth16 / BN254 prover](groth16-prover.md)（deprecated legacy）
 - [Groth16 / BLS12-381 verifier (experimental, opt-in)](groth16-bls12381.md) — [ADR-0110](adr/ADR-0110-groth16-bls12381.md), [ADR-0118](adr/ADR-0118-groth16-bls12381-v2-cutover.md), [C header](groth16-bls12381.h)
@@ -135,6 +136,9 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [P1: Goldilocks/Plonky3 field-native PRF（keyed sponge, Poseidon2）](engineering/goldilocks-prf.md)
 - [P2: Pasta/Zakura field-native PRF（keyed sponge, P128Pow5T3）](engineering/pasta-prf.md)
 - [Groth16/BLS12-381 PK cache / parallel MSM / synthesis allocation optimization](engineering/groth16-optimization.md)
+- [Groth16/BLS12-381 prepared-key C ABI（handles / memory cap / concurrency）](engineering/groth16-prepared-key-ffi.md)
+- [Groth16/BLS12-381 prepared-key Nim wrapper](engineering/groth16-prepared-key-nim.md)
+- [Browser Worker PK cache（WASM lifecycle / memory cap / timings）](engineering/browser-pk-cache.md)
 - [H1/H2: BLS Poseidon / Merkle32 R1CS gadget core](engineering/h1-bls-poseidon-gadget.md)
 - [H1/H2: RCCIRB2 experimental circuit IR / setup-prove integration](engineering/h1-h2-rccirb2-experimental.md)
 - [H1/H2: RCCIRB2 C ABI / archive ownership](engineering/h1-h2-rccirb2-c-abi.md)

@@ -2,9 +2,10 @@
 //
 // Serves index.html / page.mjs / worker.mjs / pkg/* and the CI artifact
 // directory over a plain HTTP origin **without** COOP/COEP, then drives
-// headless Chromium. The page proves in a single-thread module Worker; this
-// script then verifies the Worker proof and the committed fixture proof with
-// the pinned WASI verifier.
+// headless Chromium. The page prepares the proving key once in a single-thread
+// module Worker, proves twice with the cached prepared key, releases it and
+// checks the negative lifecycle cases; this script then verifies the Worker
+// proof and the committed fixture proof with the pinned WASI verifier.
 //
 // This does not test threads, SharedArrayBuffer, multi-threaded proving,
 // mobile browsers, or ICP. If Playwright/Chromium is unavailable, the CI script
@@ -159,6 +160,17 @@ assert.equal(result.proofsDiffer, true, "two proofs were identical");
 assert.equal(result.rejectsBadWitness, true, "bad witness was accepted");
 assert.equal(result.rejectsEntropyFailure, true, "entropy failure did not fail closed");
 assert.equal(result.witnessZeroized, true, "Worker witness buffer was not zeroized");
+assert.ok(Number.isInteger(result.handle) && result.handle > 0, "missing prepared handle");
+assert.equal(result.preparedCountAfterPrepare, 1, "prepare did not cache one handle");
+assert.equal(result.preparedCount, 0, "release did not empty the prepared cache");
+assert.equal(result.preparedBytes, 0, "release did not free prepared bytes");
+assert.equal(result.rejectsDoubleRelease, true, "double release was accepted");
+assert.equal(result.rejectsReleasedHandle, true, "a released handle was accepted");
+assert.equal(result.rejectsZeroHandle, true, "handle 0 was accepted");
+assert.equal(result.rejectsUnknownHandle, true, "an unknown handle was accepted");
+assert.ok(result.metrics.prepareMs > 0, "prepare time was not measured");
+assert.ok(result.metrics.firstProveMs > 0, "first prove time was not measured");
+assert.ok(result.metrics.cachedProveMs > 0, "cached prove time was not measured");
 
 const browserProof = Buffer.from(result.proof);
 await writeFile(join(artifactDir, "browser-proof.bin"), browserProof);
@@ -176,6 +188,10 @@ const report = {
   browserVersion,
   nodeVersion: process.version,
   browser: {
+    prepareMs: result.metrics.prepareMs,
+    firstProveMs: result.metrics.firstProveMs,
+    cachedProveMs: result.metrics.cachedProveMs,
+    // Backwards-compatible aliases: proveMs is the first (post-prepare) proof.
     proveMs: result.metrics.proveMs,
     secondProveMs: result.metrics.secondProveMs,
     wasmLinearMemoryHighWaterBytes: result.metrics.memoryBytes,
@@ -185,7 +201,16 @@ const report = {
     proofsDiffer: result.proofsDiffer,
     rejectsBadWitness: result.rejectsBadWitness,
     rejectsEntropyFailure: result.rejectsEntropyFailure,
+    rejectsDoubleRelease: result.rejectsDoubleRelease,
+    rejectsReleasedHandle: result.rejectsReleasedHandle,
+    rejectsZeroHandle: result.rejectsZeroHandle,
+    rejectsUnknownHandle: result.rejectsUnknownHandle,
     witnessZeroized: result.witnessZeroized,
+    preparedCountAfterPrepare: result.preparedCountAfterPrepare,
+    preparedBytesAfterPrepare: result.preparedBytesAfterPrepare,
+    preparedCount: result.preparedCount,
+    preparedBytes: result.preparedBytes,
+    keyBytes: result.keyBytes,
   },
   wasi: {
     browserProofVerifies: browserVerify.code === 0,

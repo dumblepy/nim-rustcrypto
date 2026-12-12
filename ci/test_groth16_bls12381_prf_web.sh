@@ -128,6 +128,31 @@ const notMeasuredLine = prefix => {
 
 const nodeMeasurements = tryJson("node-measurements.json");
 if (!nodeMeasurements) throw new Error("node-measurements.json is missing (required target)");
+// The WASM prepared-key cache negatives are required, not optional.
+const nodeCache = nodeMeasurements.node ?? {};
+for (const key of [
+  "rejectsThirdPrepare",
+  "rejectsDoubleRelease",
+  "rejectsReleasedHandle",
+  "rejectsZeroHandle",
+  "rejectsUnknownHandle",
+  "rejectsClearedHandle",
+  "rejectsReleaseAfterClear",
+]) {
+  if (nodeCache[key] !== true) throw new Error(`WASM cache negative not rejected: ${key}`);
+}
+if (nodeCache.preparedCountAfterClear !== 0) {
+  throw new Error("clear_prepared left cached handles");
+}
+if (nodeCache.preparedBytesAfterClear !== 0) {
+  throw new Error("clear_prepared left cached bytes");
+}
+if (nodeCache.preparedBytes !== 2 * statBytes("proving-key.bin")) {
+  throw new Error("WASM cache prepared bytes do not match two PK envelopes");
+}
+if (!(nodeCache.prepareMs > 0 && nodeCache.firstProveMs > 0 && nodeCache.cachedProveMs > 0)) {
+  throw new Error("WASM cache prepare/first/cached prove timings are missing");
+}
 const browserMeasurements = tryJson("browser-measurements.json");
 const icMeasurements = tryJson("ic-measurements.json");
 
@@ -218,6 +243,25 @@ const evidence = {
     profile: node.profile,
     codecVersion: node.codecVersion,
     proofBytes: node.proofBytes,
+    cache: {
+      prepareMs: node.prepareMs,
+      secondPrepareMs: node.secondPrepareMs,
+      firstProveMs: node.firstProveMs,
+      cachedProveMs: node.cachedProveMs,
+      keyBytes: node.keyBytes,
+      preparedBytes: node.preparedBytes,
+      preparedCount: node.preparedCount,
+      preparedCountAfterClear: node.preparedCountAfterClear,
+      preparedBytesAfterClear: node.preparedBytesAfterClear,
+      proofsDiffer: node.proofsDiffer,
+      rejectsThirdPrepare: node.rejectsThirdPrepare,
+      rejectsDoubleRelease: node.rejectsDoubleRelease,
+      rejectsReleasedHandle: node.rejectsReleasedHandle,
+      rejectsZeroHandle: node.rejectsZeroHandle,
+      rejectsUnknownHandle: node.rejectsUnknownHandle,
+      rejectsClearedHandle: node.rejectsClearedHandle,
+      rejectsReleaseAfterClear: node.rejectsReleaseAfterClear,
+    },
     wasiVerify: {
       proofVerified: nodeWasi.proofVerifies === true,
       tamperedRejected: nodeWasi.tamperedRejected === true,
@@ -234,6 +278,14 @@ const evidence = {
         browserVersion: browserMeasurements.browserVersion,
         proveMs: browser.proveMs,
         secondProveMs: browser.secondProveMs,
+        prepareMs: browser.prepareMs,
+        firstProveMs: browser.firstProveMs,
+        cachedProveMs: browser.cachedProveMs,
+        keyBytes: browser.keyBytes,
+        preparedCount: browser.preparedCount,
+        preparedBytes: browser.preparedBytes,
+        preparedCountAfterPrepare: browser.preparedCountAfterPrepare,
+        preparedBytesAfterPrepare: browser.preparedBytesAfterPrepare,
         wasmLinearMemoryHighWaterBytes: browser.wasmLinearMemoryHighWaterBytes,
         inWorker: browser.inWorker,
         crossOriginIsolated: browser.crossOriginIsolated,
@@ -241,6 +293,10 @@ const evidence = {
         proofsDiffer: browser.proofsDiffer,
         rejectsBadWitness: browser.rejectsBadWitness,
         rejectsEntropyFailure: browser.rejectsEntropyFailure,
+        rejectsDoubleRelease: browser.rejectsDoubleRelease,
+        rejectsReleasedHandle: browser.rejectsReleasedHandle,
+        rejectsZeroHandle: browser.rejectsZeroHandle,
+        rejectsUnknownHandle: browser.rejectsUnknownHandle,
         witnessZeroized: browser.witnessZeroized,
         wasiVerify: {
           browserProofVerified: browserWasi?.browserProofVerifies === true,
@@ -266,6 +322,7 @@ const evidence = {
   notMeasured,
   caveats: [
     "Experimental Groth16/BLS12-381 profile with a fixed-seed development fixture; not a ceremony, audit, or production approval.",
+    "WASM firstProveMs is measured after prepare; prepareMs and cachedProveMs are recorded separately so the decode cost is not hidden.",
     "Node WASM timings are not browser timings; the Chromium Worker entry is separate and never inferred from Node.",
     "WASI verification is not an ICP instruction/cycle measurement; ICP instructions come only from local PocketIC.",
     "Single machine and unrecorded hardware; values are not a portable performance guarantee.",
@@ -283,10 +340,17 @@ console.log(
     provingKeyBytes: evidence.artifacts.provingKeyBytes,
     verifyingKeyBytes: evidence.artifacts.verifyingKeyBytes,
     nodeProveMs: evidence.node.proveMs,
+    nodePrepareMs: evidence.node.cache.prepareMs,
+    nodeFirstProveMs: evidence.node.cache.firstProveMs,
+    nodeCachedProveMs: evidence.node.cache.cachedProveMs,
+    nodePreparedBytes: evidence.node.cache.preparedBytes,
     nodeWasiVerifyMs: evidence.node.wasiVerify.verifyMs,
     nodeMemoryBytes: evidence.node.wasmLinearMemoryHighWaterBytes,
     chromiumWorker: evidence.chromiumWorker.status,
     chromiumProveMs: evidence.chromiumWorker.proveMs ?? null,
+    chromiumPrepareMs: evidence.chromiumWorker.prepareMs ?? null,
+    chromiumFirstProveMs: evidence.chromiumWorker.firstProveMs ?? null,
+    chromiumCachedProveMs: evidence.chromiumWorker.cachedProveMs ?? null,
     chromiumMemoryBytes:
       evidence.chromiumWorker.wasmLinearMemoryHighWaterBytes ?? null,
     ic: evidence.ic.status,

@@ -297,6 +297,8 @@ for symbol in sorted(symbols):
         or "_keygen" in symbol
         or "_key_prepare" in symbol
         or "_key_release" in symbol
+        or "_prepare" in symbol
+        or "_prepared_" in symbol
     ):
         raise SystemExit(f"verifier manifest exports prover root: {symbol}")
 print("manifest ok: verifier archives=", sorted(archives), "roots=", sorted(required))
@@ -310,9 +312,13 @@ defined_symbols "$verifier_dist/librust_crypto_ffi_groth16_bls12381.a" \
 grep -Fxq 'rustcrypto_groth16_bls12381_verify' \
   "$tmp/nm-verifier-groth16-bls12381.txt" \
   || fail "verifier archive does not define rustcrypto_groth16_bls12381_verify"
-if grep -Eq 'rustcrypto_groth16_bls12381_(prove|setup|keygen)' \
+if grep -Eq 'rustcrypto_groth16_bls12381_(prove|setup|keygen|prepare)' \
   "$tmp/nm-verifier-groth16-bls12381.txt"; then
-  fail "verifier archive defines a prover/setup root"
+  fail "verifier archive defines a prover/setup/prepared root"
+fi
+if grep -Eq 'rustcrypto_groth16_bls12381_prepared_' \
+  "$tmp/nm-verifier-groth16-bls12381.txt"; then
+  fail "verifier archive defines a prepared-key root"
 fi
 if grep -Eq 'rustcrypto_groth16_bn254_' "$tmp/nm-verifier-groth16-bls12381.txt"; then
   fail "verifier archive defines legacy BN254 Groth16 roots"
@@ -380,13 +386,16 @@ if target_installed wasm32-unknown-unknown; then
   run_in_crate wasm-unknown-verifier.log \
     cargo check --locked --target wasm32-unknown-unknown \
     --no-default-features --features groth16-bls12381
-  # The prover feature alone needs getrandom's wasm "js" feature, which the
-  # supported prover profile gets from `full`. Check the profile that is
-  # actually bundled for wasm.
+  # The supported bundled prover profile (full + prover).
   run_in_crate wasm-unknown-prover.log \
     cargo check --locked --target wasm32-unknown-unknown \
     --features full,groth16-bls12381-prover
-  pass "wasm32-unknown-unknown verifier and full+prover checks"
+  # The standalone prover feature now pulls getrandom's wasm "js" feature
+  # itself, so a verify-only-free prover wasm build must also work.
+  run_in_crate wasm-unknown-prover-only.log \
+    cargo check --locked --target wasm32-unknown-unknown \
+    --no-default-features --features groth16-bls12381-prover
+  pass "wasm32-unknown-unknown verifier, full+prover and prover-only checks"
 else
   skip "wasm32-unknown-unknown checks (target not installed)"
 fi
@@ -398,7 +407,10 @@ if target_installed wasm32-wasip1; then
   run_in_crate wasm-wasip1-prover.log \
     cargo check --locked --target wasm32-wasip1 \
     --features full,groth16-bls12381-prover
-  pass "wasm32-wasip1 verifier and full+prover checks"
+  run_in_crate wasm-wasip1-prover-only.log \
+    cargo check --locked --target wasm32-wasip1 \
+    --no-default-features --features groth16-bls12381-prover
+  pass "wasm32-wasip1 verifier, full+prover and prover-only checks"
 else
   skip "wasm32-wasip1 verifier check (target not installed)"
 fi
@@ -428,7 +440,14 @@ pass "Rust canonical RCCIRB2 setup/prove tests"
 run_in_crate cargo-test-prover-ffi.log \
   cargo test --locked --no-default-features \
   --features groth16-bls12381-prover --test groth16_bls12381_ffi
-pass "Rust canonical Groth16/BLS12-381 C ABI tests"
+pass "Rust canonical Groth16/BLS12-381 C ABI tests (including v2 prepared keys)"
+
+# Run the prepared-key lifecycle/cap/concurrency subset explicitly so a
+# regression is attributed to the v2 prepared C ABI rather than the whole file.
+run_in_crate cargo-test-prepared-ffi.log \
+  cargo test --locked --no-default-features \
+  --features groth16-bls12381-prover --test groth16_bls12381_ffi prepared_
+pass "Rust v2 prepared-key C ABI lifecycle/cap/concurrency tests"
 
 run_in_crate cargo-test-reject.log \
   cargo test --locked --no-default-features \
@@ -460,12 +479,14 @@ for required in groth16_bls12381 groth16_bls12381_prover common; do
 done
 
 cp "$dist_dir/manifest.json" "$tmp/manifest-prover.json"
-python3 - "$tmp/manifest-prover.json" <<'PY'
+python3 - "$tmp/manifest-prover.json" "$crate_dir/tools/archives.json" <<'PY'
 import json
 import sys
 
 with open(sys.argv[1], encoding="utf-8") as handle:
     manifest = json.load(handle)
+with open(sys.argv[2], encoding="utf-8") as handle:
+    archives_config = json.load(handle)
 
 archives = manifest["archives"]
 if "groth16_bls12381" not in archives or "groth16_bls12381_prover" not in archives:
@@ -490,11 +511,32 @@ retired = {
 for root in (
     "rustcrypto_groth16_bls12381_prove",
     "rustcrypto_groth16_bls12381_setup",
+    "rustcrypto_groth16_bls12381_prepare",
+    "rustcrypto_groth16_bls12381_prepared_prove",
+    "rustcrypto_groth16_bls12381_prepared_release",
+    "rustcrypto_groth16_bls12381_prepared_count",
+    "rustcrypto_groth16_bls12381_prepared_bytes",
+    "rustcrypto_groth16_bls12381_prepared_clear",
 ):
     if root not in prover_symbols:
         raise SystemExit(f"prover manifest missing canonical root {root}")
 for root in sorted(retired & prover_symbols):
     raise SystemExit(f"prover manifest exports retired root {root}")
+
+# `archives.json` documents the prover roots explicitly; every documented root
+# must be owned by the prover archive (the scanner still derives the real set
+# from `#[no_mangle]` declarations, so this is a drift check, not the source).
+prover_config = next(
+    entry for entry in archives_config["algorithms"]
+    if entry["id"] == "groth16_bls12381_prover"
+)
+documented_roots = set(prover_config.get("rootSymbols", []))
+if documented_roots != prover_symbols:
+    raise SystemExit(
+        "archives.json prover rootSymbols drift: "
+        f"missing={sorted(prover_symbols - documented_roots)} "
+        f"extra={sorted(documented_roots - prover_symbols)}"
+    )
 
 verifier_symbols = set(archives["groth16_bls12381"].get("symbols", []))
 if "rustcrypto_groth16_bls12381_verify" not in verifier_symbols:
@@ -515,7 +557,13 @@ defined_symbols "$dist_dir/librust_crypto_ffi_groth16_bls12381_prover.a" \
   > "$tmp/nm-prover-groth16-bls12381.txt"
 for root in \
   rustcrypto_groth16_bls12381_prove \
-  rustcrypto_groth16_bls12381_setup; do
+  rustcrypto_groth16_bls12381_setup \
+  rustcrypto_groth16_bls12381_prepare \
+  rustcrypto_groth16_bls12381_prepared_prove \
+  rustcrypto_groth16_bls12381_prepared_release \
+  rustcrypto_groth16_bls12381_prepared_count \
+  rustcrypto_groth16_bls12381_prepared_bytes \
+  rustcrypto_groth16_bls12381_prepared_clear; do
   grep -Fxq "$root" "$tmp/nm-prover-groth16-bls12381.txt" \
     || fail "prover archive does not define canonical root $root"
 done

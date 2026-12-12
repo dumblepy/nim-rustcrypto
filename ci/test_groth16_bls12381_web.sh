@@ -113,8 +113,55 @@ done
 
 cd "$repo_root/web/groth16-bls12381-prover"
 
-# 6. Node WASM smoke (no Playwright needed).
+# 6. Node WASM smoke (no Playwright needed). node-smoke.cjs runs the
+#    prepare -> prepared_prove x2 -> release/clear cache flow and verifies the
+#    Node proof, the committed fixture proof and proof/input rejection with the
+#    pinned WASI verifier.
 node node-smoke.cjs "$artifacts" "$wasi_verifier" "$artifacts/fixture.hex"
+
+# 6b. Independent cache-contract check on the recorded Node measurements. This
+#     fails the script instead of trusting that node-smoke.cjs asserted it.
+node - "$artifacts/node-measurements.json" <<'NODE'
+const fs = require("node:fs");
+const file = process.argv[2];
+const report = JSON.parse(fs.readFileSync(file, "utf8"));
+const cache = report.wasmCache;
+if (!cache) throw new Error("node-measurements.json has no wasmCache section");
+const requireTrue = (value, label) => {
+  if (value !== true) throw new Error(`WASM cache check failed: ${label}`);
+};
+const requireEqual = (value, expected, label) => {
+  if (value !== expected) throw new Error(`WASM cache check failed: ${label} (${value} != ${expected})`);
+};
+requireTrue(cache.proofsDiffer, "first and cached proofs differ");
+requireTrue(cache.rejectsThirdPrepare, "third prepare rejected at MAX=2");
+requireTrue(cache.rejectsDoubleRelease, "double release rejected");
+requireTrue(cache.rejectsReleasedHandle, "released handle rejected");
+requireTrue(cache.rejectsZeroHandle, "handle 0 rejected");
+requireTrue(cache.rejectsUnknownHandle, "unknown handle rejected");
+requireTrue(cache.rejectsClearedHandle, "cleared handle rejected");
+requireTrue(cache.rejectsReleaseAfterClear, "release after clear rejected");
+requireEqual(cache.preparedCount, 2, "two cached handles at the cap");
+requireEqual(cache.preparedBytes, 2 * report.node.keyBytes, "prepared bytes accounting");
+requireEqual(cache.preparedCountAfterClear, 0, "clear_prepared count");
+requireEqual(cache.preparedBytesAfterClear, 0, "clear_prepared bytes");
+requireEqual(cache.maxPreparedKeys, 2, "MAX_BROWSER_PREPARED_KEYS");
+requireEqual(cache.maxPreparedBytes, 16 * 1024 * 1024, "MAX_BROWSER_PREPARED_BYTES");
+if (!(cache.prepareMs > 0 && cache.firstProveMs > 0 && cache.cachedProveMs > 0)) {
+  throw new Error("WASM cache timings were not recorded");
+}
+console.log(JSON.stringify({
+  wasmCache: {
+    prepareMs: cache.prepareMs,
+    firstProveMs: cache.firstProveMs,
+    cachedProveMs: cache.cachedProveMs,
+    preparedCount: cache.preparedCount,
+    preparedBytes: cache.preparedBytes,
+    proofsDiffer: cache.proofsDiffer,
+    negatives: true,
+  },
+}));
+NODE
 
 # 7. Optional browser Worker smoke. Install deps only when the caller has not
 #    already provisioned them.
