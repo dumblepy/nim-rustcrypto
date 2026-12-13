@@ -19,7 +19,13 @@
 //!   2-in/2-out conservation. Actual constraints: **21,212**. Heavy: use 3 runs.
 //!
 //! This is profiling only. It does not claim a serial decode improvement; the
-//! measurements are recorded as-is. `--release` is expected. Build without
+//! measurements are recorded as-is. The optional `--split` phase additionally
+//! re-decodes the same envelope with an **example-local** mirror of the canonical
+//! layout to separate unchecked point deserialization (including `x` recovery)
+//! from the G1/G2 `Valid::batch_check` (on-curve/subgroup) that the production
+//! `Reader` performs. It is not a production hook and does not change
+//! `prepare`/`prove`; it is run after the prove samples so it cannot perturb
+//! them. `--release` is expected. Build without
 //! `groth16-bls12381-parallel` for the serial batch check and with it for the
 //! rayon batch check; the JSON records which one was measured. The actual
 //! constraint count is checked against the frozen value so a semantic
@@ -36,8 +42,13 @@
 //! cargo run --locked --release --no-default-features \
 //!   --features groth16-bls12381-prover,groth16-bls12381-parallel \
 //!   --example groth16_bls12381_pk_decode_bench -- --case t10 --runs 3 --warmup 1
+//! # Optional deserialize/check split (adds one more decode per sample):
+//! cargo run --locked --release --no-default-features \
+//!   --features groth16-bls12381-prover \
+//!   --example groth16_bls12381_pk_decode_bench -- --case prf --runs 20 --warmup 2 --split
 //! ```
-use ark_bls12_381::Fr;
+use ark_bls12_381::{Fr, G1Affine, G2Affine};
+use ark_serialize::{CanonicalDeserialize, Valid};
 use rust_crypto_ffi::groth16_bls12381::VK_MAX_LEN;
 use rust_crypto_ffi::groth16_bls12381_hash::{MERKLE_DEPTH, native_merkle_root32, native_prf};
 use rust_crypto_ffi::groth16_bls12381_prover::{
@@ -52,6 +63,13 @@ const PRF_ACTUAL_CONSTRAINTS: usize = 235;
 const T10_ACTUAL_CONSTRAINTS: usize = 21_212;
 
 const PARALLEL_FEATURE: bool = cfg!(feature = "groth16-bls12381-parallel");
+
+/// BLS12-381 compressed point sizes from the canonical `RCG16B2K` layout.
+/// These are only used by the example-local split mirror; the production
+/// `Reader` uses the same 48/96-byte fields.
+const SPLIT_G1_COMPRESSED_LEN: usize = 48;
+const SPLIT_G2_COMPRESSED_LEN: usize = 96;
+const SPLIT_DIGEST_LEN: usize = 32;
 
 fn percentile(sorted: &[f64], pct: f64) -> f64 {
     if sorted.is_empty() {
@@ -83,6 +101,224 @@ fn stats(mut values: Vec<f64>) -> Stats {
 
 fn fr(value: u64) -> Fr {
     Fr::from(value)
+}
+
+fn elapsed_ms(start: Instant) -> f64 {
+    start.elapsed().as_secs_f64() * 1e3
+}
+
+/// Example-only cursor over the canonical `RCG16B2K` envelope. It parses only
+/// the fixed header plus point counts; it does not validate anything and is
+/// never used by the library. Its sole purpose is to let the benchmark mirror
+/// the production `Reader` phases (unchecked deserialize, then batch check).
+struct SplitCursor<'a> {
+    bytes: &'a [u8],
+}
+
+impl<'a> SplitCursor<'a> {
+    fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
+        if n > self.bytes.len() {
+            return Err(format!(
+                "split decode: need {n} bytes, only {} remain",
+                self.bytes.len()
+            ));
+        }
+        let (out, rest) = self.bytes.split_at(n);
+        self.bytes = rest;
+        Ok(out)
+    }
+
+    fn u32(&mut self) -> Result<usize, String> {
+        let bytes = self.take(4)?;
+        Ok(u32::from_be_bytes(
+            bytes
+                .try_into()
+                .map_err(|_| "split decode: invalid u32 field".to_string())?,
+        ) as usize)
+    }
+}
+
+struct SplitPointSlices<'a> {
+    g1: Vec<&'a [u8]>,
+    g2: Vec<&'a [u8]>,
+}
+
+/// Mirrors the point order of `load_key` (alpha, beta/gamma/delta, IC,
+/// beta/delta G1, a/b_g1 query, b_g2 query, h/l query) without decoding.
+fn collect_split_point_slices(bytes: &[u8]) -> Result<SplitPointSlices<'_>, String> {
+    let mut r = SplitCursor { bytes };
+    if r.take(8)? != b"RCG16B2K" {
+        return Err("split decode: unexpected PK magic".to_string());
+    }
+    let _codec_version = r.u32()?;
+    let _profile = r.u32()?;
+    let _revision = r.u32()?;
+    let _digest = r.take(SPLIT_DIGEST_LEN)?;
+    let definition_len = r.u32()?;
+    let _definition = r.take(definition_len)?;
+
+    let mut slices = SplitPointSlices {
+        g1: Vec::new(),
+        g2: Vec::new(),
+    };
+    // alpha_g1
+    slices.g1.push(r.take(SPLIT_G1_COMPRESSED_LEN)?);
+    // beta_g2 / gamma_g2 / delta_g2
+    for _ in 0..3 {
+        slices.g2.push(r.take(SPLIT_G2_COMPRESSED_LEN)?);
+    }
+    // gamma_abc_g1
+    let ic_count = r.u32()?;
+    for _ in 0..ic_count {
+        slices.g1.push(r.take(SPLIT_G1_COMPRESSED_LEN)?);
+    }
+    // beta_g1 / delta_g1
+    for _ in 0..2 {
+        slices.g1.push(r.take(SPLIT_G1_COMPRESSED_LEN)?);
+    }
+    // a_query / b_g1_query
+    for _ in 0..2 {
+        let count = r.u32()?;
+        for _ in 0..count {
+            slices.g1.push(r.take(SPLIT_G1_COMPRESSED_LEN)?);
+        }
+    }
+    // b_g2_query
+    let count = r.u32()?;
+    for _ in 0..count {
+        slices.g2.push(r.take(SPLIT_G2_COMPRESSED_LEN)?);
+    }
+    // h_query / l_query
+    for _ in 0..2 {
+        let count = r.u32()?;
+        for _ in 0..count {
+            slices.g1.push(r.take(SPLIT_G1_COMPRESSED_LEN)?);
+        }
+    }
+    if !r.bytes.is_empty() {
+        return Err(format!(
+            "split decode: {} trailing bytes after the last query",
+            r.bytes.len()
+        ));
+    }
+    Ok(slices)
+}
+
+struct SplitSample {
+    deserialize_g1_ms: f64,
+    deserialize_g2_ms: f64,
+    deserialize_ms: f64,
+    check_g1_ms: f64,
+    check_g2_ms: f64,
+    check_ms: f64,
+    total_ms: f64,
+}
+
+fn decode_split_once(slices: &SplitPointSlices<'_>) -> Result<SplitSample, String> {
+    let total_start = Instant::now();
+
+    let deserialize_start = Instant::now();
+    let g1_start = Instant::now();
+    let mut g1_points = Vec::with_capacity(slices.g1.len());
+    for bytes in &slices.g1 {
+        let mut reader = *bytes;
+        let point = G1Affine::deserialize_compressed_unchecked(&mut reader)
+            .map_err(|_| "split decode: G1 unchecked deserialize failed".to_string())?;
+        if !reader.is_empty() {
+            return Err("split decode: G1 point left trailing bytes".to_string());
+        }
+        g1_points.push(point);
+    }
+    let deserialize_g1_ms = elapsed_ms(g1_start);
+    let g2_start = Instant::now();
+    let mut g2_points = Vec::with_capacity(slices.g2.len());
+    for bytes in &slices.g2 {
+        let mut reader = *bytes;
+        let point = G2Affine::deserialize_compressed_unchecked(&mut reader)
+            .map_err(|_| "split decode: G2 unchecked deserialize failed".to_string())?;
+        if !reader.is_empty() {
+            return Err("split decode: G2 point left trailing bytes".to_string());
+        }
+        g2_points.push(point);
+    }
+    let deserialize_g2_ms = elapsed_ms(g2_start);
+    let deserialize_ms = elapsed_ms(deserialize_start);
+
+    let check_start = Instant::now();
+    let check_g1_start = Instant::now();
+    G1Affine::batch_check(g1_points.iter())
+        .map_err(|_| "split decode: G1 batch check failed".to_string())?;
+    let check_g1_ms = elapsed_ms(check_g1_start);
+    let check_g2_start = Instant::now();
+    G2Affine::batch_check(g2_points.iter())
+        .map_err(|_| "split decode: G2 batch check failed".to_string())?;
+    let check_g2_ms = elapsed_ms(check_g2_start);
+    let check_ms = elapsed_ms(check_start);
+
+    Ok(SplitSample {
+        deserialize_g1_ms,
+        deserialize_g2_ms,
+        deserialize_ms,
+        check_g1_ms,
+        check_g2_ms,
+        check_ms,
+        total_ms: elapsed_ms(total_start),
+    })
+}
+
+struct SplitReport {
+    g1_points: usize,
+    g2_points: usize,
+    runs: usize,
+    warmup: usize,
+    deserialize_g1: Stats,
+    deserialize_g2: Stats,
+    deserialize: Stats,
+    check_g1: Stats,
+    check_g2: Stats,
+    check: Stats,
+    total: Stats,
+}
+
+fn measure_decode_split(
+    pk: &[u8],
+    runs: usize,
+    warmup: usize,
+) -> Result<SplitReport, Box<dyn std::error::Error>> {
+    let slices = collect_split_point_slices(pk)?;
+    let mut deserialize_g1 = Vec::with_capacity(runs);
+    let mut deserialize_g2 = Vec::with_capacity(runs);
+    let mut deserialize = Vec::with_capacity(runs);
+    let mut check_g1 = Vec::with_capacity(runs);
+    let mut check_g2 = Vec::with_capacity(runs);
+    let mut check = Vec::with_capacity(runs);
+    let mut total = Vec::with_capacity(runs);
+    for index in 0..(runs + warmup) {
+        let sample = decode_split_once(&slices)?;
+        if index < warmup {
+            continue;
+        }
+        deserialize_g1.push(sample.deserialize_g1_ms);
+        deserialize_g2.push(sample.deserialize_g2_ms);
+        deserialize.push(sample.deserialize_ms);
+        check_g1.push(sample.check_g1_ms);
+        check_g2.push(sample.check_g2_ms);
+        check.push(sample.check_ms);
+        total.push(sample.total_ms);
+    }
+    Ok(SplitReport {
+        g1_points: slices.g1.len(),
+        g2_points: slices.g2.len(),
+        runs,
+        warmup,
+        deserialize_g1: stats(deserialize_g1),
+        deserialize_g2: stats(deserialize_g2),
+        deserialize: stats(deserialize),
+        check_g1: stats(check_g1),
+        check_g2: stats(check_g2),
+        check: stats(check),
+        total: stats(total),
+    })
 }
 
 fn json_string(value: &str) -> String {
@@ -302,7 +538,12 @@ fn seeded_rng(tag: u8, index: u8, run: u64) -> ProverRng {
     ProverRng::from_entropy(&seed)
 }
 
-fn run_case(case: &Case, runs: usize, warmup: usize) -> Result<String, Box<dyn std::error::Error>> {
+fn run_case(
+    case: &Case,
+    runs: usize,
+    warmup: usize,
+    split: bool,
+) -> Result<String, Box<dyn std::error::Error>> {
     let estimated_constraints = case.circuit.estimated_constraints();
     let circuit_bytes = case.circuit.to_bytes().len();
 
@@ -448,6 +689,55 @@ fn run_case(case: &Case, runs: usize, warmup: usize) -> Result<String, Box<dyn s
         0.0
     };
 
+    // ---- optional example-local deserialize / batch-check split ----
+    //
+    // This runs *after* every prove sample so it cannot perturb the decode
+    // share. It mirrors the production point order, decodes with the same
+    // `deserialize_compressed_unchecked` and validates with `Valid::batch_check`,
+    // but it is not the library `Reader`: it excludes the structural header
+    // checks, circuit byte comparison, circuit digest and PK envelope SHA-256.
+    let split_json = if split {
+        let report = measure_decode_split(&pk, runs, warmup)?;
+        let total_over_prepare = if warm_stats.p50 > 0.0 {
+            report.total.p50 / warm_stats.p50
+        } else {
+            0.0
+        };
+        format!(
+            "{{\"g1_points\":{},\"g2_points\":{},\"runs\":{},\"warmup\":{},\
+\"deserialize_g1_ms_p50\":{},\"deserialize_g1_ms_p95\":{},\
+\"deserialize_g2_ms_p50\":{},\"deserialize_g2_ms_p95\":{},\
+\"deserialize_ms_p50\":{},\"deserialize_ms_p95\":{},\
+\"batch_check_g1_ms_p50\":{},\"batch_check_g1_ms_p95\":{},\
+\"batch_check_g2_ms_p50\":{},\"batch_check_g2_ms_p95\":{},\
+\"batch_check_ms_p50\":{},\"batch_check_ms_p95\":{},\
+\"total_ms_p50\":{},\"total_ms_p95\":{},\
+\"split_total_over_prepare_p50\":{},\
+\"note\":\"example-local mirror of the RCG16B2K point order; excludes structural header/digest checks and the prepare() PK SHA-256; not a production hook\"}}",
+            report.g1_points,
+            report.g2_points,
+            report.runs,
+            report.warmup,
+            report.deserialize_g1.p50,
+            report.deserialize_g1.p95,
+            report.deserialize_g2.p50,
+            report.deserialize_g2.p95,
+            report.deserialize.p50,
+            report.deserialize.p95,
+            report.check_g1.p50,
+            report.check_g1.p95,
+            report.check_g2.p50,
+            report.check_g2.p95,
+            report.check.p50,
+            report.check.p95,
+            report.total.p50,
+            report.total.p95,
+            total_over_prepare,
+        )
+    } else {
+        "null".to_string()
+    };
+
     // R05 conservative accounting estimate. These are budget bytes, not RSS.
     let estimate = estimate_prepared_memory(&case.circuit, pk.len());
 
@@ -490,6 +780,7 @@ fn run_case(case: &Case, runs: usize, warmup: usize) -> Result<String, Box<dyn s
 \"decode_share_ratio_mean\":{ratio_mean},\
 \"decode_share_ratio_samples\":[{ratio_samples}],\
 \"decode_share_from_p50\":{share_from_p50},\
+\"decode_split\":{split_json},\
 \"estimated_memory\":{{\"reservation_bytes\":{reservation_bytes},\
 \"parsed_bytes\":{parsed_bytes},\"decode_scratch_bytes\":{decode_scratch_bytes},\
 \"prepared_envelope_bytes\":{envelope_bytes}}},\
@@ -548,6 +839,7 @@ fn run_case(case: &Case, runs: usize, warmup: usize) -> Result<String, Box<dyn s
         all_canonical_verified = all_canonical_verified,
         all_prepared_verified = all_prepared_verified,
         proofs_match = proofs_match,
+        split_json = split_json,
     ))
 }
 
@@ -556,6 +848,7 @@ struct Args {
     runs: usize,
     warmup: usize,
     out: Option<String>,
+    split: bool,
 }
 
 fn parse_args() -> Result<Args, Box<dyn std::error::Error>> {
@@ -564,6 +857,7 @@ fn parse_args() -> Result<Args, Box<dyn std::error::Error>> {
         runs: 10,
         warmup: 2,
         out: None,
+        split: false,
     };
     let mut iter = std::env::args().skip(1);
     while let Some(arg) = iter.next() {
@@ -588,9 +882,13 @@ fn parse_args() -> Result<Args, Box<dyn std::error::Error>> {
             "--out" => {
                 args.out = Some(iter.next().ok_or("--out requires a path")?);
             }
+            "--split" => {
+                args.split = true;
+            }
             "--help" | "-h" => {
                 return Err(
-                    "usage: --case prf|t10|all [--runs N] [--warmup N] [--out PATH]".into(),
+                    "usage: --case prf|t10|all [--runs N] [--warmup N] [--out PATH] [--split]"
+                        .into(),
                 );
             }
             other => return Err(format!("unknown argument: {other}").into()),
@@ -636,7 +934,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             case.circuit.to_bytes().len(),
             PARALLEL_FEATURE
         );
-        records.push(run_case(case, args.runs, args.warmup)?);
+        records.push(run_case(case, args.runs, args.warmup, args.split)?);
     }
 
     let final_rss = match peak_rss_kib() {
@@ -659,6 +957,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 \"cold_note\":\"prepare_cold_ms is the first prepare() call in this process (1 sample, includes cold page/allocator effects); prepare_warm_* is every later call. Run one --case per process for a process-cold sample.\",\
 \"decode_note\":\"prepare() is the checked RCG16B2K decode; parallel_feature selects ark-serialize/parallel for the batched point check\",\
 \"decode_share_note\":\"per run, decode_share_ms = prove() - prove_prepared() with the same PK envelope, public/private assignment and seed; decode_share_ratio = decode_share_ms / prove(). It isolates load_key on top of the prepared proof, not synthesis/FFT/MSM alone.\",\
+\"decode_split_note\":\"set by --split; example-local mirror of the RCG16B2K point order that times unchecked deserialize vs G1/G2 Valid::batch_check after all prove samples. It excludes structural header/digest checks and the prepare() PK SHA-256, and is not a production hook. Only present when --split is passed.\",\
+\"split_requested\":{split_requested},\
 \"memory_note\":\"estimated_memory is the R05 conservative accounting budget (parsed_bytes + decode_scratch_bytes + envelope), not RSS or WASM linear memory; it excludes prove-time MSM/FFT scratch, caller buffers and allocator fragmentation\",\
 \"security_note\":\"experimental; no independent audit; not a production approval\",\
 \"cases\":[{records}]}}",
@@ -666,6 +966,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         runs = args.runs,
         warmup = args.warmup,
         benchmark_grade = benchmark_grade,
+        split_requested = args.split,
         parallel_feature = PARALLEL_FEATURE,
         rustc = json_string(&rustc),
         target = json_string(&target),

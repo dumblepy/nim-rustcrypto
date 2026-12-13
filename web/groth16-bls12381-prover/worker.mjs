@@ -20,6 +20,8 @@ import init, {
   prepared_bytes,
   prepared_count,
   prepared_prove,
+  merkle_root_hex,
+  poseidon_digest_hex,
   prf_digest_hex,
   profile_id,
   release_prepared,
@@ -128,6 +130,32 @@ self.onmessage = async ({ data }) => {
         id,
         op,
         digest,
+        metrics: metrics(started),
+      });
+      return;
+    }
+
+    if (op === "poseidonKat") {
+      // T01 direct KAT: diagnostic Poseidon node hash, no proof.
+      const started = performance.now();
+      const digest = poseidon_digest_hex(data.a, data.b);
+      self.postMessage({
+        id,
+        op,
+        digest,
+        metrics: metrics(started),
+      });
+      return;
+    }
+
+    if (op === "merkleKat") {
+      // T01 direct KAT: diagnostic Merkle32 root, no proof.
+      const started = performance.now();
+      const root = merkle_root_hex(data.leaf, data.siblings, data.directions);
+      self.postMessage({
+        id,
+        op,
+        root,
         metrics: metrics(started),
       });
       return;

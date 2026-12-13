@@ -1,0 +1,25 @@
+[package]
+name = "zakura-external-circuit-wasi"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "WASI verify-only smoke for the P2 TwoPathU128Prf external circuit"
+
+[[bin]]
+name = "zakura-external-prf-wasi"
+path = "src/main.rs"
+
+[dependencies]
+# `zakura-verify-only` removes the proving key / create_proof root.  The
+# consumer crate keeps the same compile-time ApprovedCircuit registration.
+rustcrypto-ffi = { path = "../../rustcrypto-ffi", default-features = false, features = ["zakura-verify-only"] }
+zakura-external-circuit = { path = "../zakura-external-circuit" }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+zakura-halo2-proofs = { version = "4.0.0", default-features = false, features = ["batch", "multicore"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+zakura-halo2-proofs = { version = "4.0.0", default-features = false, features = ["batch"] }
+
+[profile.release]
+lto = true

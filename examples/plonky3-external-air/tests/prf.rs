@@ -183,7 +183,7 @@ fn consumer_uses_canonical_bytes_and_key_policy() {
     let context = Val::new(0x1111_2222_3333_4444);
     let digest = prf_native(&key, domain, context);
     let key_bytes = key.to_canonical_bytes();
-    assert_eq!(PrfKey::from_canonical_bytes(key_bytes), Some(key));
+    assert_eq!(PrfKey::from_canonical_bytes(key_bytes), Some(key.clone()));
     let bytes = prf_bytes(
         &key_bytes,
         domain.as_canonical_u64().to_le_bytes(),

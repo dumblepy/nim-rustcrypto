@@ -258,3 +258,24 @@ memory estimate を追加測定した。詳細・実測値・不採用候補・N
   wrong digest / wrong VK count）で `prepare` の失敗と reservation 非漏洩を確認した。
 - 上記 R09 の数値は単一マシン・日付・dirty working tree の reference であり、
   本節 §5 の過去値を上書きしない。
+
+## 11. 追記: S06 性能収束（2026-12-12）
+
+§5 の prepared / parallel MSM / synthesis allocation の数値は当時の測定として
+保持し、置き換えない。S06 は `groth16_bls12381_pk_decode_bench` に opt-in の
+`--split` を追加し、PK decode の **unchecked deserialize（点復元）** と
+**`Valid::batch_check`** を example 内で分離した。production の
+`groth16_bls12381_prover.rs` は変更していない。
+
+- T10 parallel（n=3）: decode split total 8,511 ms のうち deserialize
+  5,638 ms（約 66%）、batch check 2,658 ms（約 31%）。`ark-serialize/parallel`
+  による check 短縮は有効だが、残存コストは deserialize / point recovery が
+  支配する。
+- serial の chunked check、`Reader` の二重保持削減、checked decode への回帰、
+  VK 再検証の追加削除は、時間改善の根拠・安全性・status 順序のいずれかから
+  **不採用**。Browser の SIMD / Worker / threads も R10 の不採用を維持する。
+- desktop T10 canonical は R11 n=20 p95 20.715 s serial / 9.511 s parallel で
+  5 s 目標未達。prepared は 3.812 / 1.248 s で目標内のため、**prepared key を
+  推奨経路**とする。Browser T10 cached は p50 12.886 s（R10 n=3）で未達。
+- 全数値・採否・後続改善・NOT MEASURED は
+  [s06-performance-convergence](s06-performance-convergence.md) を正とする。

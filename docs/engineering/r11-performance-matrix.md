@@ -514,3 +514,30 @@ cd /application && git diff --check
   cap を性能のために弱めていない。
 - 単一 `Fr` digest を strict 128-bit と表示しない。P1/P2 の外部 composite は
   ownership / ledger / nullifier の意味を提供しない。
+
+## 13. S08 追補（2026-12-13）— 統計的不足の補完
+
+本節は R11 の既存値を**置き換えず**、S08 で追加測定した系列と、R11 から
+再利用した系列の条件を記録する。詳細・全 sample・判定は
+[s08-statistical-gaps](s08-statistical-gaps.md) を正とする。
+
+- **再利用**: BLS native serial/parallel の PRF/T10（`pk_decode` / `opt`）は
+  `rustcrypto-ffi/src/groth16_bls12381_prover.rs` SHA-256
+  `aa1154bcf01654236d74a23a2ae473086d3e42978883295eb4293556465f6a6e` と
+  `rustcrypto-ffi/Cargo.lock` `b65c4249ff2bd8cc451b35bc957dacb1db844551e62c6a07741df9063a8b7234`
+  が R11/S06 と一致し、同じ host 種別（AMD EPYC 8 vCPU、Linux x86_64）であるため
+  §3 の n=20 をそのまま参照する。再実行はしていない。
+- **新規**: Nim BLS PRF の setup / cold+warm prepare / canonical prove /
+  prepared prove / verify / 拒否コストを n=20 で分離（§6 の追補は本節の
+  下に記載）。Browser square は `bench-decode.mjs --runs 20` で全 40 proof を
+  wasm `verify` export で暗号学的に検証。T10 は fresh process 1 個で
+  prepare 2 回 + prepared prove 20 回（proof 分布 n=20、prepare n=1）。
+  Chromium module Worker square n=20 は WASI verifier で全 proof を検証。
+  WASI square verify n=20、PocketIC square verify n=20。
+- **P1/P2**: S01 で AIR 8（constraints 2,432）に変わったため、R11 の P1
+  （AIR 7、2,435）は再利用せず再測定した。P1 native n=20 p50/p95
+  3,529.703 / 3,913.083 ms、P2 native n=20 1,659.113 / 1,765.533 ms
+  （いずれも全 20 sample verify）。詳細は S08 文書。
+- **判定**: desktop 目標は BLS prepared・P1・P2 で **MET**、BLS T10 canonical
+  と Browser T10 は **NOT MET**。mobile / mainnet / T10 の Worker・WASI・ICP
+  n=20 は **NOT MEASURED**。R11 §8 の判定を変更しない。

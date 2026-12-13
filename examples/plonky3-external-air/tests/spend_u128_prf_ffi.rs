@@ -1,4 +1,4 @@
-//! C ABI smoke test for the AIR 6 (`SpendU128`) and AIR 7 (`SpendU128Prf`)
+//! C ABI smoke test for the AIR 6 (`SpendU128`) and AIR 8 (`SpendU128Prf`)
 //! registry entries added to `src/ffi.rs`.
 //!
 //! The test drives the exported `rustcrypto_plonky3_app_*` entry points exactly
@@ -6,7 +6,8 @@
 //! byte buffers and integer status codes. It pins the descriptor identity,
 //! public/witness byte lengths, schema names and wire header, then checks that
 //! wrong public values, descriptor digests, AIR identities and tampered proofs
-//! are rejected instead of accepted.
+//! are rejected instead of accepted. The removed weak AIR `7 / 1` must be
+//! rejected explicitly rather than resolved by a compatibility fallback.
 //!
 //! Verifying is available in verify-only builds, but proving is not; the file
 //! is gated like the crate's other prover tests.
@@ -20,7 +21,8 @@ use plonky3_external_air::{
     ffi,
     spend_u128::{self, SpendU128},
     spend_u128_prf::{
-        self, AIR_ID, AIR_REVISION, PUBLIC_COUNT, SpendU128Prf, WITNESS_BYTES, WITNESS_KEY_0,
+        self, AIR_ID, AIR_REVISION, LEGACY_WEAK_AIR_ID, PUBLIC_COUNT, SpendU128Prf, TRACE_WIDTH,
+        WITNESS_BYTES, WITNESS_KEY_0,
     },
 };
 use rust_crypto_ffi::plonky3::{
@@ -35,7 +37,7 @@ use rust_crypto_ffi::{
 };
 
 const AIR_6: u32 = 6;
-const AIR_7: u32 = 7;
+const AIR_8: u32 = 8;
 const MAX_PROOF: usize = 1 << 20;
 
 /// Canonical envelope header offsets: magic 0..8, version 8..10, profile id
@@ -51,13 +53,13 @@ struct Honest {
     proof: Vec<u8>,
 }
 
-/// One deterministic AIR 7 proof shared by the positive and negative C ABI
+/// One deterministic AIR 8 proof shared by the positive and negative C ABI
 /// cases. Proving dominates the runtime, so the negatives reuse it.
-fn honest_air_7() -> &'static Honest {
+fn honest_air_8() -> &'static Honest {
     static HONEST: OnceLock<Honest> = OnceLock::new();
     HONEST.get_or_init(|| {
         let (witness, public) = spend_u128_prf::fixture();
-        let proof = prove(AIR_7, &witness, &public);
+        let proof = prove(AIR_8, &witness, &public);
         Honest {
             witness,
             public,
@@ -147,10 +149,10 @@ fn assert_wire_header<A: ApprovedAir>(envelope: &[u8], air: u32) {
 }
 
 #[test]
-fn dispatch_inspects_air_6_and_7_and_rejects_unknown_pairs() {
+fn dispatch_inspects_air_6_and_8_and_rejects_unknown_and_legacy_pairs() {
     for (air, air_type) in [
         (AIR_6, SpendU128::descriptor()),
-        (AIR_7, SpendU128Prf::descriptor()),
+        (AIR_8, SpendU128Prf::descriptor()),
     ] {
         air_type.validate().expect("registered descriptor is valid");
         let expected = air_type.manifest().expect("canonical manifest");
@@ -163,9 +165,18 @@ fn dispatch_inspects_air_6_and_7_and_rejects_unknown_pairs() {
         );
     }
 
-    // The dispatch table is a closed registry: adjacent ids and revisions are
-    // rejected before any decoding, and `written` is reset.
-    for (air, revision) in [(AIR_6, 2), (AIR_7, 2), (5, 1), (8, 1), (7, 0)] {
+    // The dispatch table is a closed registry: adjacent/unknown ids, revisions
+    // and the removed weak AIR 7 are rejected before any decoding, and
+    // `written` is reset.
+    assert_eq!(LEGACY_WEAK_AIR_ID, 7);
+    for (air, revision) in [
+        (AIR_6, 2),
+        (AIR_8, 2),
+        (5, 1),
+        (LEGACY_WEAK_AIR_ID, AIR_REVISION),
+        (LEGACY_WEAK_AIR_ID, 2),
+        (AIR_8, 0),
+    ] {
         let (status, written, _) = inspect(air, revision);
         assert_eq!(
             status, RUSTCRYPTO_ERR_INVALID_PARAMETER,
@@ -174,6 +185,21 @@ fn dispatch_inspects_air_6_and_7_and_rejects_unknown_pairs() {
         assert_eq!(written, 0, "written must be reset for ({air}, {revision})");
     }
 
+    // The legacy weak identity is not resolvable through any operation.
+    assert_eq!(
+        unsafe {
+            ffi::rustcrypto_plonky3_app_verify(
+                LEGACY_WEAK_AIR_ID,
+                AIR_REVISION,
+                core::ptr::null(),
+                0,
+                core::ptr::null(),
+                0,
+            )
+        },
+        RUSTCRYPTO_ERR_INVALID_PARAMETER
+    );
+
     // A short output buffer is a format error, not a silently truncated
     // manifest: `written` stays zero.
     let mut one_byte = [0u8; 1];
@@ -181,7 +207,7 @@ fn dispatch_inspects_air_6_and_7_and_rejects_unknown_pairs() {
     assert_eq!(
         unsafe {
             ffi::rustcrypto_plonky3_app_inspect(
-                AIR_7,
+                AIR_8,
                 AIR_REVISION,
                 one_byte.as_mut_ptr(),
                 one_byte.len(),
@@ -194,11 +220,14 @@ fn dispatch_inspects_air_6_and_7_and_rejects_unknown_pairs() {
 }
 
 #[test]
-fn air_7_descriptor_and_witness_schema_are_pinned() {
+fn air_8_descriptor_and_witness_schema_are_pinned() {
     let descriptor = SpendU128Prf::descriptor();
-    assert_eq!(AIR_ID, 7);
+    assert_eq!(AIR_ID, 8);
     assert_eq!(AIR_REVISION, 1);
+    assert_eq!(LEGACY_WEAK_AIR_ID, 7);
+    assert_ne!(LEGACY_WEAK_AIR_ID, AIR_ID);
     assert_eq!(PUBLIC_COUNT, 33);
+    assert_eq!(TRACE_WIDTH, 655);
     assert_eq!(WITNESS_BYTES, 2256);
     assert_eq!(descriptor.air_id, AIR_ID);
     assert_eq!(descriptor.air_revision, AIR_REVISION);
@@ -237,8 +266,8 @@ fn air_7_descriptor_and_witness_schema_are_pinned() {
 }
 
 #[test]
-fn air_6_and_7_prove_and_verify_through_the_c_abi() {
-    // AIR 6 is the existing composite that AIR 7 extends; both dispatch arms
+fn air_6_and_8_prove_and_verify_through_the_c_abi() {
+    // AIR 6 is the existing composite that AIR 8 extends; both dispatch arms
     // must produce a proof that the exported verifier accepts.
     let (witness_6, public_6) = spend_u128::fixture();
     assert_eq!(witness_6.len(), 2208);
@@ -270,14 +299,14 @@ fn air_6_and_7_prove_and_verify_through_the_c_abi() {
         RUSTCRYPTO_OK
     );
 
-    let honest = honest_air_7();
-    assert_wire_header::<SpendU128Prf>(&honest.public, AIR_7);
-    assert_wire_header::<SpendU128Prf>(&honest.proof, AIR_7);
-    assert_eq!(verify(AIR_7, &honest.proof, &honest.public), RUSTCRYPTO_OK);
+    let honest = honest_air_8();
+    assert_wire_header::<SpendU128Prf>(&honest.public, AIR_8);
+    assert_wire_header::<SpendU128Prf>(&honest.proof, AIR_8);
+    assert_eq!(verify(AIR_8, &honest.proof, &honest.public), RUSTCRYPTO_OK);
     assert_eq!(
         unsafe {
             ffi::rustcrypto_plonky3_app_proof_validate(
-                AIR_7,
+                AIR_8,
                 AIR_REVISION,
                 honest.proof.as_ptr(),
                 honest.proof.len(),
@@ -288,7 +317,7 @@ fn air_6_and_7_prove_and_verify_through_the_c_abi() {
     assert_eq!(
         unsafe {
             ffi::rustcrypto_plonky3_app_public_values_validate(
-                AIR_7,
+                AIR_8,
                 AIR_REVISION,
                 honest.public.as_ptr(),
                 honest.public.len(),
@@ -299,15 +328,15 @@ fn air_6_and_7_prove_and_verify_through_the_c_abi() {
 }
 
 #[test]
-fn air_7_c_abi_rejects_wrong_public_tamper_and_wrong_identity() {
-    let honest = honest_air_7();
+fn air_8_c_abi_rejects_wrong_public_tamper_and_wrong_identity() {
+    let honest = honest_air_8();
 
     // Every public field is bound: flipping the first body field must fail
     // cryptographically, not at decode time.
     let mut wrong_public = honest.public.clone();
     wrong_public[APPLICATION_HEADER_BYTES] ^= 1;
     assert_eq!(
-        verify(AIR_7, &honest.proof, &wrong_public),
+        verify(AIR_8, &honest.proof, &wrong_public),
         RUSTCRYPTO_ERR_VERIFICATION_FAILED
     );
 
@@ -316,13 +345,13 @@ fn air_7_c_abi_rejects_wrong_public_tamper_and_wrong_identity() {
     let mut wrong_digest = honest.public.clone();
     wrong_digest[DESCRIPTOR_DIGEST_RANGE.start] ^= 1;
     assert_eq!(
-        verify(AIR_7, &honest.proof, &wrong_digest),
+        verify(AIR_8, &honest.proof, &wrong_digest),
         RUSTCRYPTO_ERR_INVALID_PARAMETER
     );
     assert_eq!(
         unsafe {
             ffi::rustcrypto_plonky3_app_public_values_validate(
-                AIR_7,
+                AIR_8,
                 AIR_REVISION,
                 wrong_digest.as_ptr(),
                 wrong_digest.len(),
@@ -344,8 +373,8 @@ fn air_7_c_abi_rejects_wrong_public_tamper_and_wrong_identity() {
     // forbidden.
     let mut tampered = honest.proof.clone();
     *tampered.last_mut().expect("non-empty proof") ^= 1;
-    let status = verify(AIR_7, &tampered, &honest.public);
-    assert_ne!(status, RUSTCRYPTO_OK, "tampered AIR 7 proof was accepted");
+    let status = verify(AIR_8, &tampered, &honest.public);
+    assert_ne!(status, RUSTCRYPTO_OK, "tampered AIR 8 proof was accepted");
     assert!(
         status == RUSTCRYPTO_ERR_VERIFICATION_FAILED
             || status == RUSTCRYPTO_ERR_INVALID_PROOF_FORMAT
@@ -355,14 +384,14 @@ fn air_7_c_abi_rejects_wrong_public_tamper_and_wrong_identity() {
 }
 
 #[test]
-fn air_7_c_abi_rejects_wrong_lengths_and_noncanonical_keys() {
-    let honest = honest_air_7();
+fn air_8_c_abi_rejects_wrong_lengths_and_noncanonical_keys() {
+    let honest = honest_air_8();
 
     // Short/long public envelopes are rejected before proving.
     let mut short_public = honest.public.clone();
     short_public.pop();
     assert_eq!(
-        verify(AIR_7, &honest.proof, &short_public),
+        verify(AIR_8, &honest.proof, &short_public),
         RUSTCRYPTO_ERR_INVALID_LENGTH
     );
 
@@ -378,7 +407,7 @@ fn air_7_c_abi_rejects_wrong_lengths_and_noncanonical_keys() {
         assert_eq!(
             unsafe {
                 ffi::rustcrypto_plonky3_app_prove(
-                    AIR_7,
+                    AIR_8,
                     AIR_REVISION,
                     witness.as_ptr(),
                     witness.len(),
@@ -407,7 +436,7 @@ fn air_7_c_abi_rejects_wrong_lengths_and_noncanonical_keys() {
     assert_eq!(
         unsafe {
             ffi::rustcrypto_plonky3_app_prove(
-                AIR_7,
+                AIR_8,
                 AIR_REVISION,
                 noncanonical.as_ptr(),
                 noncanonical.len(),
@@ -430,7 +459,7 @@ fn air_7_c_abi_rejects_wrong_lengths_and_noncanonical_keys() {
     assert_ne!(
         unsafe {
             ffi::rustcrypto_plonky3_app_prove(
-                AIR_7,
+                AIR_8,
                 AIR_REVISION,
                 changed_key.as_ptr(),
                 changed_key.len(),
@@ -452,7 +481,7 @@ fn air_7_c_abi_rejects_wrong_lengths_and_noncanonical_keys() {
     assert_eq!(
         unsafe {
             ffi::rustcrypto_plonky3_app_proof_validate(
-                AIR_7,
+                AIR_8,
                 AIR_REVISION,
                 wrong_proof_digest.as_ptr(),
                 wrong_proof_digest.len(),
@@ -466,7 +495,7 @@ fn air_7_c_abi_rejects_wrong_lengths_and_noncanonical_keys() {
 ///
 /// Disabled unless `PLONKY3_AIR_FIXTURE_DIR` is set, so the normal test run has
 /// no filesystem side effects. It writes only the public proof/public artifacts
-/// (never a witness) for AIR 6 and AIR 7 so a non-Rust consumer can verify the
+/// (never a witness) for AIR 6 and AIR 8 so a non-Rust consumer can verify the
 /// exact bytes through its own C ABI binding.
 #[test]
 fn write_cross_language_fixtures_when_requested() {
@@ -478,11 +507,11 @@ fn write_cross_language_fixtures_when_requested() {
 
     let (witness_6, public_6) = spend_u128::fixture();
     let proof_6 = prove(AIR_6, &witness_6, &public_6);
-    let honest = honest_air_7();
+    let honest = honest_air_8();
 
     for (name, proof, public) in [
         ("air6", proof_6.as_slice(), public_6.as_slice()),
-        ("air7", honest.proof.as_slice(), honest.public.as_slice()),
+        ("air8", honest.proof.as_slice(), honest.public.as_slice()),
     ] {
         std::fs::write(directory.join(format!("{name}.proof")), proof)
             .expect("write proof fixture");

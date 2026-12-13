@@ -21,6 +21,7 @@ use rust_crypto_ffi::plonky3::profile::DIGEST_BYTES;
 
 use crate::deposit::DepositLike;
 use crate::deposit_v2::DepositV2;
+use crate::prf_unit::PrfUnit;
 use crate::spend::Spend;
 use crate::spend_u128::SpendU128;
 use crate::spend_u128_prf::SpendU128Prf;
@@ -40,7 +41,8 @@ macro_rules! dispatch {
                 (4, 1) => Spend,
                 (4, 2) => SpendV2,
                 (6, 1) => SpendU128,
-                (7, 1) => SpendU128Prf,
+                (8, 1) => SpendU128Prf,
+                (9, 1) => PrfUnit,
             },
             $operation($($argument)*)
         )
@@ -89,6 +91,7 @@ pub extern "C" fn rustcrypto_plonky3_app_max_proof_len() -> usize {
         .max(app::max_proof_bytes::<SpendV2>())
         .max(app::max_proof_bytes::<SpendU128>())
         .max(app::max_proof_bytes::<SpendU128Prf>())
+        .max(app::max_proof_bytes::<PrfUnit>())
 }
 
 /// Write the canonical descriptor manifest for one approved AIR.

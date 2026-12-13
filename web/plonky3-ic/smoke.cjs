@@ -17,6 +17,9 @@ const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const nativeFixtureNames = [
   "deposit.proof", "deposit.public", "spend.proof", "spend.public",
   "deposit_v2.proof", "deposit_v2.public", "spend_v2.proof", "spend_v2.public",
+  "spend_u128.proof", "spend_u128.public",
+  "spend_u128_prf.proof", "spend_u128_prf.public",
+  "prf_unit.proof", "prf_unit.public",
 ];
 const nativeFixtures = nativeFixtureNames.every((name) => fs.existsSync(path.join(fixtures, name)));
 
@@ -209,6 +212,12 @@ async function measureCanister(pic, wasmPath, cases) {
     loadFixture("spend", 4, 1, 500_000_000, 512 * 1024),
     loadFixture("deposit_v2", 3, 2, 200_000_000, 128 * 1024),
     loadFixture("spend_v2", 4, 2, 500_000_000, 512 * 1024),
+    // P1 u128 composite and its full-digest PRF revision. The target is
+    // <= 5B verifier instructions; the proof budget is the 1 MiB envelope cap.
+    loadFixture("spend_u128", 6, 1, 5_000_000_000, 1024 * 1024),
+    loadFixture("spend_u128_prf", 8, 1, 5_000_000_000, 1024 * 1024),
+    // P1 single-context-unit PRF (AIR 9 / revision 1, profile revision 3).
+    loadFixture("prf_unit", 9, 1, 5_000_000_000, 1024 * 1024),
   ];
   const server = await PocketIcServer.start();
   let pic;

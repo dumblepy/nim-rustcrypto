@@ -156,15 +156,31 @@ if (!(nodeCache.prepareMs > 0 && nodeCache.firstProveMs > 0 && nodeCache.cachedP
 // T01 cross-runtime KAT (WASM diagnostic PRF export vs Rust native vectors).
 const nodeT01 = nodeMeasurements.node?.t01Kat ?? null;
 if (!nodeT01 || nodeT01.matches !== true) {
-  throw new Error("Node WASM T01 KAT did not match the Rust native digest");
+  throw new Error("Node WASM T01 KAT did not match the Rust native digests");
 }
-if (nodeT01.cases !== 2) {
-  throw new Error(`Node WASM T01 KAT cases ${nodeT01.cases} != 2`);
+if (nodeT01.cases !== 7) {
+  throw new Error(`Node WASM T01 KAT cases ${nodeT01.cases} != 7`);
+}
+if (!nodeT01.poseidon || nodeT01.poseidon.matches !== true || nodeT01.poseidon.cases !== 3) {
+  throw new Error("Node WASM T01 Poseidon KAT did not match three cases");
+}
+if (!nodeT01.merkle || nodeT01.merkle.matches !== true) {
+  throw new Error("Node WASM T01 Merkle root did not match the Rust native root");
 }
 const browserMeasurements = tryJson("browser-measurements.json");
 const browserT01 = browserMeasurements?.t01Kat ?? null;
-if (browserMeasurements && (!browserT01 || browserT01.matches !== true || browserT01.cases !== 2)) {
-  throw new Error("Chromium Worker T01 KAT did not match the two Rust native vectors");
+if (
+  browserMeasurements &&
+  (!browserT01 ||
+    browserT01.matches !== true ||
+    browserT01.cases !== 7 ||
+    !browserT01.poseidon ||
+    browserT01.poseidon.matches !== true ||
+    browserT01.poseidon.cases !== 3 ||
+    !browserT01.merkle ||
+    browserT01.merkle.matches !== true)
+) {
+  throw new Error("Chromium Worker T01 KAT did not match the seven PRF, three Poseidon and Merkle vectors");
 }
 const icMeasurements = tryJson("ic-measurements.json");
 

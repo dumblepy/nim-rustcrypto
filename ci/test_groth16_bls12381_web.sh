@@ -129,6 +129,22 @@ const cache = report.wasmCache;
 if (!cache) throw new Error("node-measurements.json has no wasmCache section");
 const t01 = report.node && report.node.t01Kat;
 if (!t01) throw new Error("node-measurements.json has no T01 KAT section");
+const t01PrfExpected = [
+  "2d760560a0179f6afb6c050cd4b7dfcf01e56eb7a388835356c2b6a62bf1c2b8",
+  "5dc82f0e980a0381665b6c1d5757dc25f2b367f93aca5f4e70229c0d27ff1666",
+  "671cc2ad1cc7b58d50cac0f79db4c8312c2e665aa809f15e53757c075060a6ef",
+  "5085d7ca2c1e620672c2da442fd6c6b2181d660231c7ac75eebac0dd305a9048",
+  "0033af1f4f5c2e69e546dedde5a8c5e46fe2939bbd438df19b206ee13e59a80e",
+  "680a007072c8ac7ad00d5d35935be26a4702f60737347fca9da648ddf08cb321",
+  "0106f5f58a687d47c68235834c3a46f843d253af0207f417409ad8e7db8d8e9b",
+];
+const t01PoseidonExpected = [
+  "48fe0b1331196f6cdb33a7c6e5af61b76fd388e1ef1d3d418be5147f0e4613d4",
+  "6d6f8106657f1f4d7babcbaf436a9d7669c04e726e5896d89317d9833e5fa9be",
+  "552f67590dc235deab3edc5f6d3250a36580d241b01735290881d1902f017004",
+];
+const t01MerkleExpected =
+  "7380346e644c7ac0783d8c80ce7bd2aa8697742d434e40db5966eb552faf78d6";
 const requireTrue = (value, label) => {
   if (value !== true) throw new Error(`WASM cache check failed: ${label}`);
 };
@@ -158,15 +174,41 @@ requireTrue(t01.matches, "T01 KAT digests match Rust native");
 requireTrue(t01.rejectsShortHex, "T01 KAT rejects a short key");
 requireTrue(t01.rejectsNonHex, "T01 KAT rejects a non-hex key");
 requireTrue(t01.rejectsNonCanonical, "T01 KAT rejects a non-canonical key");
-requireEqual(t01.cases, 2, "T01 KAT case count");
-if (!Array.isArray(t01.wasm) || t01.wasm.length !== 2) {
-  throw new Error("WASM cache check failed: T01 KAT did not record two WASM digests");
+requireEqual(t01.cases, 7, "T01 KAT case count");
+if (!Array.isArray(t01.wasm) || t01.wasm.length !== 7) {
+  throw new Error("WASM cache check failed: T01 KAT did not record seven WASM digests");
 }
-for (const entry of t01.wasm) {
+t01.wasm.forEach((entry, index) => {
   if (!/^[0-9a-f]{64}$/.test(entry.digest)) {
     throw new Error(`WASM cache check failed: T01 KAT ${entry.label} is not 32-byte lowercase hex`);
   }
+  if (entry.digest !== t01PrfExpected[index]) {
+    throw new Error(`WASM cache check failed: T01 KAT ${entry.label} drifted from the Rust vector`);
+  }
+});
+const t01Poseidon = t01.poseidon;
+if (!t01Poseidon) throw new Error("WASM cache check failed: missing T01 Poseidon KAT");
+requireTrue(t01Poseidon.matches, "T01 Poseidon KAT matches Rust native");
+requireTrue(t01Poseidon.rejectsShortHex, "T01 Poseidon KAT rejects a short input");
+requireTrue(t01Poseidon.rejectsNonCanonical, "T01 Poseidon KAT rejects a non-canonical input");
+requireEqual(t01Poseidon.cases, 3, "T01 Poseidon KAT case count");
+if (!Array.isArray(t01Poseidon.wasm) || t01Poseidon.wasm.length !== 3) {
+  throw new Error("WASM cache check failed: T01 Poseidon KAT did not record three digests");
 }
+t01Poseidon.wasm.forEach((entry, index) => {
+  if (entry.digest !== t01PoseidonExpected[index]) {
+    throw new Error(`WASM cache check failed: T01 Poseidon ${entry.label} drifted from the Rust vector`);
+  }
+});
+const t01Merkle = t01.merkle;
+if (!t01Merkle) throw new Error("WASM cache check failed: missing T01 Merkle KAT");
+requireTrue(t01Merkle.matches, "T01 Merkle root matches Rust native");
+requireTrue(t01Merkle.rejectsShortSiblings, "T01 Merkle rejects a short sibling path");
+requireTrue(t01Merkle.rejectsDirection2, "T01 Merkle rejects a direction byte 2");
+requireTrue(t01Merkle.rejectsNonCanonicalSibling, "T01 Merkle rejects a non-canonical sibling");
+requireEqual(t01Merkle.depth, 32, "T01 Merkle depth");
+requireEqual(t01Merkle.siblingsCount, 32, "T01 Merkle sibling count");
+requireEqual(t01Merkle.root, t01MerkleExpected, "T01 Merkle reference root");
 console.log(JSON.stringify({
   wasmCache: {
     prepareMs: cache.prepareMs,
@@ -224,17 +266,44 @@ if [[ "$browser_ready" == "1" ]]; then
 const fs = require("node:fs");
 const report = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
 const expected = [
-  "5085d7ca2c1e620672c2da442fd6c6b2181d660231c7ac75eebac0dd305a9048",
   "2d760560a0179f6afb6c050cd4b7dfcf01e56eb7a388835356c2b6a62bf1c2b8",
+  "5dc82f0e980a0381665b6c1d5757dc25f2b367f93aca5f4e70229c0d27ff1666",
+  "671cc2ad1cc7b58d50cac0f79db4c8312c2e665aa809f15e53757c075060a6ef",
+  "5085d7ca2c1e620672c2da442fd6c6b2181d660231c7ac75eebac0dd305a9048",
+  "0033af1f4f5c2e69e546dedde5a8c5e46fe2939bbd438df19b206ee13e59a80e",
+  "680a007072c8ac7ad00d5d35935be26a4702f60737347fca9da648ddf08cb321",
+  "0106f5f58a687d47c68235834c3a46f843d253af0207f417409ad8e7db8d8e9b",
 ];
+const poseidonExpected = [
+  "48fe0b1331196f6cdb33a7c6e5af61b76fd388e1ef1d3d418be5147f0e4613d4",
+  "6d6f8106657f1f4d7babcbaf436a9d7669c04e726e5896d89317d9833e5fa9be",
+  "552f67590dc235deab3edc5f6d3250a36580d241b01735290881d1902f017004",
+];
+const merkleExpected =
+  "7380346e644c7ac0783d8c80ce7bd2aa8697742d434e40db5966eb552faf78d6";
 const kat = report.t01Kat;
 if (!kat) throw new Error("browser-measurements.json has no T01 KAT section");
 if (kat.matches !== true) throw new Error("Chromium Worker T01 KAT did not match");
-if (kat.cases !== 2) throw new Error(`Chromium Worker T01 KAT cases ${kat.cases} != 2`);
+if (kat.cases !== 7) throw new Error(`Chromium Worker T01 KAT cases ${kat.cases} != 7`);
 if (kat.inWorker !== true) throw new Error("T01 KAT did not run in the Chromium Worker");
 const digests = Array.isArray(kat.wasm) ? kat.wasm.map(entry => entry.digest) : [];
-if (digests.length !== 2 || digests[0] !== expected[0] || digests[1] !== expected[1]) {
+if (digests.length !== 7 || digests.some((digest, index) => digest !== expected[index])) {
   throw new Error(`Chromium Worker T01 KAT digests drifted: ${JSON.stringify(digests)}`);
+}
+if (!kat.poseidon || kat.poseidon.matches !== true || kat.poseidon.cases !== 3) {
+  throw new Error("Chromium Worker T01 Poseidon KAT did not match three cases");
+}
+const poseidonDigests = Array.isArray(kat.poseidon.wasm)
+  ? kat.poseidon.wasm.map(entry => entry.digest)
+  : [];
+if (
+  poseidonDigests.length !== 3 ||
+  poseidonDigests.some((digest, index) => digest !== poseidonExpected[index])
+) {
+  throw new Error(`Chromium Worker T01 Poseidon digests drifted: ${JSON.stringify(poseidonDigests)}`);
+}
+if (!kat.merkle || kat.merkle.matches !== true || kat.merkle.root !== merkleExpected) {
+  throw new Error(`Chromium Worker T01 Merkle root drifted: ${JSON.stringify(kat.merkle)}`);
 }
 console.log(JSON.stringify({ t01Kat: kat }));
 NODE

@@ -74,6 +74,7 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [ADR-0121: Groth16/BLS12-381 v2 prepared-key C ABI（lifecycle / cap / concurrency）](adr/ADR-0121-groth16-prepared-key-c-abi.md)
 - [ADR-0122: Goldilocks/Plonky3 PRF key space v2（3-element typed key, revision 2）](adr/ADR-0122-goldilocks-prf-key-space-v2.md)
 - [ADR-0123: Groth16/BLS12-381 prepared-key memory budget（estimated reservation）](adr/ADR-0123-groth16-prepared-key-memory-budget.md)
+- [ADR-0124: Goldilocks PRF full-digest multi-context profile（revision 3 / AIR 8）](adr/ADR-0124-goldilocks-full-digest-prf-context.md)
 - [Groth16 / BN254 verifier](groth16-bn254.md)（deprecated legacy）
 - [Groth16 / BN254 prover](groth16-prover.md)（deprecated legacy）
 - [Groth16 / BLS12-381 verifier (experimental, opt-in)](groth16-bls12381.md) — [ADR-0110](adr/ADR-0110-groth16-bls12381.md), [ADR-0118](adr/ADR-0118-groth16-bls12381-v2-cutover.md), [C header](groth16-bls12381.h)
@@ -141,7 +142,11 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [P2: Pasta TwoPathU128 + PRF×2 composite（single circuit）](engineering/pasta-prf-composite.md)
 - [P1/P2/P3: independent reference KATs and classification](engineering/prf-independent-kat.md)
 - [P1/P2: PRF real proof / negative matrix（R04）](engineering/p1-p2-prf-real-proof-matrix.md)
-- [P1/P2: PRF target suitability matrix（native/Nim/FFI/WASM/ICP, R08）](engineering/p1-p2-prf-target-matrix.md)
+- [P1/P2: PRF target suitability matrix（native/Nim/FFI/WASM/ICP, R08 + S03–S09b 統合）](engineering/p1-p2-prf-target-matrix.md)
+- [P1: PRF consumer runtime integration（S04: AIR 6/8、Node/Worker/WASI/ICP）](engineering/p1-prf-target-runtime.md)
+- [P2: external circuit runtime matrix（S05: 0x2_0003、ICP composite BLOCKED）](engineering/pasta-prf-target-runtime.md)
+- [P1/P2: PRF 単体 real proof（S09a: AIR 9 / 0x2_0004）](engineering/prf-unit-real-proof.md)
+- [P1/P2/P3: PRF secret handling（S02: key policy / entropy / zeroization）](engineering/prf-secret-handling.md)
 - [T01: Groth16/BLS12-381 cross-runtime KAT（Rust/Nim/WASM/gadget）](engineering/t01-cross-runtime-kat.md)
 - [Groth16/BLS12-381 PK cache / parallel MSM / synthesis allocation optimization](engineering/groth16-optimization.md)
 - [Groth16/BLS12-381 PK decode profiling（cold/warm, decode share, R09）](engineering/groth16-pk-decode-profiling.md)
@@ -157,10 +162,16 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [Groth16/BLS12-381 v2 cutover: 実装・移行・再生成手順](engineering/v2-cutover.md)
 - [H5: Groth16/BLS12-381 v2 の制約数・サイズ・性能計測](engineering/h5-v2-benchmarks.md)
 - [H6: Groth16/BLS12-381 v2 の T01–T14 evidence](engineering/h6-t01-t14-evidence.md)
+- [S09b: BLS PRF 7 vector / Poseidon / Merkle32 cross-runtime KAT](engineering/s09b-bls-kat.md)
+- [S09b: P1 AIR 9 / P2 0x2_0004 cross-runtime KAT](engineering/s09b-p1-p2-kat.md)
 - [BN254 Stage C/D migration plan（#115、未実行）](engineering/bn254-stage-c-d-plan.md)
 - [Migration priority evidence（BN254 境界 / Goldilocks / Pasta）](engineering/migration-priority-evidence.md)
 - [P1 / P2 composite native benchmark](engineering/p1-p2-composite-benchmark.md)
 - [R11 performance matrix（BLS/P1/P2/Browser/WASI/ICP）](engineering/r11-performance-matrix.md)
+- [S06: BLS12-381 性能収束（PK decode 内訳 / prepared 推奨）](engineering/s06-performance-convergence.md)
+- [S08: 統計的性能計測の不足補完（BLS Nim / Browser / P1・P2 / WASI・ICP）](engineering/s08-statistical-gaps.md)
+- [PR 説明案（#124、S10a/S10b、NOT PR READY）](engineering/pr-description.md)
+- [S10b: 最終 candidate gate 検証記録（PASS/FAIL/SKIP/BLOCKED）](engineering/s10-final-verification.md)
 - [FRI external hash separation PoC 調査（BLOCKED）](engineering/fri-external-hash-poc.md)
 
 設計判断は [`adr/`](adr) を参照する。

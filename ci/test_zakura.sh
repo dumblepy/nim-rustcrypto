@@ -68,6 +68,9 @@ cd "$repo_root"
 nim c -r --hints:off --warnings:off --path:src -d:rustcryptoZakura \
   tests/algorithm/test_zakura.nim
 
+echo "==> External Zakura circuit runtime (P2 0x2_0003 / 0x2_0004)"
+bash "$repo_root/ci/test_zakura_external_runtime.sh"
+
 echo "==> Umbrella import smoke"
 # `nim check` skips the compile-time `staticExec` archive resolver, so compile
 # the umbrella without linking instead.

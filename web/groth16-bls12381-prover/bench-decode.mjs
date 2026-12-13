@@ -64,7 +64,13 @@ const SUPPORTED_PROFILES = new Set([
   "groth16-bls12381-rccirb2-rcg16b2",
   "rccirb2-h3-poseidon-keyed-sponge-prf",
 ]);
-const ARTIFACT_FILES = ["circuit.bin", "proving-key.bin", "witness.bin", "public-inputs.bin"];
+const ARTIFACT_FILES = [
+  "circuit.bin",
+  "proving-key.bin",
+  "verifying-key.bin",
+  "witness.bin",
+  "public-inputs.bin",
+];
 
 function sha256(buffer) {
   return createHash("sha256").update(buffer).digest("hex");
@@ -180,7 +186,7 @@ function expectError(label, fn) {
 // ---------------------------------------------------------------------------
 // Single-sample mode: one fresh WASM module instance per child process.
 // ---------------------------------------------------------------------------
-async function runSingle({ fixturePath, artifactDir, label }) {
+async function runSingle({ fixturePath, artifactDir, label, proveRuns }) {
   if (!existsSync(pkgJs) || !existsSync(pkgWasm)) {
     throw new Error(
       `missing wasm-bindgen output under ${pkgDir}; build it with the steps in ci/test_groth16_bls12381_web.sh`,
@@ -193,11 +199,16 @@ async function runSingle({ fixturePath, artifactDir, label }) {
   }
   const circuit = readFileSync(join(artifactDir, "circuit.bin"));
   const key = readFileSync(join(artifactDir, "proving-key.bin"));
+  const vk = readFileSync(join(artifactDir, "verifying-key.bin"));
   const witness = readFileSync(join(artifactDir, "witness.bin"));
   const inputs = readFileSync(join(artifactDir, "public-inputs.bin"));
   const fixtureCircuit = decodeHex(fixtureField(fixture, "CIRCUIT"));
   if (!circuit.equals(fixtureCircuit)) {
     throw new Error("artifact circuit.bin does not match the fixture CIRCUIT");
+  }
+  const fixtureVk = decodeHex(fixtureField(fixture, "VK"));
+  if (!vk.equals(fixtureVk)) {
+    throw new Error("artifact verifying-key.bin does not match the fixture VK");
   }
   if (witness.length === 0 || witness.length % 32 !== 0) {
     throw new Error(`witness.bin length ${witness.length} is not a non-empty multiple of 32`);
@@ -213,6 +224,9 @@ async function runSingle({ fixturePath, artifactDir, label }) {
   const wasmInitMs = performance.now() - initStart;
   if (module.profile_id() !== 2 || module.codec_version() !== 2) {
     throw new Error("unexpected profile/codec id");
+  }
+  if (typeof module.verify !== "function") {
+    throw new Error("pkg wasm is missing the cryptographic verify export");
   }
 
   const limitBytes = module.prepared_memory_limit();
@@ -294,32 +308,49 @@ async function runSingle({ fixturePath, artifactDir, label }) {
     throw new Error("rejected third prepare mutated cache accounting");
   }
 
-  const witness1 = Buffer.from(witness);
-  const firstStart = performance.now();
-  let proof;
-  try {
-    proof = module.prepared_prove(handle, circuit, inputs, witness1);
-  } finally {
-    witness1.fill(0);
+  // One prepared key, `proveRuns` proofs. Each proof is checked structurally
+  // *and* cryptographically with the wasm `verify` export (VK/proof/circuit
+  // binding + pairing), so an honest sample is never accepted on envelope
+  // shape alone. `prepare` stays the first (cold) decode of this fresh process;
+  // if more than one proof is requested, the extra proofs share that handle and
+  // isolate the prove distribution from the decode.
+  const proveSamples = [];
+  let referenceProof = null;
+  let proofsDiffer = false;
+  let allProofsVerified = true;
+  for (let index = 0; index < proveRuns; index += 1) {
+    const witnessCopy = Buffer.from(witness);
+    const proveStart = performance.now();
+    let proof;
+    try {
+      proof = module.prepared_prove(handle, circuit, inputs, witnessCopy);
+    } finally {
+      witnessCopy.fill(0);
+    }
+    const proveMs = performance.now() - proveStart;
+    checkProof(proof);
+    const proofCopy = Buffer.from(proof);
+    const verifyStart = performance.now();
+    const verifyStatus = module.verify(circuit, vk, proofCopy, inputs);
+    const verifyMs = performance.now() - verifyStart;
+    if (verifyStatus !== 0) allProofsVerified = false;
+    proveSamples.push({ index, proveMs, verifyMs, verifyStatus, proofBytes: proofCopy.length });
+    if (referenceProof === null) {
+      referenceProof = proofCopy;
+    } else if (!proofCopy.equals(referenceProof)) {
+      proofsDiffer = true;
+    }
+    if (index === 0) phase("after-first-prove");
+    else if (index === proveRuns - 1) phase("after-cached-prove");
   }
-  const firstProveMs = performance.now() - firstStart;
-  checkProof(proof);
-  const proof1 = Buffer.from(proof);
-  phase("after-first-prove");
-
-  const witness2 = Buffer.from(witness);
-  const cachedStart = performance.now();
-  let cachedProof;
-  try {
-    cachedProof = module.prepared_prove(handle, circuit, inputs, witness2);
-  } finally {
-    witness2.fill(0);
+  if (!allProofsVerified) {
+    throw new Error("at least one honest prepared proof failed cryptographic verify");
   }
-  const cachedProveMs = performance.now() - cachedStart;
-  checkProof(cachedProof);
-  const proofsDiffer = proof1.some((byte, index) => byte !== cachedProof[index]);
-  if (!proofsDiffer) throw new Error("two proofs were identical; entropy regression");
-  phase("after-cached-prove");
+  if (proveRuns >= 2 && !proofsDiffer) {
+    throw new Error("two proofs were identical; entropy regression");
+  }
+  const firstProveMs = proveSamples[0].proveMs;
+  const cachedProveMs = proveSamples[proveSamples.length - 1].proveMs;
 
   // Existing neg cases: double release, released handle, handle 0, unknown.
   module.release_prepared(handle);
@@ -367,13 +398,32 @@ async function runSingle({ fixturePath, artifactDir, label }) {
   );
   phase("after-clear-negatives");
 
+  // Rejection cost, measured with the same wasm verifier and a fresh prepared
+  // handle still cached. These are single smoke samples, not distributions.
+  const tamperedProof = Buffer.from(referenceProof);
+  tamperedProof[tamperedProof.length - 1] ^= 1;
+  const tamperedStart = performance.now();
+  const tamperedStatus = module.verify(circuit, vk, tamperedProof, inputs);
+  const tamperedVerifyMs = performance.now() - tamperedStart;
+  if (tamperedStatus === 0) throw new Error("tampered proof was accepted by the wasm verifier");
+  const wrongPublic = Buffer.from(inputs);
+  wrongPublic[wrongPublic.length - 1] ^= 1;
+  const wrongPublicStart = performance.now();
+  const wrongPublicStatus = module.verify(circuit, vk, referenceProof, wrongPublic);
+  const wrongPublicVerifyMs = performance.now() - wrongPublicStart;
+  if (wrongPublicStatus === 0) {
+    throw new Error("wrong public input was accepted by the wasm verifier");
+  }
+
+  const proofBytes = proveSamples[0].proofBytes;
   const copyBytes = {
     prepare: circuit.length + key.length,
     preparedProveIn: circuit.length + inputs.length + witness.length,
-    proofOut: proof.length,
+    proofOut: proofBytes,
+    proveRuns,
     perRun:
-      circuit.length + key.length + 2 * (circuit.length + inputs.length + witness.length) +
-      2 * proof.length,
+      circuit.length + key.length + proveRuns * (circuit.length + inputs.length + witness.length) +
+      proveRuns * proofBytes,
   };
   const features = targetFeatureReport(readTargetFeatures(wasmBytes));
   if (features.declared.length === 0) throw new Error("wasm has no target_features section");
@@ -387,6 +437,8 @@ async function runSingle({ fixturePath, artifactDir, label }) {
       circuitSha256: sha256(circuit),
       circuitBytes: circuit.length,
       provingKeyBytes: key.length,
+      verifyingKeyBytes: vk.length,
+      verifyingKeySha256: sha256(vk),
       publicInputBytes: inputs.length,
       publicInputs: inputs.length / 32,
       witnessBytes: witness.length,
@@ -414,9 +466,20 @@ async function runSingle({ fixturePath, artifactDir, label }) {
       preparedMemoryEstimatePerKey: memoryEstimate1,
       preparedMemoryAtCap: memoryEstimate2,
       preparedMemoryLimit: limitBytes,
-      proofBytes: proof.length,
+      proofBytes,
     },
     copies: copyBytes,
+    cryptographicVerify: {
+      allProofsVerified,
+      proveRuns,
+      samples: proveSamples,
+      tamperedProof: { rejected: tamperedStatus !== 0, status: tamperedStatus, ms: tamperedVerifyMs },
+      wrongPublicInput: {
+        rejected: wrongPublicStatus !== 0,
+        status: wrongPublicStatus,
+        ms: wrongPublicVerifyMs,
+      },
+    },
     negatives: {
       rejectsThirdPrepare,
       rejectsDoubleRelease,
@@ -441,6 +504,7 @@ async function runSingle({ fixturePath, artifactDir, label }) {
 function parseArgs(argv) {
   const options = {
     runs: 3,
+    proveRuns: 2,
     fixture: null,
     artifacts: null,
     t10Fixture: process.env.BLS12381_T10_FIXTURE ?? null,
@@ -456,6 +520,9 @@ function parseArgs(argv) {
         break;
       case "--runs":
         options.runs = Number.parseInt(argv[++index], 10);
+        break;
+      case "--prove-runs":
+        options.proveRuns = Number.parseInt(argv[++index], 10);
         break;
       case "--fixture":
         options.fixture = argv[++index];
@@ -478,6 +545,9 @@ function parseArgs(argv) {
   }
   if (!Number.isSafeInteger(options.runs) || options.runs < 1) {
     throw new Error(`--runs must be an integer >= 1, got ${options.runs}`);
+  }
+  if (!Number.isSafeInteger(options.proveRuns) || options.proveRuns < 1) {
+    throw new Error(`--prove-runs must be an integer >= 1, got ${options.proveRuns}`);
   }
   return options;
 }
@@ -574,6 +644,21 @@ function aggregate(bench, runs, runsRequested) {
     metricKeys.map(key => [key, summarize(runs.map(run => deriveMetrics(run)[key]))]),
   );
   const first = runs[0];
+  const proveMsValues = runs.flatMap(run =>
+    run.cryptographicVerify.samples.map(sample => sample.proveMs),
+  );
+  const verifyMsValues = runs.flatMap(run =>
+    run.cryptographicVerify.samples.map(sample => sample.verifyMs),
+  );
+  const allProofsVerified = runs.every(run => run.cryptographicVerify.allProofsVerified === true);
+  const allTamperedRejected = runs.every(run => run.cryptographicVerify.tamperedProof.rejected === true);
+  const allWrongPublicRejected = runs.every(
+    run => run.cryptographicVerify.wrongPublicInput.rejected === true,
+  );
+  if (!allProofsVerified) throw new Error("a sample proof failed cryptographic verify");
+  if (!allTamperedRejected || !allWrongPublicRejected) {
+    throw new Error("a negative proof was accepted by the wasm verifier");
+  }
   const negatives = Object.fromEntries(
     Object.entries(first.negatives).filter(([, value]) => typeof value === "boolean"),
   );
@@ -600,7 +685,18 @@ function aggregate(bench, runs, runsRequested) {
       ...first.negatives,
       accepted: Object.values(negatives).every(value => value === true),
     },
-    proofsDiffer: runs.every(run => run.proofsDiffer === true),
+    proofsDiffer: runs.every(run => run.proofsDiffer === true || run.cryptographicVerify.proveRuns === 1),
+    proveSeries: {
+      proveRunsPerSample: first.cryptographicVerify.proveRuns,
+      samples: proveMsValues.length,
+      proveMs: summarize(proveMsValues),
+      verifyMs: summarize(verifyMsValues),
+    },
+    allProofsVerified,
+    cryptographicVerify: {
+      tamperedProof: first.cryptographicVerify.tamperedProof,
+      wrongPublicInput: first.cryptographicVerify.wrongPublicInput,
+    },
     phasesSample: first.phases,
   };
 }
@@ -615,6 +711,7 @@ async function main() {
       fixturePath: options.fixture,
       artifactDir: options.artifacts,
       label: options.label ?? "sample",
+      proveRuns: options.proveRuns,
     });
     process.stdout.write(`${JSON.stringify(result)}\n`);
     return;
@@ -649,6 +746,8 @@ async function main() {
         bench.artifactDir,
         "--label",
         bench.label,
+        "--prove-runs",
+        String(options.proveRuns),
       ];
       const child = spawnSync(process.execPath, childArgs, {
         cwd: webDir,
@@ -671,7 +770,8 @@ async function main() {
     schema: "groth16-bls12381-browser-decode-profile/v1",
     generatedAt: new Date().toISOString(),
     experimental: true,
-    stats: "samples = number of fresh module instances (child processes); p50 = median of samples; no warmup distribution",
+    stats:
+      "samples = number of fresh module instances (child processes); each module runs prepare twice and `--prove-runs` prepared proofs; every proof is structurally and cryptographically verified by the wasm `verify` export; p50 = median of samples; no warmup distribution",
     environment: environment(),
     benches: results,
     t10: results.some(entry => entry.label === "t10")
@@ -699,6 +799,8 @@ async function main() {
         line("second prepare (cap check)", metric("secondPrepareMs"), "ms"),
         line("prepared_prove first", metric("firstProveMs"), "ms"),
         line("prepared_prove cached", metric("cachedProveMs"), "ms"),
+        line(`prepared_prove (all, n=${bench.proveSeries.samples})`, bench.proveSeries.proveMs, "ms"),
+        line(`wasm verify (all, n=${bench.proveSeries.samples})`, bench.proveSeries.verifyMs, "ms"),
         line("WASM linear memory after cap=2", metric("wasmLinearMemoryAfterCapTwo"), "B"),
         line("WASM linear memory after cached prove", metric("wasmLinearMemoryAfterCachedProve"), "B"),
         line("process RSS after cap=2", metric("processRssAfterCapTwo"), "B"),
@@ -708,6 +810,9 @@ async function main() {
         `  JS->WASM copies per run         ${bench.copies.perRun} B ` +
           `(prepare ${bench.copies.prepare}, per prove in ${bench.copies.preparedProveIn}, proof out ${bench.copies.proofOut})`,
         `  negatives                       ${JSON.stringify(bench.negatives)}`,
+        `  cryptographic verify            allProofsVerified=${bench.allProofsVerified} ` +
+          `tamperedRejected=${bench.cryptographicVerify.tamperedProof.rejected} ` +
+          `wrongPublicRejected=${bench.cryptographicVerify.wrongPublicInput.rejected}`,
         `  wasm target features            ${bench.wasm.targetFeatures.declared.join(",")}`,
         `  prepared memory after clear     0 (asserted)`,
         "",

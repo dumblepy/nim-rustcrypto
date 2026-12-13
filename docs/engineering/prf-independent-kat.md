@@ -86,6 +86,20 @@ PRF_DOMAIN + 1, 0, ...]`、1 回の permutation、digest は `state[0..4]`。
 `noncanonical_24_byte_keys_and_noncanonical_domain_context_are_rejected`、
 `profile_shape_is_fixed`。
 
+### 2.4 S01/S09b 追補: revision 3 multi-context
+
+S01 で追加した revision 3（`PRF_MULTI_DOMAIN` / 4 limb context）は
+revision 2 とは別 profile である。固定 vector は
+[goldilocks-prf](goldilocks-prf.md) §Multi-context regression vectors の
+10 本（self-generated、第三者 KAT ではない）。独立参照は pinned
+`default_goldilocks_poseidon2_12` と手書き Pad10 framing のみを使い、
+`SpongeBlock` / `eval_prf_multi` を期待値生成に使わない。
+
+S09b は AIR 9 の direct native-helper KAT 9 本（`prf_multi_digest`）を
+Node と実 Chromium Worker で比較し、expected public に束縛した real proof
+検証とは別に記録した。詳細は
+[s09b-p1-p2-kat](s09b-p1-p2-kat.md) §2。P1 の KAT も第三者 KAT ではない。
+
 ## 3. P2: Pasta / Zakura keyed sponge
 
 ### 3.1 参照実装の所在と独立性
@@ -143,6 +157,18 @@ context のみを変え、出力が変化することを固定している。
 `output_is_exactly_one_field_element`、
 `profile_constants_match_the_published_p128pow5t3_profile`。
 
+### 3.4 S09a/S09b 追補: PRF 単体 `0x2_0004`
+
+S09a は composite `0x2_0003` とは別に、Pasta PRF 単体の
+`ApprovedCircuit` `0x2_0004`（k=8、witness 96 B、public 1 値、proof 2,848 B）
+を追加した。fixture expected は independent native reference `prf_native` の
+出力であり、circuit 出力のコピーではない。real keygen/setup/prove/verify と
+key/domain/context/output mutation、wrong descriptor/VK/proof、非canonical
+input を拒否する。S09b はこの `0x2_0004` を C ABI / Nim / Node / 実 Worker /
+ICP（k=8）で実行し、WASI は NOT MEASURED と記録した。詳細は
+[prf-unit-real-proof](prf-unit-real-proof.md) /
+[s09b-p1-p2-kat](s09b-p1-p2-kat.md) §3。第三者 KAT ではない。
+
 ## 4. P3: BLS12-381 / Groth16 Poseidon keyed sponge
 
 ### 4.1 既存 evidence の再確認
@@ -152,7 +178,7 @@ context のみを変え、出力が変化することを固定している。
 | 独立参照実装 | `examples/bls12381-hash-poc/src/reference.rs`。Grain LFSR / MDS / round 関数を Neptune を呼ばずに実装。`tests/reference_kat.rs` が 3 tests PASS | **AVAILABLE**（同一リポジトリ内の独立実装 KAT） |
 | 4-way 比較 | `rustcrypto-ffi/tests/groth16_bls12381_hash.rs` が H0d の固定期待値に対し、Neptune native helper と R1CS gadget の一致を検証。独立参照側は `h0d-independent-kat.md` が同じ期待値を再現 | **MEASURED** |
 | Nim direct KAT | `tests/algorithm/test_groth16_bls12381_prover.nim` の `Poseidon12Hex`、`PrfKatHex`、`PrfZeroKatHex` | **AVAILABLE**（proof roundtrip とは別に固定値を使用） |
-| WASM direct KAT | `prf_digest_hex` diagnostic export。Node と実 Chromium Worker で 2 case（`5085…` / `2d76…`）が Rust KAT と一致（R07） | **MEASURED**（direct KAT） |
+| WASM direct KAT | `prf_digest_hex` diagnostic export。Node と実 Chromium Worker で BLS PRF 7 vector、Poseidon 3 vector、Merkle32 参照 root が Rust KAT と一致（S09b。R07 の 2 case を拡張） | **MEASURED**（direct KAT） |
 | 第三者 KAT | なし | **NONE** |
 
 `h0d-independent-kat.md` は「独立実装 KAT であって第三者 KAT ではない」と
@@ -191,6 +217,26 @@ R06 で Nim direct KAT を、R07 で WASM direct KAT を追加したため、T01
 runtime ごとの詳細 matrix と再現コマンドは
 [t01-cross-runtime-kat.md](t01-cross-runtime-kat.md) を参照する。T01 以外の行、
 および T13 の cross-runtime 記述は変更していない。
+
+### 4.4 S09b 追補: 7 PRF + Poseidon 3 + Merkle32 の cross-runtime
+
+S09b は BLS の KAT を次の runtime に拡張した（[s09b-bls-kat](s09b-bls-kat.md)）。
+
+| runtime | PRF 7 vector | Poseidon 3 vector | Merkle32 root | 比較方法 |
+|---|---|---|---|---|
+| Rust native / R1CS gadget | 一致 | 一致 | 一致 | literal 比較 + `cs.is_satisfied()` |
+| Rust 独立参照 | 一致 | 下位 Poseidon 層で一致 | 同左 | plain `Fr` 実装 |
+| Nim（canonical C ABI） | 一致（7、real prove/verify） | 一致（3、real prove/verify） | 一致（real prove/verify） | expected を public input に束縛 |
+| Node WASM / Chromium Worker | 一致（7） | 一致（3） | 一致 | diagnostic direct export |
+
+- Nim は **expected public に束縛した real prove/verify**、Node/Worker は
+  **direct native-helper KAT** であり、両者を混同しない。WASI / PocketIC の
+  direct digest KAT は **NOT MEASURED**（proof verify のみ）。
+- 7 PRF vector の値は s09b-bls-kat §2、Poseidon 3 は §3、Merkle32 参照 root は
+  §3 に固定されている。Rust 側 literal は LE、Nim/WASM は BE 表現である。
+- **第三者 KAT は NOT FOUND** のまま。本追補は同一 repo の複数 runtime と
+  複数コードパスが同じ canonical 値に到達することの evidence であり、
+  profile の外部妥当性・安全性の第三者保証ではない。
 
 ## 5. 再現コマンド（本作業で実行）
 
@@ -251,11 +297,14 @@ vector の byte-reversal 対応を静的に確認した。Nim の実行 evidence
   リポジトリ内の独立実装 KAT であり、第三者機関・第三者実装の KAT ではない。
 - **外部監査なし**: 各 profile は experimental であり、独立 cryptanalysis・
   audit mapping・ceremony/key provenance・release 承認は Gate D の残課題。
-- **WASM direct KAT の範囲**: BLS は `prf_digest_hex` を Node / Chromium Worker
-  で直接実行した 2 case の evidence があるが、WASI / PocketIC の direct KAT や
-  P1/P2 の WASM direct KAT はない。matrix と限界は
-  [t01-cross-runtime-kat.md](t01-cross-runtime-kat.md) を参照する。P1/P2 は
-  native test のみ。
+- **WASM direct KAT の範囲**: BLS は `prf_digest_hex` を Node / Chromium
+  Worker で直接実行した 7 PRF + 3 Poseidon + Merkle の evidence がある
+  （S09b）。WASI / PocketIC の direct digest KAT は **NOT MEASURED**。
+  P1 は AIR 9 `prf_multi_digest` の 9 vector を Node / 実 Worker で直接比較
+  した（S09b）。P2 `0x2_0004` は real proof/verify（C ABI/Nim/Node/Worker/
+  ICP）だが、WASM direct digest KAT と WASI は **NOT MEASURED**。matrix と
+  限界は [t01-cross-runtime-kat.md](t01-cross-runtime-kat.md) /
+  [s09b-p1-p2-kat.md](s09b-p1-p2-kat.md) を参照する。
 - **単一 field 出力**: BLS / Pasta は単一 `Fr` / `Fp` 出力で、generic bound
   は約 `2^-127.5`。strict 128-bit ではない。Goldilocks は 4 limb = 256 bit
   を保持するが、keyed mode の安全性は ideal-permutation model と pinned

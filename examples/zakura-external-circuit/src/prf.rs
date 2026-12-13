@@ -67,6 +67,10 @@ use halo2_proofs::plonk::{
     Advice, Circuit, Column, ConstraintSystem, Error, Expression, Instance, Selector,
 };
 use halo2_proofs::poly::Rotation;
+use rust_crypto_ffi::zakura::ZakuraError;
+use rust_crypto_ffi::zakura::codec::decode_field;
+use rust_crypto_ffi::zakura::external::{ApprovedCircuit, ExternalCircuitProfile};
+use rust_crypto_ffi::zakura::profile::{DIGEST_LEN, FIELD_LEN};
 
 /// Poseidon state width (`P128Pow5T3`).
 pub const STATE_WIDTH: usize = 3;
@@ -79,6 +83,33 @@ pub const FULL_ROUNDS: usize = 8;
 
 /// Partial rounds of `P128Pow5T3`.
 pub const PARTIAL_ROUNDS: usize = 56;
+
+/// Application-owned external circuit id (`>= EXTERNAL_CIRCUIT_ID_BASE`).
+///
+/// Distinct from the composite `0x2_0003` two-path/u128/PRF circuit.
+pub const CIRCUIT_ID: u32 = 0x2_0004;
+
+/// Application-owned circuit version. The external adapter accepts only `1`.
+pub const CIRCUIT_VERSION: u32 = 1;
+
+/// Smallest and largest accepted `k`: a single input region plus one 64-round
+/// Poseidon permutation fits one `2^8`-row domain.
+pub const MIN_K: u32 = 8;
+pub const MAX_K: u32 = 8;
+
+/// Exact witness length: `key || domain || context`, each a canonical
+/// big-endian `Fp` (32 bytes).
+pub const WITNESS_LEN: usize = 3 * FIELD_LEN;
+
+/// One instance column with the single PRF output.
+pub const INSTANCE_COLUMNS: &[usize] = &[1];
+
+/// App-owned digest binding this circuit id/version/layout.
+///
+/// It is a fresh setup pin for the new circuit and differs from the composite
+/// `0x2_0003` digest (`[0x9e; 32]`). It is not part of the wire envelope; pin
+/// it out of band in a real deployment.
+pub const CIRCUIT_DIGEST: [u8; DIGEST_LEN] = [0x9f; DIGEST_LEN];
 
 /// ASCII profile tag used to derive [`CAPACITY_TAG`].
 pub const CAPACITY_TAG_ASCII: &[u8] = b"RCG-PASTA-PRF-CAP/v1";
@@ -390,5 +421,35 @@ impl Circuit<Fp> for PrfCircuit {
             |mut region| region.constrain_equal(output.cell(), expected_cell.cell()),
         )?;
         layouter.constrain_instance(expected_cell.cell(), config.instance, 0)
+    }
+}
+
+/// Compile-time external registration for the single PRF statement.
+///
+/// The witness is exactly 96 bytes: `key || domain || context`, each a
+/// canonical big-endian `Fp`. The circuit's `expected` output is always the
+/// independent native reference [`prf_native`], so a real proof whose public
+/// instance is `prf_native(key, domain, context)` binds the in-circuit output
+/// to the native value.
+impl ApprovedCircuit for PrfCircuit {
+    const PROFILE: ExternalCircuitProfile = ExternalCircuitProfile::new(
+        CIRCUIT_ID,
+        CIRCUIT_VERSION,
+        "prf-fp",
+        MIN_K,
+        MAX_K,
+        INSTANCE_COLUMNS,
+        WITNESS_LEN,
+        CIRCUIT_DIGEST,
+    );
+
+    fn from_witness(witness: &[u8]) -> Result<Self, ZakuraError> {
+        if witness.len() != WITNESS_LEN {
+            return Err(ZakuraError::InvalidLength);
+        }
+        let key = decode_field(&witness[..FIELD_LEN])?;
+        let domain = decode_field(&witness[FIELD_LEN..2 * FIELD_LEN])?;
+        let context = decode_field(&witness[2 * FIELD_LEN..])?;
+        Ok(Self::new(key, domain, context))
     }
 }

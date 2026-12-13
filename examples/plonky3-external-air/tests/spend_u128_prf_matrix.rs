@@ -20,18 +20,18 @@ use std::sync::OnceLock;
 use p3_air::{AirLayout, SymbolicExpr, check_all_constraints, get_symbolic_constraints};
 use p3_field::{PrimeCharacteristicRing, PrimeField64};
 use plonky3_external_air::spend_u128_prf::{
-    self, AIR_ID, AIR_REVISION, CONTEXT_BASE, LEAF_DOMAIN, MERKLE_DIRECTION_COLUMN,
-    MERKLE_FIRST_ROW, PRF_CONTEXT_COLUMN, PRF_KEY_COLUMN, PRF_ROW_END, PRF_ROW_START,
-    PRF_STEP_COLUMN, PUBLIC_COUNT, SpendU128Prf, SpendU128PrfAir, TRACE_ROWS, TRACE_WIDTH,
-    WITNESS_BYTES, WITNESS_INPUT_0_AMOUNT, WITNESS_INPUT_0_OWNER, WITNESS_INPUT_0_RHO,
-    WITNESS_INPUT_1_AMOUNT, WITNESS_INPUT_1_OWNER, WITNESS_INPUT_1_RHO, WITNESS_KEY_0,
-    WITNESS_KEY_1, WITNESS_OUTPUT_0_AMOUNT, WITNESS_OUTPUT_1_AMOUNT, WITNESS_PATH_0,
-    WITNESS_PATH_0_DIRECTIONS, WITNESS_PATH_1, WITNESS_PATH_1_DIRECTIONS,
+    self, AIR_ID, AIR_REVISION, LEAF_COLUMN, LEAF_DOMAIN, MERKLE_DIRECTION_COLUMN,
+    MERKLE_FIRST_ROW, PRF_KEY_COLUMN, PRF_ROW_END, PRF_ROW_START, PRF_STEP_COLUMN, PUBLIC_COUNT,
+    SpendU128Prf, SpendU128PrfAir, TRACE_ROWS, TRACE_WIDTH, WITNESS_BYTES, WITNESS_INPUT_0_AMOUNT,
+    WITNESS_INPUT_0_OWNER, WITNESS_INPUT_0_RHO, WITNESS_INPUT_1_AMOUNT, WITNESS_INPUT_1_OWNER,
+    WITNESS_INPUT_1_RHO, WITNESS_KEY_0, WITNESS_KEY_1, WITNESS_OUTPUT_0_AMOUNT,
+    WITNESS_OUTPUT_1_AMOUNT, WITNESS_PATH_0, WITNESS_PATH_0_DIRECTIONS, WITNESS_PATH_1,
+    WITNESS_PATH_1_DIRECTIONS,
 };
 use rust_crypto_ffi::plonky3::{
     application::{self, ApprovedAir, ProverAir},
     application_hash::{SpongeBlock, merkle_compress, sponge},
-    application_prf::{PRF_DOMAIN, PRF_KEY_ELEMS, PrfKey, prf_native},
+    application_prf::{PRF_KEY_ELEMS, PRF_MULTI_DOMAIN, PrfKey, prf_native_multi},
     config::Val,
     descriptor::{APPLICATION_HEADER_BYTES, AirDescriptor},
     error::P3Error,
@@ -128,13 +128,6 @@ fn native_leaf_message(context: Val, note: &[Val; NOTE_WORDS]) -> [Val; LEAF_MES
     message
 }
 
-fn native_leaf_context(leaf: &[Val; 4]) -> Val {
-    let base = Val::from_u64(CONTEXT_BASE);
-    let base2 = base * base;
-    let base3 = base2 * base;
-    leaf[0] + leaf[1] * base + leaf[2] * base2 + leaf[3] * base3
-}
-
 fn decode_note(bytes: &[u8]) -> [Val; NOTE_WORDS] {
     let mut note = [Val::ZERO; NOTE_WORDS];
     note[0] = Val::new(u64::from_le_bytes(bytes[..8].try_into().unwrap()));
@@ -180,21 +173,21 @@ fn honest_proof_matches_independent_native_recomputation() {
     let report = check_all_constraints(&SpendU128PrfAir, &trace, &values, Some(1));
     assert!(report.is_ok(), "honest trace failed: {:?}", report.failures);
 
-    // Independently recompute both leaves, both PRF contexts, both PRF outputs
-    // and both Merkle roots from the raw witness.
+    // Independently recompute both leaves, both full-digest PRF contexts, both
+    // PRF outputs and both Merkle roots from the raw witness.
     let context = values[PUBLIC_CONTEXT];
     for lane in 0..2 {
         let note_start = lane * 32;
         let note = decode_note(&honest.witness[note_start..note_start + 32]);
         let leaf =
             sponge(LEAF_DOMAIN, &native_leaf_message(context, &note)).expect("leaf message shape");
-        let prf_context = native_leaf_context(&leaf);
         let key_start = WITNESS_KEY_0 + lane * PRF_KEY_ELEMS * 8;
         let key_bytes: [u8; PRF_KEY_ELEMS * 8] = honest.witness[key_start..key_start + 24]
             .try_into()
             .unwrap();
         let key = PrfKey::from_canonical_bytes(key_bytes).expect("canonical key");
-        let digest = prf_native(&key, Val::new(PRF_DOMAIN as u64), prf_context);
+        // The full four-limb leaf digest is the PRF context in canonical order.
+        let digest = prf_native_multi(&key, Val::new(PRF_MULTI_DOMAIN as u64), &leaf);
         let public_start = if lane == 0 {
             PUBLIC_PRF_0
         } else {
@@ -203,7 +196,7 @@ fn honest_proof_matches_independent_native_recomputation() {
         assert_eq!(
             &values[public_start..public_start + 4],
             &digest,
-            "lane {lane} PRF output differs from prf_native"
+            "lane {lane} PRF output differs from prf_native_multi"
         );
 
         let path_start = if lane == 0 {
@@ -239,7 +232,7 @@ fn honest_proof_matches_independent_native_recomputation() {
     assert!(constraints.len() <= 8192);
 
     assert_eq!(TRACE_ROWS, 128);
-    assert_eq!(TRACE_WIDTH, 657);
+    assert_eq!(TRACE_WIDTH, 655);
     assert_eq!(PUBLIC_COUNT, 33);
     assert_eq!(WITNESS_BYTES, 2256);
     eprintln!(
@@ -460,22 +453,30 @@ fn direct_trace_mutations_are_rejected_by_the_air() {
     // Every one of these cells is written by the honest witness generator, yet
     // the AIR must also constrain it. A host-side different value that still
     // satisfied the AIR would be an unconstrained witness.
-    let mutations: [(usize, &str); 6] = [
+    let mutations: [(usize, &str); 8] = [
         (PRF_ROW_START * width + PRF_KEY_COLUMN, "PRF key lane 0"),
         (
             PRF_ROW_START * width + PRF_KEY_COLUMN + (PRF_KEY_ELEMS - 1),
             "PRF key lane 0 last limb",
         ),
         (
-            PRF_ROW_START * width + PRF_CONTEXT_COLUMN,
-            "PRF context lane 0",
+            PRF_ROW_START * width + LEAF_COLUMN,
+            "PRF context leaf 0 limb 0",
         ),
         (
-            (PRF_ROW_START + 1) * width + PRF_CONTEXT_COLUMN + 1,
-            "PRF context lane 1",
+            PRF_ROW_START * width + LEAF_COLUMN + 3,
+            "PRF context leaf 0 limb 3",
+        ),
+        (
+            (PRF_ROW_START + 1) * width + LEAF_COLUMN + 1,
+            "PRF context leaf 1 limb 1",
         ),
         (PRF_ROW_START * width + PRF_STEP_COLUMN, "PRF lane step"),
         (PRF_ROW_START * width + digest_column, "PRF digest limb"),
+        (
+            (PRF_ROW_START + 1) * width + digest_column + 3,
+            "PRF digest limb lane 1",
+        ),
     ];
     for (index, description) in mutations {
         let mut changed = trace.clone();
@@ -545,5 +546,71 @@ fn tampered_proofs_and_proof_envelopes_are_rejected() {
         application::verify::<OtherSpendU128Prf>(&relabeled, &honest.public),
         Err(P3Error::InvalidParameter),
         "a relabelled proof envelope was accepted"
+    );
+}
+
+/// Regression vector for the removed 4-to-1 linear context map.
+///
+/// `leaf_a = [0, 1, 0, 0]` and `leaf_b = [2^32, 0, 0, 0]` were the same PRF
+/// context under the old AIR 7 map `leaf[0] + B*leaf[1] + B^2*leaf[2] +
+/// B^3*leaf[3]`. The full-digest profile revision 3 absorbs all four limbs in
+/// canonical order, so the digests must differ. Both limbs are canonical
+/// Goldilocks elements (`2^32 < p`).
+#[test]
+fn full_digest_context_separates_the_removed_linear_collision() {
+    assert_eq!(AIR_ID, 8);
+    let base = Val::new(1 << 32);
+    let old_linear = |leaf: &[Val; 4]| {
+        leaf[0]
+            + leaf[1] * base
+            + leaf[2] * (base * base)
+            + leaf[3] * (base * base * base)
+    };
+    let leaf_a = [Val::ZERO, Val::ONE, Val::ZERO, Val::ZERO];
+    let leaf_b = [base, Val::ZERO, Val::ZERO, Val::ZERO];
+    assert_eq!(
+        old_linear(&leaf_a),
+        old_linear(&leaf_b),
+        "the removed linear map must collide on this vector"
+    );
+
+    let key = PrfKey::from_limbs([
+        Val::new(0x0123_4567_89ab_cdef),
+        Val::new(0xfedc_ba98_7654_3210),
+        Val::new(0x0f1e_2d3c_4b5a_6978),
+    ]);
+    let domain = Val::new(PRF_MULTI_DOMAIN as u64);
+    let digest_a = prf_native_multi(&key, domain, &leaf_a);
+    let digest_b = prf_native_multi(&key, domain, &leaf_b);
+    assert_ne!(
+        digest_a, digest_b,
+        "the multi-context PRF must not inherit the linear collision"
+    );
+
+    // The byte transport composes the same four canonical limbs.
+    let key_bytes = key.to_canonical_bytes();
+    let context_bytes = |leaf: &[Val; 4]| {
+        core::array::from_fn(|i| leaf[i].as_canonical_u64().to_le_bytes())
+    };
+    assert_eq!(
+        rust_crypto_ffi::plonky3::application_prf::prf_bytes_multi(
+            &key_bytes,
+            domain.as_canonical_u64().to_le_bytes(),
+            &context_bytes(&leaf_a),
+        )
+        .map(|bytes| bytes.len()),
+        Some(32)
+    );
+    assert_ne!(
+        rust_crypto_ffi::plonky3::application_prf::prf_bytes_multi(
+            &key_bytes,
+            domain.as_canonical_u64().to_le_bytes(),
+            &context_bytes(&leaf_a),
+        ),
+        rust_crypto_ffi::plonky3::application_prf::prf_bytes_multi(
+            &key_bytes,
+            domain.as_canonical_u64().to_le_bytes(),
+            &context_bytes(&leaf_b),
+        )
     );
 }

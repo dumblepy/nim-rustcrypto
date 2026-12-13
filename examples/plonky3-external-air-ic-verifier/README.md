@@ -14,19 +14,25 @@ bash ci/test_plonky3_application_ic.sh /tmp/plonky3-ic
 
 既に生成した外部 AIR fixture を使用する場合は、そのディレクトリを
 `PLONKY3_IC_FIXTURES` に指定する。必要なファイルは `deposit.proof`、
-`deposit.public`、`spend.proof`、`spend.public`。
-Chromium で生成した `deposit-proof.bin`、`deposit-expected.bin`、
-`spend-proof.bin`、`spend-expected.bin` の組も読み込める。
+`deposit.public`、`spend.proof`、`spend.public`、`spend_u128.proof`、
+`spend_u128.public`、`spend_u128_prf.proof`、`spend_u128_prf.public`、
+`prf_unit.proof`、`prf_unit.public`。
+Chromium で生成した `*-proof.bin` と `*-expected.bin` の組も読み込める。
 
 ## Candid
 
 `verify` は `blob` を一つ受け取る。内容は AIR ID、AIR revision、
 proof envelope のバイト数、expected public envelope のバイト数を表す
 little-endian u32 四つと、続く二つの envelope。対応する ID は
-DepositLike の 3 と SpendLike の 4 で、revision はいずれも 1。
-proof envelope の上限は 1 MiB、public envelope の上限は 1,086 bytes。
-二つの長さと全体の長さを照合し、範囲外の入力を検証前に拒否する。
-アプリケーションが独立に構成した expected public envelope を渡す。
+DepositLike の 3、SpendLike の 4、P1 u128 composite の 6、
+その full-digest PRF composite の 8、PRF 単体の 9。revision は 1 と 2 を
+受け付け、6/8/9 は revision 1 のみが実際に解決される（それ以外は Rust
+dispatch が `INVALID_PARAMETER` を返す）。撤回済みの AIR 7 は登録されず、
+全入口で拒否される。
+proof envelope の上限は 1 MiB、public envelope の上限は 1,086 bytes
+（AIR 8 の 326 bytes、AIR 9 の 94 bytes を含む）。二つの長さと全体の長さを照合し、範囲外の
+入力を検証前に拒否する。アプリケーションが独立に構成した expected public
+envelope を渡す。
 
 返答の `blob` は 24 bytes。
 

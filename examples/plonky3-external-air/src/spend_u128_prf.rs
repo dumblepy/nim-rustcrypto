@@ -1,10 +1,12 @@
 //! Single-AIR 2-in/2-out u128 spend composite with two field-native PRFs.
 //!
-//! This is the R02 consumer example: it keeps the R01 Goldilocks PRF revision 2
-//! (`PrfKey`, three elements, `PRF_DOMAIN`) inside the same AIR as two real
-//! depth-32 Merkle paths, one shared root, u128 ranges and 2-in/2-out value
-//! conservation. It is a new AIR with its own id, revision, descriptor and
-//! layout; the existing `spend_u128` AIR is neither edited nor reinterpreted.
+//! This is the R02 consumer example: it keeps the R01 Goldilocks PRF revision 3
+//! (full-digest multi-context profile, `PrfKey`, three elements,
+//! `PRF_MULTI_DOMAIN`) inside the same AIR as two real depth-32 Merkle paths,
+//! one shared root, u128 ranges and 2-in/2-out value conservation. It is a new
+//! AIR with its own id, revision, descriptor and layout; the existing
+//! `spend_u128` AIR is neither edited nor reinterpreted. The removed linear
+//! leaf-to-context AIR `7 / 1` is not registered or offered as a composite.
 //!
 //! Statement:
 //! - `context` is public and is absorbed by both leaf hashes.
@@ -19,13 +21,12 @@
 //! Relations (all in-AIR, not host prechecks):
 //! - `leaf_i = sponge(LEAF_DOMAIN, context || owner_i || rho_i || amount_i)` and
 //!   the same digest is the first node of path `i`.
-//! - `context_i = leaf_i[0] + leaf_i[1] * B + leaf_i[2] * B^2
-//!   + leaf_i[3] * B^3` with the fixed public constant `B = 2^32`, so all four
-//!   leaf limbs participate in the PRF context. Goldilocks reduces
-//!   `B^2 = 2^32 - 1` and `B^3 = -1`.
-//! - `prf_i = PRF(key_i, PRF_DOMAIN, context_i)` using
-//!   `application_prf::eval_prf`; the returned four digest limbs are bound to
-//!   the public `prf_i`.
+//! - The whole four-limb leaf digest is the PRF context:
+//!   `prf_i = PRF_multi(key_i, PRF_MULTI_DOMAIN, leaf_i)` using
+//!   `application_prf::eval_prf_multi`. No limb is compressed, truncated,
+//!   reordered or combined by the AIR; the canonical order is
+//!   `leaf_i[0]..leaf_i[3]`.
+//! - The returned four PRF digest limbs are bound to the public `prf_i`.
 //! - For all 32 levels in leaf-to-root order: `direction_i` is boolean,
 //!   `left/right` are selected from the current node and sibling, and
 //!   `node' = merkle_compress(left, right)`.
@@ -41,7 +42,8 @@
 //! - rows 1..=7: one 128-bit range row per amount group.
 //! - rows 8..=9: the two leaf hashes (`LEAF_DOMAIN`).
 //! - rows 10..=73: 64 ordered Merkle compressions, two lanes interleaved.
-//! - rows 74..=75: one keyed PRF block per lane (`PRF_DOMAIN`).
+//! - rows 74..=75: one keyed multi-context PRF block per lane
+//!   (`PRF_MULTI_DOMAIN`, message `[domain, leaf_i[0..4]]`).
 //! - rows 76..=127: padding; control, range, hash, Merkle, PRF and key cells
 //!   are zero.
 //!
@@ -55,18 +57,21 @@
 //!
 //! This is experimental. It composes the self-generated R01 PRF regression with
 //! the existing Merkle/u128 composite; it is not an independent KAT, not an
-//! audit and not a production or strict-128-bit claim. The linear leaf-to-
-//! context compression makes every leaf limb affect the PRF context, but it is
-//! not an injective 256-to-64-bit binding; the leaf itself remains bound to the
-//! shared root by the Merkle path. See
-//! `docs/engineering/goldilocks-spend-u128-prf.md` for the recorded evidence.
+//! audit and not a production or strict-128-bit claim. The PRF absorbs the
+//! complete four-element leaf digest in canonical order, so two distinct leaf
+//! digests cannot collide through the removed 4-to-1 linear context map. See
+//! `docs/engineering/goldilocks-spend-u128-prf.md` and
+//! `docs/adr/ADR-0124-goldilocks-full-digest-prf-context.md` for the recorded
+//! evidence.
 
 use p3_air::{Air, AirBuilder, BaseAir, WindowAccess};
 use p3_field::PrimeCharacteristicRing;
 use rust_crypto_ffi::plonky3::{
     application::ApprovedAir,
     application_hash::{SpongeBlock, SpongeLayout},
-    application_prf::{PRF_DOMAIN, PRF_KEY_ELEMS, eval_prf},
+    application_prf::{
+        PRF_CONTEXT_ELEMS, PRF_KEY_ELEMS, PRF_MULTI_DOMAIN, eval_prf_multi,
+    },
     application_uint::assert_range_16,
     config::Val,
     descriptor::{AirDescriptor, AirLimits, AirShape, SchemaField, ValueEncoding},
@@ -78,7 +83,7 @@ use {
     rust_crypto_ffi::plonky3::{
         application::ProverAir,
         application_hash::sponge,
-        application_prf::{PrfKey, prf_native, write_prf_row},
+        application_prf::{PrfKey, prf_native_multi, write_prf_row_multi},
         application_uint::{decode_limbs, fill_checked_add, fill_range_bits},
         error::P3Error,
         profile::decode_field_elem,
@@ -87,19 +92,18 @@ use {
 
 use crate::{DEPENDENCY_DIGEST, MERKLE_DEPTH, SOURCE_DIGEST};
 
-pub const AIR_ID: u32 = 7;
+pub const AIR_ID: u32 = 8;
 pub const AIR_REVISION: u32 = 1;
+
+/// AIR id of the removed linear leaf-to-context composite. It is **not** a
+/// registered identity: `(7, 1)` is rejected explicitly, and the old weak
+/// binding is not provided as a normal PRF composite.
+pub const LEGACY_WEAK_AIR_ID: u32 = 7;
 
 /// Leaf preimage domain. The ordered Merkle node domain is the upstream
 /// `SpongeLayout::merkle()` increment, which cannot collide with a `u32`
 /// application domain.
 pub const LEAF_DOMAIN: u32 = 0x1020;
-
-/// Fixed public base for the linear leaf-to-PRF-context map: `B = 2^32`.
-///
-/// In the Goldilocks field `B^2 = 2^32 - 1` and `B^3 = -1`, so the map is
-/// `leaf[0] + B*leaf[1] + (B^2 - 1)*leaf[2] - leaf[3]` after constant folding.
-pub const CONTEXT_BASE: u64 = 1 << 32;
 
 const LEAF_HASH: SpongeLayout = SpongeLayout::new(LEAF_DOMAIN, LEAF_MESSAGE_LEN).unwrap();
 const MERKLE_HASH: SpongeLayout = SpongeLayout::merkle();
@@ -156,8 +160,7 @@ const LEAVES: usize = CARRIES + 3 * (AMOUNT_LIMBS + 1);
 const HASH: usize = LEAVES + NOTE_COUNT * 4;
 const PRF_STEP: usize = HASH + HASH_BLOCK_WIDTH;
 const PRF_KEY: usize = PRF_STEP + 1;
-pub const PRF_CONTEXT_COLUMN: usize = PRF_KEY + NOTE_COUNT * PRF_KEY_ELEMS;
-pub const TRACE_WIDTH: usize = PRF_CONTEXT_COLUMN + NOTE_COUNT;
+pub const TRACE_WIDTH: usize = PRF_KEY + NOTE_COUNT * PRF_KEY_ELEMS;
 
 /// Absolute trace column of the active Merkle direction bit. Exposed for
 /// package-level AIR tests that mutate the trace directly.
@@ -168,6 +171,9 @@ pub const MERKLE_FIRST_ROW: usize = MERKLE_ROW_START;
 pub const PRF_STEP_COLUMN: usize = PRF_STEP;
 /// Absolute trace column of the first `key0` limb (three columns per lane).
 pub const PRF_KEY_COLUMN: usize = PRF_KEY;
+/// Absolute trace column of `leaf_0[0]`, the first limb of the full-digest PRF
+/// context. The four limbs of each leaf are contiguous.
+pub const LEAF_COLUMN: usize = LEAVES;
 
 // Witness byte offsets, used by the integration tests to build negative cases.
 pub const WITNESS_INPUT_0_AMOUNT: usize = 16;
@@ -239,9 +245,9 @@ static DESCRIPTOR: AirDescriptor = AirDescriptor {
     air_id: AIR_ID,
     air_revision: AIR_REVISION,
     source_digest: PRF_SOURCE_DIGEST,
-    layout_digest: *b"p3-spend-u128-prf-layout-v1-0001",
+    layout_digest: *b"p3-spend-u128-prf-layout-v2-0001",
     dependency_digest: PRF_DEPENDENCY_DIGEST,
-    context_digest: *b"rustcrypto-p3-spend-u128-prf01v1",
+    context_digest: *b"rustcrypto-p3-spend-u128-prf02v1",
     public_schema: &[
         schema("context", Field),
         schema("root", Digest4),
@@ -400,10 +406,6 @@ fn merkle_current(lane: usize, limb: usize) -> usize {
 
 fn prf_key_offset(lane: usize, limb: usize) -> usize {
     PRF_KEY + lane * PRF_KEY_ELEMS + limb
-}
-
-fn prf_context_offset(lane: usize) -> usize {
-    PRF_CONTEXT_COLUMN + lane
 }
 
 /// Carry equations of a checked 8-limb addition. The caller owns the range
@@ -599,7 +601,8 @@ impl<AB: AirBuilder<F = Val>> Air<AB> for SpendU128PrfAir {
                 .when(one.clone() - merkle_active.clone())
                 .assert_zero(expr[column].clone());
         }
-        // PRF cells exist only on their lane row.
+        // PRF cells exist only on their lane row. There are no separate
+        // context columns: the full leaf digest is fed to the PRF directly.
         for lane_index in 0..NOTE_COUNT {
             let lane_active = if lane_index == 0 {
                 prf_active.clone() * (one.clone() - prf_step.clone())
@@ -611,9 +614,6 @@ impl<AB: AirBuilder<F = Val>> Air<AB> for SpendU128PrfAir {
                     .when(one.clone() - lane_active.clone())
                     .assert_zero(expr[prf_key_offset(lane_index, limb)].clone());
             }
-            builder
-                .when(one.clone() - lane_active)
-                .assert_zero(expr[prf_context_offset(lane_index)].clone());
         }
 
         // ---- row 0: amount binding and checked conservation --------------------
@@ -762,7 +762,7 @@ impl<AB: AirBuilder<F = Val>> Air<AB> for SpendU128PrfAir {
                 .assert_eq(digest[limb], root[limb].clone());
         }
 
-        // ---- two keyed PRFs over the in-circuit leaf contexts -----------------
+        // ---- two keyed multi-context PRFs over the full in-circuit leaf -----
         // Select key/context by the lane step, but gate by the degree-one PRF
         // selector so the S-box constraint stays at degree 7 + 1 = 8.
         let selected_key: [AB::Expr; PRF_KEY_ELEMS] = core::array::from_fn(|limb| {
@@ -770,34 +770,21 @@ impl<AB: AirBuilder<F = Val>> Air<AB> for SpendU128PrfAir {
             let key1 = expr[prf_key_offset(1, limb)].clone();
             key0.clone() + prf_step.clone() * (key1 - key0)
         });
-        let context0 = expr[prf_context_offset(0)].clone();
-        let context1 = expr[prf_context_offset(1)].clone();
-        let selected_context = context0.clone() + prf_step.clone() * (context1 - context0);
+        // The context is the whole four-limb leaf digest in canonical order.
+        // No linear compression or truncation is applied.
+        let context: [AB::Expr; PRF_CONTEXT_ELEMS] = core::array::from_fn(|limb| {
+            let leaf0 = expr[leaf_offset(0) + limb].clone();
+            let leaf1 = expr[leaf_offset(1) + limb].clone();
+            leaf0.clone() + prf_step.clone() * (leaf1 - leaf0)
+        });
 
-        let base = AB::F::from_u64(CONTEXT_BASE);
-        let base2 = base * base;
-        let base3 = base2 * base;
-        let leaf_context = |lane: usize| -> AB::Expr {
-            expr[leaf_offset(lane)].clone()
-                + expr[leaf_offset(lane) + 1].clone() * base
-                + expr[leaf_offset(lane) + 2].clone() * base2
-                + expr[leaf_offset(lane) + 3].clone() * base3
-        };
-        let leaf_context0 = leaf_context(0);
-        let leaf_context1 = leaf_context(1);
-        let selected_leaf_context =
-            leaf_context0.clone() + prf_step.clone() * (leaf_context1 - leaf_context0);
-        builder
-            .when(prf_active.clone())
-            .assert_eq(selected_context.clone(), selected_leaf_context);
-
-        let domain: AB::Expr = AB::F::from_u64(PRF_DOMAIN as u64).into();
-        let prf_digest = eval_prf(
+        let domain: AB::Expr = AB::F::from_u64(PRF_MULTI_DOMAIN as u64).into();
+        let prf_digest = eval_prf_multi(
             &mut builder.when(prf_active.clone()),
             &row[HASH..HASH + HASH_BLOCK_WIDTH],
             selected_key,
             domain,
-            selected_context,
+            context,
         );
         let expected_prf: [AB::Expr; 4] = core::array::from_fn(|limb| {
             let prf0 = public[PRF_0 + limb].clone();
@@ -822,14 +809,6 @@ fn note_message(context: Val, note: &[Val; NOTE_WORDS]) -> [Val; LEAF_MESSAGE_LE
         message[3 + pair] = note[2 + 2 * pair] + note[3 + 2 * pair] * Val::from_u64(LIMB_BASE);
     }
     message
-}
-
-#[cfg(not(feature = "verify-only"))]
-fn native_leaf_context(leaf: &[Val; 4]) -> Val {
-    let base = Val::from_u64(CONTEXT_BASE);
-    let base2 = base * base;
-    let base3 = base2 * base;
-    leaf[0] + leaf[1] * base + leaf[2] * base2 + leaf[3] * base3
 }
 
 #[cfg(not(feature = "verify-only"))]
@@ -905,7 +884,10 @@ impl ProverAir for SpendU128Prf {
             }
         }
 
-        let mut keys = [PrfKey::from_limbs([Val::ZERO; PRF_KEY_ELEMS]); NOTE_COUNT];
+        // `PrfKey` is not `Copy`: build the two lane keys explicitly.
+        let mut keys: [PrfKey; NOTE_COUNT] = core::array::from_fn(|_| {
+            PrfKey::from_limbs([Val::ZERO; PRF_KEY_ELEMS])
+        });
         for (lane, key) in keys.iter_mut().enumerate() {
             let start = WITNESS_KEY_0 + lane * PRF_KEY_ELEMS * 8;
             let encoded: [u8; PRF_KEY_ELEMS * 8] = witness[start..start + PRF_KEY_ELEMS * 8]
@@ -919,10 +901,12 @@ impl ProverAir for SpendU128Prf {
             sponge(LEAF_DOMAIN, &note_message(context, &notes[lane]))
                 .expect("fixed leaf message shape")
         });
-        let prf_contexts: [Val; NOTE_COUNT] =
-            core::array::from_fn(|lane| native_leaf_context(&leaves[lane]));
         let prf_digests: [[Val; 4]; NOTE_COUNT] = core::array::from_fn(|lane| {
-            prf_native(&keys[lane], Val::new(PRF_DOMAIN as u64), prf_contexts[lane])
+            prf_native_multi(
+                &keys[lane],
+                Val::new(PRF_MULTI_DOMAIN as u64),
+                &leaves[lane],
+            )
         });
 
         let mut trace = vec![Val::ZERO; TRACE_ROWS * TRACE_WIDTH];
@@ -1020,7 +1004,7 @@ impl ProverAir for SpendU128Prf {
                 .ok_or(P3Error::InvalidWitness)?;
         }
 
-        // Rows 74..=75: one keyed PRF block per lane.
+        // Rows 74..=75: one keyed multi-context PRF block per lane.
         for lane in 0..NOTE_COUNT {
             let r = PRF_ROW_START + lane;
             let row = &mut trace[r * TRACE_WIDTH..(r + 1) * TRACE_WIDTH];
@@ -1029,12 +1013,11 @@ impl ProverAir for SpendU128Prf {
             for (limb, value) in keys[lane].limbs().iter().enumerate() {
                 row[prf_key_offset(lane, limb)] = *value;
             }
-            row[prf_context_offset(lane)] = prf_contexts[lane];
-            let digest = write_prf_row(
+            let digest = write_prf_row_multi(
                 &mut row[HASH..HASH + HASH_BLOCK_WIDTH],
                 &keys[lane],
-                Val::new(PRF_DOMAIN as u64),
-                prf_contexts[lane],
+                Val::new(PRF_MULTI_DOMAIN as u64),
+                &leaves[lane],
             )
             .ok_or(P3Error::InvalidWitness)?;
             debug_assert_eq!(digest, prf_digests[lane]);
@@ -1116,10 +1099,12 @@ pub fn fixture() -> (Vec<u8>, Vec<u8>) {
             Val::new(0x9999_aaaa_bbbb_cccc),
         ]),
     ];
-    let prf_contexts: [Val; NOTE_COUNT] =
-        core::array::from_fn(|lane| native_leaf_context(&leaves[lane]));
     let prf_digests: [[Val; 4]; NOTE_COUNT] = core::array::from_fn(|lane| {
-        prf_native(&keys[lane], Val::new(PRF_DOMAIN as u64), prf_contexts[lane])
+        prf_native_multi(
+            &keys[lane],
+            Val::new(PRF_MULTI_DOMAIN as u64),
+            &leaves[lane],
+        )
     });
 
     let mut witness = Vec::with_capacity(WITNESS_BYTES);

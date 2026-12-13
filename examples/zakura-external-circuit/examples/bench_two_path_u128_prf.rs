@@ -290,6 +290,18 @@ fn instances(statement: &Statement) -> Vec<u8> {
     .expect("encode instances")
 }
 
+/// Linux `/proc/self/status` `VmHWM` (process peak RSS, not a prepared /
+/// keygen budget). Returns `null` on non-Linux hosts.
+fn peak_rss_kib() -> Option<u64> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    for line in status.lines() {
+        if let Some(rest) = line.strip_prefix("VmHWM:") {
+            return rest.trim().trim_end_matches("kB").trim().parse().ok();
+        }
+    }
+    None
+}
+
 fn constraint_metadata() -> (usize, usize) {
     let text = CircuitGates::collect::<Fp, TwoPathU128PrfCircuit>().to_string();
     let parse = |prefix: &str| {
@@ -400,9 +412,13 @@ fn main() {
 
     let prove = Stats::summarize(&prove_samples);
     let verify = Stats::summarize(&verify_samples);
+    let rss = match peak_rss_kib() {
+        Some(value) => value.to_string(),
+        None => "null".to_string(),
+    };
 
     println!(
-        "{{\"kind\":\"result\",\"composite\":\"P2\",\"circuit\":\"TwoPathU128PrfCircuit\",\"circuit_id\":{},\"circuit_version\":{},\"circuit_digest\":\"{}\",\"vk_digest\":\"{}\",\"commit\":\"{}\",\"toolchain\":\"{}\",\"host\":\"{}\",\"date\":\"{}\",\"warmup\":{},\"runs\":{},\"k\":{},\"prepare_ms\":{:.3},\"proof_bytes\":{},\"public_bytes\":{},\"public_values\":{},\"witness_bytes\":{},\"constraint_count\":{},\"constraint_count_source\":\"halo2_CircuitGates_custom_constraint_polynomials\",\"gate_count\":{},\"prove\":{{\"p50_ms\":{:.3},\"p95_ms\":{:.3},\"mean_ms\":{:.3}}},\"verify\":{{\"p50_ms\":{:.3},\"p95_ms\":{:.3},\"mean_ms\":{:.3}}},\"all_samples_verified\":{},\"invalid_proof_rejected\":{},\"invalid_verify_ms\":{:.3}}}",
+        "{{\"kind\":\"result\",\"composite\":\"P2\",\"circuit\":\"TwoPathU128PrfCircuit\",\"circuit_id\":{},\"circuit_version\":{},\"circuit_digest\":\"{}\",\"vk_digest\":\"{}\",\"commit\":\"{}\",\"toolchain\":\"{}\",\"host\":\"{}\",\"date\":\"{}\",\"warmup\":{},\"runs\":{},\"k\":{},\"prepare_ms\":{:.3},\"proof_bytes\":{},\"public_bytes\":{},\"public_values\":{},\"witness_bytes\":{},\"constraint_count\":{},\"constraint_count_source\":\"halo2_CircuitGates_custom_constraint_polynomials\",\"gate_count\":{},\"prove\":{{\"p50_ms\":{:.3},\"p95_ms\":{:.3},\"mean_ms\":{:.3}}},\"verify\":{{\"p50_ms\":{:.3},\"p95_ms\":{:.3},\"mean_ms\":{:.3}}},\"all_samples_verified\":{},\"invalid_proof_rejected\":{},\"invalid_verify_ms\":{:.3},\"peak_rss_kib\":{}}}",
         profile.circuit_id,
         profile.circuit_version,
         hex(&CIRCUIT_DIGEST),
@@ -430,6 +446,7 @@ fn main() {
         all_samples_verified,
         invalid_rejected,
         invalid_verify_ms,
+        rss,
     );
 
     eprintln!(

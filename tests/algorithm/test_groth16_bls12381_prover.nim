@@ -29,6 +29,70 @@ const
   #   zero_key_and_inputs: key=0, domain=0, context=0
   PrfZeroKatHex =
     "2d760560a0179f6afb6c050cd4b7dfcf01e56eb7a388835356c2b6a62bf1c2b8"
+  #   one_key: key=1, domain=0, context=0
+  PrfKat2Hex =
+    "5dc82f0e980a0381665b6c1d5757dc25f2b367f93aca5f4e70229c0d27ff1666"
+  #   p_minus_one_key: key=p-1, domain=0, context=0
+  PrfKat3Hex =
+    "671cc2ad1cc7b58d50cac0f79db4c8312c2e665aa809f15e53757c075060a6ef"
+  #   negative_key_domain_context: key=p-1, domain=1, context=p-2
+  PrfKat5Hex =
+    "0033af1f4f5c2e69e546dedde5a8c5e46fe2939bbd438df19b206ee13e59a80e"
+  #   fixed_random_looking
+  PrfKat6Hex =
+    "680a007072c8ac7ad00d5d35935be26a4702f60737347fca9da648ddf08cb321"
+  #   negative_capacity_tag_key: key=-CAP_TAG, domain=1, context=2
+  PrfKat7Hex =
+    "0106f5f58a687d47c68235834c3a46f843d253af0207f417409ad8e7db8d8e9b"
+  # Poseidon node hash `native_poseidon([0, 0])` (H0d `zeros`, BE).
+  PoseidonZeroHex =
+    "48fe0b1331196f6cdb33a7c6e5af61b76fd388e1ef1d3d418be5147f0e4613d4"
+  # Poseidon node hash `native_poseidon([p-1, 0])` (H0d `p_minus_one_zero`, BE).
+  PoseidonPMinusOneZeroHex =
+    "552f67590dc235deab3edc5f6d3250a36580d241b01735290881d1902f017004"
+
+  FrZeroHex =
+    "0000000000000000000000000000000000000000000000000000000000000000"
+  FrOneHex =
+    "0000000000000000000000000000000000000000000000000000000000000001"
+  FrTwoHex =
+    "0000000000000000000000000000000000000000000000000000000000000002"
+  FrThreeHex =
+    "0000000000000000000000000000000000000000000000000000000000000003"
+  FrPMinusOneHex =
+    "73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000000"
+  FrPMinusTwoHex =
+    "73eda753299d7d483339d80809a1d80553bda402fffe5bfefffffffeffffffff"
+  # `-CAP_TAG mod p` for the Rust `negative_capacity_tag_key` vector.
+  FrNegativeCapTagHex =
+    "33a9185a75ff290e6c5063073c45b20fca319fad6c6e62918ea8da98f9c7eea7"
+  # Rust `fixed_random_looking` canonical little-endian inputs, byte-reversed.
+  FrFixedKeyHex =
+    "0201eeddccbbaa998877665544332211edcba9876543210fd8b694725e3c1a8f"
+  FrFixedDomainHex =
+    "02695a4b3c2d1e0f1032547698badcfeffeeddccbbaa99887766554433221100"
+  FrFixedContextHex =
+    "03695a4b3c2d1e0f1032547698badcfeffeeddccbbaa99887766554433221100"
+
+type PrfKatCase = tuple[label, key, domain, context, expected: string]
+
+const PrfKatCases: array[7, PrfKatCase] = [
+  (label: "zero_key_and_inputs", key: FrZeroHex, domain: FrZeroHex,
+   context: FrZeroHex, expected: PrfZeroKatHex),
+  (label: "one_key", key: FrOneHex, domain: FrZeroHex, context: FrZeroHex,
+   expected: PrfKat2Hex),
+  (label: "p_minus_one_key", key: FrPMinusOneHex, domain: FrZeroHex,
+   context: FrZeroHex, expected: PrfKat3Hex),
+  (label: "small_key_domain_context", key: FrOneHex, domain: FrTwoHex,
+   context: FrThreeHex, expected: PrfKatHex),
+  (label: "negative_key_domain_context", key: FrPMinusOneHex, domain: FrOneHex,
+   context: FrPMinusTwoHex, expected: PrfKat5Hex),
+  (label: "fixed_random_looking", key: FrFixedKeyHex,
+   domain: FrFixedDomainHex, context: FrFixedContextHex,
+   expected: PrfKat6Hex),
+  (label: "negative_capacity_tag_key", key: FrNegativeCapTagHex,
+   domain: FrOneHex, context: FrTwoHex, expected: PrfKat7Hex),
+]
 
 proc fr(n: int): Groth16Bls12381Fr =
   Groth16Bls12381.parseFrHex("00".repeat(31) & toHex(n, 2))
@@ -44,6 +108,9 @@ proc prfKatVector(): Groth16Bls12381Fr =
 
 proc prfZeroKatVector(): Groth16Bls12381Fr =
   Groth16Bls12381.parseFrHex(PrfZeroKatHex)
+
+proc frFromHex(hex: string): Groth16Bls12381Fr =
+  Groth16Bls12381.parseFrHex(hex)
 
 proc nonCanonicalFr(): Groth16Bls12381Fr =
   for i in 0 ..< result.len:
@@ -403,6 +470,59 @@ suite "Groth16 BLS12-381 canonical prover":
     check Groth16Bls12381.verify(
       keys.verifyingKey, zeroProof, [prfZeroKatVector()]
     )
+
+  test "PRF 7-vector canonical KAT: expected public, real prove and verify":
+    # The seven vectors are the pinned Rust `prf_kat_cases` regression values
+    # (self-generated, not third-party KATs), re-encoded as canonical big-endian
+    # Fr hex. Each witness `[domain, key, context]` is proven against the
+    # expected digest as a public input; the digest is circuit output, never a
+    # witness injection.
+    let circuit = prfCircuit()
+    let keys = Groth16Bls12381Prover.setup(circuit)
+    for kat in PrfKatCases:
+      let expected = frFromHex(kat.expected)
+      let witness = [
+        frFromHex(kat.domain), frFromHex(kat.key), frFromHex(kat.context)
+      ]
+      let proof = Groth16Bls12381Prover.prove(
+        circuit, keys.provingKey, [expected], witness
+      )
+      check proof.len == Groth16Bls12381ProofLen
+      check Groth16Bls12381.validateProof(proof)
+      check Groth16Bls12381.verify(keys.verifyingKey, proof, [expected])
+      let wrongHex =
+        if kat.expected == PrfZeroKatHex: PrfKat2Hex else: PrfZeroKatHex
+      check not Groth16Bls12381.verify(
+        keys.verifyingKey, proof, [frFromHex(wrongHex)]
+      )
+
+  test "Poseidon arity-2 KAT: 0, 1 and p-1 boundaries":
+    # H0d `zeros`, `one_two` and `p_minus_one_zero` native Neptune outputs,
+    # re-encoded as canonical big-endian Fr hex. Proofs bind the digest as the
+    # public input and take `[a, b]` as private witnesses.
+    const poseidonKatCases = [
+      (label: "zeros", a: FrZeroHex, b: FrZeroHex,
+       expected: PoseidonZeroHex),
+      (label: "one_two", a: FrOneHex, b: FrTwoHex,
+       expected: Poseidon12Hex),
+      (label: "p_minus_one_zero", a: FrPMinusOneHex, b: FrZeroHex,
+       expected: PoseidonPMinusOneZeroHex),
+    ]
+    for kat in poseidonKatCases:
+      let expected = frFromHex(kat.expected)
+      let proof = Groth16Bls12381Prover.prove(
+        poseidonCircuitFixture, poseidonKeysFixture.provingKey,
+        [expected], [frFromHex(kat.a), frFromHex(kat.b)],
+      )
+      check proof.len == Groth16Bls12381ProofLen
+      check Groth16Bls12381.verify(
+        poseidonKeysFixture.verifyingKey, proof, [expected]
+      )
+      let wrongHex =
+        if kat.expected == PoseidonZeroHex: Poseidon12Hex else: PoseidonZeroHex
+      check not Groth16Bls12381.verify(
+        poseidonKeysFixture.verifyingKey, proof, [frFromHex(wrongHex)]
+      )
 
   test "PRF rejects wrong output, key, domain and context":
     let circuit = prfCircuit()

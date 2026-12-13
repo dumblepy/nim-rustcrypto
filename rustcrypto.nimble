@@ -81,6 +81,9 @@ task testZakura, "Build the opt-in Zakura/Pasta archive and run the Rust/Nim tes
 task testZakuraExternalCircuit, "Run the standalone Pasta external-circuit example":
   exec "cd examples/zakura-external-circuit && cargo test --locked"
 
+task testZakuraExternalRuntime, "Run the P2 external-circuit runtime matrix (C ABI/Nim/Node/Worker/WASI/ICP best effort)":
+  exec "bash ci/test_zakura_external_runtime.sh"
+
 task testZakuraIsolation, "Verify the minimal zakura-only archive is isolated from other ZK backends":
   exec "bash ci/test_zakura_isolation.sh"
 

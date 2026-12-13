@@ -25,22 +25,95 @@ let nextId = 1;
 
 // T01 cross-runtime KAT: the pinned Rust `prf_kat_cases` digests re-encoded as
 // canonical 32-byte big-endian Fr hex. `prf_digest_hex` takes and returns BE.
+const BE_ZERO = "00".repeat(32);
+const beSmall = value => value.toString(16).padStart(64, "0");
+const BE_P_MINUS_ONE =
+  "73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000000";
+const BE_P_MINUS_TWO =
+  "73eda753299d7d483339d80809a1d80553bda402fffe5bfefffffffeffffffff";
+const BE_NEGATIVE_CAP_TAG =
+  "33a9185a75ff290e6c5063073c45b20fca319fad6c6e62918ea8da98f9c7eea7";
 const T01_CASES = [
   {
+    label: "zero_key_and_inputs",
+    key: BE_ZERO,
+    domain: BE_ZERO,
+    context: BE_ZERO,
+    expected: "2d760560a0179f6afb6c050cd4b7dfcf01e56eb7a388835356c2b6a62bf1c2b8",
+  },
+  {
+    label: "one_key",
+    key: beSmall(1),
+    domain: BE_ZERO,
+    context: BE_ZERO,
+    expected: "5dc82f0e980a0381665b6c1d5757dc25f2b367f93aca5f4e70229c0d27ff1666",
+  },
+  {
+    label: "p_minus_one_key",
+    key: BE_P_MINUS_ONE,
+    domain: BE_ZERO,
+    context: BE_ZERO,
+    expected: "671cc2ad1cc7b58d50cac0f79db4c8312c2e665aa809f15e53757c075060a6ef",
+  },
+  {
     label: "small_key_domain_context",
-    key: "00".repeat(31) + "01",
-    domain: "00".repeat(31) + "02",
-    context: "00".repeat(31) + "03",
+    key: beSmall(1),
+    domain: beSmall(2),
+    context: beSmall(3),
     expected: "5085d7ca2c1e620672c2da442fd6c6b2181d660231c7ac75eebac0dd305a9048",
   },
   {
-    label: "zero_key_and_inputs",
-    key: "00".repeat(32),
-    domain: "00".repeat(32),
-    context: "00".repeat(32),
-    expected: "2d760560a0179f6afb6c050cd4b7dfcf01e56eb7a388835356c2b6a62bf1c2b8",
+    label: "negative_key_domain_context",
+    key: BE_P_MINUS_ONE,
+    domain: beSmall(1),
+    context: BE_P_MINUS_TWO,
+    expected: "0033af1f4f5c2e69e546dedde5a8c5e46fe2939bbd438df19b206ee13e59a80e",
+  },
+  {
+    label: "fixed_random_looking",
+    key: "0201eeddccbbaa998877665544332211edcba9876543210fd8b694725e3c1a8f",
+    domain: "02695a4b3c2d1e0f1032547698badcfeffeeddccbbaa99887766554433221100",
+    context: "03695a4b3c2d1e0f1032547698badcfeffeeddccbbaa99887766554433221100",
+    expected: "680a007072c8ac7ad00d5d35935be26a4702f60737347fca9da648ddf08cb321",
+  },
+  {
+    label: "negative_capacity_tag_key",
+    key: BE_NEGATIVE_CAP_TAG,
+    domain: beSmall(1),
+    context: beSmall(2),
+    expected: "0106f5f58a687d47c68235834c3a46f843d253af0207f417409ad8e7db8d8e9b",
   },
 ];
+
+// T01 Poseidon node-hash KAT (H0d `zeros`, `one_two`, `p_minus_one_zero`).
+const T01_POSEIDON_CASES = [
+  {
+    label: "zeros",
+    a: BE_ZERO,
+    b: BE_ZERO,
+    expected: "48fe0b1331196f6cdb33a7c6e5af61b76fd388e1ef1d3d418be5147f0e4613d4",
+  },
+  {
+    label: "one_two",
+    a: beSmall(1),
+    b: beSmall(2),
+    expected: "6d6f8106657f1f4d7babcbaf436a9d7669c04e726e5896d89317d9833e5fa9be",
+  },
+  {
+    label: "p_minus_one_zero",
+    a: BE_P_MINUS_ONE,
+    b: BE_ZERO,
+    expected: "552f67590dc235deab3edc5f6d3250a36580d241b01735290881d1902f017004",
+  },
+];
+
+// T01 Merkle32 reference root, same fixture as the Nim `MerkleRootHex` KAT.
+const T01_MERKLE = {
+  leaf: beSmall(7),
+  siblings: Array.from({ length: 32 }, (_, i) => beSmall(100 + i)).join(""),
+  directions: Array.from({ length: 32 }, (_, i) => (i % 3 === 0 ? "01" : "00")).join(""),
+  expected: "7380346e644c7ac0783d8c80ce7bd2aa8697742d434e40db5966eb552faf78d6",
+};
 
 function callWorker(worker, op, payload = {}, transfer = []) {
   const id = nextId++;
@@ -163,6 +236,44 @@ async function run() {
       }
       t01Wasm.push({ label: testCase.label, digest: reply.digest });
     }
+
+    // 0b. T01 Poseidon node-hash and Merkle32 root direct KATs in the Worker.
+    const t01Poseidon = [];
+    for (const testCase of T01_POSEIDON_CASES) {
+      const reply = await callWorker(worker, "poseidonKat", {
+        a: testCase.a,
+        b: testCase.b,
+      });
+      if (typeof reply.digest !== "string" || !/^[0-9a-f]{64}$/.test(reply.digest)) {
+        throw new Error(`T01 Poseidon ${testCase.label} returned invalid hex: ${reply.digest}`);
+      }
+      if (reply.metrics?.inWorker !== true) {
+        throw new Error(`T01 Poseidon ${testCase.label} did not run in the Worker`);
+      }
+      if (reply.digest !== testCase.expected) {
+        throw new Error(
+          `T01 Poseidon ${testCase.label} mismatch: ${reply.digest} != ${testCase.expected}`,
+        );
+      }
+      t01Poseidon.push({ label: testCase.label, digest: reply.digest });
+    }
+    const merkleReply = await callWorker(worker, "merkleKat", {
+      leaf: T01_MERKLE.leaf,
+      siblings: T01_MERKLE.siblings,
+      directions: T01_MERKLE.directions,
+    });
+    if (typeof merkleReply.root !== "string" || !/^[0-9a-f]{64}$/.test(merkleReply.root)) {
+      throw new Error(`T01 Merkle returned invalid hex: ${merkleReply.root}`);
+    }
+    if (merkleReply.metrics?.inWorker !== true) {
+      throw new Error("T01 Merkle did not run in the Worker");
+    }
+    if (merkleReply.root !== T01_MERKLE.expected) {
+      throw new Error(
+        `T01 Merkle mismatch: ${merkleReply.root} != ${T01_MERKLE.expected}`,
+      );
+    }
+
     const t01Kat = {
       cases: T01_CASES.length,
       matches: t01Wasm.every(
@@ -170,8 +281,24 @@ async function run() {
       ),
       inWorker: t01Wasm.length === T01_CASES.length,
       wasm: t01Wasm,
+      poseidon: {
+        cases: T01_POSEIDON_CASES.length,
+        matches: t01Poseidon.every(
+          (entry, index) => entry.digest === T01_POSEIDON_CASES[index].expected,
+        ),
+        inWorker: t01Poseidon.length === T01_POSEIDON_CASES.length,
+        wasm: t01Poseidon,
+      },
+      merkle: {
+        depth: 32,
+        siblingsCount: 32,
+        matches: merkleReply.root === T01_MERKLE.expected,
+        inWorker: true,
+        root: merkleReply.root,
+        expected: T01_MERKLE.expected,
+      },
       encoding: "canonical 32-byte big-endian Fr hex",
-      source: "Rust prf_kat_cases literals re-encoded big-endian",
+      source: "Rust prf_kat_cases / native_poseidon / native_merkle_root32 literals re-encoded big-endian",
     };
 
     // 1. Decode the RCG16B2K envelope once.
@@ -281,6 +408,8 @@ async function run() {
       ok:
         inWorker &&
         t01Kat.matches &&
+        t01Kat.poseidon.matches &&
+        t01Kat.merkle.matches &&
         proved.proofBytes === 276 &&
         rejectsBadWitness &&
         rejectsDoubleRelease &&

@@ -144,28 +144,58 @@ processes or cold starts. See `docs/zakura.md` and ADR-0105 for details.
 - The circuit id and digest are example values; a real application must pick a
   unique id/version and pin the digest out of band.
 
-## Target suitability (R08, 2026-12-12)
+## Target suitability (R08, updated by S03 2026-12-12)
 
 This crate registers external circuits at compile time, so P2 has **no** C ABI,
 Nim, JS, WASI or ICP registration path. The measured target behaviour is:
 
 | target | status | evidence |
 |---|---|---|
-| native linux-x86_64 | PASS | `cargo check --locked --lib`; `cargo test --locked --test two_path_u128_prf` (14 passed) |
-| wasm32-unknown-unknown | FAIL (dependency features) | `cargo check --locked --target wasm32-unknown-unknown --lib` fails in `zakura-pasta-curves` / `maybe_rayon` (`current_num_threads`, `par_chunks*`) because this crate enables `zakura-halo2-proofs`'s `multicore` feature unconditionally |
-| wasm32-wasip1 | NOT MEASURED | same `multicore` dependency assumption; no wasm-specific feature split in this crate |
+| native linux-x86_64 | PASS | `cargo check --locked --lib`; `cargo test --locked --test two_path_u128_prf` (14 passed, 90.37s), `--test two_path_u128` (10 passed), `--test prf` (8 passed / 1 ignored), `--test prf_independent_kat` (6 passed) |
+| wasm32-unknown-unknown | PASS (compile only) | `cargo check --locked --target wasm32-unknown-unknown --lib` (13.55s) and `cargo build --locked --release --target wasm32-unknown-unknown --lib` (1m00s) |
+| wasm32-wasip1 | PASS (compile only) | `cargo check --locked --target wasm32-wasip1 --lib` (15.43s) |
 | Nim / C ABI | NOT SUPPORTED | external circuits are Rust compile-time only; no `rustcrypto_zakura_*` external-circuit root and no Nim binding |
 | Node WASM / Browser Worker | NOT SUPPORTED | no external-circuit wasm-bindgen adapter; the built-in `zakura-web` adapter exposes only the library circuits |
 | ICP verify-only | NOT SUPPORTED | no external-circuit canister entry point |
 
-The wasm failure is a **feature selection** issue, not a constraint or witness
-defect: `rustcrypto-ffi` selects `multicore` only on non-wasm targets
-(`[target.'cfg(not(target_arch = "wasm32"))'.dependencies]`), while this example
-declares `features = ["batch", "multicore"]` for all targets. Resume by moving
-`multicore` into a non-wasm target dependency block (or adding a wasm feature
-set) and then re-running the wasm check. Do not claim wasm support before that
-check passes.
+`zakura-halo2-proofs` is now selected per target, mirroring `rustcrypto-ffi`:
+native keeps `features = ["batch", "multicore"]`, wasm32 uses `["batch"]` only
+(see `[target.'cfg(...)'.dependencies]` in `Cargo.toml`). The earlier
+`maybe_rayon` / `current_num_threads` failure was a feature-selection issue, not
+a constraint or witness defect, and no longer reproduces.
+
+**Compile is not runtime.** These wasm results are `cargo check`/`cargo build`
+only: no prepare/prove/verify has been executed on wasm, and the `k`, memory and
+verifier paths are unmeasured. The external-circuit C ABI / Nim / Node / Worker /
+WASI / ICP adapters are still missing (S05). See
+[docs/engineering/pasta-wasm-target.md](../../docs/engineering/pasta-wasm-target.md).
 
 The circuit is not linked into the core library or the `plonky3_app` bundle;
 see `docs/engineering/p1-p2-prf-target-matrix.md` for the archive-isolation
 checks and the full P1/P2 matrix.
+
+## Runtime adapters (S05, 2026-12-12) — supersedes the NOT SUPPORTED table above
+
+The compile-time `ApprovedCircuit` registration is now wrapped by minimal
+consumer-side adapters; `rustcrypto-ffi` still owns no external-circuit root and
+the core archive bundle is unchanged.
+
+| target | status | entry point |
+|---|---|---|
+| native C ABI | **PASS** | `src/ffi.rs` → `zakura_external_prf_{prepare,prove,verify,verify_pinned,instances}` in `target/release/libzakura_external_circuit.a` |
+| Nim | **PASS** | `nim/zakura_external_prf.nim` raw + type-first wrapper, example-local manifest link |
+| Node WASM | **PASS** | `examples/zakura-external-circuit-wasm` + `web/zakura-external-circuit/smoke.mjs` |
+| Browser Worker | **PASS** | `web/zakura-external-circuit/worker.mjs`, real headless Chromium, no COOP/COEP |
+| WASI verify-only | **PASS** | `examples/zakura-external-circuit-wasi`, Node WASI preview1 |
+| ICP verify-only | **BUILD PASS / RUNTIME BLOCKED** | canister builds and exports only verify/init/release; `canister_init` k=14 keygen does not finish in the local PocketIC time budget |
+
+```sh
+bash ci/test_zakura_external_runtime.sh /tmp/zakura-external-artifacts
+```
+
+Measured on this host (single-thread wasm): witness 2320 B, public 228 B,
+proof 7744 B, k=14; Node/Worker prepare ≈68 s / ≈75 s, prove ≈41 s / ≈39 s,
+verify ≈0.6 s; linear memory ≈555 MB. These are smoke timings, not performance
+evidence. See
+[docs/engineering/pasta-prf-target-runtime.md](../../docs/engineering/pasta-prf-target-runtime.md)
+for commands, raw results, negatives, archive ownership and the ICP blocker.

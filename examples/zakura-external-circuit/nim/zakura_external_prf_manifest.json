@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "description": "Consumer-owned manifest for the example C ABI staticlib. The Rust staticlib is self-contained, so it is the single method-specific archive for this Nim consumer; the prebuilt core archive is not linked a second time. This is NOT the core rustcrypto-ffi archives.json and is not installed into src/rustcrypto.",
+  "archive": "../target/release/libzakura_external_circuit.a",
+  "systemLinkFlags": ["-lm", "-lrt", "-lpthread", "-lgcc_s", "-lutil", "-ldl"]
+}

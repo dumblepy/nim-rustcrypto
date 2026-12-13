@@ -388,3 +388,26 @@ proof verify、canonical/prepared の proof bytes 一致を確認した。
 - 暗号パラメータ、制約、Merkle depth、range、canonical / subgroup / infinity
   検査、cap を性能のために弱めていない。
 - 単一 `Fr` digest を strict 128-bit と表示しない。
+
+## 12. S06 追記 — example-local な deserialize / batch check 分離（2026-12-12）
+
+§5–§10 の R09 数値は当時の測定としてそのまま保持し、置き換えない。S06 では
+`groth16_bls12381_pk_decode_bench` に opt-in の `--split` を追加し、
+`RCG16B2K` の点順序を example 内で鏡写しにして **unchecked deserialize（点復元を
+含む）** と **`G1/G2Affine::batch_check`** を別々に測った。production の
+`Reader` / `load_key` には計測フックを追加していない（§6.1 の方針を維持）。
+
+要点（詳細・全数値・採否は [s06-performance-convergence](s06-performance-convergence.md)
+を正とする）:
+
+- T10 parallel（n=3）: split total 8,511 ms のうち deserialize 5,638 ms
+  （約 66%）、batch check 2,658 ms（約 31%）。serial（n=3）は check
+  11,362 ms / deserialize 7,561 ms。
+- PRF parallel（n=20）: deserialize 62.1 ms / check 32.6 ms。serial は
+  71.3 / 129.6 ms。`ark-serialize/parallel` は check を約 4 倍短縮するが、
+  deserialize は並列化しない。
+- split total / `prepare` は 0.925–1.144 で、構造検査・digest・PK SHA-256 を
+  除外する一方、証明後の別位相で割当を行う。**split total を prepare の加算
+  分解として扱わない**。
+- production の改善は採用していない。canonical T10 は引き続き 5 s 目標未達で、
+  prepared key を推奨経路とする。

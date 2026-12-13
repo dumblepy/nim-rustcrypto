@@ -1,0 +1,4 @@
+service : {
+  verify : (blob) -> (blob);
+  release : (blob) -> (blob);
+}

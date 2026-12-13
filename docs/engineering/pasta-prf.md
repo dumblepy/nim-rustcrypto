@@ -149,3 +149,33 @@ PrfCircuit: k=8 custom_constraints=11 gates=4
   （WASM/ICP）と性能測定は本担当外。**NOT MEASURED**。
 - key 生成・保管・zeroization の運用契約は consumer 責任。本 example は
   CSPRNG 生成と policy 検査の helper のみを提供する。
+
+## 7. PRF 単体 circuit と cross-runtime（S09a/S09b 追補）
+
+S09a は composite `0x2_0003` とは別に、PRF 単体 `PrfCircuit` を
+`ApprovedCircuit` `0x2_0004` / version 1 / k=8 として登録した。本節は追補で
+あり、上の exact construction・KAT・非主張を置き換えない。
+
+| 項目 | 値 |
+|---|---|
+| circuit id / version / k | `0x2_0004` / 1 / 8 |
+| witness | 96 B（key / domain / context の canonical big-endian `Fp`） |
+| public | 1 値（envelope 68 B） |
+| proof | 2,848 B |
+| circuit digest | `[0x9f; 32]`（composite `[0x9e; 32]` と独立） |
+
+- fixture expected は independent native reference `prf_native` から生成し、
+  circuit 出力をコピーしていない。native real keygen/setup/prove/verify と
+  key/domain/context/output mutation、wrong descriptor/VK/proof、
+  非canonical input を拒否する（[prf-unit-real-proof](prf-unit-real-proof.md)）。
+- S09b の runtime: C ABI / Nim / Node WASM / 実 Chromium Worker / ICP（k=8）
+  は **PASS**。Node/Worker は cross-verify し、`witnessZeroized=true`。
+  ICP `0x2_0004` は honest 269,656,338 instructions。
+- composite `0x2_0003` の runtime は native / C ABI / Nim / Node / Worker /
+  WASI が PASS だが、ICP は k=14 keygen が PocketIC 窓内で完了せず
+  **BLOCKED**（[pasta-prf-target-runtime](pasta-prf-target-runtime.md) §7）。
+- `0x2_0004` の WASI は **NOT MEASURED**。Browser threads は
+  **NOT SUPPORTED**。mobile / mainnet は **NOT MEASURED**。
+- KAT は self-generated regression または同一 repo 内の独立実装であり、
+  第三者 KAT・独立 cryptanalysis・外部監査は **NOT FOUND / Gate D** の
+  ままである。

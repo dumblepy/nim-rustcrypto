@@ -16,7 +16,9 @@ Profile revision 2 replaces the revision 1 single-element key. Revision 1 was
 about 64 bits of key entropy and did not meet the documented `>= 128-bit`
 requirement. Revision 2 uses a typed three-element key (about 192 bits), keeps
 the four-lane capacity unchanged, and removes the one-element API from the
-public surface with no shim, fallback or automatic conversion.
+public surface with no shim, fallback or automatic conversion. Revision 3 is a
+separate multi-context profile (four absorbed context elements, domain `PRF3`)
+and does not reinterpret revision 2.
 
 ## Profile
 
@@ -83,6 +85,90 @@ already used by the application sponge:
 The key occupies **three secret capacity lanes**. This is not the unkeyed
 application hash and not a Merkle compression. The capacity size remains four
 lanes, so the number of AIR constraints does not change.
+
+## Multi-context profile revision 3
+
+`PRF_MULTI_REVISION = 3` is a separate profile for callers whose natural context
+is a four-element digest (for example a Merkle leaf). It removes the previous
+example-level 4-to-1 linear compression; **all four limbs are absorbed in
+canonical order**. Revision 2 remains available for single-field contexts and is
+not reinterpreted, truncated or converted into revision 3.
+
+| Item | Value |
+|---|---|
+| Field / permutation | same Goldilocks / `Poseidon2Goldilocks<12>` (`p3-goldilocks 0.8.0`) |
+| State / rate / capacity | 12 / 8 / 4 (unchanged) |
+| Key | `PrfKey`, 3 canonical Goldilocks elements (24 bytes) |
+| Public multi-context domain | `PRF_MULTI_DOMAIN = 0x5052_4633` (`"PRF3"`) |
+| Profile tag | `PRF_MULTI_PROFILE = "RCC-P1/Goldilocks/Poseidon2-keyed-sponge/multi4/v3"` |
+| Context | `PRF_CONTEXT_ELEMS = 4` canonical field elements |
+| Message length | `PRF_MULTI_MESSAGE_LEN = 5`: `[domain, context[0..4]]` |
+| Pad10 sentinel | rate lane 5 (`PRF_MULTI_DOMAIN + 1`) |
+| Blocks | 1 |
+| Digest | 4 Goldilocks elements = 32 bytes |
+
+```text
+prf_multi(key: PrfKey, domain, context[0..4]):
+  state[0..12] = 0
+  state[8]  = key[0] + PRF_CAPACITY_TAGS[0]
+  state[9]  = key[1] + PRF_CAPACITY_TAGS[1]
+  state[10] = key[2] + PRF_CAPACITY_TAGS[2]
+  state[11] = 0
+  // Pad10 absorption of one block, total_message_len = 5:
+  state[0] = domain
+  state[1..5] = context[0..4]        // canonical order, no compression
+  state[5] = PRF_MULTI_DOMAIN + 1    // sentinel
+  state[6..8] = 0
+  state = Poseidon2<12>(state)
+  return state[0..4]
+```
+
+APIs: `prf_native_multi`, `prf_bytes_multi`, `write_prf_row_multi` and
+`eval_prf_multi`, re-exported from `plonky3::mod`. The row/AIR path calls
+`SpongeBlock::write_block(..., 0, 5, PRF_MULTI_DOMAIN, &prf_initial_state(key),
+&message)` and `SpongeBlock::eval_block` with the same framing, so the upstream
+Pad10 rule and permutation are shared with revision 2 and the application hash.
+
+The query/instantiation bound is unchanged: a single permutation, one absorbed
+block, four-lane capacity, digest `state[0..4]`. The AIR cost is identical to
+revision 2: **372** core constraints (30 × 12 round equalities + 8 rate + 4
+capacity) and **376** with four public digest bindings, measured with
+`p3_air::get_symbolic_constraints`.
+
+The removed `examples/plonky3-external-air` AIR `7 / 1` used
+`leaf[0] + B*leaf[1] + B^2*leaf[2] + B^3*leaf[3]`, `B = 2^32`, which maps two
+different canonical digests to one field element. The new consumer AIR is
+`8 / 1`; `7 / 1` is not registered and is rejected. See
+[ADR-0124](../adr/ADR-0124-goldilocks-full-digest-prf-context.md).
+
+### Multi-context regression vectors
+
+Self-generated from the pinned upstream permutation plus the framing above (not
+third-party KATs). Key bytes are three canonical LE `u64`; context bytes are
+four canonical LE `u64`; digest hex is four LE `u64`.
+
+| # | key (3 x u64) | key bytes (24 B LE) | domain | context (4 x u64) | digest (4 x u64) | digest hex (32 B) |
+|---|---|---|---|---|---|---|
+| 0 | `[0, 0, 0]` | `000000000000000000000000000000000000000000000000` | `0x1` | `[1, 2, 3, 4]` | `[3305044320301923053, 11962005873414499407, 2676026269810567557, 9157442643593953552]` | `edba84664ce0dd2d4fec01e6f69401a68529acd5b627232510816eee90c5157f` |
+| 1 | `[1, 0, 0]` | `010000000000000000000000000000000000000000000000` | `0x1` | `[1, 2, 3, 4]` | `[8587048397079966058, 8394656717087163681, 10767409968793475336, 8556837648806906783]` | `6af1096105532b7721c553b1cecf7f740859ef8451866d959f0bd36981febf76` |
+| 2 | `[p-1, 0, 0]` | `00000000ffffffff00000000000000000000000000000000` | `0x1` | `[1, 2, 3, 4]` | `[4614418005523790891, 11107465275196061309, 11666584350377016465, 15735588700267077636]` | `2b7c6950bab409407d360c63d1a4259a917c5a8aa708e8a104e0115b8d0a60da` |
+| 3 | `[0x0123456789abcdef, 0xfedcba9876543210, 0x0f1e2d3c4b5a6978]` | `efcdab89674523011032547698badcfe78695a4b3c2d1e0f` | `0x0fedcba987654321` | `[1, 2, 3, 4]` | `[13480527613606136895, 15939670419587160323, 13058639013799779497, 8636267203482101652]` | `3f8cd611717414bb03594b6ccb1535dda9dc97d3fe9a39b59427e8c0432fda77` |
+| 4 | same as 3 | same as 3 | `0x0fedcba987654321` | `[2, 2, 3, 4]` | `[11156470766640663994, 15422038763509470440, 9715857288981290164, 7803926760356761352]` | `ba8da5800dbfd39ae85449c38b1606d6b49c1e3ebaa8d58608cf3aa40a1e4d6c` |
+| 5 | same as 3 | same as 3 | `0x0fedcba987654321` | `[1, 3, 3, 4]` | `[11869387730567047507, 13439492078680270284, 8886321028094638014, 8263525671129868939]` | `5329d4154189b8a4cce5690fd7aa82babe37aaafe48d527b8b6a04dcd0f0ad72` |
+| 6 | same as 3 | same as 3 | `0x0fedcba987654321` | `[1, 2, 4, 4]` | `[7955058336703133594, 1028192830253968798, 3665467482409735197, 2176301410622837514]` | `9a37b3d6680b666e9e2de477eedf440e1d14c738415bde320a135b389ac6331e` |
+| 7 | same as 3 | same as 3 | `0x0fedcba987654321` | `[1, 2, 3, 5]` | `[7269509903283474767, 6770785730177251674, 14915969266641512384, 16366401447531551487]` | `4f5165d4bd7ce2645ab97f99bfa9f65dc0a7cf12052b00cfff9a8e53672321e3` |
+| 8 | same as 3 | same as 3 | `0x1` | `[0, 1, 0, 0]` | `[11057925344027469273, 9534876053143419372, 15856672599500284685, 7414164855224231675]` | `d9e58b5383a47599ecf9fd9c40af52840d63e28cb7370edcfb66d365a767e466` |
+| 9 | same as 3 | same as 3 | `0x1` | `[4294967296, 0, 0, 0]` | `[17586393063674748578, 835570365174814105, 8823852342730615136, 125854589186880692]` | `a21eba90506b0ff4999516f1d18a980b60e9f476f49e747ab434d6011520bf01` |
+
+Cases 4–7 change exactly one context limb relative to case 3. Cases 8 and 9 are
+the removed linear-map collision pair: the old map gives the same context
+(`2^32`) for both, while the revision 3 digests differ. Both contexts are
+canonical (`2^32 < p`).
+
+`tests/plonky3_prf.rs` and `tests/plonky3_prf_independent_kat.rs` pin these
+vectors and compare `prf_native_multi` against a reference that calls only
+`p3_goldilocks::default_goldilocks_poseidon2_12` and hand-writes the Pad10
+framing (no `SpongeBlock`, no `prf_native_multi` for expected values).
 
 ## Key entropy and generation
 
@@ -196,12 +282,20 @@ the capacity is still four lanes, so the count is unchanged from revision 1.
 - Non-canonical key limbs (value `>= p`) and non-canonical domain/context byte
   encodings are rejected by `prf_bytes`; the key length is fixed at 24 bytes by
   the type.
-- `generate_with` retries out-of-range samples, returns `None` when `fill`
-  fails, and returns `None` after the 1024-attempt per-limb cap.
+- `generate_with` retries out-of-range samples, returns `PrfKeyError::EntropyFailure`
+  when `fill` fails, `PrfKeyError::RejectionExhausted` after the 1024-attempt
+  per-limb cap, and resamples the whole key (up to 1024 attempts) until the key
+  policy accepts.
+- `PrfKey` is not `Copy`; `Clone` is explicit, `Debug` prints
+  `PrfKey(<redacted>)`, and `Drop` / `Zeroize` perform best-effort volatile
+  zeroization of the owned limbs.
 - The high-level key policy rejects the all-zero key and each
   `key[i] == -PRF_CAPACITY_TAGS[i]` collision.
 - `PRF_REVISION == 2`, the revision 1 domain `0x5052_4631` is not used, and the
   three tags are pairwise distinct.
+- The multi-context profile rejects a non-canonical limb in any of the four
+  context positions, key/domain/context mutations, and the removed linear-map
+  collision pair (cases 8/9 above).
 
 ## Non-claims
 
@@ -211,9 +305,31 @@ the capacity is still four lanes, so the count is unchanged from revision 1.
 - This is not production-approved, not a strict-128-bit claim, and not
   interchangeable with the BLS12-381 keyed-sponge profile or the unkeyed
   application hash.
-- Only the single Goldilocks/Plonky3 revision 2 profile above is covered. No
-  cross-profile, cross-field, or third-party-vector claim is made.
+- Only the Goldilocks/Plonky3 revision 2 (single context) and revision 3
+  (multi-context) profiles above are covered. No cross-profile, cross-field, or
+  third-party-vector claim is made.
 - The circuit accepts any canonical key; rejecting zero/capacity-colliding keys
   is a high-level caller policy and must be enforced by applications.
 - The 128-bit statement applies to the **key entropy**, not to a separate
   cryptanalytic claim about the keyed mode.
+
+## Cross-runtime evidence（S09b 追補）
+
+S09b は revision 3 multi-context profile を consumer runtime へ接続した
+（[s09b-p1-p2-kat.md](s09b-p1-p2-kat.md)）。本節は追補であり、上の profile /
+KAT / 非主張を置き換えない。
+
+- PRF 単体 AIR は `9 / 1`。public は `prf_digest` 4 limb（94 B envelope）、
+  witness は 64 B、trace 128 × 380、symbolic constraints 376、descriptor
+  digest `eccaad96dacb551919aec483b997db0bc632c2a779830ca0c726f77730ceee82`。
+- `prf_multi_digest` diagnostic export の 9 vector（zero / one / p−1 / base /
+  key-limb mutation / domain / context-limb mutation）を Node WASM と実
+  Chromium Worker で比較し、Rust native の固定値と一致した。これは
+  **direct native-helper KAT** であり、proof 検証ではない。
+- expected public に束縛した real proof は Node / Worker で verify され、
+  Worker proof を Node が、Node proof を別 Worker が cross-verify した。
+  AIR 7 は `(7,1)/(7,2)` で拒否される。WASI と Nim prover は
+  **NOT MEASURED**。
+- 9 vector は self-generated regression vector であり、第三者 KAT ではない。
+  第三者 KAT / 独立 cryptanalysis / 外部監査は **NOT FOUND / Gate D** の
+  ままである。

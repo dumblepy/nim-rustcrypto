@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { join, resolve } from "node:path";
 import { chromium } from "../groth16-prover/node_modules/playwright/index.mjs";
 
@@ -13,9 +13,199 @@ const cases = [
   { name: "spend", air: 4, revision: 1 },
   { name: "deposit_v2", air: 3, revision: 2 },
   { name: "spend_v2", air: 4, revision: 2 },
+  { name: "spend_u128", air: 6, revision: 1 },
+  { name: "spend_u128_prf", air: 8, revision: 1 },
+  { name: "prf_unit", air: 9, revision: 1 },
+];
+// Pinned native `application_prf::prf_bytes_multi` vectors. Inputs are the
+// canonical little-endian Goldilocks ABI of the diagnostic export: 24-byte key
+// (3 limbs), 8-byte domain and 32-byte context (4 limbs). These are
+// self-generated regression constants from the native helper, not third-party
+// KATs.
+const prfKats = [
+  {
+    name: "zero",
+    key: "000000000000000000000000000000000000000000000000",
+    domain: "0000000000000000",
+    context: "0000000000000000000000000000000000000000000000000000000000000000",
+    digest: "afd804cd3eddd5b65c4166dc239e06e1cdd85f11d5ab027f7396a2c60913c7c8",
+  },
+  {
+    name: "one",
+    key: "010000000000000001000000000000000100000000000000",
+    domain: "0100000000000000",
+    context: "0100000000000000010000000000000001000000000000000100000000000000",
+    digest: "55e69a3494a787e37aaa5bdcceed59ac7ff79847ec394054ee68411d1741d64b",
+  },
+  {
+    name: "p-minus-one",
+    key: "00000000ffffffff00000000ffffffff00000000ffffffff",
+    domain: "00000000ffffffff",
+    context: "00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff",
+    digest: "7c501eb2225e2781461a1eac2de88544003de26aef89336af925cbec7a70300a",
+  },
+  {
+    name: "base",
+    key: "efcdab89674523011032547698badcfe78695a4b3c2d1e0f",
+    domain: "21436587a9cbed0f",
+    context: "44443333222211118888777766665555ccccbbbbaaaa99990000ffffeeeedddd",
+    digest: "e6935dc062e300bd974e0ed24de38aa70e43f52a86a6612d0d0cf4bb4f5761f0",
+  },
+  {
+    name: "key-limb-0",
+    key: "f0cdab89674523011032547698badcfe78695a4b3c2d1e0f",
+    domain: "21436587a9cbed0f",
+    context: "44443333222211118888777766665555ccccbbbbaaaa99990000ffffeeeedddd",
+    digest: "d12e0e5cae83e858e804951ecd3bfbc1a7ae685ccb79fddb24fac8954dc4d343",
+  },
+  {
+    name: "key-limb-2",
+    key: "efcdab89674523011032547698badcfe79695a4b3c2d1e0f",
+    domain: "21436587a9cbed0f",
+    context: "44443333222211118888777766665555ccccbbbbaaaa99990000ffffeeeedddd",
+    digest: "306f49925fd0b5652a10ffce37449bca2b26d3eb8756957e40220fc01cad7a11",
+  },
+  {
+    name: "domain",
+    key: "efcdab89674523011032547698badcfe78695a4b3c2d1e0f",
+    domain: "22436587a9cbed0f",
+    context: "44443333222211118888777766665555ccccbbbbaaaa99990000ffffeeeedddd",
+    digest: "790a60373a0adf8a55c4bdc2e003a3957ba04c24a0f0c2df9bb0d820f8a8f710",
+  },
+  {
+    name: "context-limb-0",
+    key: "efcdab89674523011032547698badcfe78695a4b3c2d1e0f",
+    domain: "21436587a9cbed0f",
+    context: "45443333222211118888777766665555ccccbbbbaaaa99990000ffffeeeedddd",
+    digest: "0d0b97efc4f017221c12f382a31d5631f72ec26c0d447541bfa55ca6f5d20875",
+  },
+  {
+    name: "context-limb-3",
+    key: "efcdab89674523011032547698badcfe78695a4b3c2d1e0f",
+    domain: "21436587a9cbed0f",
+    context: "44443333222211118888777766665555ccccbbbbaaaa99990100ffffeeeedddd",
+    digest: "a70340968c60ffde87428b77509d444a826073c9728740da9da496dbcdf04314",
+  },
 ];
 const repetitions = Number(process.env.PLONKY3_BROWSER_REPETITIONS ?? "1");
 assert(Number.isInteger(repetitions) && repetitions >= 1 && repetitions <= 100);
+
+async function expectStatus(run, code, label) {
+  try {
+    await run();
+  } catch (reason) {
+    assert.equal(String(reason), code, `${label} unexpected status ${reason}`);
+    return;
+  }
+  throw new Error(`${label} unexpectedly succeeded`);
+}
+
+// Real Node/WASM prove+verify, independent of the Chromium Worker. This keeps
+// the Node target a prover (not just a script that drives a browser) and
+// cross-checks every Worker proof with the Node-hosted verifier.
+async function nodeWasmSmoke(cases, fixturesPath) {
+  const moduleUrl = pathToFileURL(join(packagePath, "plonky3_external_air_wasm.js")).href;
+  const { default: init, ...p3 } = await import(moduleUrl);
+  const wasmBytes = await readFile(join(packagePath, "plonky3_external_air_wasm_bg.wasm"));
+  const instance = await init({ module_or_path: wasmBytes });
+  const memoryBytes = () => instance.memory.buffer.byteLength;
+
+  // The retired AIR 7 is rejected by every Node registry entry point.
+  for (const revision of [1, 2]) {
+    await expectStatus(() => p3.inspect(7, revision), "InvalidParameter", `node inspect(7,${revision})`);
+    await expectStatus(() => p3.limits(7, revision), "InvalidParameter", `node limits(7,${revision})`);
+    await expectStatus(() => p3.fixture(7, revision), "InvalidParameter", `node fixture(7,${revision})`);
+    await expectStatus(
+      () => p3.prove(7, revision, new Uint8Array(0), new Uint8Array(0)),
+      "InvalidParameter",
+      `node prove(7,${revision})`,
+    );
+    await expectStatus(
+      () => p3.verify(7, revision, new Uint8Array(0), new Uint8Array(0)),
+      "InvalidParameter",
+      `node verify(7,${revision})`,
+    );
+  }
+
+  // Direct native-helper KAT for the AIR 9 multi-context PRF. This compares
+  // the exported `prf_bytes_multi` value against pinned native constants; it is
+  // independent of the AIR 9 proof (which is bound to its own expected public).
+  const digests = new Set();
+  for (const kat of prfKats) {
+    const digest = p3.prf_multi_digest(kat.key, kat.domain, kat.context);
+    assert.equal(digest, kat.digest, `node prf KAT ${kat.name}`);
+    assert(!digests.has(digest), `node prf KAT ${kat.name} collides`);
+    digests.add(digest);
+  }
+  const baseKat = prfKats.find(({ name }) => name === "base");
+  await expectStatus(
+    () => p3.prf_multi_digest(baseKat.key.slice(0, 46), baseKat.domain, baseKat.context),
+    "InvalidLength",
+    "node prf short key",
+  );
+  await expectStatus(
+    () => p3.prf_multi_digest(baseKat.key, baseKat.domain, baseKat.context.slice(0, 62)),
+    "InvalidLength",
+    "node prf short context",
+  );
+  await expectStatus(
+    () => p3.prf_multi_digest(
+      "01000000ffffffff" + "00".repeat(16),
+      baseKat.domain,
+      baseKat.context,
+    ),
+    "InvalidFieldElement",
+    "node prf noncanonical key limb",
+  );
+  await expectStatus(
+    () => p3.prf_multi_digest(baseKat.key, "01000000ffffffff", baseKat.context),
+    "InvalidFieldElement",
+    "node prf noncanonical domain",
+  );
+
+  const fixtures = {};
+  for (const { name, air, revision } of cases) {
+    const [witnessBytes, publicBytes, maxProofBytes] = p3.limits(air, revision);
+    const fixture = p3.fixture(air, revision);
+    const witness = fixture.slice(0, witnessBytes);
+    const expected = fixture.slice(witnessBytes);
+    assert.equal(witness.length, witnessBytes, `node ${name} witness length`);
+    assert.equal(expected.length, publicBytes, `node ${name} public length`);
+    const started = performance.now();
+    const proof = p3.prove(air, revision, witness, expected);
+    const proveMs = performance.now() - started;
+    assert.ok(proof.length <= maxProofBytes, `node ${name} proof bound`);
+    assert.equal(p3.verify(air, revision, proof, expected), true, `node ${name} proof`);
+    const wrong = expected.slice();
+    wrong[62] ^= 1;
+    assert.equal(p3.verify(air, revision, proof, wrong), false, `node ${name} wrong public`);
+    await expectStatus(
+      () => p3.verify(air, revision, proof.subarray(0, 30), expected),
+      "InvalidLength",
+      `node ${name} truncated proof`,
+    );
+    witness.fill(0);
+    fixture.fill(0);
+
+    // Cross-verify the Chromium Worker proof with the Node verifier.
+    const workerProof = await readFile(join(fixturesPath, name + "-proof.bin"));
+    const workerExpected = await readFile(join(fixturesPath, name + "-expected.bin"));
+    const workerWrong = await readFile(join(fixturesPath, name + "-wrong.bin"));
+    assert.equal(p3.verify(air, revision, workerProof, workerExpected), true,
+      `node ${name} rejected the Worker proof`);
+    assert.equal(p3.verify(air, revision, workerProof, workerWrong), false,
+      `node ${name} accepted the Worker wrong public`);
+
+    fixtures[name] = {
+      proofBytes: proof.length,
+      publicBytes: expected.length,
+      proveMs,
+      workerProofBytes: workerProof.length,
+      workerCrossVerified: true,
+    };
+  }
+  return { wasmMemoryBytes: memoryBytes(), fixtures };
+}
 
 const assets = new Map([
   ["/client.mjs", join(webPath, "client.mjs")],
@@ -57,7 +247,7 @@ try {
   page.on("console", (message) => console.error("worker:", message.text()));
   page.on("pageerror", (error) => console.error("worker pageerror:", error.message));
   await page.goto("http://127.0.0.1:" + server.address().port);
-  const evaluated = page.evaluate(async ({ cases, repetitions }) => {
+  const evaluated = page.evaluate(async ({ cases, repetitions, prfKats }) => {
     const { Plonky3Worker } = await import("/client.mjs");
 
     function check(condition, message) {
@@ -135,6 +325,34 @@ try {
     }), "InvalidFieldElement");
     await expectError(worker.request("inspect", { air: 999, revision: 1 }), "InvalidParameter");
     await expectError(worker.request("inspect", { air: 3, revision: 3 }), "InvalidParameter");
+    // The retired linear-context AIR 7 is not registered. Reject it through
+    // every registry entry point, not just `inspect`.
+    for (const revision of [1, 2]) {
+      await expectError(worker.request("inspect", { air: 7, revision }), "InvalidParameter");
+      await expectError(worker.request("fixture", { air: 7, revision }), "InvalidParameter");
+      await expectError(worker.request("prove", {
+        air: 7, revision, witness: new Uint8Array(0), expected: new Uint8Array(0),
+      }), "InvalidParameter");
+      await expectError(worker.request("verify", {
+        air: 7, revision, proof: new Uint8Array(0), expected: new Uint8Array(0),
+      }), "InvalidParameter");
+    }
+
+    // Direct native-helper KAT for AIR 9 in the real module Worker.
+    const workerDigests = new Set();
+    for (const kat of prfKats) {
+      const response = await worker.request("prf_multi_digest", kat);
+      check(response.digest === kat.digest, "worker prf KAT " + kat.name);
+      check(!workerDigests.has(response.digest), "worker prf KAT collision " + kat.name);
+      workerDigests.add(response.digest);
+    }
+    const baseKat = prfKats.find(({ name }) => name === "base");
+    await expectError(worker.request("prf_multi_digest", {
+      ...baseKat, key: baseKat.key.slice(0, 46),
+    }), "InvalidLength");
+    await expectError(worker.request("prf_multi_digest", {
+      ...baseKat, key: "01000000ffffffff" + "00".repeat(16),
+    }), "InvalidFieldElement");
 
     const verifier = new Plonky3Worker();
     const verifierInit = await timed(verifier, "init");
@@ -205,22 +423,33 @@ try {
     verifier.cancel();
 
     const entropyFailure = new Plonky3Worker(new URL("/entropy-failure-worker.mjs", location.href));
-    const fixture = await entropyFailure.request("fixture", cancelKey);
-    mark("entropy-fixture");
-    await expectError(entropyFailure.request("prove", { ...cancelKey, ...fixture }), "RandomFailed");
-    mark("entropy-done");
+    // Apply the Web Crypto failure path to the legacy and the new paid AIRs.
+    for (const entropyKey of [
+      cancelKey,
+      { air: 6, revision: 1 },
+      { air: 8, revision: 1 },
+      { air: 9, revision: 1 },
+    ]) {
+      const fixture = await entropyFailure.request("fixture", entropyKey);
+      mark("entropy-fixture-" + entropyKey.air);
+      await expectError(entropyFailure.request("prove", { ...entropyKey, ...fixture }), "RandomFailed");
+      mark("entropy-done-" + entropyKey.air);
+    }
     entropyFailure.cancel();
     mark("done");
     return { init: init.metrics, verifierInit: verifierInit.metrics, reopened: reopened.metrics, results };
-  }, { cases, repetitions });
+  }, { cases, repetitions, prfKats });
   const timeout = new Promise((_, reject) => {
     // WASM proving of the wide application AIRs is far slower than the legacy
     // profile. Allow an explicit budget instead of failing a correct run.
     const budget = Number(process.env.PLONKY3_BROWSER_TIMEOUT_MS ?? "600000");
     assert(Number.isFinite(budget) && budget >= 60_000);
+    // The default budget covers four AIRs; scale it for the wider paid registry
+    // (AIR 6/8 prove much larger traces than deposit/spend) instead of failing a
+    // correct, slow run.
     alarm = setTimeout(
       () => reject(new Error("Chromium worker timed out")),
-      budget * repetitions,
+      budget * repetitions * Math.ceil(cases.length / 4),
     );
   });
   const { init, verifierInit, reopened, results } = await Promise.race([evaluated, timeout]);
@@ -248,6 +477,9 @@ try {
       ...measurements,
     };
   }
+  // Run the real Node/WASM prover after the Worker artifacts exist so it can
+  // cross-verify every Chromium proof with the Node-hosted verifier.
+  metrics.node = await nodeWasmSmoke(cases, fixturesPath);
   await writeFile(join(artifacts, "worker-metrics.json"), JSON.stringify(metrics, null, 2) + "\n");
   console.log(JSON.stringify(metrics));
 } finally {

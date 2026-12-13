@@ -366,6 +366,27 @@ pub fn prove(
     prove_core(&circuit, key, public_inputs, &witness, &mut rng).map_err(fail)
 }
 
+/// Verifies a canonical `RCG16B2P` proof against a canonical `RCG16B2V`
+/// verifying key and the canonical `RCCIRB2` circuit definition.
+///
+/// This is a thin export of the same [`groth16_bls12381_prover::verify`] used
+/// by the native/C ABI/Gadget paths: it performs the full cryptographic check
+/// (VK digest / circuit digest binding, point validation, public-input count,
+/// pairing). It changes no `prove` / prepared-cache semantics and exposes no
+/// setup, keygen or seed entry point.
+///
+/// Returns [`RUSTCRYPTO_OK`] (`0`) on success, or a negative
+/// `RUSTCRYPTO_ERR_*` status on failure (fail closed). A non-canonical circuit
+/// definition is reported as [`RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA`] with the
+/// underlying `Circuit::from_bytes` status.
+#[wasm_bindgen]
+pub fn verify(circuit: &[u8], vk: &[u8], proof: &[u8], public_inputs: &[u8]) -> i32 {
+    match Circuit::from_bytes(circuit) {
+        Ok(circuit) => groth16_bls12381_prover::verify(&circuit, vk, proof, public_inputs),
+        Err(code) => code,
+    }
+}
+
 fn prf_diagnostic_fail(code: impl core::fmt::Display) -> JsValue {
     JsValue::from_str(&format!("Groth16/BLS12-381 PRF diagnostic error: {code}"))
 }
@@ -375,9 +396,9 @@ fn prf_diagnostic_fail(code: impl core::fmt::Display) -> JsValue {
 /// Non-hex, wrong-length and non-canonical (>= p) encodings are rejected; no
 /// value is silently reduced modulo the field.
 fn parse_canonical_fr_be_hex(label: &str, text: &str) -> Result<ark_bls12_381::Fr, JsValue> {
-    if text.len() != 64 {
+    if text.len() != 64 || !text.is_ascii() {
         return Err(prf_diagnostic_fail(format!(
-            "{label} must be 64 hex characters (32-byte canonical big-endian Fr), got {} characters",
+            "{label} must be 64 ASCII hex characters (32-byte canonical big-endian Fr), got {} characters",
             text.len()
         )));
     }
@@ -394,6 +415,16 @@ fn parse_canonical_fr_be_hex(label: &str, text: &str) -> Result<ark_bls12_381::F
         )));
     }
     Ok(value)
+}
+
+/// Canonical 32-byte big-endian lowercase hex of a BLS12-381 `Fr`.
+fn fr_to_be_hex(value: &ark_bls12_381::Fr) -> String {
+    value
+        .into_bigint()
+        .to_bytes_be()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// Computes the experimental H3 field-native keyed-sponge PRF digest:
@@ -421,12 +452,103 @@ pub fn prf_digest_hex(
     let domain = parse_canonical_fr_be_hex("domain_hex", domain_hex)?;
     let context = parse_canonical_fr_be_hex("context_hex", context_hex)?;
     let digest = groth16_bls12381_hash::native_prf(key, domain, context);
-    Ok(digest
-        .into_bigint()
-        .to_bytes_be()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect())
+    Ok(fr_to_be_hex(&digest))
+}
+
+/// Computes the pinned Filecoin/Neptune Poseidon node hash over two canonical
+/// BLS12-381 `Fr` elements: `permute([3, a, b])[1]`.
+///
+/// `a_hex` and `b_hex` are canonical 32-byte big-endian `Fr` values (64 hex
+/// characters). Non-canonical (`>= p`), wrong-length and non-hex inputs return a
+/// `JsValue` error. The return value is the 32-byte big-endian lowercase hex
+/// digest.
+///
+/// This is a **diagnostic/test export of the experimental browser prover crate**
+/// (T01 cross-runtime KAT), not part of the canonical C ABI. It calls the same
+/// [`groth16_bls12381_hash::native_poseidon`] reference used by the Rust native
+/// and R1CS gadget Poseidon KATs; it does not participate in proving.
+#[wasm_bindgen]
+pub fn poseidon_digest_hex(a_hex: &str, b_hex: &str) -> Result<String, JsValue> {
+    let a = parse_canonical_fr_be_hex("a_hex", a_hex)?;
+    let b = parse_canonical_fr_be_hex("b_hex", b_hex)?;
+    let digest = groth16_bls12381_hash::native_poseidon([a, b]);
+    Ok(fr_to_be_hex(&digest))
+}
+
+/// Computes the pinned fixed-depth-32 Merkle root over the Poseidon node hash.
+///
+/// * `leaf_hex`: canonical 32-byte big-endian `Fr` (64 hex characters).
+/// * `siblings_joined_hex`: exactly 32 canonical big-endian `Fr` encodings
+///   concatenated (1024 hex characters), level 0 first.
+/// * `directions_hex`: exactly 32 two-hex-character bytes (64 hex characters),
+///   each `00` (`0`: current node on the left) or `01` (`1`: current node on
+///   the right), level 0 first.
+///
+/// Wrong lengths, non-hex, non-canonical field elements and direction bytes
+/// other than `0`/`1` return a `JsValue` error. The return value is the 32-byte
+/// big-endian lowercase hex root.
+///
+/// This is a **diagnostic/test export of the experimental browser prover crate**
+/// (T01 cross-runtime KAT), not part of the canonical C ABI. It calls the same
+/// [`groth16_bls12381_hash::native_merkle_root32`] reference used by the Rust
+/// native and R1CS gadget Merkle tests; it does not participate in proving.
+#[wasm_bindgen]
+pub fn merkle_root_hex(
+    leaf_hex: &str,
+    siblings_joined_hex: &str,
+    directions_hex: &str,
+) -> Result<String, JsValue> {
+    use groth16_bls12381_hash::MERKLE_DEPTH;
+
+    let leaf = parse_canonical_fr_be_hex("leaf_hex", leaf_hex)?;
+    if siblings_joined_hex.len() != MERKLE_DEPTH * 64 || !siblings_joined_hex.is_ascii() {
+        return Err(prf_diagnostic_fail(format!(
+            "siblings_joined_hex must be {} ASCII hex characters ({} concatenated 32-byte Fr values), got {}",
+            MERKLE_DEPTH * 64,
+            MERKLE_DEPTH,
+            siblings_joined_hex.len()
+        )));
+    }
+    if directions_hex.len() != MERKLE_DEPTH * 2 || !directions_hex.is_ascii() {
+        return Err(prf_diagnostic_fail(format!(
+            "directions_hex must be {} ASCII hex characters ({} direction bytes), got {}",
+            MERKLE_DEPTH * 2,
+            MERKLE_DEPTH,
+            directions_hex.len()
+        )));
+    }
+
+    let mut siblings: [ark_bls12_381::Fr; MERKLE_DEPTH] =
+        core::array::from_fn(|_| ark_bls12_381::Fr::from(0u64));
+    for (index, slot) in siblings.iter_mut().enumerate() {
+        let start = index * 64;
+        let label = format!("siblings_joined_hex[{index}]");
+        *slot = parse_canonical_fr_be_hex(
+            &label,
+            &siblings_joined_hex[start..start + 64],
+        )?;
+    }
+
+    let mut directions = [false; MERKLE_DEPTH];
+    for (index, slot) in directions.iter_mut().enumerate() {
+        let start = index * 2;
+        let pair = &directions_hex[start..start + 2];
+        let byte = u8::from_str_radix(pair, 16).map_err(|_| {
+            prf_diagnostic_fail(format!("directions_hex[{index}] is not valid hex"))
+        })?;
+        *slot = match byte {
+            0 => false,
+            1 => true,
+            other => {
+                return Err(prf_diagnostic_fail(format!(
+                    "directions_hex[{index}] must be 0 or 1, got {other}"
+                )));
+            }
+        };
+    }
+
+    let root = groth16_bls12381_hash::native_merkle_root32(leaf, &siblings, &directions);
+    Ok(fr_to_be_hex(&root))
 }
 
 /// Returns the experimental profile id implemented by this adapter.

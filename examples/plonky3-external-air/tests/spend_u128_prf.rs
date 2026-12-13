@@ -12,10 +12,10 @@ use p3_air::{AirLayout, SymbolicExpr, check_all_constraints, get_symbolic_constr
 use p3_field::{PrimeCharacteristicRing, PrimeField64};
 use plonky3_external_air::spend_u128::{self, SpendU128};
 use plonky3_external_air::spend_u128_prf::{
-    self, AIR_ID, AIR_REVISION, PRF_CONTEXT_COLUMN, PRF_KEY_COLUMN, PRF_ROW_START, PRF_STEP_COLUMN,
-    PUBLIC_COUNT, SpendU128Prf, SpendU128PrfAir, TRACE_ROWS, TRACE_WIDTH, WITNESS_BYTES,
-    WITNESS_INPUT_0_AMOUNT, WITNESS_INPUT_0_OWNER, WITNESS_INPUT_1_AMOUNT, WITNESS_INPUT_1_RHO,
-    WITNESS_KEY_0, WITNESS_KEY_1, WITNESS_OUTPUT_1_AMOUNT, WITNESS_PATH_0,
+    self, AIR_ID, AIR_REVISION, LEAF_COLUMN, LEGACY_WEAK_AIR_ID, PRF_KEY_COLUMN, PRF_ROW_START,
+    PRF_STEP_COLUMN, PUBLIC_COUNT, SpendU128Prf, SpendU128PrfAir, TRACE_ROWS, TRACE_WIDTH,
+    WITNESS_BYTES, WITNESS_INPUT_0_AMOUNT, WITNESS_INPUT_0_OWNER, WITNESS_INPUT_1_AMOUNT,
+    WITNESS_INPUT_1_RHO, WITNESS_KEY_0, WITNESS_KEY_1, WITNESS_OUTPUT_1_AMOUNT, WITNESS_PATH_0,
     WITNESS_PATH_1_DIRECTIONS,
 };
 use rust_crypto_ffi::plonky3::{
@@ -131,7 +131,7 @@ fn spend_u128_prf_honest_composite_proves_and_verifies() {
     );
 
     assert_eq!(TRACE_ROWS, 128);
-    assert_eq!(TRACE_WIDTH, 657);
+    assert_eq!(TRACE_WIDTH, 655);
     assert_eq!(PUBLIC_COUNT, 33);
     assert_eq!(WITNESS_BYTES, 2256);
     assert!(honest.proof.len() > APPLICATION_HEADER_BYTES);
@@ -328,12 +328,17 @@ fn spend_u128_prf_air_rejects_direct_trace_mutations() {
         "mutated PRF key column was accepted"
     );
 
-    let mut context = trace.clone();
-    context.values[PRF_ROW_START * width + PRF_CONTEXT_COLUMN] += Val::ONE;
-    assert!(
-        !check_all_constraints(&SpendU128PrfAir, &context, &values, Some(1)).is_ok(),
-        "mutated PRF context column was accepted"
-    );
+    // The PRF context is the full leaf digest. Mutating any of the four leaf
+    // limbs on a PRF row must break a constrained relation; there is no
+    // separate linear-compression column to mutate any more.
+    for limb in 0..4 {
+        let mut leaf = trace.clone();
+        leaf.values[PRF_ROW_START * width + LEAF_COLUMN + limb] += Val::ONE;
+        assert!(
+            !check_all_constraints(&SpendU128PrfAir, &leaf, &values, Some(1)).is_ok(),
+            "mutated PRF-context leaf limb {limb} was accepted"
+        );
+    }
 
     let mut step = trace;
     step.values[PRF_ROW_START * width + PRF_STEP_COLUMN] = Val::ONE;
@@ -349,8 +354,10 @@ fn spend_u128_prf_descriptor_pins_identity_schema_and_shape() {
     descriptor.validate().expect("valid pinned descriptor");
     assert_eq!(descriptor.air_id, AIR_ID);
     assert_eq!(descriptor.air_revision, AIR_REVISION);
-    assert_eq!(AIR_ID, 7);
+    assert_eq!(AIR_ID, 8);
     assert_eq!(AIR_REVISION, 1);
+    assert_eq!(LEGACY_WEAK_AIR_ID, 7);
+    assert_ne!(LEGACY_WEAK_AIR_ID, AIR_ID);
     assert_eq!(
         descriptor_schema_names(descriptor),
         [
@@ -375,6 +382,16 @@ fn spend_u128_prf_descriptor_pins_identity_schema_and_shape() {
     );
     assert_eq!(descriptor.shape.max_constraint_degree, 8);
     assert_eq!(descriptor.shape.quotient_chunks, 16);
+    // The revision-2 layout/context labels are fixed for AIR 8 and differ from
+    // the removed AIR 7 labels.
+    assert_eq!(
+        &descriptor.layout_digest,
+        b"p3-spend-u128-prf-layout-v2-0001"
+    );
+    assert_eq!(
+        &descriptor.context_digest,
+        b"rustcrypto-p3-spend-u128-prf02v1"
+    );
     assert_eq!(
         descriptor.limits.witness_bytes as usize,
         spend_u128_prf::WITNESS_BYTES

@@ -16,6 +16,7 @@
 //! the adapter keeps prepared keys in a bounded in-process handle table.  This
 //! example therefore has no persistent key artifacts.
 
+pub mod ffi;
 pub mod prf;
 pub mod two_path_u128;
 pub mod two_path_u128_prf;

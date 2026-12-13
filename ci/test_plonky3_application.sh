@@ -116,7 +116,10 @@ mkdir -p "$fixtures"
     --manifest-path "$repo_root/examples/plonky3-external-air/Cargo.toml" \
     --example fixtures -- "$fixtures"
 )
-for fixture in deposit.proof deposit.public spend.proof spend.public; do
+for fixture in deposit.proof deposit.public spend.proof spend.public \
+  spend_u128.proof spend_u128.public \
+  spend_u128_prf.proof spend_u128_prf.public \
+  prf_unit.proof prf_unit.public; do
   if [[ ! -s "$fixtures/$fixture" ]]; then
     echo "missing or empty fixture: $fixtures/$fixture" >&2
     exit 1
@@ -124,7 +127,10 @@ for fixture in deposit.proof deposit.public spend.proof spend.public; do
 done
 (
   cd "$fixtures"
-  sha256sum deposit.proof deposit.public spend.proof spend.public
+  sha256sum deposit.proof deposit.public spend.proof spend.public \
+    spend_u128.proof spend_u128.public \
+    spend_u128_prf.proof spend_u128_prf.public \
+    prf_unit.proof prf_unit.public
 ) > "$out_dir/fixtures-sha256.txt"
 report_line "PASS fixtures"
 

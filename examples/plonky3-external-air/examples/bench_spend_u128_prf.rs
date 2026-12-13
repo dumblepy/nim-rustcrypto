@@ -112,6 +112,18 @@ mod run {
         get_symbolic_constraints::<Val, _>(&air, layout).len()
     }
 
+    /// Linux `/proc/self/status` `VmHWM` (process peak RSS, not a prepared /
+    /// prover budget). Returns `null` on non-Linux hosts.
+    fn peak_rss_kib() -> Option<u64> {
+        let status = std::fs::read_to_string("/proc/self/status").ok()?;
+        for line in status.lines() {
+            if let Some(rest) = line.strip_prefix("VmHWM:") {
+                return rest.trim().trim_end_matches("kB").trim().parse().ok();
+            }
+        }
+        None
+    }
+
     pub(crate) fn bench() {
         let warmup = env_usize("WARMUP", DEFAULT_WARMUP).max(1);
         let runs = env_usize("RUNS", DEFAULT_RUNS).max(1);
@@ -178,9 +190,13 @@ mod run {
 
         let prove = Stats::summarize(&prove_samples);
         let verify = Stats::summarize(&verify_samples);
+        let rss = match peak_rss_kib() {
+            Some(value) => value.to_string(),
+            None => "null".to_string(),
+        };
 
         println!(
-            "{{\"kind\":\"result\",\"composite\":\"P1\",\"air\":\"SpendU128Prf\",\"air_id\":{},\"air_revision\":{},\"commit\":\"{}\",\"toolchain\":\"{}\",\"host\":\"{}\",\"date\":\"{}\",\"warmup\":{},\"runs\":{},\"proof_bytes\":{},\"public_bytes\":{},\"public_values\":{},\"witness_bytes\":{},\"constraint_count\":{},\"constraint_count_source\":\"p3_air_symbolic_base_constraints\",\"constraint_count_bound\":{},\"trace_rows\":{},\"trace_width\":{},\"prove\":{{\"p50_ms\":{:.3},\"p95_ms\":{:.3},\"mean_ms\":{:.3}}},\"verify\":{{\"p50_ms\":{:.3},\"p95_ms\":{:.3},\"mean_ms\":{:.3}}},\"all_samples_verified\":{},\"invalid_proof_rejected\":{},\"invalid_verify_ms\":{:.3}}}",
+            "{{\"kind\":\"result\",\"composite\":\"P1\",\"air\":\"SpendU128Prf\",\"air_id\":{},\"air_revision\":{},\"commit\":\"{}\",\"toolchain\":\"{}\",\"host\":\"{}\",\"date\":\"{}\",\"warmup\":{},\"runs\":{},\"proof_bytes\":{},\"public_bytes\":{},\"public_values\":{},\"witness_bytes\":{},\"constraint_count\":{},\"constraint_count_source\":\"p3_air_symbolic_base_constraints\",\"constraint_count_bound\":{},\"trace_rows\":{},\"trace_width\":{},\"prove\":{{\"p50_ms\":{:.3},\"p95_ms\":{:.3},\"mean_ms\":{:.3}}},\"verify\":{{\"p50_ms\":{:.3},\"p95_ms\":{:.3},\"mean_ms\":{:.3}}},\"all_samples_verified\":{},\"invalid_proof_rejected\":{},\"invalid_verify_ms\":{:.3},\"peak_rss_kib\":{}}}",
             descriptor.air_id,
             descriptor.air_revision,
             json_escape(&commit),
@@ -206,6 +222,7 @@ mod run {
             all_samples_verified,
             invalid_rejected,
             invalid_verify_ms,
+            rss,
         );
 
         eprintln!(

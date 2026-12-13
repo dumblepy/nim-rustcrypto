@@ -28,7 +28,7 @@ const
   ## The P1 u128 2-in/2-out composite (revision 1 only).
   Plonky3AppAirSpendU128* = 6'u32
   ## The P1 composite plus two Goldilocks PRFs (revision 1 only).
-  Plonky3AppAirSpendU128Prf* = 7'u32
+  Plonky3AppAirSpendU128Prf* = 8'u32
   ## AIR revision 1 (also see `Plonky3AppRevisionV2`); not the profile revision.
   Plonky3AppAirRevision* = 1'u32
   ## AIR revision 2 (also see `Plonky3AppAirRevision`); not the profile revision.
@@ -85,7 +85,7 @@ type
   Plonky3SpendLikeV2* = object
   ## Namespace marker for the P1 u128 composite AIR (6, revision 1).
   Plonky3SpendU128* = object
-  ## Namespace marker for the P1 PRF composite AIR (7, revision 1).
+  ## Namespace marker for the P1 PRF composite AIR (8, revision 1).
   Plonky3SpendU128Prf* = object
 
 proc publicEnvelopeLen(fieldCount: int): int =
@@ -571,11 +571,11 @@ proc encodePublicValues*(T: type Plonky3SpendLikeV2;
     Plonky3AppRevisionV2, descriptorDigest, fields)
 
 # ---------------------------------------------------------------------------
-# P1 u128 composite (AIR 6) and PRF composite (AIR 7)
+# P1 u128 composite (AIR 6) and PRF composite (AIR 8)
 # ---------------------------------------------------------------------------
 # Both AIRs are revision 1 only and are owned by the example crate. Their
 # public layout is `[context, root(4), total_input(8), total_output(8),
-# fee(4)]`; AIR 7 appends `prf_0(4)` and `prf_1(4)`.
+# fee(4)]`; AIR 8 appends `prf_0(4)` and `prf_1(4)`.
 
 proc checkSpendU128Limbs(fields: openArray[uint64]; operation: string) =
   checkU16Limbs(
@@ -609,7 +609,7 @@ proc verify*(
     T: type Plonky3SpendU128Prf;
     proof, expectedValues: openArray[byte];
   ): bool =
-  ## Verifies a SpendU128Prf (AIR 7, revision 1) proof against the exact
+  ## Verifies a SpendU128Prf (AIR 8, revision 1) proof against the exact
   ## 33-field public-value schema.
   checkAirRevision(Plonky3AppAirSpendU128Prf, Plonky3AppAirRevision)
   checkExactPublicLength(
@@ -669,7 +669,7 @@ when Plonky3AppProverEnabled:
       T: type Plonky3SpendU128Prf;
       witness, expectedValues: openArray[byte];
     ): Plonky3Proof =
-    ## Proves the fixed SpendU128Prf statement (AIR 7, revision 1).
+    ## Proves the fixed SpendU128Prf statement (AIR 8, revision 1).
     const operation = "Plonky3SpendU128Prf.prove"
     checkWitnessInput(
       Plonky3AppAirSpendU128Prf,

@@ -454,6 +454,14 @@ run_in_crate cargo-test-prepared-memory.log \
   --features groth16-bls12381-prover --test groth16_bls12381_prepared_memory
 pass "Rust prepared-key memory estimate/boundary/rollback/concurrency tests (R05)"
 
+# S07: longer lifecycle/concurrency/cap stress. Release keeps the T10 composite
+# setup, 1-2 T10 decodes and the synthetic envelope decodes bounded; the debug
+# build of the same cases is much slower.
+run_in_crate cargo-test-prepared-stress.log \
+  cargo test --locked --release --no-default-features \
+  --features groth16-bls12381-prover --test groth16_bls12381_prepared_stress
+pass "Rust prepared-key stress: 120 cycles, 6 threads, T10 caps, rollback/concurrency (S07)"
+
 run_in_crate cargo-test-pk-decode-negative.log \
   cargo test --locked --no-default-features \
   --features groth16-bls12381-prover --test groth16_bls12381_pk_decode_negative

@@ -22,9 +22,11 @@ use p3_uni_stark::AirLayout;
 use rust_crypto_ffi::plonky3::{
     application_hash::SpongeBlock,
     application_prf::{
-        PRF_CAPACITY_TAG_ASCII, PRF_CAPACITY_TAGS, PRF_DOMAIN, PRF_KEY_ELEMS, PRF_MESSAGE_LEN,
-        PRF_REVISION, PrfKey, eval_prf, prf_bytes, prf_initial_state, prf_key_is_acceptable,
-        prf_native, validate_prf_key, write_prf_row,
+        PRF_CAPACITY_TAG_ASCII, PRF_CAPACITY_TAGS, PRF_CONTEXT_ELEMS, PRF_DOMAIN, PRF_KEY_ELEMS,
+        PRF_MESSAGE_LEN, PRF_MULTI_DOMAIN, PRF_MULTI_MESSAGE_LEN, PRF_MULTI_PROFILE,
+        PRF_MULTI_REVISION, PRF_REVISION, PrfKey, eval_prf, eval_prf_multi, prf_bytes,
+        prf_bytes_multi, prf_initial_state, prf_key_is_acceptable, prf_native, prf_native_multi,
+        validate_prf_key, write_prf_row, write_prf_row_multi,
     },
     config::Val,
     profile::{DIGEST_BYTES, DIGEST_ELEMS, RATE, STATE_WIDTH},
@@ -537,4 +539,479 @@ fn constraint_count_is_measured_and_unchanged() {
     assert_eq!(count, core_count + DIGEST_ELEMS);
     assert_eq!(count, 376);
     println!("prf core constraint count = {core_count}, with public binding = {count}");
+}
+
+// ---------------------------------------------------------------------------
+// Multi-context profile revision 3
+// ---------------------------------------------------------------------------
+
+const MULTI_DOMAIN_COL: usize = PRF_KEY_ELEMS;
+const MULTI_CONTEXT_COL: usize = MULTI_DOMAIN_COL + 1;
+const MULTI_HASH_COL: usize = MULTI_CONTEXT_COL + PRF_CONTEXT_ELEMS;
+
+fn multi_trace_width() -> usize {
+    MULTI_HASH_COL + SpongeBlock::width()
+}
+
+/// Independent reference for revision 3: pinned upstream permutation plus a
+/// hand-written Pad10 framing over `[domain, context[0..4]]`. No `SpongeBlock`
+/// or `prf_native_multi` call is used to produce the expected value.
+fn reference_prf_multi(
+    key: &[Val; PRF_KEY_ELEMS],
+    domain: Val,
+    context: &[Val; PRF_CONTEXT_ELEMS],
+) -> [Val; DIGEST_ELEMS] {
+    let mut state = [Val::ZERO; STATE_WIDTH];
+    for (lane, (limb, tag)) in key.iter().zip(PRF_CAPACITY_TAGS.iter()).enumerate() {
+        state[RATE + lane] = *limb + *tag;
+    }
+    // One partial Pad10 block: message [domain, c0, c1, c2, c3], sentinel
+    // PRF_MULTI_DOMAIN + 1 in rate lane 5, remaining rate lanes zero.
+    state[0] = domain;
+    state[1..=PRF_CONTEXT_ELEMS].copy_from_slice(context);
+    state[PRF_MULTI_MESSAGE_LEN] = Val::new(PRF_MULTI_DOMAIN as u64 + 1);
+    for lane in PRF_MULTI_MESSAGE_LEN + 1..RATE {
+        state[lane] = Val::ZERO;
+    }
+    p3_goldilocks::default_goldilocks_poseidon2_12().permute_mut(&mut state);
+    core::array::from_fn(|i| state[i])
+}
+
+struct PrfMultiAir;
+
+impl BaseAir<Val> for PrfMultiAir {
+    fn width(&self) -> usize {
+        multi_trace_width()
+    }
+
+    fn num_public_values(&self) -> usize {
+        DIGEST_ELEMS
+    }
+
+    fn main_next_row_columns(&self) -> Vec<usize> {
+        Vec::new()
+    }
+}
+
+impl<AB: AirBuilder<F = Val>> Air<AB> for PrfMultiAir {
+    fn eval(&self, builder: &mut AB) {
+        let local = builder.main().current_slice().to_vec();
+        let public: [AB::PublicVar; DIGEST_ELEMS] =
+            core::array::from_fn(|i| builder.public_values()[i]);
+        let context: [AB::Expr; PRF_CONTEXT_ELEMS] = core::array::from_fn(|i| {
+            local[MULTI_CONTEXT_COL + i].into()
+        });
+        let digest = eval_prf_multi(
+            builder,
+            &local[MULTI_HASH_COL..],
+            [
+                local[0].into(),
+                local[1].into(),
+                local[2].into(),
+            ],
+            local[MULTI_DOMAIN_COL].into(),
+            context,
+        );
+        let mut first = builder.when_first_row();
+        for (limb, expected) in digest.into_iter().zip(public) {
+            first.assert_eq(limb, expected);
+        }
+    }
+}
+
+struct PrfMultiCoreAir;
+
+impl BaseAir<Val> for PrfMultiCoreAir {
+    fn width(&self) -> usize {
+        multi_trace_width()
+    }
+
+    fn num_public_values(&self) -> usize {
+        0
+    }
+
+    fn main_next_row_columns(&self) -> Vec<usize> {
+        Vec::new()
+    }
+}
+
+impl<AB: AirBuilder<F = Val>> Air<AB> for PrfMultiCoreAir {
+    fn eval(&self, builder: &mut AB) {
+        let local = builder.main().current_slice().to_vec();
+        let context: [AB::Expr; PRF_CONTEXT_ELEMS] = core::array::from_fn(|i| {
+            local[MULTI_CONTEXT_COL + i].into()
+        });
+        let _ = eval_prf_multi(
+            builder,
+            &local[MULTI_HASH_COL..],
+            [
+                local[0].into(),
+                local[1].into(),
+                local[2].into(),
+            ],
+            local[MULTI_DOMAIN_COL].into(),
+            context,
+        );
+    }
+}
+
+fn honest_multi_row(
+    key: &PrfKey,
+    domain: Val,
+    context: &[Val; PRF_CONTEXT_ELEMS],
+) -> (Vec<Val>, [Val; DIGEST_ELEMS]) {
+    let mut row = vec![Val::ZERO; multi_trace_width()];
+    row[..PRF_KEY_ELEMS].copy_from_slice(key.limbs());
+    row[MULTI_DOMAIN_COL] = domain;
+    row[MULTI_CONTEXT_COL..MULTI_CONTEXT_COL + PRF_CONTEXT_ELEMS].copy_from_slice(context);
+    let digest = write_prf_row_multi(&mut row[MULTI_HASH_COL..], key, domain, context).unwrap();
+    (row, digest)
+}
+
+fn multi_passes(row: &[Val], digest: &[Val]) -> bool {
+    check_all_constraints(
+        &PrfMultiAir,
+        &RowMajorMatrix::new(row.to_vec(), multi_trace_width()),
+        digest,
+        Some(1),
+    )
+    .is_ok()
+}
+
+// ---------------------------------------------------------------------------
+// Multi-context profile revision 3 — pinned regression vectors
+// ---------------------------------------------------------------------------
+
+struct MultiKat {
+    key: [u64; PRF_KEY_ELEMS],
+    domain: u64,
+    context: [u64; PRF_CONTEXT_ELEMS],
+    digest: [u64; DIGEST_ELEMS],
+}
+
+/// Values generated by [`reference_prf_multi`] (pinned upstream permutation and
+/// hand-written Pad10 framing) and then pinned here. Cases 0..=2 vary the first
+/// key limb, case 3 is the base vector, 4..=7 change exactly one context limb,
+/// and 8/9 are the removed linear-map collision pair. These are self-generated
+/// regression vectors, not third-party KATs.
+const MULTI_KATS: [MultiKat; 10] = [
+    MultiKat {
+        key: [0, 0, 0],
+        domain: 1,
+        context: [1, 2, 3, 4],
+        digest: [
+            3305044320301923053,
+            11962005873414499407,
+            2676026269810567557,
+            9157442643593953552,
+        ],
+    },
+    MultiKat {
+        key: [1, 0, 0],
+        domain: 1,
+        context: [1, 2, 3, 4],
+        digest: [
+            8587048397079966058,
+            8394656717087163681,
+            10767409968793475336,
+            8556837648806906783,
+        ],
+    },
+    MultiKat {
+        key: [Val::ORDER_U64 - 1, 0, 0],
+        domain: 1,
+        context: [1, 2, 3, 4],
+        digest: [
+            4614418005523790891,
+            11107465275196061309,
+            11666584350377016465,
+            15735588700267077636,
+        ],
+    },
+    MultiKat {
+        key: [
+            0x0123_4567_89ab_cdef,
+            0xfedc_ba98_7654_3210,
+            0x0f1e_2d3c_4b5a_6978,
+        ],
+        domain: 0x0fed_cba9_8765_4321,
+        context: [1, 2, 3, 4],
+        digest: [
+            13480527613606136895,
+            15939670419587160323,
+            13058639013799779497,
+            8636267203482101652,
+        ],
+    },
+    MultiKat {
+        key: [
+            0x0123_4567_89ab_cdef,
+            0xfedc_ba98_7654_3210,
+            0x0f1e_2d3c_4b5a_6978,
+        ],
+        domain: 0x0fed_cba9_8765_4321,
+        context: [2, 2, 3, 4],
+        digest: [
+            11156470766640663994,
+            15422038763509470440,
+            9715857288981290164,
+            7803926760356761352,
+        ],
+    },
+    MultiKat {
+        key: [
+            0x0123_4567_89ab_cdef,
+            0xfedc_ba98_7654_3210,
+            0x0f1e_2d3c_4b5a_6978,
+        ],
+        domain: 0x0fed_cba9_8765_4321,
+        context: [1, 3, 3, 4],
+        digest: [
+            11869387730567047507,
+            13439492078680270284,
+            8886321028094638014,
+            8263525671129868939,
+        ],
+    },
+    MultiKat {
+        key: [
+            0x0123_4567_89ab_cdef,
+            0xfedc_ba98_7654_3210,
+            0x0f1e_2d3c_4b5a_6978,
+        ],
+        domain: 0x0fed_cba9_8765_4321,
+        context: [1, 2, 4, 4],
+        digest: [
+            7955058336703133594,
+            1028192830253968798,
+            3665467482409735197,
+            2176301410622837514,
+        ],
+    },
+    MultiKat {
+        key: [
+            0x0123_4567_89ab_cdef,
+            0xfedc_ba98_7654_3210,
+            0x0f1e_2d3c_4b5a_6978,
+        ],
+        domain: 0x0fed_cba9_8765_4321,
+        context: [1, 2, 3, 5],
+        digest: [
+            7269509903283474767,
+            6770785730177251674,
+            14915969266641512384,
+            16366401447531551487,
+        ],
+    },
+    MultiKat {
+        key: [
+            0x0123_4567_89ab_cdef,
+            0xfedc_ba98_7654_3210,
+            0x0f1e_2d3c_4b5a_6978,
+        ],
+        domain: 1,
+        context: [0, 1, 0, 0],
+        digest: [
+            11057925344027469273,
+            9534876053143419372,
+            15856672599500284685,
+            7414164855224231675,
+        ],
+    },
+    MultiKat {
+        key: [
+            0x0123_4567_89ab_cdef,
+            0xfedc_ba98_7654_3210,
+            0x0f1e_2d3c_4b5a_6978,
+        ],
+        domain: 1,
+        context: [1 << 32, 0, 0, 0],
+        digest: [
+            17586393063674748578,
+            835570365174814105,
+            8823852342730615136,
+            125854589186880692,
+        ],
+    },
+];
+
+#[test]
+fn multi_profile_revision_is_fixed_and_separate() {
+    assert_eq!(PRF_MULTI_REVISION, 3);
+    assert_eq!(PRF_MULTI_REVISION, PRF_REVISION + 1);
+    assert_eq!(PRF_CONTEXT_ELEMS, 4);
+    assert_eq!(PRF_MULTI_MESSAGE_LEN, 5);
+    assert_eq!(PRF_MULTI_MESSAGE_LEN, 1 + PRF_CONTEXT_ELEMS);
+    assert_eq!(PRF_MULTI_DOMAIN, 0x5052_4633);
+    assert_ne!(PRF_MULTI_DOMAIN, PRF_DOMAIN);
+    assert_eq!(
+        PRF_MULTI_PROFILE,
+        "RCC-P1/Goldilocks/Poseidon2-keyed-sponge/multi4/v3"
+    );
+    assert_eq!(SpongeBlock::blocks(PRF_MULTI_MESSAGE_LEN), 1);
+    // The single-context revision 2 profile is unchanged and still one block.
+    assert_eq!(PRF_REVISION, 2);
+    assert_eq!(PRF_MESSAGE_LEN, 2);
+}
+
+#[test]
+fn multi_native_kats_match_pinned_vectors_and_independent_reference() {
+    for (index, kat) in MULTI_KATS.iter().enumerate() {
+        let key = PrfKey::from_limbs(kat.key.map(Val::new));
+        let domain = Val::new(kat.domain);
+        let context = kat.context.map(Val::new);
+        let expected = kat.digest.map(Val::new);
+        assert_eq!(
+            prf_native_multi(&key, domain, &context),
+            expected,
+            "native multi KAT {index}"
+        );
+        assert_eq!(
+            reference_prf_multi(key.limbs(), domain, &context),
+            expected,
+            "independent multi reference KAT {index}"
+        );
+
+        let key_bytes = key.to_canonical_bytes();
+        let context_bytes: [[u8; 8]; PRF_CONTEXT_ELEMS] =
+            core::array::from_fn(|i| kat.context[i].to_le_bytes());
+        let expected_bytes = expected
+            .iter()
+            .flat_map(|value| value.as_canonical_u64().to_le_bytes())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            prf_bytes_multi(&key_bytes, kat.domain.to_le_bytes(), &context_bytes)
+                .expect("canonical inputs")
+                .as_slice(),
+            expected_bytes.as_slice(),
+            "byte multi KAT {index}"
+        );
+
+        // Determinism.
+        assert_eq!(
+            prf_native_multi(&key, domain, &context),
+            prf_native_multi(&key, domain, &context)
+        );
+    }
+
+    // Each single-limb context mutation relative to case 3 changes the digest.
+    for index in 4..=7 {
+        assert_ne!(MULTI_KATS[3].digest, MULTI_KATS[index].digest);
+    }
+    // Key limb variants relative to case 3.
+    for index in 0..=2 {
+        assert_ne!(MULTI_KATS[3].digest, MULTI_KATS[index].digest);
+    }
+}
+
+#[test]
+fn multi_context_does_not_inherit_the_removed_linear_collision() {
+    let base = Val::new(1 << 32);
+    let old_linear = |leaf: &[Val; PRF_CONTEXT_ELEMS]| {
+        leaf[0]
+            + leaf[1] * base
+            + leaf[2] * (base * base)
+            + leaf[3] * (base * base * base)
+    };
+    let leaf_a = MULTI_KATS[8].context.map(Val::new);
+    let leaf_b = MULTI_KATS[9].context.map(Val::new);
+    assert_eq!(
+        old_linear(&leaf_a),
+        old_linear(&leaf_b),
+        "the removed linear map must collide on this vector"
+    );
+
+    let key = PrfKey::from_limbs(MULTI_KATS[8].key.map(Val::new));
+    let domain = Val::new(MULTI_KATS[8].domain);
+    assert_ne!(
+        prf_native_multi(&key, domain, &leaf_a),
+        prf_native_multi(&key, domain, &leaf_b),
+        "revision 3 must absorb all four limbs and separate the collision"
+    );
+    assert_ne!(MULTI_KATS[8].digest, MULTI_KATS[9].digest);
+}
+
+#[test]
+fn multi_wire_trace_matches_native_digest() {
+    for kat in &MULTI_KATS {
+        let key = PrfKey::from_limbs(kat.key.map(Val::new));
+        let domain = Val::new(kat.domain);
+        let context = kat.context.map(Val::new);
+        let (row, digest) = honest_multi_row(&key, domain, &context);
+        assert_eq!(digest, kat.digest.map(Val::new));
+        assert_eq!(digest, prf_native_multi(&key, domain, &context));
+        assert_eq!(digest, reference_prf_multi(key.limbs(), domain, &context));
+        assert_eq!(row.len(), multi_trace_width());
+        assert_eq!(SpongeBlock::blocks(PRF_MULTI_MESSAGE_LEN), 1);
+    }
+}
+
+#[test]
+fn multi_air_accepts_honest_trace_and_rejects_every_mutation() {
+    let kat = &MULTI_KATS[3];
+    let key = PrfKey::from_limbs(kat.key.map(Val::new));
+    let domain = Val::new(kat.domain);
+    let context = kat.context.map(Val::new);
+    let (row, digest) = honest_multi_row(&key, domain, &context);
+    assert!(multi_passes(&row, &digest), "honest multi PRF trace rejected");
+
+    for lane in 0..PRF_KEY_ELEMS {
+        let mut wrong = row.clone();
+        wrong[lane] += Val::ONE;
+        assert!(
+            !multi_passes(&wrong, &digest),
+            "wrong key lane {lane} was accepted"
+        );
+    }
+
+    let mut wrong_domain = row.clone();
+    wrong_domain[MULTI_DOMAIN_COL] += Val::ONE;
+    assert!(
+        !multi_passes(&wrong_domain, &digest),
+        "wrong domain was accepted"
+    );
+
+    for index in 0..PRF_CONTEXT_ELEMS {
+        let mut wrong = row.clone();
+        wrong[MULTI_CONTEXT_COL + index] += Val::ONE;
+        assert!(
+            !multi_passes(&wrong, &digest),
+            "wrong context limb {index} was accepted"
+        );
+    }
+
+    for limb in 0..DIGEST_ELEMS {
+        let mut wrong_output = digest;
+        wrong_output[limb] += Val::ONE;
+        assert!(
+            !multi_passes(&row, &wrong_output),
+            "wrong public digest limb {limb} was accepted"
+        );
+    }
+
+    let mut wrong_round = row.clone();
+    wrong_round[MULTI_HASH_COL + SpongeBlock::digest_offset()] += Val::ONE;
+    let mutated_digest: [Val; DIGEST_ELEMS] = core::array::from_fn(|i| {
+        wrong_round[MULTI_HASH_COL + SpongeBlock::digest_offset() + i]
+    });
+    assert_ne!(mutated_digest, digest);
+    assert!(
+        !multi_passes(&wrong_round, &mutated_digest),
+        "mutated final permutation state was accepted"
+    );
+}
+
+#[test]
+fn multi_constraint_count_is_measured() {
+    let layout = AirLayout::from_air(&PrfMultiCoreAir);
+    let core_count = get_symbolic_constraints(&PrfMultiCoreAir, layout).len();
+    // One permutation (30 x 12) plus one Pad10 block (8 rate + 4 capacity)
+    // absorption, unchanged from revision 2.
+    assert_eq!(core_count, 372);
+
+    let layout = AirLayout::from_air(&PrfMultiAir);
+    let count = get_symbolic_constraints(&PrfMultiAir, layout).len();
+    assert_eq!(count, core_count + DIGEST_ELEMS);
+    assert_eq!(count, 376);
+    println!("prf multi core constraint count = {core_count}, with public binding = {count}");
 }

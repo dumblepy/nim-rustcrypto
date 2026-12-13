@@ -33,9 +33,21 @@ const pkgDir = join(webDir, "pkg");
 // re-encoded as canonical 32-byte big-endian Fr hex. The Worker must return
 // these exact strings from `prf_digest_hex`.
 const T01_EXPECTED = [
-  "5085d7ca2c1e620672c2da442fd6c6b2181d660231c7ac75eebac0dd305a9048",
   "2d760560a0179f6afb6c050cd4b7dfcf01e56eb7a388835356c2b6a62bf1c2b8",
+  "5dc82f0e980a0381665b6c1d5757dc25f2b367f93aca5f4e70229c0d27ff1666",
+  "671cc2ad1cc7b58d50cac0f79db4c8312c2e665aa809f15e53757c075060a6ef",
+  "5085d7ca2c1e620672c2da442fd6c6b2181d660231c7ac75eebac0dd305a9048",
+  "0033af1f4f5c2e69e546dedde5a8c5e46fe2939bbd438df19b206ee13e59a80e",
+  "680a007072c8ac7ad00d5d35935be26a4702f60737347fca9da648ddf08cb321",
+  "0106f5f58a687d47c68235834c3a46f843d253af0207f417409ad8e7db8d8e9b",
 ];
+const T01_POSEIDON_EXPECTED = [
+  "48fe0b1331196f6cdb33a7c6e5af61b76fd388e1ef1d3d418be5147f0e4613d4",
+  "6d6f8106657f1f4d7babcbaf436a9d7669c04e726e5896d89317d9833e5fa9be",
+  "552f67590dc235deab3edc5f6d3250a36580d241b01735290881d1902f017004",
+];
+const T01_MERKLE_EXPECTED =
+  "7380346e644c7ac0783d8c80ce7bd2aa8697742d434e40db5966eb552faf78d6";
 
 const [indexHtml, pageMjs, workerMjs, pkgJs, wasm] = await Promise.all([
   readFile(join(webDir, "index.html")),
@@ -163,14 +175,27 @@ assert.equal(result.crossOriginIsolated, false, "expected a non-isolated origin"
 assert.equal(result.profile, 2);
 assert.equal(result.codecVersion, 2);
 assert.ok(result.t01Kat, "missing T01 cross-runtime KAT result");
-assert.equal(result.t01Kat.cases, 2, "T01 KAT did not run two cases");
-assert.equal(result.t01Kat.matches, true, "T01 KAT did not match the Rust native digest");
+assert.equal(result.t01Kat.cases, 7, "T01 KAT did not run seven cases");
+assert.equal(result.t01Kat.matches, true, "T01 KAT did not match the Rust native digests");
 assert.equal(result.t01Kat.inWorker, true, "T01 KAT did not run in the Worker");
 assert.deepEqual(
   result.t01Kat.wasm.map(entry => entry.digest),
   T01_EXPECTED,
   "T01 KAT Worker digests drifted from the pinned Rust vectors",
 );
+assert.ok(result.t01Kat.poseidon, "missing T01 Poseidon KAT result");
+assert.equal(result.t01Kat.poseidon.cases, 3, "T01 Poseidon KAT did not run three cases");
+assert.equal(result.t01Kat.poseidon.matches, true, "T01 Poseidon KAT did not match");
+assert.equal(result.t01Kat.poseidon.inWorker, true, "T01 Poseidon KAT did not run in the Worker");
+assert.deepEqual(
+  result.t01Kat.poseidon.wasm.map(entry => entry.digest),
+  T01_POSEIDON_EXPECTED,
+  "T01 Poseidon Worker digests drifted from the pinned Rust vectors",
+);
+assert.ok(result.t01Kat.merkle, "missing T01 Merkle KAT result");
+assert.equal(result.t01Kat.merkle.matches, true, "T01 Merkle root did not match");
+assert.equal(result.t01Kat.merkle.inWorker, true, "T01 Merkle KAT did not run in the Worker");
+assert.equal(result.t01Kat.merkle.root, T01_MERKLE_EXPECTED, "T01 Merkle root drifted");
 assert.equal(result.proofBytes, 276);
 assert.equal(result.proof.length, 276);
 assert.equal(result.proofsDiffer, true, "two proofs were identical");
