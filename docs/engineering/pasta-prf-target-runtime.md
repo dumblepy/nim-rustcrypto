@@ -1,21 +1,28 @@
 # Pasta/Zakura P2 external circuit: runtime target matrix（S05a/S05b）
 
-状態: **native / C ABI / Nim / Node WASM / 実 Chromium Worker / WASI
-verify-only は runtime PASS。ICP verify-only は canister build まで PASS、
-PocketIC runtime は blocker。** S03 の
+状態: **`0x2_0003` は native / C ABI / Nim / Node WASM / 実 Chromium
+Worker / WASI verify-only が runtime PASS。ICP verify-only は canister build
+まで PASS、PocketIC runtime は blocker。`0x2_0004` は native / C ABI / Nim /
+Node WASM / 実 Chromium Worker / WASI verify-only / ICP が PASS。** S03 の
 [compile target 分岐](pasta-wasm-target.md) とは別に、実際の
 prepare/prove/verify 実行をここで記録する。
 
-- 日付: 2026-12-12
+- 日付: 2026-12-12（初版）、2026-12-13（`0x2_0004` WASI 追加）
 - 対象 circuit: `TwoPathU128PrfCircuit`
   - circuit id `0x2_0003`, version `1`, `k = 14`（`14..=15`）
   - public 6 values / 1 column、witness 2,320 bytes、instance envelope 228 bytes
   - circuit digest `[0x9e; 32]`（out-of-band pin。wire には含めない）
+- 追加対象 circuit: `PrfCircuit`（S09a）
+  - circuit id `0x2_0004`, version `1`, `k = 8`（`8..=8`）
+  - public 1 value / 1 column、witness 96 bytes、instance envelope 68 bytes
+  - proof envelope 2,848 bytes、circuit digest `[0x9f; 32]`（out-of-band pin）
 - 実装:
   - `examples/zakura-external-circuit/{src/ffi.rs,tests/ffi.rs}`
+  - `examples/zakura-external-circuit/examples/gen_prf_unit_fixture.rs`（新規、`0x2_0004` fixture 生成）
   - `examples/zakura-external-circuit-wasm/**`（新規）
   - `examples/zakura-external-circuit-wasi/**`（新規）
   - `examples/zakura-external-circuit-ic-verifier/**`（新規）
+  - `examples/zakura-external-circuit-ic-verifier-prf/**`（新規、`0x2_0004`）
   - `examples/zakura-external-circuit/nim/**`（新規）
   - `web/zakura-external-circuit/**`（新規）
   - `ci/test_zakura_external_runtime.sh`（新規）
@@ -45,8 +52,10 @@ C ABI / wasm / canister / Nim の入口を持つ。core の
 | Nim | raw + type-first wrapper、prove/verify | **PASS** | `nim/smoke.nim`、artifacts の witness/instances で real prove |
 | Node WASM | prove/verify/pinned | **PASS** | `web/zakura-external-circuit/smoke.mjs` Node phase |
 | 実 Browser Worker | prove/verify/pinned、cross-runtime | **PASS** | headless Chromium 158、module Worker、COOP/COEP なし |
-| WASI verify-only | prepare(VK)+verify/pinned | **PASS** | `wasm32-wasip1` + Node `node:wasi` preview1 |
-| ICP verify-only | canister_init + verify | **BUILD PASS / RUNTIME BLOCKED** | canister ≈1.44 MB、verify/init/release のみ export。PocketIC は 25 分の poll 窓でも init が完了しない（§7） |
+| WASI verify-only (`0x2_0003`) | prepare(VK)+verify/pinned | **PASS** | `wasm32-wasip1` + Node `node:wasi` preview1 |
+| WASI verify-only (`0x2_0004`) | prepare(VK)+verify/pinned | **PASS** | 同一 `wasm32-wasip1` binary に `--circuit 0x2_0004` で native fixture を verify（§6） |
+| ICP verify-only (`0x2_0003`) | canister_init + verify | **BUILD PASS / RUNTIME BLOCKED** | canister ≈1.44 MB、verify/init/release のみ export。PocketIC は 25 分の poll 窓でも init が完了しない（§7） |
+| ICP verify-only (`0x2_0004`) | canister_init + verify | **PASS** | k=8 の init/verify が PocketIC で完了（§7） |
 | Browser threads / SharedArrayBuffer | — | **NOT SUPPORTED** | single-thread wasm のみ。COOP/COEP・rayon pool は対象外 |
 | mobile / macOS / mainnet | — | **NOT MEASURED** | 本 host は Linux x86_64 + headless Chromium + PocketIC |
 
@@ -100,8 +109,36 @@ native / C ABI / Node / Worker / WASI / Nim の負例:
 - WASI: honest / pinned / wrong VK / tampered proof / wrong public /
   truncated public / `prove_capability=unsupported` を 1 プロセスで確認。
 - ICP: honest=0、wrong public=8、tampered proof=8/22、wrong circuit id=-100、
-  release 後の verify=-100 を期待値として実装（runtime blocker により
-  PocketIC では未到達。§7）。
+  release 後の verify=-100 を期待値として実装（`0x2_0003` は runtime
+  blocker により PocketIC では未到達。§7）。
+
+### 3.1 `0x2_0004` native honest fixture
+
+WASI に渡す `0x2_0004` の honest proof は、prover を持たない検証専用
+WASI とは別の native process で生成する。`tests/prf_real.rs` と同じ
+deterministic statement（key/domain/context と `prf_native` の期待値）を
+使い、`MockProver` ではなく real `prepare_external` / `prove_external` /
+`registry::verify` を実行する。
+
+```sh
+cd examples/zakura-external-circuit
+cargo run --locked --release --example gen_prf_unit_fixture -- \
+  /tmp/zakura-external-artifacts/prf-unit-native
+```
+
+実測（2026-12-13、本 host）:
+
+| 項目 | 値 |
+|---|---|
+| circuit id / k | `0x2_0004` / 8 |
+| witness | 96 B |
+| public instance | 1 value、envelope 68 B |
+| proof envelope | 2,848 B |
+| fixture | `proof.bin` / `instances.bin` |
+
+example は書き出し前に real verify を通し、`0x2_0003` の fixture とは
+別ディレクトリへ出力する。CI はこの native fixture を WASI の
+`0x2_0004` 実行に渡す。
 
 ## 4. C ABI
 
@@ -175,23 +212,43 @@ instance が verify する（両方向 PASS）。VK digest は deterministic key
 `u32 LE witnessLen || witness || instances` を返す smoke 専用 export で、
 PRF/Merkle は native reference から構築する。
 
-## 6. WASI verify-only
+## 6. WASI verify-only（`0x2_0003` / `0x2_0004`）
+
+単一の `wasm32-wasip1` binary が両 circuit を扱う。引数なし（2 positional）は
+従来どおり `0x2_0003`。`--circuit 0x2_0004`（`--circuit=0x2_0004` も可）で
+単体 PRF を選択する。
 
 ```sh
 cd examples/zakura-external-circuit-wasi
 cargo build --locked --release --target wasm32-wasip1
-node run.mjs target/wasm32-wasip1/release/zakura-external-prf-wasi.wasm \
-  /tmp/zakura-external-artifacts/proof.bin \
-  /tmp/zakura-external-artifacts/instances.bin
+wasm=target/wasm32-wasip1/release/zakura-external-prf-wasi.wasm
+node run.mjs "$wasm" /tmp/zakura-external-artifacts/proof.bin \
+  /tmp/zakura-external-artifacts/instances.bin 0x2_0003
+node run.mjs "$wasm" \
+  /tmp/zakura-external-artifacts/prf-unit-native/proof.bin \
+  /tmp/zakura-external-artifacts/prf-unit-native/instances.bin 0x2_0004
 ```
 
-`rustcrypto-ffi` を `zakura-verify-only` で feature 統合し、
-`prepare_external::<TwoPathU128PrfCircuit>(14)` で VK のみ用意する。
-`prove_external` は `UnsupportedCapability` を返す。WASI binary の
-`llvm-nm` では `zakura_external_prf_prove` の **fail-closed stub** は残るが、
-`create_proof` / `keygen_pk` は 0 件（prover 本体は不在）。Node WASI preview1 で:
+`rustcrypto-ffi` を `zakura-verify-only` で feature 統合し、選択 circuit に
+対して `prepare_external` で VK のみ用意する。`prove_external` は
+`UnsupportedCapability` を返す。両 circuit とも proof/instances の
+circuit id・version・k・witness 長・public 値数・envelope 長・proof 長を
+profile と fixture 期待値に照合し、不一致は `fixture=FAIL` で fail closed に
+する。WASI binary では `zakura_external_prf_*` の fail-closed stub は
+残りうるが、`create_proof` / `keygen_pk` は不在（prover 本体は持たない）。
+
+2026-12-13 実測（Node WASI preview1、binary 1,785,247 B）:
+
+`0x2_0003`:
 
 ```text
+circuit_id=131075
+k=14
+witness_bytes=2320
+public_values=6
+public_bytes=228
+proof_bytes=7744
+fixture=ok
 prepare=ok
 prove_capability=unsupported
 honest=verify
@@ -200,13 +257,40 @@ wrong_vk=reject
 tampered_proof=reject
 wrong_public=reject
 truncated_public=reject
+release=ok
+failures=0
 wasi_verify_only=PASS
 ```
 
-WASI は verify のみで prove を実行しない。Node WASI の stdout は一時 fd に
-捕捉し、PASS 行を assert する。
+`0x2_0004`:
 
-## 7. ICP verify-only（BUILD PASS / RUNTIME BLOCKED）
+```text
+circuit_id=131076
+k=8
+witness_bytes=96
+public_values=1
+public_bytes=68
+proof_bytes=2848
+fixture=ok
+prepare=ok
+prove_capability=unsupported
+honest=verify
+pinned=verify
+wrong_vk=reject
+tampered_proof=reject
+wrong_public=reject
+truncated_public=reject
+release=ok
+failures=0
+wasi_verify_only=PASS
+```
+
+両実行とも honest/pinned の成功と、wrong VK・tampered proof・wrong public・
+truncated public の拒否、prove の `UnsupportedCapability` を確認した。
+WASI は verify のみで prove を実行しない。Node WASI の stdout は circuit 別
+ファイルに捕捉し、PASS 行と固定値を assert する。
+
+## 7. ICP verify-only（`0x2_0003` BLOCKED / `0x2_0004` PASS）
 
 canister は P1 IC verifier と同じ Candid blob 形式（16-byte header +
 proof + instances、circuit id/version を whitelist）で、
@@ -285,8 +369,24 @@ node web/zakura-external-circuit/ic-smoke.cjs \
    （prepared VK artifact の埋め込み、keygen の事前計算）が承認される、
    または 3. PocketIC の init 上限を超える実ネット条件で正式に計測できる。
 
-それまでは ICP を **NOT SUPPORTED（runtime）** として扱い、build と
-symbol closure の PASS を runtime PASS と表示しない。
+それまでは `0x2_0003` の ICP を **NOT SUPPORTED（runtime）** として扱い、
+build と symbol closure の PASS を runtime PASS と表示しない。
+
+`0x2_0004` は同じ Candid blob 形式を
+`examples/zakura-external-circuit-ic-verifier-prf/canister.rs` で k=8 に
+固定し、verify-only canister を build する。2026-12-13 の PocketIC 実行:
+
+| 項目 | 値 |
+|---|---|
+| canister wasm | 1,342,654 B |
+| `canister_init`（install） | 1,985.6 ms |
+| honest verify | status 0、verifier 269,483,869 instructions |
+| wrong public / tampered proof | status 8 |
+| wrong circuit / version / release 後 verify | status -100 |
+
+`0x2_0003` の k=14 init blocker は残るが、`0x2_0004` は init と verify が
+完了したため ICP runtime **PASS** とする（mainnet は §10 のとおり
+NOT MEASURED）。
 
 ## 8. Nim
 
@@ -321,10 +421,11 @@ bash ci/test_zakura_external_runtime.sh /tmp/zakura-external-artifacts
 ```
 
 スクリプトは native staticlib + root/nm、wasm build + wasm-bindgen、
-Node/Chromium smoke、WASI、Nim、ICP canister build を順に実行する。
-Chromium が無い環境では `ZAKURA_EXTERNAL_SKIP_BROWSER=1` を自動設定し、
-理由を `runtime-summary.json` に記録する。ICP runtime は best-effort で、
-失敗時は `BLOCKED` と記録して他の PASS を失わない。
+Node/Chromium smoke、`0x2_0004` native fixture 生成、WASI（`0x2_0003` と
+`0x2_0004`）、Nim、ICP canister build を順に実行する。Chromium が無い環境
+では `ZAKURA_EXTERNAL_SKIP_BROWSER=1` を自動設定し、理由を
+`runtime-summary.json` に記録する。ICP runtime は best-effort で、
+`0x2_0003` の失敗は `BLOCKED` と記録して他の PASS を失わない。
 
 ## 10. 非クレーム / 残課題
 
@@ -332,7 +433,11 @@ Chromium が無い環境では `ZAKURA_EXTERNAL_SKIP_BROWSER=1` を自動設定�
   S06/S08 の正式計測とは区別する。
 - single-thread wasm のみ。Browser の threads / SharedArrayBuffer /
   COOP/COEP は対象外。
-- ICP runtime は §7 の blocker。build/closure PASS を runtime PASS と
-  読み替えない。
+- `0x2_0003` の ICP runtime は §7 の blocker。build/closure PASS を
+  runtime PASS と読み替えない。`0x2_0004` の ICP は k=8 で init/verify が
+  完了し PASS。
+- WASI は verify-only の smoke であり、instruction counter・peak linear
+  memory・n=20 統計は **NOT MEASURED**。mobile / macOS / mainnet も
+  **NOT MEASURED**。
 - 第三者 KAT・外部監査・実資産利用は Gate D のまま。
 - `p1-p2-prf-target-matrix.md` は S10 が統合するまで変更しない。

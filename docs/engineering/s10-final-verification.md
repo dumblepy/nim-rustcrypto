@@ -438,3 +438,25 @@ ICP `0x2_0003` の init blocker が解消し、external-git consumer の source 
 - `src/*`、`tests/*`、`ci/*`、`docs/README.md`、`.agent/rules/*`、
   `archives.json`、web、`rustcrypto.nimble` は変更していない。
 - `git add` / `git commit` は実行していない。
+
+## 13. S10 追補（P1 AIR 9 WASI / Nim prover、P2 0x2_0004 WASI）
+
+S10b の後に、G2 の NOT MEASURED を減らす追加検証を行った。
+
+- P1 AIR 6/8/9 の恒久 `wasm32-wasip1` verifier を
+  `ci/test_plonky3_application_web.sh` に統合。Node WASI で
+  `spend_u128` 104.130 ms / `spend_u128_prf` 98.037 ms /
+  `prf_unit` 58.067 ms、すべて PASS。AIR 3/4 の既存 WASI も PASS。
+- P1 Nim prover の AIR 6/8/9 real prove/verify を
+  `examples/plonky3-external-air/nim/air_prf_smoke.nim` として追加し、
+  `ci/test_plonky3_application.sh` に統合。wrong public / truncated proof /
+  truncated witness を拒否。`bash ci/test_plonky3_application.sh` 29m54s exit 0。
+- P2 `0x2_0004`（`PrfCircuit`, k=8）の WASI verify-only を
+  `examples/zakura-external-circuit-wasi` に追加。honest/pinned/wrong VK/
+  tampered/wrong public/truncated を PASS。既存 `0x2_0003` WASI も PASS。
+  `bash ci/test_zakura_external_runtime.sh` exit 0。
+- これにより G2 の残 blocker は **P2 `0x2_0003` の ICP k=14 init
+  （VK serialization 不在）** のみ。P1 AIR 9 WASI/Nim、P2 0x2_0004 WASI は
+  NOT MEASURED から PASS へ更新した。
+- G2 は依然として未達（ICP composite blocker）。G4 は external-git SKIP の
+  ため未達。PR READY ではない。

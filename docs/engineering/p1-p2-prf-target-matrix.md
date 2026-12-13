@@ -33,13 +33,13 @@ R08 の AIR 7 は S01 で撤回され、P1 composite は AIR 8、PRF 単体は A
 |---|---|---|---|
 | native Rust | **PASS**（6/8/9） | **PASS**（composite + unit） | S04/S05/S09a/S09b |
 | native C ABI | **PASS**（6/8/9） | **PASS**（composite + unit） | S04/S05/S09b |
-| Nim prover（manifest link） | **PASS（手動、6/8）** / AIR 9 prover **NOT MEASURED** | **PASS**（composite + unit） | S04 §6、S05 §8、S09b §3 |
+| Nim prover（manifest link） | **PASS**（6/8/9、CI） | **PASS**（composite + unit） | S04 §6、S05 §8、S09b §3 |
 | Nim verify-only / canister | **PASS**（6/8/9） | **PASS**（`0x2_0003` は ICP のみ BLOCKED） | S04 §5、S05 §8、S09b |
 | wasm32-unknown-unknown（compile） | **PASS** | **PASS**（S03 で multicore 分岐を修正） | S03 / [pasta-wasm-target](pasta-wasm-target.md) |
 | wasm32-wasip1（compile） | **PASS** | **PASS** | S03、S04 §7 |
 | Node WASM（実 prove/verify） | **PASS**（6/8/9） | **PASS**（composite + unit） | S04/S05/S09b |
 | 実 Chromium module Worker | **PASS**（6/8/9） | **PASS**（composite + unit） | S04/S05/S09b |
-| WASI runtime | **PASS（手動、6/8）** / AIR 9 **NOT MEASURED** | **PASS** verify-only（`0x2_0003`）/ `0x2_0004` **NOT MEASURED** | S04 §7、S05 §6、S09b §2.5 |
+| WASI runtime | **PASS**（6/8/9、CI） | **PASS** verify-only（`0x2_0003` / `0x2_0004`） | S04 §7、S05 §6、S09b §2.5 |
 | ICP / PocketIC verify-only | **PASS**（6/8/9。Rust/Nim） | `0x2_0003` **BLOCKED**（k=14 init）/ `0x2_0004` **PASS**（k=8） | S04 §5、S05 §7、S09b §2.4 / §3.2 |
 | Browser threads / SharedArrayBuffer | **NOT SUPPORTED**（single-thread のみ） | **NOT SUPPORTED** | S05 §10 |
 | archive / feature isolation | **PASS** | **PASS** | S04/S05/S09b |
@@ -191,8 +191,9 @@ nim-air6-air8-smoke: PASS
 prover bundle は `plonky3_app` archive 9,038,744 B・13 C ABI roots。
 verify-only bundle は `rustcrypto_plonky3_app_prove` を除外し、
 `plonky3_app` archive 5,435,176 B。Nim verify-only binary は
-`rustcrypto_plonky3_app_prove` を参照しない。Nim smoke は恒久 CI 未統合で
-あり、PASS（手動）と PASS（CI）を区別する。
+`rustcrypto_plonky3_app_prove` を参照しない。S10 追補で AIR 6/8/9 の
+`air_prf_smoke.nim` を `ci/test_plonky3_application.sh` に統合した。
+下記の手動 smoke は S04 時点の履歴であり、現在は CI PASS も取得している。
 
 ## 5. P1: Node WASM / 実 Browser Worker / WASI / ICP
 
@@ -255,16 +256,18 @@ R08 では変更禁止ファイルのため未適用だった。現在は次を�
 
 P1 は `wasm32-unknown-unknown` と `wasm32-wasip1` の lib compile が PASS。
 S04 では application fixture を読む一時 `wasm32-wasip1` verifier を Node の
-WASI preview1 で実行し、AIR 6/8 を cross-verify した（手動 evidence）。
+WASI preview1 で実行し、AIR 6/8 を cross-verify した。S10 追補で恒久
+`wasm32-wasip1` verifier（`examples/plonky3-external-air-wasm/examples/verify.rs`）
+を `ci/test_plonky3_application_web.sh` に統合し、AIR 6/8/9 を CI で検証する。
 
 ```text
-wasi-air6: PASS proof=517387 public=262  elapsed_ms=217.091
-wasi-air8: PASS proof=523019 public=326  elapsed_ms=210.466
+wasi spend_u128:     PASS air=6 revision=1 proof=516491 public=262 elapsed_ms=104.130
+wasi spend_u128_prf: PASS air=8 revision=1 proof=519851 public=326 elapsed_ms=98.037
+wasi prf_unit:       PASS air=9 revision=1 proof=380227 public=94  elapsed_ms=58.067
 ```
 
-恒久 WASI adapter はリポジトリに無いため、CI 上の WASI runtime gate は
-**NOT MEASURED**。AIR 9 の WASI runtime も **NOT MEASURED**。compile PASS を
-runtime PASS と表示しない。
+AIR 3/4 の既存 WASI 検査も同じ module で PASS。P1 の WASI runtime は
+CI gate に統合済み。compile PASS と runtime PASS を区別する。
 
 ## 6. P2: 外部 Pasta circuit
 
@@ -313,7 +316,8 @@ cargo build --locked --release --target wasm32-unknown-unknown --lib
   → prove → verify → verify_pinned を PASS（Node/Worker cross-verify、
   `witnessZeroized=true`）。S09b で `0x2_0004` も PASS。
 - WASI verify-only: S05 で `0x2_0003` の `prepare` + verify/pinned/負例を PASS
-  （`prove_capability=unsupported`）。`0x2_0004` の WASI は **NOT MEASURED**。
+  （`prove_capability=unsupported`）。S10 追補で `0x2_0004`（k=8）も同じ
+  WASI module で PASS（honest/pinned/wrong VK/tampered/wrong public）。
 - ICP verify-only: `0x2_0003` は canister build PASS だが、`canister_init` の
   k=14 keygen が PocketIC の 25 分窓でも完了せず **BLOCKED**。upstream に VK
   serialization が無いため prepared VK を永続化できない。`0x2_0004` は k=8 で
@@ -360,27 +364,22 @@ bash ci/test_zakura_wasm_archive.sh  # PASS (4m02.922s)
 | P2 `cargo test --locked --test ffi` | PASS（composite 3 + unit 2 = 5 tests、S05/S09b） |
 | `bash ci/test_zakura_external_runtime.sh` | EXIT 0（Node/Worker/WASI/Nim/C ABI PASS。`0x2_0003` ICP は BLOCKED、`0x2_0004` ICP は PASS） |
 | `bash ci/test_plonky3_application.sh` / `_web` / `_ic` | PASS（S04 6 cases、S09b 7 cases。AIR 6/8/9） |
-| Nim smoke（prover / verify-only、AIR 6/8） | 8 PASS / 8 PASS（S04 手動、CI 未統合） |
+| Nim smoke（prover / verify-only、AIR 6/8/9） | **PASS**（prover AIR 6/8/9 を CI 統合。S10 追補） |
 | `bash ci/test_zakura_verifyonly.sh` / `_wasm_archive.sh` | PASS（R08 / S05） |
 | `bash -n` / `git diff --check` | PASS（S10a で再確認） |
 | external-git-consumer | **SKIP**（published full SHA 不在。PASS ではない） |
 
 ## 8. 未測定・残課題と再開条件
 
-- **P1 AIR 9 の WASI runtime / Nim prover**: 恒久 WASI adapter が無く
-  **NOT MEASURED**。Nim は canister verify のみで prover wrapper 未統合。
-- **P1 WASI runtime の CI 統合**: 手動 temporary verifier のみ。恒久
-  adapter を追加し、`wasm32-wasip1` build + Node WASI smoke を通すまで
-  CI PASS としない。
-- **P1/P2 の mainnet ICP / mobile / macOS arm64**: **NOT MEASURED**。
-  PocketIC は mainnet ではない。
+- **P1 AIR 9 の WASI runtime / Nim prover**: S10 追補で WASI 3 cases
+  （AIR 6/8/9）と Nim AIR 6/8/9 real prove/verify を CI に統合し **PASS**。
 - **P2 `0x2_0003` の ICP runtime**: **BLOCKED**。`canister_init` の k=14
   keygen が PocketIC の 25 分窓でも完了せず、upstream に VK serialization が
   無いため prepared VK を永続化できない。再開条件は (1) VK canonical
   serialization、(2) 高速な VK 導出の承認、(3) 実ネット相当の init 上限で
   の正式計測。build / symbol closure の PASS を runtime PASS と表示しない。
-- **P2 `0x2_0004` の WASI**: 既存 WASI は `0x2_0003` のみで
-  **NOT MEASURED**。
+- **P2 `0x2_0004` の WASI**: S10 追補で `0x2_0003` と同じ WASI module により
+  honest/pinned/wrong VK/tampered/wrong public を **PASS**。
 - **P2 Node/Worker の n=20**: S08 は時間制約で n=10。p95 を主張しない。
 - **性能・資源**: 本 matrix の R08/S04/S05/S09b 数値は smoke / debug / 単発
   であり、S08 の n>=20 統計や SLA 達成ではない。P1 Node/Worker は 5 s 目標

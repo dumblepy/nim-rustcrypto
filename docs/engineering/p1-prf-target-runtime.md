@@ -7,6 +7,8 @@ a production approval.
 
 - 基準 HEAD: `b6a162e`（作業ツリーには S01/S02/S03/S05/S06 の既存変更を含む）。
 - 実行日: 2026-12-12。
+- 追記 2026-12-13: AIR 9 の WASI runtime と AIR 6/8/9 の Nim prover smoke を
+  恒久 CI に統合（§14）。基準 HEAD は `de95c57`（統合作業は未コミット）。
 - toolchain: `rustc 1.99.1` / `cargo 1.99.1` / Nim 2.2.12 / Node v24.22.1 /
   wasm-bindgen-cli 0.2.129 / Chromium 158.0.8127.18 / pocket-ic-server 16.0.0
   (`@dfinity/pic` 0.25.0)。
@@ -18,9 +20,12 @@ a production approval.
 |---|---:|---:|---:|---:|---:|
 | `SpendU128` | 6 | 1 | 25 | 262 B | 2,208 B |
 | `SpendU128Prf` | 8 | 1 | 33 | 326 B | 2,256 B |
+| `PrfUnit` | 9 | 1 | 4 | 94 B | 64 B |
 
 AIR 8 は S01 の full-digest PRF composite（`PRF_MULTI_DOMAIN` / context =
 4 limb leaf digest）である。撤回済みの線形圧縮 AIR 7 は**登録しない**。
+AIR 9 は単一 AIR の Goldilocks multi-context PRF unit で、AIR 8 の
+composite semantics を再解釈しない（S09a）。
 
 ## 1. 結論: target matrix
 
@@ -28,19 +33,29 @@ AIR 8 は S01 の full-digest PRF composite（`PRF_MULTI_DOMAIN` / context =
 |---|---|---|---|---|
 | native Rust release prove/verify | PASS | PASS | PASS | `cargo run --example fixtures`、`external-air-prover-tests` |
 | native C ABI（prover archive） | PASS | PASS | PASS | `examples/plonky3-external-air/src/ffi.rs` dispatch 6/8、`spend_u128_prf_ffi` tests |
-| Nim prover（manifest link） | PASS | PASS | PASS（手動 smoke、CI 外） | 下記 §6 |
+| Nim prover（manifest link） | PASS | PASS | PASS（CI） | 下記 §6 / §14 |
 | Nim verify-only canister | PASS | PASS | PASS | PocketIC Nim canister |
 | Node WASM（`wasm-bindgen --target web` を Node で実行） | PASS | PASS | PASS | `web/plonky3-external-air/smoke.mjs` の Node phase |
 | 実 Chromium module Worker | PASS | PASS | PASS | 同 smoke の Chromium phase |
 | WASI (`wasm32-wasip1`) | PASS（compile） | PASS（compile） | 下記 §7 | verify-only / default `cargo check` |
-| WASI runtime cross-verify | PASS（手動） | PASS（手動） | PASS（CI 未統合） | 下記 §7 の一時 verifier |
+| WASI runtime cross-verify | PASS（CI） | PASS（CI） | PASS（CI） | 下記 §7 / §14 の恒久 verifier |
 | ICP / PocketIC verify-only（Rust） | PASS | PASS | PASS | `measurements.json` |
 | ICP / PocketIC verify-only（Nim） | PASS | PASS | PASS | `measurements.json` |
 | verify-only closure | PASS | PASS | PASS | app archive から `rustcrypto_plonky3_app_prove` 不在 |
 | AIR 3/4 regression | PASS | PASS | PASS | 同一 CI の既存 4 cases |
 
+AIR 9（`PrfUnit`、revision 1）:
+
+| target | AIR 9 | 判定 | evidence |
+|---|---|---|---|
+| native Rust real prove/verify | PASS | PASS | `fixtures` / external crate tests |
+| Nim prover（manifest link） | PASS（CI、実行した範囲） | PASS | `nim/air_prf_smoke.nim` / §14 |
+| Node WASI runtime cross-verify | PASS（CI、実行した範囲） | PASS | `verify.rs` / §14 |
+| 実 Chromium Worker / Node WASM | PASS | PASS | `smoke.mjs` の既存 7 cases |
+
 「PASS（手動）」は再現コマンドを本ファイルに残した単発実行であり、恒久 CI
-への統合を意味しない。「NOT MEASURED」は成功として扱わない。
+への統合を意味しない。「NOT MEASURED」は成功として扱わない。AIR 9 の WASI
+と Nim prover は 2026-12-13 に恒久 CI へ統合済み（実行した範囲のみ PASS）。
 
 ## 2. registry の変更
 
@@ -76,6 +91,14 @@ AIR 8 は S01 の full-digest PRF composite（`PRF_MULTI_DOMAIN` / context =
   - fixture list と cases に AIR 6/8 を追加（Rust/Nim 両 canister）。
 - `ci/test_plonky3_application.sh`
   - fixture 存在/checksum 検査に `spend_u128` / `spend_u128_prf` を追加。
+- 2026-12-13 追記:
+  - `examples/plonky3-external-air-wasm/examples/verify.rs` を native/WASI
+    共用 whitelist（AIR 9 を含む 7 cases）へ拡張。
+  - `ci/test_plonky3_application_web.sh` に `wasm32-wasip1` の build と
+    Node WASI の AIR 6/8/9 verify を追加。
+  - `examples/plonky3-external-air/examples/fixtures.rs` に任意の witness
+    出力を追加し、`nim/air_prf_smoke.nim` を
+    `ci/test_plonky3_application.sh` の Nim 節へ追加。詳細は §14。
 
 ## 3. AIR 6 / AIR 8 の byte pin
 
@@ -202,8 +225,16 @@ nim-air6-air8-smoke: PASS
 使用した profile は `-d:rustCryptoProfile=plonky3-app`（prover bundle、
 manifest link）。verify-only bundle では `pub prover` が compile されず、
 Nim verify-only binary の `nm` に `rustcrypto_plonky3_app_prove` は 0。
-この Nim smoke は恒久 CI には未統合（CI の Nim suite は AIR 3/4 回帰を
-維持）。再現には prover bundle と一時 witness 生成が必要。
+S04 時点（履歴）: この Nim smoke は恒久 CI には未統合だった（CI の Nim
+suite は AIR 3/4 回帰を維持）。現在は §14 のとおり CI PASS。
+
+**2026-12-13 追記**: 恒久 smoke `examples/plonky3-external-air/nim/air_prf_smoke.nim`
+を追加し、`ci/test_plonky3_application.sh` の Nim 節で AIR 6/8/9 の real
+prove/verify を実行する。typed API は `Plonky3SpendU128` /
+`Plonky3SpendU128Prf` / `Plonky3PrfUnit`。archive は
+`-d:rustCryptoProfile=plonky3-app` の manifest link で解決し、手動 `--passL`
+は無い。witness は `fixtures <dir> <witness-dir>` の opt-in 出力（決定的な
+テストデータ）を使い、共有 proof/public fixture には含めない。結果は §14。
 
 ## 7. WASI
 
@@ -224,9 +255,19 @@ wasi-air6: PASS proof=517387 public=262  elapsed_ms=217.091
 wasi-air8: PASS proof=523019 public=326  elapsed_ms=210.466
 ```
 
-この verifier はリポジトリに追加していない（application AIR 用の恒久 WASI
-adapter は未整備）。したがって CI 上の WASI runtime gate は **NOT
-MEASURED** であり、上記は手動 evidence。
+S04 時点（履歴）: この verifier はリポジトリに追加しておらず、CI 上の WASI
+runtime gate は **NOT MEASURED** だった。上記は当時の手動 evidence。現在は
+§14 のとおり CI PASS。
+
+**2026-12-13 追記**: `examples/plonky3-external-air-wasm/examples/verify.rs`
+を native/WASI 共用の固定 air/revision whitelist に拡張し、(9,1) を追加した。
+`ci/test_plonky3_application_web.sh` は `wasm32-wasip1` の同 example を build
+し、Browser smoke の `spend_u128-proof.bin` / `spend_u128_prf-proof.bin` /
+`prf_unit-proof.bin` を Node WASI（preview1）で検証する。WASI 分岐は
+`<case>-expected.bin` を public として読み、`-wrong.bin` / `-manifest.bin`
+の負例も確認する。`fixtures <dir>` の `<case>.proof` + `<case>.public` 形式も
+受け付ける。結果は §14。AIR 3/4 の native verify と WASI compile は既存の
+まま PASS（WASI runtime の追加検証は §14 の補助確認）。
 
 ## 8. verify-only closure / archive / root ownership
 
@@ -305,9 +346,13 @@ path-based fresh consumer / fresh AIR は PASS。
   allocator heap を分離しない。heap/ingress copy の内訳は NOT MEASURED。
 - **mainnet ICP**: PocketIC のみ。実ネットの subnet / ingress 上限 / cycles は
   未測定。
-- **WASI runtime の CI 統合**: 手動 temporary verifier のみ。恒久 adapter が
-  無いため CI gate は NOT MEASURED。
-- **Nim prover の CI 統合**: 手動 smoke のみ。CI の Nim suite は AIR 3/4。
+- **WASI runtime の CI 統合**: **PASS（実行した範囲）**。`verify.rs` の
+  恒久 adapter と `ci/test_plonky3_application_web.sh` の Node WASI 実行で
+  AIR 6/8/9 を検証する（§14）。AIR 3/4 は同 whitelist の native verify と
+  WASI compile を維持。WASI の S08 統計（n>=20）は未測定。
+- **Nim prover の CI 統合**: **PASS（実行した範囲）**。
+  `nim/air_prf_smoke.nim` を `ci/test_plonky3_application.sh` で実行し、
+  AIR 6/8/9 の real prove/verify と負例を確認する（§14）。S08 統計は未測定。
 - **性能**: 本ファイルの ms / instructions / cycles は単発または warm 10
   反復 p95 であり、S08 の n>=20 統計や SLA 達成の主張ではない。
 - **独立 KAT / 監査**: 未実施。PRF vector は self-generated regression。
@@ -330,3 +375,109 @@ path-based fresh consumer / fresh AIR は PASS。
 いない。`examples/plonky3-external-air/src/*`、`tests/*`、`rustcrypto-ffi/*`、
 `web/zakura*`、BLS、`.agent/rules/*`、`docs/README.md` は変更していない。
 `git add` / `git commit` は実行していない。
+
+## 14. AIR 9 WASI / Nim prover の恒久 CI 統合（2026-12-13）
+
+### 実装
+
+- `examples/plonky3-external-air-wasm/examples/verify.rs`
+  - native/WASI 共用の air/revision whitelist に `(9, 1)` を追加し、AIR
+    6/8 も同 whitelist で検証する。
+  - `target_os = "wasi"` 分岐を追加。Browser smoke の
+    `<case>-proof.bin` / `<case>-expected.bin` / `-wrong.bin` /
+    `-manifest.bin` と、`fixtures` の `<case>.proof` / `<case>.public` の
+    両方の命名を受け付ける。
+- `ci/test_plonky3_application_web.sh`
+  - `wasm32-wasip1` の `verify` example を build し、`spend_u128` /
+    `spend_u128_prf` / `prf_unit` を Node WASI（preview1）で実行。
+    `wasi <case>: PASS` を assert し、`-proof.bin` と `-expected.bin` の
+    存在も事前確認する。
+- `examples/plonky3-external-air/examples/fixtures.rs`
+  - 任意の第2引数 `<witness-dir>` を追加。指定時のみ決定的なテスト witness
+    （`<name>.witness`）を別ディレクトリへ書く。共有 proof/public fixture は
+    witness を含めない。
+- `examples/plonky3-external-air/nim/plonky3_app_example.nim`
+  - `Plonky3AppAirPrfUnit = 9`、`Plonky3PrfUnit`、4 public fields、64-byte
+    witness と verify/prove/validate/inspect/encodePublicValues を追加。
+- `examples/plonky3-external-air/nim/air_prf_smoke.nim`（新規）
+  - typed API で AIR 6/8/9 を real prove/verify。wrong public、truncated
+    proof、truncated witness を拒否。manifest link のみで `--passL` 無し。
+- `ci/test_plonky3_application.sh`
+  - fixture 生成時に witness を別ディレクトリへ出し、Nim 節に
+    `nim-application-air-prf-smoke` を追加。既存の
+    `nim-application` / `-typed` / `-provider` / `-verify-only` は変更せず
+    維持。verify-only の prove 不在検査も既存のまま。
+
+### 実行コマンドと結果
+
+```sh
+cd /application/examples/plonky3-external-air
+cargo run --locked --release --example fixtures -- \
+  /tmp/opencode/p1-wasi-fixtures /tmp/opencode/p1-witnesses
+
+cd /application
+bash ci/test_plonky3_application_web.sh /tmp/opencode/p1-web2
+bash ci/test_plonky3_application.sh /tmp/opencode/p1-app
+bash -n ci/test_plonky3_application.sh ci/test_plonky3_application_web.sh
+git diff --check
+```
+
+`fixtures`（2026-12-13、release）:
+
+```text
+spend_u128: proof=517483 public=262 witness=2208
+spend_u128_prf: proof=522283 public=326 witness=2256
+prf_unit: proof=381443 public=94 witness=64
+```
+
+proof は OS CSPRNG のため実行ごとに変化する。AIR 9 の public 94 B /
+witness 64 B は descriptor の固定長。
+
+`ci/test_plonky3_application_web.sh`（5m41.892s、最終 pre-check 追加後）:
+native verify は AIR 3/4/6/8/9 の 7 cases PASS。Node WASI:
+
+```text
+wasi spend_u128: PASS air=6 revision=1 proof=516491 public=262
+plonky3 wasi elapsed_ms=104.130
+wasi spend_u128_prf: PASS air=8 revision=1 proof=519851 public=326
+plonky3 wasi elapsed_ms=98.037
+wasi prf_unit: PASS air=9 revision=1 proof=380227 public=94
+plonky3 wasi elapsed_ms=58.067
+```
+
+補助確認（CI loop 外、同じ WASI module で AIR 3/4 を実行）:
+
+```text
+wasi deposit: PASS air=3 revision=1 elapsed_ms=136.028
+wasi spend: PASS air=4 revision=1 elapsed_ms=154.492
+wasi deposit_v2: PASS air=3 revision=2 elapsed_ms=96.802
+wasi spend_v2: PASS air=4 revision=2 elapsed_ms=106.620
+```
+
+`ci/test_plonky3_application.sh`（29m54.457s）: exit 0。
+`report.txt` で `PASS nim-application-air-prf-smoke` と
+`PASS web-worker` を確認。Nim smoke:
+
+```text
+nim-spend_u128: prove+verify PASS proof=515691 public=262 witness=2208
+nim-spend_u128: wrong-public/truncated proof/truncated witness rejected
+nim-spend_u128_prf: prove+verify PASS proof=519595 public=326 witness=2256
+nim-spend_u128_prf: wrong-public/truncated proof/truncated witness rejected
+nim-prf_unit: prove+verify PASS proof=375779 public=94 witness=64
+nim-prf_unit: wrong-public/truncated proof/truncated witness rejected
+nim-air-prf-smoke: PASS
+```
+
+既存回帰は同 CI で PASS: framework boundary、Rust library、external air
+prover/verify-only tests、fixtures、prover/verify-only bundle、Nim
+application / typed / provider / coexistence / verify-only / contracts、Web
+Worker、minimal deps、PocketIC、fresh consumer、tamper、fresh AIR、fresh AIR
+real WASM。external Git consumer は公開 full SHA 不在で SKIP（PASS ではない）。
+
+### 残る NOT MEASURED（今回の範囲外）
+
+- WASI / Nim prover の S08 統計（warmup>=2、n>=20、cold 分離）。
+- mainnet ICP、macOS arm64 / mobile 実機。
+- PocketIC の heap / ingress 分離（§12 の既存項目）。
+- 第三者 KAT / 独立監査 / Gate D。
+- AIR 9 の WASI / Nim 以外の target（本節で実行した範囲のみ PASS）。

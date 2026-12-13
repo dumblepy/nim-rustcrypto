@@ -39,6 +39,25 @@ wasm-bindgen --target web --out-dir "$artifact_dir/test-pkg" \
 node "$web/smoke.mjs" "$artifact_dir"
 cargo run --locked --release --manifest-path "$manifest" --example verify -- "$artifact_dir/fixtures"
 
+# WASI runtime cross-verify with the same fixed air/revision whitelist. The
+# Node WASI runner passes the `<case>-proof.bin` artifact from the Browser
+# smoke; the verifier derives `<case>-expected.bin` / `-wrong.bin` /
+# `-manifest.bin` from that file name (the `.proof` / `.public` naming used by
+# `cargo run --example fixtures` is also accepted).
+echo "==> wasm32-wasip1 verifier (AIR 6/8/9)"
+cargo build --locked --release --manifest-path "$manifest" --target wasm32-wasip1 --example verify
+wasi_wasm="$CARGO_TARGET_DIR/wasm32-wasip1/release/examples/verify.wasm"
+test -s "$wasi_wasm"
+wasi_log="$artifact_dir/wasi-verify.txt"
+: > "$wasi_log"
+for case in spend_u128 spend_u128_prf prf_unit; do
+  test -s "$artifact_dir/fixtures/$case-proof.bin"
+  test -s "$artifact_dir/fixtures/$case-expected.bin"
+  node "$repo/ci/plonky3_wasi_smoke.mjs" \
+    "$wasi_wasm" "$artifact_dir/fixtures/$case-proof.bin" | tee -a "$wasi_log"
+  grep -q "^wasi $case: PASS " "$wasi_log"
+done
+
 cargo build --locked --release --manifest-path "$manifest" --target wasm32-unknown-unknown
 runtime="$artifact_dir/runtime"
 mkdir -p "$runtime/pkg"

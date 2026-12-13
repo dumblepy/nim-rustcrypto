@@ -101,14 +101,27 @@ test -s "$artifacts/proof.bin" && test -s "$artifacts/instances.bin"
 test -s "$artifacts/prf-unit-proof.bin" && test -s "$artifacts/prf-unit-instances.bin" \
   && test -s "$artifacts/prf-unit-witness.bin"
 
-echo "==> WASI verify-only runtime"
+echo "==> 0x2_0004 native honest fixture (prepare/prove/verify)"
+(
+  cd "$example"
+  cargo run --locked --release --example gen_prf_unit_fixture -- \
+    "$artifacts/prf-unit-native"
+)
+test -s "$artifacts/prf-unit-native/proof.bin"
+test -s "$artifacts/prf-unit-native/instances.bin"
+
+echo "==> WASI verify-only runtime (0x2_0003 + 0x2_0004)"
 (
   cd "$wasi_crate"
   cargo build --locked --release --target wasm32-wasip1
 )
+wasi_wasm="$wasi_crate/target/wasm32-wasip1/release/zakura-external-prf-wasi.wasm"
 node "$wasi_crate/run.mjs" \
-  "$wasi_crate/target/wasm32-wasip1/release/zakura-external-prf-wasi.wasm" \
-  "$artifacts/proof.bin" "$artifacts/instances.bin"
+  "$wasi_wasm" "$artifacts/proof.bin" "$artifacts/instances.bin" 0x2_0003
+node "$wasi_crate/run.mjs" \
+  "$wasi_wasm" \
+  "$artifacts/prf-unit-native/proof.bin" \
+  "$artifacts/prf-unit-native/instances.bin" 0x2_0004
 
 echo "==> Nim C ABI runtime"
 (

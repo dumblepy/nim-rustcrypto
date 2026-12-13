@@ -1,10 +1,9 @@
 # PR 説明案: #124 Poseidon/Merkle32/PRF gadget 移植と P1/P2/P3 target 統合
 
-状態: **DRAFT / NOT PR READY**。本ファイルは S10a/S10b の結果を反映した PR
-説明案である。S10b の最終 gate は実行済みだが、G2（P2 `0x2_0003` ICP
-BLOCKED、P1 AIR 9 WASI NOT MEASURED）と G4（external-git consumer SKIP、
-`ci/test_zakura_external_runtime.sh` の `ci/test_zakura.sh` 配線未了）が
-未達のため、PR READY、merge 承認、release、production 承認のいずれでもない。
+状態: **DRAFT / NOT PR READY**。本ファイルは S10a/S10b と S10 追補の結果を反映した
+PR 説明案である。G2 は P2 `0x2_0003` ICP BLOCKED のため未達、G4 は
+external-git consumer SKIP のため未達で、PR READY、merge 承認、release、
+production 承認のいずれでもない。
 
 - 基準 HEAD: `b6a162ecae5affbf870b70861ffb197466aa0fdc`（作業ツリーは dirty）
 - 日付: 2026-12-12（S10a 統合は 2026-12-13）
@@ -166,8 +165,8 @@ evidence であり、PR READY 判定ではない。
 | S01 P1 AIR 8 real proof / negative | **PASS** | `spend_u128_prf` 7 / matrix 8 / ffi 6 tests、collision regression |
 | S02 P1 secret handling | **PASS（P1）** | redacted Debug / zeroize / entropy failure / policy tests。P2/P3 は既知ギャップ |
 | S03 P2 wasm compile | **PASS** | wasm32-unknown / wasip1 check + release build |
-| S04 P1 target runtime | **PASS（主要）** | Node/Worker/ICP、WASI 手動、Nim prover 手動。WASI CI / AIR 9 WASI / Nim prover CI は NOT MEASURED |
-| S05 P2 target runtime | **PASS / BLOCKED** | native/C ABI/Nim/Node/Worker/WASI PASS。ICP `0x2_0003` は BLOCKED |
+| S04 P1 target runtime | **PASS** | Node/Worker/ICP/WASI（AIR 6/8/9）、Nim prover AIR 6/8/9 を CI 統合。AIR 3/4 回帰 PASS |
+| S05 P2 target runtime | **PASS / BLOCKED** | native/C ABI/Nim/Node/Worker/WASI（0x2_0003/0x2_0004）、0x2_0004 ICP PASS。ICP `0x2_0003` は BLOCKED |
 | S06 performance convergence | **PASS（計測）** | prepared 推奨。T10 canonical 5 s は NOT MET |
 | S07 memory / stress | **PASS** | native/Browser stress、leak/UAF/deadlock なし |
 | S08 statistical gaps | **PASS（計測）** | MET / NOT MET / NOT MEASURED を分離。T10 Worker/WASI/ICP n=20 等は未測定 |
@@ -196,8 +195,8 @@ evidence であり、PR READY 判定ではない。
 **未達 / 未測定（PR 説明に開示）**:
 
 - ICP `0x2_0003` の runtime は BLOCKED（k=14 init / VK serialization）。
-- P1 AIR 9 の WASI runtime、Nim prover CI、P2 `0x2_0004` の WASI は
-  NOT MEASURED。
+- P1 AIR 9 の WASI runtime、Nim prover CI、P2 `0x2_0004` の WASI は S10 追補で
+  PASS。
 - mainnet ICP、mobile 実機、macOS arm64、非 Chromium engine は NOT MEASURED。
 - T10 Worker/WASI/ICP n=20、Browser T10 cold 分布、IC heap/ingress 分離は
   NOT MEASURED。

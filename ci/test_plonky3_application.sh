@@ -110,11 +110,15 @@ report_line "PASS external-air-verify-only-tests"
 echo "==> Generate shared fixtures"
 fixtures="$out_dir/fixtures"
 mkdir -p "$fixtures"
+# Deterministic witness copies for the Nim prover smoke live in a separate
+# transient directory. The shared proof/public fixture set stays witness-free.
+witnesses="$out_dir/witnesses"
+mkdir -p "$witnesses"
 (
   cd "$repo_root/rustcrypto-ffi"
   cargo run --locked --release \
     --manifest-path "$repo_root/examples/plonky3-external-air/Cargo.toml" \
-    --example fixtures -- "$fixtures"
+    --example fixtures -- "$fixtures" "$witnesses"
 )
 for fixture in deposit.proof deposit.public spend.proof spend.public \
   spend_u128.proof spend_u128.public \
@@ -122,6 +126,12 @@ for fixture in deposit.proof deposit.public spend.proof spend.public \
   prf_unit.proof prf_unit.public; do
   if [[ ! -s "$fixtures/$fixture" ]]; then
     echo "missing or empty fixture: $fixtures/$fixture" >&2
+    exit 1
+  fi
+done
+for witness in spend_u128 spend_u128_prf prf_unit; do
+  if [[ ! -s "$witnesses/$witness.witness" ]]; then
+    echo "missing or empty witness fixture: $witnesses/$witness.witness" >&2
     exit 1
   fi
 done
@@ -266,6 +276,30 @@ else
   echo "FAIL: tests/algorithm/test_plonky3_app_typed.nim is required but missing." \
     | tee "$out_dir/nim-typed-test.txt"
   report_line "FAIL nim-application-typed (test file missing)"
+  exit 1
+fi
+
+# Real prove/verify for the P1 AIR 6/8/9 registry. This is a separate binary so
+# a break in the descriptor-bound proving path is not masked by the byte-buffer
+# regression above. The archive comes from the manifest link; no --passL.
+nim_air_prf_smoke="$repo_root/examples/plonky3-external-air/nim/air_prf_smoke.nim"
+if [[ -f "$nim_air_prf_smoke" ]]; then
+  echo "==> Nim P1 AIR 6/8/9 real prove/verify smoke"
+  (
+    cd "$repo_root"
+    PLONKY3_APP_FIXTURES="$fixtures" \
+      PLONKY3_APP_WITNESSES="$witnesses" \
+      nim c -r --hints:off --warnings:off --path:src \
+      --path:examples/plonky3-external-air/nim \
+      -d:rustCryptoProfile=plonky3-app \
+      -o:"$out_dir/test_plonky3_app_air_prf_smoke" \
+      examples/plonky3-external-air/nim/air_prf_smoke.nim
+  ) 2>&1 | tee "$out_dir/nim-air-prf-smoke.txt"
+  report_line "PASS nim-application-air-prf-smoke"
+else
+  echo "FAIL: $nim_air_prf_smoke is required but missing." \
+    | tee "$out_dir/nim-air-prf-smoke.txt"
+  report_line "FAIL nim-application-air-prf-smoke (test file missing)"
   exit 1
 fi
 

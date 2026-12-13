@@ -174,8 +174,9 @@ S09a は composite `0x2_0003` とは別に、PRF 単体 `PrfCircuit` を
 - composite `0x2_0003` の runtime は native / C ABI / Nim / Node / Worker /
   WASI が PASS だが、ICP は k=14 keygen が PocketIC 窓内で完了せず
   **BLOCKED**（[pasta-prf-target-runtime](pasta-prf-target-runtime.md) §7）。
-- `0x2_0004` の WASI は **NOT MEASURED**。Browser threads は
-  **NOT SUPPORTED**。mobile / mainnet は **NOT MEASURED**。
+- `0x2_0004` の WASI は S10 追補で PASS（honest/pinned/wrong VK/tampered/
+  wrong public）。Browser threads は **NOT SUPPORTED**。mobile / mainnet は
+  **NOT MEASURED**。
 - KAT は self-generated regression または同一 repo 内の独立実装であり、
   第三者 KAT・独立 cryptanalysis・外部監査は **NOT FOUND / Gate D** の
   ままである。

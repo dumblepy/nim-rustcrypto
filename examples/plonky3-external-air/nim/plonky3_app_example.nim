@@ -29,6 +29,8 @@ const
   Plonky3AppAirSpendU128* = 6'u32
   ## The P1 composite plus two Goldilocks PRFs (revision 1 only).
   Plonky3AppAirSpendU128Prf* = 8'u32
+  ## The single-AIR Goldilocks multi-context PRF unit (revision 1 only).
+  Plonky3AppAirPrfUnit* = 9'u32
   ## AIR revision 1 (also see `Plonky3AppRevisionV2`); not the profile revision.
   Plonky3AppAirRevision* = 1'u32
   ## AIR revision 2 (also see `Plonky3AppAirRevision`); not the profile revision.
@@ -49,6 +51,9 @@ const
   ## SpendU128Prf: the same 25 fields plus 4 `prf_0` + 4 `prf_1` = 33.
   ## `src/spend_u128_prf.rs` pins the same count.
   Plonky3SpendU128PrfPublicFieldCount* = 33
+  ## PrfUnit: the four Goldilocks digest limbs = 4.
+  ## `src/prf_unit.rs` pins the same count.
+  Plonky3PrfUnitPublicFieldCount* = 4
 
   ## Exact canonical witness lengths from the same Rust descriptors.
   ## DepositLike: key + nonce + amount, each as eight LE u16 limbs.
@@ -62,6 +67,9 @@ const
   ## SpendU128Prf: the SpendU128 witness followed by two 3 x 8-byte
   ## canonical little-endian Goldilocks PRF keys.
   Plonky3SpendU128PrfWitnessLen* = Plonky3SpendU128WitnessLen + 2 * 3 * 8
+  ## PrfUnit: 3 key limbs + 1 domain + 4 context limbs, each 8 bytes.
+  ## `src/prf_unit.rs` pins the same exact 64-byte witness.
+  Plonky3PrfUnitWitnessLen* = 8 * 8
 
   ## Offsets of the only non-field public schema items.
   DepositAmountFirst = 1
@@ -87,6 +95,8 @@ type
   Plonky3SpendU128* = object
   ## Namespace marker for the P1 PRF composite AIR (8, revision 1).
   Plonky3SpendU128Prf* = object
+  ## Namespace marker for the P1 PRF unit AIR (9, revision 1).
+  Plonky3PrfUnit* = object
 
 proc publicEnvelopeLen(fieldCount: int): int =
   Plonky3AppHeaderLen + fieldCount * 8
@@ -100,7 +110,7 @@ proc checkAirRevision(airId, revision: uint32) =
         "Plonky3ExampleBackend: unsupported AIR revision " & $revision &
           " for AIR " & $airId,
       )
-  of Plonky3AppAirSpendU128, Plonky3AppAirSpendU128Prf:
+  of Plonky3AppAirSpendU128, Plonky3AppAirSpendU128Prf, Plonky3AppAirPrfUnit:
     if revision != Plonky3AppAirRevision:
       raise newException(
         ValueError,
@@ -123,6 +133,8 @@ proc expectedWitnessLen(airId, revision: uint32; operation: string): int =
     Plonky3SpendU128WitnessLen
   of Plonky3AppAirSpendU128Prf:
     Plonky3SpendU128PrfWitnessLen
+  of Plonky3AppAirPrfUnit:
+    Plonky3PrfUnitWitnessLen
   else:
     raise newException(
       ValueError, operation & ": unknown AIR id " & $airId
@@ -809,6 +821,116 @@ proc encodePublicValues*(
   checkSpendU128Limbs(fields, operation)
   Plonky3ExampleBackend.encodePublicValues(
     Plonky3AppAirSpendU128Prf,
+    Plonky3AppAirRevision,
+    descriptorDigest,
+    fields,
+  )
+
+# ---------------------------------------------------------------------------
+# P1 PRF unit (AIR 9, revision 1)
+# ---------------------------------------------------------------------------
+# The single-AIR Goldilocks multi-context PRF statement. Its public layout is
+# the four digest limbs; the exact 64-byte witness is `key(3) | domain |
+# context(4)`. This unit AIR is independent of the composite AIR 8.
+
+proc verify*(
+    T: type Plonky3PrfUnit;
+    proof, expectedValues: openArray[byte];
+  ): bool =
+  ## Verifies a PrfUnit (AIR 9, revision 1) proof against the exact four-field
+  ## digest schema.
+  checkAirRevision(Plonky3AppAirPrfUnit, Plonky3AppAirRevision)
+  checkExactPublicLength(
+    expectedValues, Plonky3PrfUnitPublicFieldCount, "Plonky3PrfUnit.verify"
+  )
+  Plonky3ExampleBackend.verify(
+    Plonky3AppAirPrfUnit,
+    Plonky3AppAirRevision,
+    proof,
+    expectedValues,
+  )
+
+proc verify*(
+    T: type Plonky3PrfUnit;
+    proof: Plonky3Proof;
+    expectedValues: Plonky3PublicInputs;
+  ): bool =
+  ## Typed PrfUnit (AIR 9, revision 1) verification overload.
+  Plonky3PrfUnit.verify(proof.asBytes, expectedValues.asBytes)
+
+when Plonky3AppProverEnabled:
+  proc prove*(
+      T: type Plonky3PrfUnit;
+      witness, expectedValues: openArray[byte];
+    ): Plonky3Proof =
+    ## Proves the fixed PrfUnit statement (AIR 9, revision 1).
+    const operation = "Plonky3PrfUnit.prove"
+    checkWitnessInput(
+      Plonky3AppAirPrfUnit,
+      Plonky3AppAirRevision,
+      witness,
+      operation,
+    )
+    checkExactPublicLength(
+      expectedValues, Plonky3PrfUnitPublicFieldCount, operation
+    )
+    Plonky3ExampleBackend.prove(
+      Plonky3AppAirPrfUnit,
+      Plonky3AppAirRevision,
+      witness,
+      expectedValues,
+    )
+
+proc validateProof*(T: type Plonky3PrfUnit; proof: openArray[byte]): bool =
+  ## Structural PrfUnit proof-envelope validation. Not verification.
+  checkAirRevision(Plonky3AppAirPrfUnit, Plonky3AppAirRevision)
+  Plonky3ExampleBackend.validateProof(
+    Plonky3AppAirPrfUnit, Plonky3AppAirRevision, proof
+  )
+
+proc validateProof*(T: type Plonky3PrfUnit; proof: Plonky3Proof): bool =
+  ## Typed structural PrfUnit proof validation. This is not verification.
+  Plonky3PrfUnit.validateProof(proof.asBytes)
+
+proc validatePublicValues*(
+    T: type Plonky3PrfUnit; expectedValues: openArray[byte]
+  ): bool =
+  ## Structural PrfUnit public-value validation. Not verification.
+  checkAirRevision(Plonky3AppAirPrfUnit, Plonky3AppAirRevision)
+  if expectedValues.len != publicEnvelopeLen(Plonky3PrfUnitPublicFieldCount):
+    return false
+  Plonky3ExampleBackend.validatePublicValues(
+    Plonky3AppAirPrfUnit, Plonky3AppAirRevision, expectedValues
+  )
+
+proc validatePublicValues*(
+    T: type Plonky3PrfUnit; expectedValues: Plonky3PublicInputs
+  ): bool =
+  ## Typed structural PrfUnit public-value validation. Not verification.
+  Plonky3PrfUnit.validatePublicValues(expectedValues.asBytes)
+
+proc inspect*(T: type Plonky3PrfUnit): seq[byte] =
+  ## Returns the canonical PrfUnit descriptor manifest.
+  checkAirRevision(Plonky3AppAirPrfUnit, Plonky3AppAirRevision)
+  Plonky3ExampleBackend.inspect(Plonky3AppAirPrfUnit, Plonky3AppAirRevision)
+
+proc encodePublicValues*(
+    T: type Plonky3PrfUnit;
+    descriptorDigest: openArray[byte];
+    fields: openArray[uint64];
+  ): seq[byte] =
+  ## Builds a `RCP3PUB2` envelope for the exact PrfUnit four-field schema.
+  const operation = "Plonky3PrfUnit.encodePublicValues"
+  checkAirRevision(Plonky3AppAirPrfUnit, Plonky3AppAirRevision)
+  if descriptorDigest.len != Plonky3AppDigestLen:
+    raise newException(
+      ValueError,
+      operation & ": descriptor digest must be " & $Plonky3AppDigestLen &
+        " bytes, got " & $descriptorDigest.len,
+    )
+  checkFieldCount(fields, Plonky3PrfUnitPublicFieldCount, operation)
+  Plonky3ExampleBackend.encodePublicValues(
+    Plonky3AppAirPrfUnit,
     Plonky3AppAirRevision,
     descriptorDigest,
     fields,
