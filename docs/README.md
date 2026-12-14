@@ -179,6 +179,11 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [S10c T-A05: G2 subgroup / parallel PK decode](engineering/s10c-g2-decode.md)
 - [S10c T-A06: 限定 mutation testing（7 不変条件、survived 0）](engineering/s10c-mutation-testing.md)
 - [S10c T-A07: strict 最終回帰 / T01–T14 matrix / PR READY](engineering/s10c-final-verification.md)
+- [M01: Zakura test execution guard（ANSI/CRLF 非依存）](engineering/m01-zakura-test-guard.md)
+- [M02/M03: Poseidon1 field-only / BLS hash bench feature contracts](engineering/m02-m03-feature-contracts.md)
+- [M04: feature contract regression / CI false-green audit](engineering/m04-ci-contract.md)
+- [M05: local affected regression / T01–T14 matrix](engineering/m05-local-regression.md)
+- [PR #127 merge verification（local fixes / M06 CI pending）](engineering/pr127-merge-verification.md)
 - [FRI external hash separation PoC 調査（BLOCKED）](engineering/fri-external-hash-poc.md)
 
 設計判断は [`adr/`](adr) を参照する。

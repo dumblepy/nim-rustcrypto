@@ -1,8 +1,12 @@
 # PR 説明案: #124 Poseidon/Merkle32/PRF gadget 移植と P1/P2/P3 target 統合
 
-状態: **PR READY**（2026-12-14）。S10c T-A01–A07 と G1–G5 を完了し、strict 最終回帰は 16 gate 全 PASS / FAIL 0。external-git consumer・第三者下流互換・公開配布は §0 により N/A。PR READY は merge/release/production 承認ではない。
+状態: **LOCAL FIXES READY / NOT MERGE READY（PR #127 CI re-run pending）**。
+2026-12-14 の新しい CI 失敗（F01–F04）を受けて旧 PR READY は失効した。
+M01–M05 の local 修正・回帰は完了したが、M06 の新しい GitHub Actions run は
+commit/push 権限が必要なため未実行。詳細は
+[pr127-merge-verification](pr127-merge-verification.md)。
 
-- 最終 candidate: HEAD `907f693bcc5b2b286be6d3941ca56799de968562` + S10c 未コミット変更
+- 最終 candidate: HEAD `3a3599f9a0d0bd2c719b2a5ced64bce7a04c664b` + M01–M05 未コミット変更
 - 日付: 2026-12-14
 - ブランチ: `124-security-設計実装-groth16-bls12-381-の-poseidonmerkle32prf-gadget-移植123-完了後`
 - `git add` / `git commit` は実行していない。
@@ -153,7 +157,7 @@ BN254 の破壊的廃止（#115）、curve/core/ceremony 本体、production/rel
 
 ## 4. 検証状況（S10a + S10b）
 
-S10b/S10c の最終 candidate gate は **実行済み**（`s10-final-verification.md` / `s10c-final-verification.md`）。以下の PASS / FAIL / SKIP / BLOCKED / NOT MEASURED は各 S シリーズと最終 evidence であり、G1–G5 PASS の PR READY 判定である。
+S10b/S10c は履歴的な最終 candidate gate（`s10-final-verification.md` / `s10c-final-verification.md`）。2026-12-14 の PR #127 CI 失敗（F01–F04）を受け、M01–M05 の local 修正・回帰を追加した。以下は local 判定であり、M06 の新しい PR CI は未実行のため **MERGE READY ではない**。
 
 | 系列 | 状態 | 根拠 / 備考 |
 |---|---|---|
@@ -168,8 +172,13 @@ S10b/S10c の最終 candidate gate は **実行済み**（`s10-final-verificatio
 | S09a P1/P2 unit real proof | **PASS（native）** | AIR 9 9 tests、`0x2_0004` 6 tests |
 | S09b cross-runtime KAT | **PASS（同一 repo）** | BLS 7 PRF + Poseidon 3 + Merkle、P1 9 vector、P2 runtime。第三者 KAT は NOT FOUND |
 | S10a docs / CI / Nimble / PR 説明 | **PASS** | 本ファイルと index / Nimble を同期。静的検査は §7 |
-| S10b final gate | **PASS** | 16 gate strict PASS / FAIL 0、T01–T14 matrix 全 PASS、G1–G5 PASS |
-| S10c T-A01–A07 | **PASS** | strict fail-closed 52 checks、全 test 接続、u128/Merkle 制約負例、G2 subgroup、mutation killed 17 / survived 0、最終 matrix |
+| S10b final gate | **PASS（履歴）** | 16 gate strict PASS / FAIL 0、T01–T14 matrix 全 PASS |
+| S10c T-A01–A07 | **PASS（履歴）** | strict fail-closed、全 test 接続、制約負例、G2 subgroup、mutation killed 17 / survived 0 |
+| M01 Zakura guard | **PASS（local）** | ANSI/CRLF parser、8 target / 61 passed / 1 ignored、73 checks |
+| M02/M03 feature contracts | **PASS（local）** | Poseidon1 field-only、BLS hash bench required-features、default 369 passed |
+| M04 CI contract | **PASS（local）** | feature contract 20、strict 73、false-green 修正 |
+| M05 local regression | **PASS（local）** | 49 実行 / 48 PASS + 順序依存 1 再実行 PASS、T01–T14 全 PASS |
+| M06 PR CI | **NOT RUN（blocker）** | commit/push 権限が必要。PR #127 の新 Actions run 未起動 |
 | external-git-consumer | **N/A（PR 必須外）** | §0 により下流公開取得は要件外。旧 b6a162e の機構 PASS は履歴 |
 | 第三者 KAT / 外部監査 / production | **NONE / NOT APPROVED** | Gate D |
 
@@ -304,5 +313,10 @@ S10b/S10c の最終 candidate gate は **実行済み**（`s10-final-verificatio
 - [s10c-g2-decode](s10c-g2-decode.md)
 - [s10c-mutation-testing](s10c-mutation-testing.md)
 - [s10c-final-verification](s10c-final-verification.md)
+- [m01-zakura-test-guard](m01-zakura-test-guard.md)
+- [m02-m03-feature-contracts](m02-m03-feature-contracts.md)
+- [m04-ci-contract](m04-ci-contract.md)
+- [m05-local-regression](m05-local-regression.md)
+- [pr127-merge-verification](pr127-merge-verification.md)
 
-**PR READY**（2026-12-14）。G1–G5 は全 PASS、strict 16 gate / FAIL 0、T01–T14 matrix 全 PASS、mutation killed 17 / survived 0。external-git consumer・下流公開取得は N/A。merge/release/production 承認ではなく、P2 `0x2_0003` ICP は ADR-0125 に従い後続 Issue に分離し PASS とは表示しない。
+**LOCAL FIXES READY / NOT MERGE READY**（2026-12-14）。M01–M05 は local で PASS（T01–T14 全 PASS、mutation killed 17 / survived 0）だが、M06 の新しい PR #127 CI run は commit/push 権限が必要なため未実行。external-git consumer・下流公開取得は N/A、P2 `0x2_0003` ICP は ADR-0125 に従い承認済み例外。merge/release/production 承認ではない。

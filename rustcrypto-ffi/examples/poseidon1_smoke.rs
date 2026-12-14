@@ -4,7 +4,8 @@
 //! successful run exercises the archived implementation instead of only
 //! compiling it.
 //!
-//! Usage: `cargo run --locked --release --example poseidon1_smoke`
+//! Usage: `cargo run --locked --release --features bn254-field-only --example poseidon1_smoke`
+//! (field-only profile: add `--no-default-features`).
 
 use rust_crypto_ffi::poseidon::rustcrypto_poseidon_bn254_hash;
 

@@ -431,6 +431,13 @@ required-features = ["groth16-bls12381-prover"]
 name = "groth16_bls12381_h3_bench"
 required-features = ["groth16-bls12381-prover"]
 
+# Native hash/PRF microbenchmark. It imports both `ark_bls12_381::Fr` and the
+# prover-only `groth16_bls12381_hash` module, so it must not be part of the
+# default `full` example build (nor of the verify-only BLS closure).
+[[example]]
+name = "groth16_bls12381_hash_bench"
+required-features = ["groth16-bls12381-prover"]
+
 [[example]]
 name = "groth16_bls12381_opt_bench"
 required-features = ["groth16-bls12381-prover"]
@@ -536,9 +543,13 @@ required-features = ["full"]
 name = "poseidon1_halo2_ipa"
 required-features = ["full"]
 
+# Poseidon1 native hashing only needs the BN254 field/hash capability, not the
+# proof stack. Declaring the narrowest owning feature keeps the field-only WASI
+# build working; default/full invocations pass `--features bn254-field-only`
+# explicitly (see ci/test_poseidon1_wasm.sh).
 [[example]]
 name = "poseidon1_smoke"
-required-features = ["full"]
+required-features = ["bn254-field-only"]
 
 [[example]]
 name = "poseidon1_web"

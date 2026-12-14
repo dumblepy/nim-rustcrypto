@@ -90,6 +90,9 @@ task testZakuraExternalCircuit, "Run the standalone Pasta external-circuit examp
 task testStrictGateContract, "Run the fail-closed contract test for the strict CI runtime gates":
   exec "bash ci/test_strict_gate_contract.sh"
 
+task testFeatureContract, "Run the Cargo required-features / feature-closure contract (M02/M03 regression)":
+  exec "bash ci/test_feature_contract.sh"
+
 task testZakuraExternalRuntime, "Run the strict P2 external-circuit runtime matrix (C ABI/Nim/Node/Chromium Worker/WASI/ICP)":
   exec "bash ci/test_zakura_external_runtime.sh"
 

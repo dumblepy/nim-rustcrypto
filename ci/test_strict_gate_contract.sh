@@ -665,6 +665,267 @@ run_expect timeout "BLS PRF: required child timeout propagates" \
   env PATH="$stub_sleep:$PATH" BLS12381_PRF_WEB_CHILD_TIMEOUT_SEC=1 \
   bash "$repo_root/ci/test_groth16_bls12381_prf_web.sh"
 
+# ---------------------------------------------------------------------------
+# Zakura external-circuit log guard (M01 of #124 / PR #127).
+#
+# Fixtures are synthetic, non-confidential Cargo/libtest logs with the real
+# target names and 61-passed/1-known-ignored counts.  They reproduce the
+# coloured status line from the failing GitHub run
+# (`\x1b[1m\x1b[92m     Running\x1b[0m tests/external_circuit.rs (...)`) and the
+# plain form, plus every fail-closed negative the guard must reject.
+# ---------------------------------------------------------------------------
+zakura_logs="$work/zakura-logs"
+mkdir -p "$zakura_logs"
+node - "$zakura_logs" <<'NODE'
+const fs = require("node:fs");
+const path = require("node:path");
+
+const dir = process.argv[2];
+const green = text => `\x1b[1m\x1b[92m${text}\x1b[0m`;
+
+// Required targets of examples/zakura-external-circuit with the counts seen in
+// the failing GitHub run (61 passed, 0 failed, 1 known ignore).
+const base = [
+  { name: "external_circuit", passed: 2 },
+  { name: "ffi", passed: 5 },
+  { name: "prf", passed: 8, ignoredNames: ["dump_native_kat"] },
+  { name: "prf_independent_kat", passed: 6 },
+  { name: "prf_real", passed: 6 },
+  { name: "two_path_u128", passed: 10 },
+  { name: "two_path_u128_prf", passed: 14 },
+  { name: "two_path_u128_prf_matrix", passed: 10 },
+];
+
+// `running` colours Cargo's own status lines (the M01 regression); `libtest`
+// also colours the libtest summary like a colour-capable terminal would.
+const runningLine = (targetPath, bin, opts) =>
+  `${opts.running ? green("     Running") : "     Running"} ${targetPath} ` +
+  `(target/release/deps/${bin}-0123456789abcdef)`;
+const docLine = opts =>
+  `${opts.running ? green("   Doc-tests") : "   Doc-tests"} zakura_external_circuit`;
+const declaredLine = (count, opts) =>
+  opts.libtest ? green(`running ${count} tests`) : `running ${count} tests`;
+const resultLine = (status, counts, opts) => {
+  const head = `test result: ${status}.`;
+  const tail =
+    ` ${counts.passed} passed; ${counts.failed} failed; ${counts.ignored} ignored; ` +
+    `0 measured; ${counts.filtered || 0} filtered out; finished in 0.01s`;
+  return `${opts.libtest ? `\x1b[32m${head}\x1b[0m` : head}${tail}`;
+};
+
+const integrationBlock = (target, opts) => {
+  const targetPath = target.path ?? `tests/${target.name}.rs`;
+  const passed = target.passed ?? 0;
+  const failed = target.failed ?? 0;
+  const ignoredNames = target.ignoredNames ?? [];
+  const declared =
+    target.declared === undefined
+      ? passed + failed + ignoredNames.length
+      : target.declared;
+  const lines = [runningLine(targetPath, target.name, opts), ""];
+  if (declared !== null) lines.push(declaredLine(declared, opts));
+  if (target.testLines !== false) {
+    for (let i = 1; i <= passed; i += 1) {
+      lines.push(`test case_${String(i).padStart(2, "0")} ... ok`);
+    }
+    for (let i = 1; i <= failed; i += 1) lines.push(`test failure_${i} ... FAILED`);
+    for (const name of ignoredNames) lines.push(`test ${name} ... ignored`);
+  }
+  lines.push("");
+  if (target.resultLine !== false) {
+    lines.push(
+      resultLine(
+        target.status ?? (failed > 0 ? "FAILED" : "ok"),
+        {
+          passed: target.resultPassed ?? passed,
+          failed,
+          ignored: target.resultIgnored ?? ignoredNames.length,
+          filtered: target.filtered ?? 0,
+        },
+        opts,
+      ),
+    );
+  }
+  return `${lines.join("\n")}\n`;
+};
+
+const renderLog = (targets, opts) => {
+  const parts = [
+    `${opts.running ? green("    Finished") : "    Finished"} \`release\` profile ` +
+      "[optimized] target(s) in 0.01s",
+    "",
+    runningLine("unittests src/lib.rs", "zakura_external_circuit", opts),
+    "",
+    declaredLine(0, opts),
+    "",
+    resultLine("ok", { passed: 0, failed: 0, ignored: 0 }, opts),
+    "",
+  ];
+  for (const target of targets) parts.push(integrationBlock(target, opts));
+  parts.push(docLine(opts), "", declaredLine(0, opts), "");
+  parts.push(resultLine("ok", { passed: 0, failed: 0, ignored: 0 }, opts), "");
+  return parts.join("\n");
+};
+
+const PLAIN = { running: false, libtest: false };
+const ANSI_RUNNING = { running: true, libtest: false };
+const CI_COLOUR = { running: true, libtest: true };
+
+const variant = overrides =>
+  base.map(target => ({ ...target, ...(overrides[target.name] || {}) }));
+const write = (file, text, crlf = false) => {
+  fs.writeFileSync(path.join(dir, file), crlf ? text.replace(/\n/g, "\r\n") : text);
+};
+
+// Positive fixtures: plain, Cargo-only ANSI, CRLF, GitHub Actions colour, new
+// integration target (the guard must not reject targets it does not require).
+write("zakura-plain.log", renderLog(base, PLAIN));
+write("zakura-ansi.log", renderLog(base, ANSI_RUNNING));
+write("zakura-crlf.log", renderLog(base, PLAIN), true);
+write("zakura-ci.log", renderLog(base, CI_COLOUR));
+write(
+  "zakura-extra-target.log",
+  renderLog([...base, { name: "new_regression", passed: 3 }], CI_COLOUR),
+);
+
+// Negative fixtures.
+write(
+  "zakura-missing-target.log",
+  renderLog(base.filter(target => target.name !== "external_circuit"), CI_COLOUR),
+);
+write("zakura-zero-passed.log", renderLog(variant({ external_circuit: { passed: 0 } }), CI_COLOUR));
+write("zakura-failed.log", renderLog(variant({ ffi: { passed: 4, failed: 1 } }), CI_COLOUR));
+write(
+  "zakura-filtered.log",
+  renderLog(variant({ two_path_u128: { passed: 6, filtered: 4 } }), CI_COLOUR),
+);
+write(
+  "zakura-all-ignored.log",
+  renderLog(
+    variant({
+      prf: {
+        passed: 0,
+        ignoredNames: [
+          "dump_native_kat",
+          ...Array.from({ length: 8 }, (_, i) => `case_${String(i + 1).padStart(2, "0")}`),
+        ],
+      },
+    }),
+    CI_COLOUR,
+  ),
+);
+write(
+  "zakura-new-ignore.log",
+  renderLog(variant({ prf: { passed: 8, ignoredNames: ["new_manual_helper"] } }), CI_COLOUR),
+);
+write(
+  "zakura-missing-result.log",
+  renderLog(variant({ two_path_u128_prf: { resultLine: false } }), CI_COLOUR),
+);
+write(
+  "zakura-reused-result.log",
+  renderLog(variant({ ffi: { passed: 5, resultPassed: 2 } }), CI_COLOUR),
+);
+write(
+  "zakura-duplicate-target.log",
+  renderLog([...base, { name: "ffi", passed: 5 }], CI_COLOUR),
+);
+write(
+  "zakura-example-collision.log",
+  renderLog([...base, { name: "two_path_u128", path: "examples/two_path_u128.rs", passed: 10 }], CI_COLOUR),
+);
+write(
+  "zakura-orphan-result.log",
+  renderLog(base, CI_COLOUR) +
+    `${resultLine("ok", { passed: 1, failed: 0, ignored: 0 }, CI_COLOUR)}\n`,
+);
+write(
+  "zakura-ignored-count-mismatch.log",
+  renderLog(
+    variant({ prf: { passed: 8, ignoredNames: ["dump_native_kat"], resultIgnored: 0 } }),
+    CI_COLOUR,
+  ),
+);
+NODE
+
+zakura_parser="$repo_root/ci/parse_zakura_external_log.py"
+run_expect ok "zakura log: plain Cargo output, 8 targets" \
+  python3 "$zakura_parser" "$zakura_logs/zakura-plain.log"
+run_expect ok "zakura log: ANSI-coloured Running lines" \
+  python3 "$zakura_parser" "$zakura_logs/zakura-ansi.log"
+run_expect ok "zakura log: CRLF line endings" \
+  python3 "$zakura_parser" "$zakura_logs/zakura-crlf.log"
+run_expect ok "zakura log: GitHub Actions colour + known ignore" \
+  python3 "$zakura_parser" "$zakura_logs/zakura-ci.log"
+run_expect ok "zakura log: new regression target is still accepted" \
+  python3 "$zakura_parser" "$zakura_logs/zakura-extra-target.log"
+
+run_expect fail "zakura log: required target missing" \
+  python3 "$zakura_parser" "$zakura_logs/zakura-missing-target.log"
+run_expect fail "zakura log: required target executed 0 tests" \
+  python3 "$zakura_parser" "$zakura_logs/zakura-zero-passed.log"
+run_expect fail "zakura log: required target has a failing test" \
+  python3 "$zakura_parser" "$zakura_logs/zakura-failed.log"
+run_expect fail "zakura log: required target was filtered" \
+  python3 "$zakura_parser" "$zakura_logs/zakura-filtered.log"
+run_expect fail "zakura log: required target ignored in full" \
+  python3 "$zakura_parser" "$zakura_logs/zakura-all-ignored.log"
+run_expect fail "zakura log: unknown ignored test" \
+  python3 "$zakura_parser" "$zakura_logs/zakura-new-ignore.log"
+run_expect fail "zakura log: missing test result line" \
+  python3 "$zakura_parser" "$zakura_logs/zakura-missing-result.log"
+run_expect fail "zakura log: result line reused from another target" \
+  python3 "$zakura_parser" "$zakura_logs/zakura-reused-result.log"
+run_expect fail "zakura log: duplicate target result" \
+  python3 "$zakura_parser" "$zakura_logs/zakura-duplicate-target.log"
+run_expect fail "zakura log: example target collides with a required name" \
+  python3 "$zakura_parser" "$zakura_logs/zakura-example-collision.log"
+run_expect fail "zakura log: result line without a Cargo header" \
+  python3 "$zakura_parser" "$zakura_logs/zakura-orphan-result.log"
+run_expect fail "zakura log: ignored count disagrees with ignored test lines" \
+  python3 "$zakura_parser" "$zakura_logs/zakura-ignored-count-mismatch.log"
+
+# The production wiring (`cargo test ... | tee log` + parser) must accept a
+# coloured log and must propagate cargo/tee failures.  ZAKURA_EXTERNAL_GUARD_
+# CONTRACT_ONLY only runs that section; it is never set by CI or local gates.
+zakura_stub_logs="$work/zakura-stub-logs"
+mkdir -p "$zakura_stub_logs"
+printf '#!/usr/bin/env bash\ncat %q\n' "$zakura_logs/zakura-ci.log" >"$zakura_stub_logs/cargo"
+chmod +x "$zakura_stub_logs/cargo"
+zakura_stub_tee="$work/zakura-stub-tee"
+mkdir -p "$zakura_stub_tee"
+cat >"$zakura_stub_tee/tee" <<'SH'
+#!/usr/bin/env bash
+cat >/dev/null
+echo "stub tee failure" >&2
+exit 1
+SH
+chmod +x "$zakura_stub_tee/tee"
+
+run_expect ok "zakura external guard: coloured log accepted through cargo|tee" \
+  env PATH="$zakura_stub_logs:$PATH" ZAKURA_EXTERNAL_GUARD_CONTRACT_ONLY=1 \
+  bash "$repo_root/ci/test_zakura.sh"
+run_expect fail "zakura external guard: cargo failure propagates" \
+  env PATH="$stub_fail:$PATH" ZAKURA_EXTERNAL_GUARD_CONTRACT_ONLY=1 \
+  bash "$repo_root/ci/test_zakura.sh"
+run_expect fail "zakura external guard: tee failure propagates" \
+  env PATH="$zakura_stub_tee:$zakura_stub_logs:$PATH" ZAKURA_EXTERNAL_GUARD_CONTRACT_ONLY=1 \
+  bash "$repo_root/ci/test_zakura.sh"
+
+# ---------------------------------------------------------------------------
+# Cargo feature contract (M04a of #124 / PR #127): static part.
+#
+# This contract job intentionally has no Rust toolchain: the real `cargo check`
+# matrix (default/full, bn254-field-only, BLS verify-only, BLS prover, plus the
+# two expected-failure invocations) lives in ci/test_feature_contract.sh and is
+# run by the archive-split workflow job.  Here we assert the manifest
+# declarations and run the checker's own failure fixtures, so a manifest change
+# that reintroduces the M02/M03 mismatch fails this contract as well.  The
+# static/stub check never replaces the real compile.
+# ---------------------------------------------------------------------------
+run_expect ok "feature contract: Cargo required-features + feature closure (static)" \
+  bash "$repo_root/ci/test_feature_contract.sh" --static-only
+
 echo "strict gate contract: ${checks} checks, ${failures} failure(s)"
 if [[ "$failures" != "0" ]]; then
   exit 1
