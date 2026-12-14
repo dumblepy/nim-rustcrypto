@@ -1,11 +1,6 @@
 # PR 説明案: #124 Poseidon/Merkle32/PRF gadget 移植と P1/P2/P3 target 統合
 
-状態: **DRAFT / NOT PR READY**。本ファイルは S10a/S10b と S10 追補の結果を反映した
-PR 説明案である。G2 は ADR-0125 の maintainer 承認スコープ（P2 ICP 代表 =
-`0x2_0004`、`0x2_0003` composite ICP は後続 Issue）で PASS。G4 は external-git
-consumer を published `b6a162e` で機構のみ PASS したが、最終 candidate の
-published full SHA ではないため未達。PR READY、merge 承認、release、
-production 承認のいずれでもない。
+状態: **DRAFT / NOT PR READY**。2026-12-14 maintainer 方針変更: 下流利用・external-git consumer の最終 published SHA は #124 の必須範囲外（N/A）。同ブランチからビルドしたライブラリを使う内部/ローカル example・上流依存・既存回帰を検証する。G2 は ADR-0125 scope PASS。G4 ローカル evidence の最終照合、G1/G3 の条件確認、G5 最終監査が残る。merge/release/production 承認ではない。
 
 - 最終 candidate: `3d28483b3faec7dc1d79d0a959ae3d5229575cd7`（本 docs 更新は未コミット）
 - 日付: 2026-12-14（S10a 統合は 2026-12-13、S10 追補は 2026-12-14）
@@ -175,8 +170,8 @@ evidence であり、PR READY 判定ではない。
 | S09a P1/P2 unit real proof | **PASS（native）** | AIR 9 9 tests、`0x2_0004` 6 tests |
 | S09b cross-runtime KAT | **PASS（同一 repo）** | BLS 7 PRF + Poseidon 3 + Merkle、P1 9 vector、P2 runtime。第三者 KAT は NOT FOUND |
 | S10a docs / CI / Nimble / PR 説明 | **PASS** | 本ファイルと index / Nimble を同期。静的検査は §7 |
-| S10b final gate | **実行済み / PR READY 未達** | 全 gate PASS（release consumer 初回の disk full は再実行 PASS）。G2 は ADR-0125 scope で PASS。G4 は external-git published SHA 待ち、G5 はその後 |
-| external-git-consumer | **機構 PASS（`b6a162e`）/ final candidate 未検証** | published full SHA 不在。`b6a162e` は S01–S10 前。PASS ではない |
+| S10b final gate | **ローカル実行済み / 最終照合待ち** | G2 ADR-0125 scope PASS、G4 はローカル evidence・上流依存・main 差分の最終照合、G5 はその後 |
+| external-git-consumer | **N/A（PR 必須外）** | 旧 b6a162e の機構 PASS は履歴。最終 candidate の Git 取得・下流利用は要件外 |
 | 第三者 KAT / 外部監査 / production | **NONE / NOT APPROVED** | Gate D |
 
 主要な実測値（詳細は各 evidence）:
@@ -231,36 +226,9 @@ evidence であり、PR READY 判定ではない。
   呼ぶ、(b) Nimble 専用タスクに留める、(c) affected gate のみ追加、のいずれ
   かを決めて配線する。本 S10a では実行中 script を変更していない。
 
-### 5.2 fresh consumer / source pin
+### 5.2 ブランチ内ライブラリ利用・上流依存
 
-外部 consumer は **source pin が利用できる fresh checkout** で検証する。
-published full SHA が無い場合は `SKIP` であり、PASS と書かない。
-
-```sh
-# 1. source pin（published full SHA が前提）
-pin=<full-40-hex-sha>
-git clone <repo-url> /tmp/opencode/pr124-consumer
-cd /tmp/opencode/pr124-consumer
-git cat-file -e "$pin^{commit}"
-git checkout --detach "$pin"
-test "$(git rev-parse HEAD)" = "$pin"
-
-# 2. consumer build / test（例: P1 external AIR）
-cargo test --locked --manifest-path examples/plonky3-external-air/Cargo.toml
-
-# 3. P2 external runtime matrix
-bash ci/test_zakura_external_runtime.sh /tmp/opencode/pr124-zakura
-
-# 4. Plonky3 application gate（fresh consumer / fresh AIR を含む）
-PLONKY3_EXTERNAL_GIT_SHA="$pin" \
-  bash ci/test_plonky3_application.sh /tmp/opencode/pr124-app
-```
-
-- `PLONKY3_EXTERNAL_GIT_SHA` 未設定時、`ci/test_plonky3_application.sh` は
-  external-git-consumer を `SKIP` と記録する。これは PASS ではない。
-- path-based fresh consumer / fresh AIR は PASS でも、published SHA 不在の
-  external-git SKIP を置き換えない。
-- source pin が未 publish の間は、PR 説明の検証表で `SKIP` と明記する。
+当該 candidate を checkout し、同ブランチの library を local path/ビルド済み archive 経由で利用する examples/tests を実行または既存同一 source/lock/feature の evidence を照合する。`ci/test_plonky3_application.sh`（fresh AIR/consumer、web/ic 含む）と Zakura/BLS のローカル試験を利用。上流依存の lockfile/feature/target/ライセンスと manifest/verify-only を確認。external-git consumer（`PLONKY3_EXTERNAL_GIT_SHA`）は設定不要で、SKIP は N/A として扱う。第三者 downstream compatibility・公開配布は #124 の受け入れ条件外。既存試験は維持する。
 
 ## 6. 残リスク / blockers
 
@@ -332,7 +300,4 @@ PLONKY3_EXTERNAL_GIT_SHA="$pin" \
 - [s09b-p1-p2-kat](s09b-p1-p2-kat.md)
 - [s10-final-verification](s10-final-verification.md)
 
-**この PR は PR READY ではない。** 最終 candidate の published full SHA での
-external-git consumer 検証（G4）と、その後の G5 最終監査が残っている。
-`b6a162e` の機構 PASS は final-candidate PASS ではない。P2 `0x2_0003` ICP は
-ADR-0125 のスコープ判断で後続 Issue に分離し、PASS とは表示しない。
+**現時点は NOT PR READY。** G4 のローカル evidence・上流依存の最終照合と G1/G3 条件確認、G5 最終監査が残る。external-git consumer は N/A。P2 `0x2_0003` ICP は ADR-0125 に従い後続 Issue に分離し、PASS とは表示しない。

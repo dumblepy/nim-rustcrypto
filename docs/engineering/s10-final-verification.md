@@ -1,11 +1,6 @@
 # S10b: 最終候補の検証と PR 準備（#124）
 
-状態: **NOT PR READY**。§4 の必須 CI 相当 gate は実行可能な範囲で全て実行し、
-FAIL は 1 件も残っていないが、**P2 `0x2_0003` の PocketIC `canister_init`
-（k=14）が既存どおり BLOCKED** であり、external-git consumer は published
-full SHA 不在で **SKIP（PASS ではない）**、`ci/test_zakura_external_runtime.sh`
-の `ci/test_zakura.sh` への恒久配線も未実施である。したがって G2/G4/G5 は
-未達で、PR READY にはしない。
+状態: **NOT PR READY（2026-12-14 方針更新）**。最新の判定は §15 を参照。以下の §1–14 は実行時の履歴であり、当時の SKIP/BLOCKED/PASS を保存する。external-git consumer 最終 SHA は現在の PR 必須範囲外（N/A）。P2 composite ICP は ADR-0125 に従い分離済み。
 
 - 検証開始: 2026-12-12T19:58Z / 最終 gate 終了: 2026-12-12T22:46Z
 - 対象 commit: `b6a162ecae5affbf870b70861ffb197466aa0fdc`（HEAD）
@@ -482,3 +477,11 @@ EXTERNAL_GIT_EXIT=0
   最終 candidate を publish した full SHA で再実行するまで G4 は未達のまま。
 - G2 は ADR-0125 の maintainer 承認スコープで PASS。G4/G5 は未達のため
   PR READY ではない。
+
+## 15. Maintainer 方針変更と最終検証範囲（2026-12-14）
+
+**2026-12-14 maintainer 方針変更（依存方向）**: #124 の PR 前検証は、本リポジトリが利用する上流依存（Cargo/Nimble/lockfile/feature/target/ライセンス等）と、当該ブランチの実装・同ブランチからビルドしたライブラリの動作確認に限定する。本リポジトリに依存する第三者・下流プロジェクトの互換性、GitHub からの取得、published full SHA を使う external-git consumer、公開 release/install は PR Ready の必須条件外。外部 AIR/circuit は同ブランチの examples/test harness でローカル path/成果物を使用して検証する（固定 application circuit を core に混入させない）。project.mdc の MUST、上流依存の再現性、内部 Rust/C ABI/Nim/WASM/WASI/ICP、archive/manifest/verify-only、安全性・回帰は維持。既存 external-git 試験は削除せず任意/既存 CI 用として残す。SKIP や過去 SHA の機構 PASS を最新実装の PASS と偽らない。
+
+- 旧 §14 の機構 PASS/SKIP は履歴で、最終 SHA の検証を実施したことにはしない。現在は N/A であり blocker ではない。
+- 既存ローカル gate（BLS、Plonky3、Zakura、fresh AIR/local path、manifest/archive、verify-only、migration、静的検査）の実績を最終実装 candidate と照合する。コード/lock/feature/test/環境が一致する evidence を再利用し、変更や不足のみ再検証。公開 release の追加検証は要求しない。
+- G1/G3 の条件付き PASS の残課題は現行ルールに従い確認。G2 は ADR-0125 scope PASS。G4/G5 は最終照合・監査まで未達。今回の方針更新自体は試験結果ではない。
