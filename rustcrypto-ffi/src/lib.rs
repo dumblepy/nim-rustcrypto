@@ -32,19 +32,19 @@ mod bcrypt_wasm;
 mod bls;
 #[cfg(feature = "full")]
 mod blake2;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 mod bn254;
-#[cfg(any(feature = "full", feature = "bn254-field-only"))]
+#[cfg(any(feature = "bn254-legacy", feature = "bn254-field-only"))]
 mod bn254_field;
 #[cfg(feature = "full")]
 mod chacha20poly1305;
 #[cfg(feature = "full")]
 mod ed25519;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 mod groth16;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub mod groth16_prover;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub mod groth16_prover_ffi;
 // Experimental Groth16/BLS12-381 profile. These modules are deliberately not
 // behind `full`: a verify-only build must compile from `minimal` plus
@@ -52,21 +52,30 @@ pub mod groth16_prover_ffi;
 #[cfg(feature = "groth16-bls12381")]
 pub mod groth16_bls12381;
 #[cfg(feature = "groth16-bls12381")]
+mod groth16_bls12381_codec;
+#[cfg(feature = "groth16-bls12381-prover")]
+mod groth16_bls12381_rng;
+#[cfg(feature = "groth16-bls12381-prover")]
 pub mod groth16_circuit;
 #[cfg(feature = "groth16-bls12381-prover")]
 pub mod groth16_bls12381_prover;
+// Experimental hash core for the pinned Neptune / Filecoin Poseidon profile.
+// Prover-side only and deliberately not part of `full`; it adds no C ABI
+// symbols. It is part of the canonical `RCCIRB2` prover surface.
+#[cfg(feature = "groth16-bls12381-prover")]
+pub mod groth16_bls12381_hash;
 // Public (hidden) so the native/WASI fixture smoke example can call the same
 // C ABI entry points that the Nim wrapper links against.
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 #[doc(hidden)]
 pub mod halo2;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub mod halo2_ipa;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub mod halo2_ipa_params;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub mod halo2_ipa_registry;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub mod halo2_range_lookup;
 // Field-specific checked canonical codec. Always compiled and independent of
 // any curve/proof backend, including `full`.
@@ -78,7 +87,7 @@ mod hkdf;
 mod hmac;
 #[cfg(feature = "full")]
 mod oid;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 mod plonk_bn254;
 #[cfg(feature = "plonky3")]
 pub mod plonky3;
@@ -89,22 +98,22 @@ pub mod zakura;
 mod plonky2;
 // Public (hidden) so the native/WASI Poseidon1 smoke example can call the same
 // C ABI entry point that the Nim wrapper links against.
-#[cfg(any(feature = "full", feature = "bn254-field-only"))]
+#[cfg(any(feature = "bn254-legacy", feature = "bn254-field-only"))]
 #[doc(hidden)]
 pub mod poseidon;
-#[cfg(any(feature = "full", feature = "bn254-field-only"))]
+#[cfg(any(feature = "bn254-legacy", feature = "bn254-field-only"))]
 pub mod poseidon2;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub mod poseidon2_chip;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub mod poseidon2_gadget;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub mod poseidon2_halo2;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub mod poseidon1_halo2;
 
 /// Helpers for producing deterministic test fixtures (not part of the C ABI).
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 #[doc(hidden)]
 pub mod fixture;
 #[cfg(feature = "full")]
@@ -262,7 +271,7 @@ pub const GROTH16_BLS12381_PROFILE_ID: u32 = groth16_bls12381::PROFILE_ID;
 #[cfg(feature = "groth16-bls12381")]
 pub const GROTH16_BLS12381_CODEC_VERSION: u32 = groth16_bls12381::CODEC_VERSION;
 #[cfg(feature = "groth16-bls12381")]
-pub const GROTH16_BLS12381_PROOF_V1_LEN: usize = groth16_bls12381::PROOF_V1_LEN;
+pub const GROTH16_BLS12381_PROOF_LEN: usize = groth16_bls12381::PROOF_LEN;
 #[cfg(feature = "groth16-bls12381")]
 pub const GROTH16_BLS12381_MAX_IC_LEN: usize = groth16_bls12381::MAX_IC_LEN;
 #[cfg(feature = "groth16-bls12381")]

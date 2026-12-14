@@ -32,7 +32,9 @@ jobs:
   archive-split-native:
     name: Rust FFI per-algorithm archives (native gate)
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    # The M02/M03 feature contract (cargo check only) runs in this job; the
+    # extra check-only compiles need headroom above the original 30 minutes.
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -73,6 +75,12 @@ jobs:
 
       - name: Run BN254 field-only C header / archive smoke
         run: ./ci/test_field_profiles_c_header.sh
+
+      # M04a: required-features / feature-closure regression for the two
+      # examples that broke PR #127 (poseidon1_smoke, groth16_bls12381_hash_bench).
+      # Python 3 tomllib + cargo metadata + `cargo check` only; no codegen/link.
+      - name: Run Cargo feature contract (required-features + actual cargo check)
+        run: bash ci/test_feature_contract.sh
 
       - name: Run release archive staging gate
         env:
@@ -124,6 +132,9 @@ jobs:
     env:
       CC_wasm32_unknown_unknown: clang
       CC_wasm32_wasip1: clang
+      # strict P2 external-circuit runtime gate (S10c T-A01). Any required
+      # failure, timeout, missing report or skipped Worker/PocketIC fails.
+      ZAKURA_EXTERNAL_ALLOW_OPTIONAL: "0"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -142,6 +153,18 @@ jobs:
           nim-version: "2.2.x"
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Install Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/groth16-prover/package-lock.json
+
+      - name: Install wasm-bindgen CLI
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.129
+
       - name: Cache Cargo registry
         uses: actions/cache@v4
         with:
@@ -156,8 +179,25 @@ jobs:
       - name: Set shared Cargo build directory
         run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/zakura-cargo-target" >> "$GITHUB_ENV"
 
-      - name: Run Zakura native Rust/Nim tests
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('web/groth16-prover/package-lock.json') }}
+
+      # The strict external-circuit runtime requires the real Chromium module
+      # Worker and the local PocketIC binary; it is not a best-effort phase.
+      - name: Install browser and PocketIC dependencies
+        working-directory: web/groth16-prover
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Run Zakura native Rust/Nim tests (includes strict P2 runtime)
         run: bash ci/test_zakura.sh
+
+      - name: Run Zakura external-circuit example
+        run: cd examples/zakura-external-circuit && cargo test --locked
 
       - name: Run Zakura minimal archive isolation
         run: bash ci/test_zakura_isolation.sh
@@ -179,6 +219,41 @@ jobs:
 
       - name: Build Zakura wasm32-wasip1 archive
         run: ZAKURA_WASM_TARGET=wasm32-wasip1 bash ci/test_zakura_wasm_archive.sh
+
+  # Fail-closed contract test for the required runtime gates (S10c T-A01).
+  # It uses the test-only CI_STRICT_GATE_CONTRACT_ONLY hook to validate the
+  # exact PASS decision blocks with good/bad reports, and a stub `cargo` on
+  # PATH to prove child failure/timeout propagation. No runtime is fabricated.
+  # M04a adds the static Cargo required-features contract here; the real
+  # `cargo check` matrix runs in the archive-split-native job.
+  ci-strict-gate-contract:
+    name: CI strict gate fail-closed contract
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Install Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/groth16-prover/package-lock.json
+
+      - name: Install wasm-bindgen CLI
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.129
+
+      # The plonky3 web gate checks its Playwright import before the first
+      # child; the contract test needs that prerequisite to reach the stub.
+      - name: Install locked web dependencies
+        working-directory: web/groth16-prover
+        run: npm ci
+
+      - name: Run strict gate contract test
+        run: bash ci/test_strict_gate_contract.sh
 
   # default feature の native / wasm32 アーカイブを使う Halo2 KZG + IPA 検証。
   zkp-halo2:
@@ -417,6 +492,22 @@ jobs:
         id: plonky3
         run: ./ci/test_plonky3.sh "$RUNNER_TEMP/plonky3"
 
+      # ci/test_plonky3.sh exits 0 with an explicit "wasm-bindgen not installed"
+      # message when the legacy wasm32 adapter cannot run.  The workflow installs
+      # wasm-bindgen above, so a skip here means the environment was lost; this
+      # required job must not pass without the Node/WASM execution.
+      - name: Reject skipped legacy wasm adapter smoke
+        run: |
+          set -euo pipefail
+          smoke="$RUNNER_TEMP/plonky3/web-smoke.txt"
+          test -s "$smoke"
+          if grep -q 'wasm-bindgen not installed' "$smoke"; then
+            echo "legacy wasm32 adapter smoke was skipped; see $smoke" >&2
+            exit 1
+          fi
+          grep -q 'plonky3 web(node) verify/prove: true' "$smoke"
+          echo "legacy wasm32 adapter smoke executed"
+
       - name: Upload Plonky3 reports
         if: ${{ !cancelled() && steps.plonky3.outcome == 'success' }}
         uses: actions/upload-artifact@v4
@@ -529,6 +620,25 @@ jobs:
       - name: Test Plonky3 external AIR application
         id: plonky3_application
         run: ./ci/test_plonky3_application.sh "$RUNNER_TEMP/plonky3-application"
+
+      # The parent gate records an explicit SKIP for the Worker / PocketIC /
+      # fresh-consumer WASM runtimes when a prerequisite is missing, and exits 0
+      # (the dedicated PocketIC job covers only the canister part).  This job is
+      # a required PR gate, so environment loss must not turn into success: the
+      # approved exception is `external-git-consumer` only (published SHA is N/A
+      # for PR heads).  Fail if any required runtime was skipped, and require the
+      # report to reach DONE.
+      - name: Reject skipped required runtimes in the application report
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/plonky3-application/report.txt"
+          test -f "$report"
+          if grep -nE '^SKIP (web-worker|ic-pocket-ic|fresh-consumer-wasm)' "$report"; then
+            echo "required Worker/PocketIC/Chromium runtime was skipped; see $report" >&2
+            exit 1
+          fi
+          grep -qx 'DONE' "$report"
+          echo "plonky3 application report: no required runtime was skipped"
 
       - name: Audit removed Plonky3 Nim API (with example bundle)
         run: ./ci/test_plonky3_removed_nim_api.sh "$RUNNER_TEMP/plonky3-removed-nim-api-app"
@@ -833,6 +943,34 @@ jobs:
       - name: Set shared Cargo build directory
         run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/groth16-bls12381-cargo-target" >> "$GITHUB_ENV"
 
+      - name: Run migration priority gate (ADR-0114)
+        # PR strict default: the preferred-profile KAT suites are opt-in inside
+        # the script (RUN_PROFILE_TESTS), so the workflow must enable them
+        # explicitly instead of inheriting the development SKIP.  `cargo test`
+        # exits 0 when a `--lib <filter>` matches nothing, so also require each
+        # of the three suites to report a non-zero passed count.
+        env:
+          RUN_PROFILE_TESTS: "1"
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/migration-priority.log"
+          bash ci/test_migration_priority.sh 2>&1 | tee "$log"
+          suites="$(grep -cE '^test result: ok\. [1-9][0-9]* passed' "$log" || true)"
+          suites="${suites:-0}"
+          echo "profile KAT suites with non-zero passed count: $suites"
+          if [ "$suites" -lt 3 ]; then
+            echo "expected 3 non-zero profile KAT suite results (Goldilocks/Pasta/BLS); see $log" >&2
+            exit 1
+          fi
+
+      - name: Run H0d Neptune Poseidon PoC (ADR-0116)
+        run: cd examples/bls12381-hash-poc && cargo test --locked
+
+      # The native gate below owns the complete hash/prover/C ABI suites.
+      # Do not repeat them here (especially the expensive T10 proof).
+      - name: Run H3 HMAC-SHA-256 PoC (ADR-0116)
+        run: cd examples/hmac-sha256-poc && cargo test --locked
+
       - name: Run Groth16/BLS12-381 isolation and test gate
         env:
           GROTH16_BLS12381_REPORT_DIR: ${{ runner.temp }}/groth16-bls12381
@@ -855,6 +993,9 @@ jobs:
     env:
       ZKP_RUST_WASM_TARGETS_INSTALLED: "1"
       BLS12381_BROWSER_DEPS_INSTALLED: "1"
+      # strict Node/Worker/WASI/PocketIC and 3x3 matrix gates (S10c T-A01)
+      BLS12381_WEB_ALLOW_OPTIONAL: "0"
+      BLS12381_PRF_WEB_ALLOW_OPTIONAL: "0"
       CC_wasm32_unknown_unknown: clang
       CC_wasm32_wasip1: clang
     steps:
@@ -906,6 +1047,9 @@ jobs:
 
       - name: Run experimental Groth16/BLS12-381 web/WASI/ICP smoke
         run: ./ci/test_groth16_bls12381_web.sh
+
+      - name: Run H3 PRF/T10 Groth16/BLS12-381 web/WASI/ICP cross-runtime gate
+        run: ./ci/test_groth16_bls12381_prf_web.sh
 
   # Halo2 IPA のブラウザ Web Worker 検証（COOP/COEP 無し）。
   zkp-halo2-ipa-web:
@@ -1110,6 +1254,9 @@ jobs:
   linux-x86_64-docker-compose:
     name: Linux x86_64 (Docker)
     runs-on: ubuntu-26.04
+    # Explicit bound: without it a hung `docker compose exec` can hold the
+    # runner until the repository default (360 min) instead of failing fast.
+    timeout-minutes: 120
 
     steps:
       - name: Checkout repository
@@ -1142,6 +1289,7 @@ jobs:
   macos-arm64-smoke:
     name: macOS arm64 (Apple Silicon)
     runs-on: macos-15
+    timeout-minutes: 60
 
     steps:
       - name: Checkout repository

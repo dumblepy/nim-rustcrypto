@@ -1,0 +1,32 @@
+# BN254 legacy coupling allowlist (Branch 124 / ADR-0114 Stage A).
+#
+# Every tracked Rust source file that currently couples to BN254 (arkworks
+# ark-bn254, Halo2 bn256, BN254 Poseidon, or the legacy BN254 proof modules)
+# must be listed here. ci/test_migration_priority.sh fails when a new file is
+# added without updating this list and the ADR/migration plan.
+#
+# This is a freeze, not an endorsement. Files are removed from this list as the
+# BN254 legacy surface is migrated (ADR-0114 Stage C/D).
+#
+# Format: repository-relative path, one per line. Blank lines and lines whose
+# first non-space character is '#' are ignored.
+
+rustcrypto-ffi/src/bn254.rs
+rustcrypto-ffi/src/bn254_field.rs
+rustcrypto-ffi/src/fixture.rs
+rustcrypto-ffi/src/groth16.rs
+rustcrypto-ffi/src/groth16_prover.rs
+rustcrypto-ffi/src/groth16_prover_ffi.rs
+rustcrypto-ffi/src/halo2.rs
+rustcrypto-ffi/src/halo2_ipa.rs
+rustcrypto-ffi/src/halo2_ipa_params.rs
+rustcrypto-ffi/src/halo2_ipa_registry.rs
+rustcrypto-ffi/src/halo2_range_lookup.rs
+rustcrypto-ffi/src/lib.rs
+rustcrypto-ffi/src/plonk_bn254.rs
+rustcrypto-ffi/src/poseidon.rs
+rustcrypto-ffi/src/poseidon1_halo2.rs
+rustcrypto-ffi/src/poseidon2.rs
+rustcrypto-ffi/src/poseidon2_chip.rs
+rustcrypto-ffi/src/poseidon2_gadget.rs
+rustcrypto-ffi/src/poseidon2_halo2.rs

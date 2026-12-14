@@ -5,6 +5,9 @@ import ../../src/rustcrypto/algorithm/groth16_bls12381
 
 const
   Fixture = staticRead("../fixtures/groth16_bls12381_v1.hex")
+  LegacyFixture = staticRead(
+    "../fixtures/groth16_bls12381_rccirb1_legacy.hex"
+  )
   ExternalFixture = staticRead("../fixtures/groth16_bls12381_snarkjs_v1.hex")
 
 proc fixtureValue(name: string; source = Fixture): string =
@@ -22,9 +25,17 @@ let
   ]
 
 let
+  LegacyVk = bytesFromHex(fixtureValue("VK", LegacyFixture))
+  LegacyProof = bytesFromHex(fixtureValue("PROOF", LegacyFixture))
+  LegacyInputs = @[
+    Groth16Bls12381.parseFrHex(fixtureValue("INPUTS", LegacyFixture))
+  ]
+
+let
   VkHex = fixtureValue("VK")
   ProofHex = fixtureValue("PROOF")
   InputsHex = fixtureValue("INPUTS")
+  CircuitHex = fixtureValue("CIRCUIT")
   VerifyingKey = bytesFromHex(VkHex)
   Proof = bytesFromHex(ProofHex)
   PublicInputs = @[Groth16Bls12381.parseFrHex(InputsHex)]
@@ -33,27 +44,45 @@ suite "groth16 bls12-381 verifier":
   test "profile identity is reported by the linked archive":
     check Groth16Bls12381.profileId() == Groth16Bls12381ProfileId
     check Groth16Bls12381.codecVersion() == Groth16Bls12381CodecVersion
+    check Groth16Bls12381ProfileId == 2'u32
+    check Groth16Bls12381CodecVersion == 2'u32
+    check Groth16Bls12381ProofLen == 276
+
+  test "fixture is the canonical v2 profile":
+    check fixtureValue("PROFILE") == "groth16-bls12381-rccirb2-rcg16b2"
+    check CircuitHex.startsWith("5243434952423200") # "RCCIRB2\0"
+    check VkHex.startsWith("5243473136423256") # "RCG16B2V"
+    check ProofHex.startsWith("5243473136423250") # "RCG16B2P"
 
   test "fixture encodings are valid":
     check VerifyingKey.len ==
       Groth16Bls12381VkFixedLen + 2 * Groth16Bls12381G1CompressedLen
-    check Proof.len == Groth16Bls12381ProofV1Len
+    check Proof.len == Groth16Bls12381ProofLen
     check Groth16Bls12381.validateVerifyingKey(VerifyingKey)
     check Groth16Bls12381.validateProof(Proof)
 
   test "verifies the known proof":
     check Groth16Bls12381.verify(VerifyingKey, Proof, PublicInputs)
 
-  test "verifies an independent snarkjs/circom BLS12-381 vector":
+  test "rejects the deleted revision-1 rccirb1 fixture":
+    ## The pre-cutover v1 fixture is kept only as a fail-closed rejection
+    ## input: its `RCG16B1P`/`RCG16B1V` envelopes and `RCCIRB1` circuit are
+    ## never re-interpreted.
+    check not Groth16Bls12381.validateVerifyingKey(LegacyVk)
+    check not Groth16Bls12381.validateProof(LegacyProof)
+    expect ValueError:
+      discard Groth16Bls12381.verify(LegacyVk, LegacyProof, LegacyInputs)
+
+  test "rejects the snarkjs/circom revision-1 vector":
     ## Cross-implementation vector: snarkjs groth16 over a Circom bls12381
-    ## square circuit, converted by tools/groth16_bls12381_snarkjs_convert.cjs.
-    check Groth16Bls12381.validateVerifyingKey(ExternalVk)
-    check Groth16Bls12381.validateProof(ExternalProof)
-    check Groth16Bls12381.verify(ExternalVk, ExternalProof, ExternalInputs)
-    check not Groth16Bls12381.verify(
-      ExternalVk, ExternalProof,
-      @[Groth16Bls12381.parseFrHex("00".repeat(31) & "0a")]
-    )
+    ## square circuit. The committed file still carries the deleted
+    ## `RCG16B1P`/`RCG16B1V` envelopes, so it is a rejection input only.
+    check not Groth16Bls12381.validateVerifyingKey(ExternalVk)
+    check not Groth16Bls12381.validateProof(ExternalProof)
+    expect ValueError:
+      discard Groth16Bls12381.verify(
+        ExternalVk, ExternalProof, ExternalInputs
+      )
 
   test "rejects a modified public input":
     let wrong = @[Groth16Bls12381.parseFrHex("00".repeat(31) & "0a")]
@@ -74,12 +103,12 @@ suite "groth16 bls12-381 verifier":
 
   test "rejects wrong version and profile":
     var wrongVersion = Proof
-    wrongVersion[11] = 2
+    wrongVersion[11] = 1
     expect ValueError:
       discard Groth16Bls12381.verify(VerifyingKey, wrongVersion, PublicInputs)
 
     var wrongProfile = Proof
-    wrongProfile[15] = 2
+    wrongProfile[15] = 1
     expect ValueError:
       discard Groth16Bls12381.verify(VerifyingKey, wrongProfile, PublicInputs)
 

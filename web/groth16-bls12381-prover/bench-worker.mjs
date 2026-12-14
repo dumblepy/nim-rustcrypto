@@ -191,10 +191,10 @@ function checkProof(proof) {
     throw new Error("expected a 276-byte proof, got " + proof?.length);
   }
   const magic = new TextDecoder().decode(proof.subarray(0, 8));
-  if (magic !== "RCG16B1P") throw new Error("bad proof magic: " + magic);
+  if (magic !== "RCG16B2P") throw new Error("bad proof magic: " + magic);
   const view = new DataView(proof.buffer, proof.byteOffset, proof.byteLength);
-  if (view.getUint32(8, false) !== 1) throw new Error("bad codec version");
-  if (view.getUint32(12, false) !== 1) throw new Error("bad profile id");
+  if (view.getUint32(8, false) !== 2) throw new Error("bad codec version");
+  if (view.getUint32(12, false) !== 2) throw new Error("bad profile id");
   if (view.getUint32(80, false) !== 192) throw new Error("bad body length");
 }
 
@@ -244,7 +244,7 @@ async function run() {
     const coldWallMs = performance.now() - coldWallStart;
 
     const info = await callWorker(worker, "info");
-    if (info.profile !== 1 || info.codecVersion !== 1) {
+    if (info.profile !== 2 || info.codecVersion !== 2) {
       throw new Error("unexpected profile/codec id from Worker");
     }
     if (info.metrics.inWorker !== true) throw new Error("info did not run in Worker");
@@ -387,8 +387,8 @@ assert.equal(result.error, undefined, result.error);
 assert.equal(result.ok, true, "Worker prove benchmark did not succeed");
 assert.equal(result.inWorker, true, "prove did not run in a Worker");
 assert.equal(result.crossOriginIsolated, false, "expected a non-isolated origin");
-assert.equal(result.profile, 1);
-assert.equal(result.codecVersion, 1);
+assert.equal(result.profile, 2);
+assert.equal(result.codecVersion, 2);
 assert.equal(result.cold.proofBytes, proofLen);
 assert.equal(result.warm.length, runs);
 assert.equal(result.warmup.length, warmup);
@@ -557,7 +557,7 @@ const report = {
     totalProofs: result.totalProofs,
     distinctProofs: result.distinctProofs,
     proofsDiffer: result.proofsDiffer,
-    envelope: "RCG16B1P v1 profile 1, 276 bytes",
+    envelope: "RCG16B2P v2 profile 2, 276 bytes",
   },
   verification: {
     wasi: {

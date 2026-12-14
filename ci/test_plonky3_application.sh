@@ -90,12 +90,38 @@ echo "==> Rust library tests (plonky3)"
 )
 report_line "PASS rust-library-plonky3"
 
+# `--lib plonky3` only runs in-crate unit tests; the Goldilocks PRF integration
+# tests live in `tests/` and were never connected to this gate. Run both
+# targets explicitly with the same feature set the library tests use.
+echo "==> Rust PRF integration tests (plonky3)"
+(
+  cd "$repo_root/rustcrypto-ffi"
+  cargo test --locked --release --no-default-features --features plonky3 \
+    --test plonky3_prf 2>&1 | tee "$out_dir/rust-plonky3-prf.txt"
+)
+grep -Eq 'test result: ok\. [1-9][0-9]* passed' "$out_dir/rust-plonky3-prf.txt"
+report_line "PASS rust-integration-plonky3-prf"
+
+echo "==> Rust PRF independent KAT (plonky3)"
+(
+  cd "$repo_root/rustcrypto-ffi"
+  cargo test --locked --release --no-default-features --features plonky3 \
+    --test plonky3_prf_independent_kat 2>&1 \
+    | tee "$out_dir/rust-plonky3-prf-independent-kat.txt"
+)
+grep -Eq 'test result: ok\. [1-9][0-9]* passed' \
+  "$out_dir/rust-plonky3-prf-independent-kat.txt"
+report_line "PASS rust-integration-plonky3-prf-independent-kat"
+
 echo "==> External AIR crate tests (prover)"
 (
   cd "$repo_root/rustcrypto-ffi"
   cargo test --locked --release \
-    --manifest-path "$repo_root/examples/plonky3-external-air/Cargo.toml"
+    --manifest-path "$repo_root/examples/plonky3-external-air/Cargo.toml" \
+    2>&1 | tee "$out_dir/external-air-prover-tests.txt"
 )
+grep -Eq 'test result: ok\. [1-9][0-9]* passed' \
+  "$out_dir/external-air-prover-tests.txt"
 report_line "PASS external-air-prover-tests"
 
 echo "==> External AIR crate tests (verify-only)"
@@ -103,28 +129,46 @@ echo "==> External AIR crate tests (verify-only)"
   cd "$repo_root/rustcrypto-ffi"
   cargo test --locked --release \
     --manifest-path "$repo_root/examples/plonky3-external-air/Cargo.toml" \
-    --features verify-only
+    --features verify-only 2>&1 | tee "$out_dir/external-air-verify-only-tests.txt"
 )
+grep -Eq 'test result: ok\. [1-9][0-9]* passed' \
+  "$out_dir/external-air-verify-only-tests.txt"
 report_line "PASS external-air-verify-only-tests"
 
 echo "==> Generate shared fixtures"
 fixtures="$out_dir/fixtures"
 mkdir -p "$fixtures"
+# Deterministic witness copies for the Nim prover smoke live in a separate
+# transient directory. The shared proof/public fixture set stays witness-free.
+witnesses="$out_dir/witnesses"
+mkdir -p "$witnesses"
 (
   cd "$repo_root/rustcrypto-ffi"
   cargo run --locked --release \
     --manifest-path "$repo_root/examples/plonky3-external-air/Cargo.toml" \
-    --example fixtures -- "$fixtures"
+    --example fixtures -- "$fixtures" "$witnesses"
 )
-for fixture in deposit.proof deposit.public spend.proof spend.public; do
+for fixture in deposit.proof deposit.public spend.proof spend.public \
+  spend_u128.proof spend_u128.public \
+  spend_u128_prf.proof spend_u128_prf.public \
+  prf_unit.proof prf_unit.public; do
   if [[ ! -s "$fixtures/$fixture" ]]; then
     echo "missing or empty fixture: $fixtures/$fixture" >&2
     exit 1
   fi
 done
+for witness in spend_u128 spend_u128_prf prf_unit; do
+  if [[ ! -s "$witnesses/$witness.witness" ]]; then
+    echo "missing or empty witness fixture: $witnesses/$witness.witness" >&2
+    exit 1
+  fi
+done
 (
   cd "$fixtures"
-  sha256sum deposit.proof deposit.public spend.proof spend.public
+  sha256sum deposit.proof deposit.public spend.proof spend.public \
+    spend_u128.proof spend_u128.public \
+    spend_u128_prf.proof spend_u128_prf.public \
+    prf_unit.proof prf_unit.public
 ) > "$out_dir/fixtures-sha256.txt"
 report_line "PASS fixtures"
 
@@ -260,6 +304,30 @@ else
   echo "FAIL: tests/algorithm/test_plonky3_app_typed.nim is required but missing." \
     | tee "$out_dir/nim-typed-test.txt"
   report_line "FAIL nim-application-typed (test file missing)"
+  exit 1
+fi
+
+# Real prove/verify for the P1 AIR 6/8/9 registry. This is a separate binary so
+# a break in the descriptor-bound proving path is not masked by the byte-buffer
+# regression above. The archive comes from the manifest link; no --passL.
+nim_air_prf_smoke="$repo_root/examples/plonky3-external-air/nim/air_prf_smoke.nim"
+if [[ -f "$nim_air_prf_smoke" ]]; then
+  echo "==> Nim P1 AIR 6/8/9 real prove/verify smoke"
+  (
+    cd "$repo_root"
+    PLONKY3_APP_FIXTURES="$fixtures" \
+      PLONKY3_APP_WITNESSES="$witnesses" \
+      nim c -r --hints:off --warnings:off --path:src \
+      --path:examples/plonky3-external-air/nim \
+      -d:rustCryptoProfile=plonky3-app \
+      -o:"$out_dir/test_plonky3_app_air_prf_smoke" \
+      examples/plonky3-external-air/nim/air_prf_smoke.nim
+  ) 2>&1 | tee "$out_dir/nim-air-prf-smoke.txt"
+  report_line "PASS nim-application-air-prf-smoke"
+else
+  echo "FAIL: $nim_air_prf_smoke is required but missing." \
+    | tee "$out_dir/nim-air-prf-smoke.txt"
+  report_line "FAIL nim-application-air-prf-smoke (test file missing)"
   exit 1
 fi
 

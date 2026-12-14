@@ -61,7 +61,8 @@ self.onmessage = async ({ data }) => {
   let fatal = false;
   try {
     await ensureWasm();
-    const noAir = op === "init" || op === "sponge" || op === "merkle";
+    const noAir = op === "init" || op === "sponge" || op === "merkle"
+      || op === "prf_multi_digest";
     const air = noAir ? null : uint32(data.air);
     const revision = noAir ? null : uint32(data.revision);
     switch (op) {
@@ -102,6 +103,16 @@ self.onmessage = async ({ data }) => {
         const digest = p3.merkle(bytes(data.left, 32), bytes(data.right, 32));
         transfer.push(digest.buffer);
         value = { digest };
+        break;
+      }
+      case "prf_multi_digest": {
+        // Diagnostic direct KAT: hex strings in, hex digest out. It never
+        // touches the AIR prover/verifier and does not accept byte buffers.
+        if (typeof data.key !== "string" || typeof data.domain !== "string"
+            || typeof data.context !== "string") {
+          throw "InvalidParameter";
+        }
+        value = { digest: p3.prf_multi_digest(data.key, data.domain, data.context) };
         break;
       }
       case "fixture": {

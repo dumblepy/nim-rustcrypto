@@ -17,7 +17,10 @@ pub mod deposit;
 pub mod deposit_v2;
 pub mod ffi;
 pub mod merkle_pair;
+pub mod prf_unit;
 pub mod spend;
+pub mod spend_u128;
+pub mod spend_u128_prf;
 pub mod spend_v2;
 
 const ROWS: u32 = 128;

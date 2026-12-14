@@ -22,6 +22,58 @@ case "$(uname -s)-$(uname -m)" in
     ;;
 esac
 
+# ---------------------------------------------------------------------------
+# External Zakura circuit regression (all applicable test targets).
+#
+# Every integration test target of the consumer-owned example crate is part of
+# this required gate: external_circuit, ffi (C ABI), prf, prf_independent_kat,
+# prf_real, two_path_u128, two_path_u128_prf and two_path_u128_prf_matrix.
+# Running the whole crate (instead of a `--test` subset) keeps new regression
+# targets connected by default; ci/parse_zakura_external_log.py asserts that
+# the eight required targets actually executed with a non-zero test count.
+#
+# M01 (#124 / PR #127): the guard must not depend on the terminal colour mode.
+# Cargo writes `ESC[1mESC[92m     RunningESC[0m tests/x.rs (...)`, which the old
+# `^\s*Running` regex never matched, so a fully green run was rejected.  The
+# parser normalizes ANSI SGR/OSC and CRLF, and `--color never` keeps the
+# generated log plain for humans.  `set -o pipefail` keeps the cargo and tee
+# exit statuses authoritative: a failed build or a failed tee never reaches the
+# parser and never turns into PASS.
+# ---------------------------------------------------------------------------
+external_log=""
+cleanup_external_log() {
+  if [[ -n "$external_log" ]]; then
+    rm -f "$external_log"
+  fi
+}
+trap cleanup_external_log EXIT
+
+run_external_zakura_tests() {
+  external_log="$(mktemp "${TMPDIR:-/tmp}/zakura-external-tests.XXXXXX")"
+  if ! CARGO_TERM_COLOR=never cargo test --locked --release --color never \
+    --manifest-path "$repo_root/examples/zakura-external-circuit/Cargo.toml" \
+    2>&1 | tee "$external_log"; then
+    echo "external zakura cargo test failed; log kept at $external_log" >&2
+    return 1
+  fi
+  if ! python3 "$repo_root/ci/parse_zakura_external_log.py" "$external_log"; then
+    echo "external zakura test log rejected; log kept at $external_log" >&2
+    return 1
+  fi
+  rm -f "$external_log"
+  external_log=""
+}
+
+# TEST ONLY seam: `ci/test_strict_gate_contract.sh` exercises the exact
+# cargo|tee|parser wiring above without rebuilding the whole Zakura stack.
+# CI and the normal gates never set it; the production path below always runs
+# every step.
+if [[ "${ZAKURA_EXTERNAL_GUARD_CONTRACT_ONLY:-0}" == "1" ]]; then
+  echo "==> [contract only] external Zakura circuit guard"
+  run_external_zakura_tests
+  exit 0
+fi
+
 echo "==> Rust zakura unit tests"
 cd "$crate_dir"
 # Keep this focused on the zakura module; `full,zakura` is only needed for the
@@ -58,10 +110,21 @@ rm -f "$repo_root/src/rustcrypto/vendor/rustcrypto-ffi/$native_target/librust_cr
 find "$repo_root/src/rustcrypto/vendor/rustcrypto-ffi/$native_target" -maxdepth 1 -type f \
   -name 'librust_crypto_ffi-*.a' -delete
 
+echo "==> External Zakura circuit regression (all applicable test targets)"
+run_external_zakura_tests
+# `verify-only` is not a test target of this crate: it forwards to
+# rustcrypto-ffi/zakura-verify-only and removes the proving roots, so the real
+# proof tests above cannot compile under it. Verify-only closure is covered by
+# the core `zakura-verify-only` unit test above, ci/test_zakura_verifyonly.sh
+# and the ICP verify-only canister build in ci/test_zakura_external_runtime.sh.
+
 echo "==> Nim zakura integration tests"
 cd "$repo_root"
 nim c -r --hints:off --warnings:off --path:src -d:rustcryptoZakura \
   tests/algorithm/test_zakura.nim
+
+echo "==> External Zakura circuit runtime (P2 0x2_0003 / 0x2_0004)"
+bash "$repo_root/ci/test_zakura_external_runtime.sh"
 
 echo "==> Umbrella import smoke"
 # `nim check` skips the compile-time `staticExec` archive resolver, so compile

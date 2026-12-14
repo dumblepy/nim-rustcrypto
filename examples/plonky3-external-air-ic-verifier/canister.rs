@@ -81,7 +81,7 @@ fn verify() -> Option<(i32, u64)> {
     let revision = read_le(&prefix, body + 4)?;
     let proof_len = read_le(&prefix, body + 8)? as usize;
     let expected_len = read_le(&prefix, body + 12)? as usize;
-    if !matches!(air, 3 | 4)
+    if !matches!(air, 3 | 4 | 6 | 8 | 9)
         || !matches!(revision, 1 | 2)
         || !(1..=MAX_PROOF).contains(&proof_len)
         || !(1..=MAX_PUBLIC).contains(&expected_len)

@@ -2,9 +2,10 @@
 //
 // Serves index.html / page.mjs / worker.mjs / pkg/* and the CI artifact
 // directory over a plain HTTP origin **without** COOP/COEP, then drives
-// headless Chromium. The page proves in a single-thread module Worker; this
-// script then verifies the Worker proof and the committed fixture proof with
-// the pinned WASI verifier.
+// headless Chromium. The page prepares the proving key once in a single-thread
+// module Worker, proves twice with the cached prepared key, releases it and
+// checks the negative lifecycle cases; this script then verifies the Worker
+// proof and the committed fixture proof with the pinned WASI verifier.
 //
 // This does not test threads, SharedArrayBuffer, multi-threaded proving,
 // mobile browsers, or ICP. If Playwright/Chromium is unavailable, the CI script
@@ -27,6 +28,26 @@ if (!artifactDir || !wasiPath || !reportPath) {
   throw new Error("usage: node smoke.mjs <artifact-dir> <wasi-verifier.wasm> <report.json>");
 }
 const pkgDir = join(webDir, "pkg");
+
+// T01 cross-runtime KAT expected digests: the Rust `prf_kat_cases` literals
+// re-encoded as canonical 32-byte big-endian Fr hex. The Worker must return
+// these exact strings from `prf_digest_hex`.
+const T01_EXPECTED = [
+  "2d760560a0179f6afb6c050cd4b7dfcf01e56eb7a388835356c2b6a62bf1c2b8",
+  "5dc82f0e980a0381665b6c1d5757dc25f2b367f93aca5f4e70229c0d27ff1666",
+  "671cc2ad1cc7b58d50cac0f79db4c8312c2e665aa809f15e53757c075060a6ef",
+  "5085d7ca2c1e620672c2da442fd6c6b2181d660231c7ac75eebac0dd305a9048",
+  "0033af1f4f5c2e69e546dedde5a8c5e46fe2939bbd438df19b206ee13e59a80e",
+  "680a007072c8ac7ad00d5d35935be26a4702f60737347fca9da648ddf08cb321",
+  "0106f5f58a687d47c68235834c3a46f843d253af0207f417409ad8e7db8d8e9b",
+];
+const T01_POSEIDON_EXPECTED = [
+  "48fe0b1331196f6cdb33a7c6e5af61b76fd388e1ef1d3d418be5147f0e4613d4",
+  "6d6f8106657f1f4d7babcbaf436a9d7669c04e726e5896d89317d9833e5fa9be",
+  "552f67590dc235deab3edc5f6d3250a36580d241b01735290881d1902f017004",
+];
+const T01_MERKLE_EXPECTED =
+  "7380346e644c7ac0783d8c80ce7bd2aa8697742d434e40db5966eb552faf78d6";
 
 const [indexHtml, pageMjs, workerMjs, pkgJs, wasm] = await Promise.all([
   readFile(join(webDir, "index.html")),
@@ -132,6 +153,15 @@ try {
   await page.goto(origin, { waitUntil: "load", timeout: 60_000 });
   await page.waitForFunction(() => window.__bls12381Result !== undefined, null, { timeout: 600_000 });
   result = await page.evaluate(() => window.__bls12381Result);
+  // Persist the Worker proof as soon as it exists. The cross-runtime matrix
+  // consumes browser-proof.bin and a later assertion failure must not remove
+  // evidence of the proof that was actually produced.
+  if (Array.isArray(result?.proof) && result.proof.length === 276) {
+    await writeFile(join(artifactDir, "browser-proof.bin"), Buffer.from(result.proof));
+  }
+  if (Array.isArray(result?.inputs) && result.inputs.length > 0) {
+    await writeFile(join(artifactDir, "public-inputs.bin"), Buffer.from(result.inputs));
+  }
   assert.deepEqual(pageErrors, [], `page errors: ${pageErrors.join("\n")}`);
 } finally {
   await browser?.close();
@@ -142,14 +172,47 @@ assert.equal(result.error, undefined, result.error);
 assert.equal(result.ok, true, "Worker prove roundtrip did not succeed");
 assert.equal(result.inWorker, true, "prove did not run in a Worker");
 assert.equal(result.crossOriginIsolated, false, "expected a non-isolated origin");
-assert.equal(result.profile, 1);
-assert.equal(result.codecVersion, 1);
+assert.equal(result.profile, 2);
+assert.equal(result.codecVersion, 2);
+assert.ok(result.t01Kat, "missing T01 cross-runtime KAT result");
+assert.equal(result.t01Kat.cases, 7, "T01 KAT did not run seven cases");
+assert.equal(result.t01Kat.matches, true, "T01 KAT did not match the Rust native digests");
+assert.equal(result.t01Kat.inWorker, true, "T01 KAT did not run in the Worker");
+assert.deepEqual(
+  result.t01Kat.wasm.map(entry => entry.digest),
+  T01_EXPECTED,
+  "T01 KAT Worker digests drifted from the pinned Rust vectors",
+);
+assert.ok(result.t01Kat.poseidon, "missing T01 Poseidon KAT result");
+assert.equal(result.t01Kat.poseidon.cases, 3, "T01 Poseidon KAT did not run three cases");
+assert.equal(result.t01Kat.poseidon.matches, true, "T01 Poseidon KAT did not match");
+assert.equal(result.t01Kat.poseidon.inWorker, true, "T01 Poseidon KAT did not run in the Worker");
+assert.deepEqual(
+  result.t01Kat.poseidon.wasm.map(entry => entry.digest),
+  T01_POSEIDON_EXPECTED,
+  "T01 Poseidon Worker digests drifted from the pinned Rust vectors",
+);
+assert.ok(result.t01Kat.merkle, "missing T01 Merkle KAT result");
+assert.equal(result.t01Kat.merkle.matches, true, "T01 Merkle root did not match");
+assert.equal(result.t01Kat.merkle.inWorker, true, "T01 Merkle KAT did not run in the Worker");
+assert.equal(result.t01Kat.merkle.root, T01_MERKLE_EXPECTED, "T01 Merkle root drifted");
 assert.equal(result.proofBytes, 276);
 assert.equal(result.proof.length, 276);
 assert.equal(result.proofsDiffer, true, "two proofs were identical");
 assert.equal(result.rejectsBadWitness, true, "bad witness was accepted");
 assert.equal(result.rejectsEntropyFailure, true, "entropy failure did not fail closed");
 assert.equal(result.witnessZeroized, true, "Worker witness buffer was not zeroized");
+assert.ok(Number.isInteger(result.handle) && result.handle > 0, "missing prepared handle");
+assert.equal(result.preparedCountAfterPrepare, 1, "prepare did not cache one handle");
+assert.equal(result.preparedCount, 0, "release did not empty the prepared cache");
+assert.equal(result.preparedBytes, 0, "release did not free prepared bytes");
+assert.equal(result.rejectsDoubleRelease, true, "double release was accepted");
+assert.equal(result.rejectsReleasedHandle, true, "a released handle was accepted");
+assert.equal(result.rejectsZeroHandle, true, "handle 0 was accepted");
+assert.equal(result.rejectsUnknownHandle, true, "an unknown handle was accepted");
+assert.ok(result.metrics.prepareMs > 0, "prepare time was not measured");
+assert.ok(result.metrics.firstProveMs > 0, "first prove time was not measured");
+assert.ok(result.metrics.cachedProveMs > 0, "cached prove time was not measured");
 
 const browserProof = Buffer.from(result.proof);
 await writeFile(join(artifactDir, "browser-proof.bin"), browserProof);
@@ -166,7 +229,12 @@ assert.equal(tamperedVerify.code, 1, "WASI verifier accepted a tampered browser 
 const report = {
   browserVersion,
   nodeVersion: process.version,
+  t01Kat: result.t01Kat,
   browser: {
+    prepareMs: result.metrics.prepareMs,
+    firstProveMs: result.metrics.firstProveMs,
+    cachedProveMs: result.metrics.cachedProveMs,
+    // Backwards-compatible aliases: proveMs is the first (post-prepare) proof.
     proveMs: result.metrics.proveMs,
     secondProveMs: result.metrics.secondProveMs,
     wasmLinearMemoryHighWaterBytes: result.metrics.memoryBytes,
@@ -176,7 +244,16 @@ const report = {
     proofsDiffer: result.proofsDiffer,
     rejectsBadWitness: result.rejectsBadWitness,
     rejectsEntropyFailure: result.rejectsEntropyFailure,
+    rejectsDoubleRelease: result.rejectsDoubleRelease,
+    rejectsReleasedHandle: result.rejectsReleasedHandle,
+    rejectsZeroHandle: result.rejectsZeroHandle,
+    rejectsUnknownHandle: result.rejectsUnknownHandle,
     witnessZeroized: result.witnessZeroized,
+    preparedCountAfterPrepare: result.preparedCountAfterPrepare,
+    preparedBytesAfterPrepare: result.preparedBytesAfterPrepare,
+    preparedCount: result.preparedCount,
+    preparedBytes: result.preparedBytes,
+    keyBytes: result.keyBytes,
   },
   wasi: {
     browserProofVerifies: browserVerify.code === 0,

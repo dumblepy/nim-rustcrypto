@@ -223,7 +223,7 @@ function writeNotMeasured(outPath, reason, context) {
 
     // Negative checks are separate from the successful samples above.
     const tamperedProof = Buffer.from(arg);
-    tamperedProof[100] ^= 1; // inside the RCG16B1P point body
+    tamperedProof[100] ^= 1; // inside the RCG16B2P point body
     const tamperedProofResult = await update(tamperedProof);
 
     const wrongPublicInput = Buffer.from(arg);

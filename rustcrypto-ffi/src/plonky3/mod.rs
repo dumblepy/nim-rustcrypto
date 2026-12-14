@@ -19,6 +19,7 @@ pub mod application;
 pub mod application_ffi;
 pub mod application_hash;
 pub mod application_merkle;
+pub mod application_prf;
 pub mod application_uint;
 pub mod codec;
 pub mod config;
@@ -32,6 +33,13 @@ pub mod security;
 
 // Explicit generic re-exports. Fixed v1 identities, AIR IDs, wire magics and
 // domains are intentionally absent from the library surface.
+pub use application_prf::{
+    PRF_CAPACITY_TAG_ASCII, PRF_CAPACITY_TAGS, PRF_CONTEXT_ELEMS, PRF_DOMAIN, PRF_KEY_ELEMS,
+    PRF_MESSAGE_LEN, PRF_MULTI_DOMAIN, PRF_MULTI_MESSAGE_LEN, PRF_MULTI_PROFILE,
+    PRF_MULTI_REVISION, PRF_REVISION, PrfKey, PrfKeyError, eval_prf, eval_prf_multi, prf_bytes,
+    prf_bytes_multi, prf_initial_state, prf_key_is_acceptable, prf_native, prf_native_multi,
+    validate_prf_key, write_prf_row, write_prf_row_multi,
+};
 pub use profile::{
     CAPACITY, CHALLENGE_DEGREE, CHALLENGE_FIELD_BITS, DIGEST_BYTES, DIGEST_ELEMS, EXTERNAL_ROUNDS,
     FIELD_BITS, FRI_BATCH_PROOF_OF_WORK_BITS, FRI_COMMIT_PROOF_OF_WORK_BITS, FRI_LOG_BLOWUP,

@@ -1,0 +1,20 @@
+[package]
+name = "bls12381-hash-poc"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Isolated H0d PoC for Neptune / Filecoin Poseidon on BLS12-381 Fr (evidence only)"
+
+[lib]
+name = "bls12381_hash_poc"
+path = "src/lib.rs"
+
+[dependencies]
+neptune = { version = "=13.0.0", default-features = false, features = ["arity2"] }
+bellpepper-core = "0.4"
+blstrs = { version = "0.7", default-features = false }
+ff = "0.13"
+generic-array = "0.14"
+ark-bls12-381 = "0.5.0"
+ark-ff = "0.5.0"
+ark-relations = "0.5"

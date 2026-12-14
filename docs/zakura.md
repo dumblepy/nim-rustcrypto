@@ -357,6 +357,50 @@ let proof = prove_external::<MyCircuit>(handle, witness, instances)?;
 外部 ID は `0x1_0000` 以上で、built-in ID の shadow は拒否されます。独立 crate
 間の ID 重複はアプリが一意性を保証する必要があります（runtime では検出不能）。
 
+#### External circuit example（実験的・未監査）
+
+最小の consumer 例は
+[`examples/zakura-external-circuit/`](../examples/zakura-external-circuit/README.md)
+にあります。`Fp` 上の `y = x^2` を `ApprovedCircuit` で compile-time 登録し、
+`prepare_external` / `encode_external_instances` / `prove_external` /
+`registry::verify` の往復と負例（公開出力不一致、relation を満たさない
+witness、改ざん proof、release 後の stale handle）を公開 API だけで確認します。
+
+```sh
+cd examples/zakura-external-circuit
+cargo test --locked
+```
+
+実験的な consumer example であり、監査済み・本番利用可能という主張はありません。
+upstream 4.0.0 に VK/PK の公開 serialization がないため、鍵はプロセス内 handle
+のみで、永続 artifact や cross-process の鍵受け渡しは扱いません。PRF は含みません。
+
+#### Two-path Merkle32 / u128 external circuit（実験的・未監査）
+
+同じ example crate の `src/two_path_u128.rs` は、compile-time
+`ApprovedCircuit`（`circuit_id = 0x2_0002`、version `1`）として次を単一回路に
+まとめた consumer example です。
+
+- 2 本の独立した Merkle32 membership path と共有 public root、
+- 秘密 leaf、`2 x 32` siblings、`2 x 32` direction bits、
+- 4 つの u128 amount `[in0, in1, out0, out1]`、
+- public fee を含む 2-in/2-out value conservation、
+- direction の boolean 制約、共通 Poseidon `P128Pow5T3` gadget、
+  16-bit limb range、checked add と carry 制約。
+
+公開 instance は 1 列 4 値 `[root, total_in, total_out, fee]`、witness は
+2256 bytes（`path0 || path1 || amounts || carries`）です。64 回の Poseidon
+permutation が必要なため `k = 14..=15` を使います。
+
+```sh
+cd examples/zakura-external-circuit
+cargo test --locked --test two_path_u128
+```
+
+負例として wrong root、wrong total/fee、u128 overflow/underflow、
+non-boolean direction、改ざん proof、release 後 handle を確認します。
+**NOT MEASURED**: 性能・監査・本番安全性の主張はありません。
+
 ## C ABI
 
 C ヘッダは [`zakura.h`](zakura.h)。C smoke は `bash ci/test_zakura_c_header.sh`

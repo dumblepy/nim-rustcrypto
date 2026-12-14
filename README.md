@@ -1,5 +1,8 @@
 # rustcrypto — Cryptography for Nim
 
+> **#124 policy (2026-12-11):** [ADR-0115](docs/adr/ADR-0115-bls12381-hash-profile-review.md) authorizes experimental Hash/Merkle32/PRF implementation and integration without individual maintainer/audit waiting. P0–P3 and audited > widely used/maintained > technically suitable library priority apply. The Groth16/BLS12-381 profile is **v2-only** ([ADR-0118](docs/adr/ADR-0118-groth16-bls12381-v2-cutover.md)): revision 1 and the old `_v2`/prepared-key APIs are removed with no compatibility alias. Current unsupported APIs remain unsupported until implemented and tested. Production is not approved. Older blocked statements below describe previous status.
+
+
 Nim bindings to RustCrypto through a small Rust FFI static library. High-level APIs cover common protocols; low-level modules expose one primitive per file under `rustcrypto/algorithm/`.
 
 - **Upstream**: [RustCrypto](https://github.com/RustCrypto)
@@ -124,15 +127,57 @@ is still **un-audited**; see
 [Halo2 IPA docs](docs/halo2-ipa.md) and [Poseidon2 docs](docs/poseidon2-bn254.md).
 
 An **experimental Groth16/BLS12-381** profile is opt-in via the Cargo features
-`groth16-bls12381` (verify-only) and `groth16-bls12381-prover`. Neither is part
-of `full`, so the default archive bundle does not contain them. The verifier uses
-arkworks checked compressed G1/G2 encoding, which is **not** interchangeable with
-`bls.nim`/`blst` signatures. Legacy Groth16/BN254 remains available but is
-deprecated; there is no silent BN254→BLS12-381 migration. The profile is
-un-audited and not production-approved. See
+`groth16-bls12381` (verify-only) and `groth16-bls12381-prover`. It is **v2-only**:
+circuit IR `RCCIRB2`, proving key `RCG16B2K`, proof `RCG16B2P`, VK `RCG16B2V`.
+Revision 1 (`RCCIRB1` / `RCG16B1K` / `RCG16B1P` / `RCG16B1V`), the `_v2_*` C ABI,
+the prepared-key API, the `groth16-bls12381-hash` feature, and the
+`rustcryptoGroth16Bls12381ProverV2` Nim define are removed and rejected
+fail-closed. This is a breaking change with no alias or fallback: consumers must
+rebuild, run a fresh setup to obtain new PK/VK, regenerate manifests/fixtures, and
+re-prove every statement ([ADR-0118](docs/adr/ADR-0118-groth16-bls12381-v2-cutover.md),
+[v2 cutover](docs/engineering/v2-cutover.md)). Neither feature is part of `full`, so
+the default archive bundle does not contain them. The verifier uses arkworks checked
+compressed G1/G2 encoding, which is **not** interchangeable with `bls.nim`/`blst`
+signatures. Legacy Groth16/BN254 remains available but is deprecated; there is no
+silent BN254→BLS12-381 migration. The v2 prover includes the Poseidon / Merkle32
+gadgets plus an experimental Poseidon keyed-sponge PRF (opcode 9, 237 constraints;
+T10 estimated 21,808 / actual 21,212 in one proof; Node WASM / Chromium Worker /
+WASI / PocketIC measured) implemented per
+[ADR-0119](docs/adr/ADR-0119-h3-poseidon-keyed-sponge-prf.md)
+([ADR-0117](docs/adr/ADR-0117-h3-hmac-constraint-cap.md)).
+The profile is un-audited and not production-approved. See
 [verifier](docs/groth16-bls12381.md),
 [prover / circuit IR](docs/groth16-bls12381-prover.md), and
 [ADR-0110](docs/adr/ADR-0110-groth16-bls12381.md).
+
+**Migration priority:** BN254 abolition is the highest priority. For new
+hash-dependent or transparent statements, prefer **Goldilocks / Plonky3** first,
+then **Pasta / Zakura**, and use **BLS12-381 / Groth16 only as the fallback** when
+neither fits. New BN254 coupling is blocked by CI. Stage A/B of the staged
+removal are implemented; removing BN254 from the default `full` bundle is a
+separate major-release step. The Stage C–D execution plan (preconditions,
+rollback, verification matrix, open decisions) is tracked in the
+[BN254 Stage C–D plan](docs/engineering/bn254-stage-c-d-plan.md); it does not
+claim removal is complete. H0a/H0b evaluated the preferred profiles and BLS
+hash candidates; ADR-0116 selects **Neptune / Filecoin Poseidon (BLS12-381
+Fr)** as an experimental profile (L2, audit mapping pending). The H0d PoC now
+includes an independent reference KAT (Grain LFSR / MDS / 7 vectors) and
+lifecycle/parallel tests. The P1 Goldilocks `SpendU128` AIR and P2 Pasta
+`TwoPathU128Circuit` implement 2-path Merkle32 + u128 2-in/2-out composites.
+The H1/H2 gadget core (234 Poseidon constraints, Merkle32 7584 constraints) is
+part of the v2 prover feature (`RCCIRB2`, `groth16-bls12381-prover`); the v2-only
+implementation status and evidence are tracked in the
+[v2 cutover guide](docs/engineering/v2-cutover.md). H3's HMAC-SHA-256 PoC remains
+a separate profile and is not integrated; the field-native PRF is implemented as
+experimental opcode 9
+([ADR-0117](docs/adr/ADR-0117-h3-hmac-constraint-cap.md)). Gate D (third-party
+audit, audit mapping, production approval) remains separate. See
+[ADR-0114](docs/adr/ADR-0114-migration-priority.md),
+[ADR-0115](docs/adr/ADR-0115-bls12381-hash-profile-review.md),
+[ADR-0116](docs/adr/ADR-0116-experimental-hash-profile-selection.md),
+[H0d PoC](docs/engineering/h0d-neptune-poc.md) /
+[independent KAT](docs/engineering/h0d-independent-kat.md), and
+[H3](docs/engineering/h3-prf-construction-evaluation.md).
 
 公開鍵による非対話暗号化: [RFC 9180 HPKE Base mode](docs/hpke.md) (`Hpke.generateSecretKey/publicKey/seal/open`)。
 
@@ -188,8 +233,8 @@ per-protocol guides. Per-primitive and per-protocol guides (English):
 - [Poseidon / BN254](docs/poseidon-bn254.md)
 - [Poseidon2 / BN254 (Noir/Barretenberg-compatible)](docs/poseidon2-bn254.md)
 - [Groth16 / BN254 verifier](docs/groth16-bn254.md)（deprecated legacy）
-- [Groth16 / BLS12-381 verifier (experimental, opt-in)](docs/groth16-bls12381.md) — [ADR-0110](docs/adr/ADR-0110-groth16-bls12381.md)
-- [Groth16 / BLS12-381 prover / circuit IR RCCIRB1 (experimental, opt-in)](docs/groth16-bls12381-prover.md)
+- [Groth16 / BLS12-381 verifier (experimental, opt-in)](docs/groth16-bls12381.md) — [ADR-0110](docs/adr/ADR-0110-groth16-bls12381.md), [ADR-0118](docs/adr/ADR-0118-groth16-bls12381-v2-cutover.md)
+- [Groth16 / BLS12-381 prover / circuit IR RCCIRB2 (experimental, opt-in, v2-only)](docs/groth16-bls12381-prover.md) — [ADR-0118: v2 cutover / v1 removal](docs/adr/ADR-0118-groth16-bls12381-v2-cutover.md), [v2 cutover guide](docs/engineering/v2-cutover.md)
 - [PLONK / BN254 verifier (genshi-core profile)](docs/plonk-bn254.md)
 - [Plonky2 / Goldilocks / FRI verifier](docs/plonky2.md)
 - [Halo2 KZG / BN254 verifier (PSE/Axiom SHPLONK profile)](docs/halo2-kzg.md)

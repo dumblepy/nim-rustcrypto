@@ -1,0 +1,27 @@
+[package]
+name = "zakura-external-circuit-wasm"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Minimal wasm-bindgen adapter for the P2 TwoPathU128Prf external circuit"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rustcrypto-ffi = { path = "../../rustcrypto-ffi", default-features = false, features = ["zakura"] }
+zakura-external-circuit = { path = "../zakura-external-circuit" }
+wasm-bindgen = "=0.2.129"
+zeroize = "1.8"
+
+# Keep the consumer's feature selection aligned with the example crate: native
+# uses parallel `maybe_rayon`, wasm keeps the portable serial build.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+zakura-halo2-proofs = { version = "4.0.0", default-features = false, features = ["batch", "multicore"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+zakura-halo2-proofs = { version = "4.0.0", default-features = false, features = ["batch"] }
+
+[profile.release]
+panic = "abort"
+lto = true

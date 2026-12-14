@@ -25,10 +25,14 @@ if [[ "${POSEIDON1_RUST_WASM_TARGETS_INSTALLED:-0}" != "1" ]]; then
 fi
 
 echo "==> Native smoke"
-cargo run --locked --release --example poseidon1_smoke
+# `poseidon1_smoke` declares `required-features = ["bn254-field-only"]` because
+# the native hash needs only the field/hash capability, not the proof stack.
+# Keep the default (`full`) feature set and add that capability explicitly.
+cargo run --locked --release --features bn254-field-only --example poseidon1_smoke
 
 echo "==> wasm smoke (wasm32-wasip1 via Node WASI)"
-cargo build --locked --release --example poseidon1_smoke --target wasm32-wasip1
+cargo build --locked --release --features bn254-field-only \
+  --example poseidon1_smoke --target wasm32-wasip1
 node "$repo_root/ci/poseidon2_wasm_smoke.mjs" \
   "$CARGO_TARGET_DIR/wasm32-wasip1/release/examples/poseidon1_smoke.wasm" \
   poseidon1_smoke

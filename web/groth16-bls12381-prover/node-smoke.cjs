@@ -1,10 +1,12 @@
 // Node-side smoke for the experimental Groth16/BLS12-381 adapter.
 //
 // This script:
-//   1. runs node-prove.cjs (Web Crypto entropy via getrandom),
+//   1. runs node-prove.cjs (prepared-key cache + Web Crypto entropy),
 //   2. verifies the Node proof with the pinned WASI verifier,
 //   3. verifies the committed fixture proof with the same WASI verifier,
-//   4. checks tampered proof / wrong public input rejection.
+//   4. checks tampered proof / wrong public input rejection,
+//   5. records the WASM cache results (prepare, first vs cached prove,
+//      negative lifecycle cases) in the report.
 //
 // It does not require Playwright and does not claim a browser run. The browser
 // Worker smoke lives in smoke.mjs.
@@ -64,6 +66,18 @@ async function wasiVerify(artifactDir, wasiPath, proof, inputs) {
   ], { encoding: 'utf8' }));
 
   const nodeProof = fs.readFileSync(path.join(artifactDir, 'node-proof.bin'));
+  assert.equal(node.proofsDiffer, true, 'the two Node proofs were identical');
+  assert.equal(node.rejectsThirdPrepare, true, 'a third prepare was not rejected');
+  assert.equal(node.rejectsDoubleRelease, true, 'a double release was not rejected');
+  assert.equal(node.rejectsReleasedHandle, true, 'a released handle was not rejected');
+  assert.equal(node.rejectsZeroHandle, true, 'handle 0 was not rejected');
+  assert.equal(node.rejectsUnknownHandle, true, 'an unknown handle was not rejected');
+  assert.equal(node.rejectsClearedHandle, true, 'a cleared handle was not rejected');
+  assert.equal(node.preparedCountAfterClear, 0, 'clear_prepared left cached handles');
+  assert.equal(node.preparedBytesAfterClear, 0, 'clear_prepared left cached bytes');
+  assert.ok(node.cachedProveMs > 0, 'cached prove time was not measured');
+  assert.ok(node.prepareMs > 0, 'prepare time was not measured');
+
   const good = await wasiVerify(artifactDir, wasiPath, nodeProof, inputs);
   assert.equal(good.code, 0, 'WASI verifier rejected the Node proof');
 
@@ -86,6 +100,26 @@ async function wasiVerify(artifactDir, wasiPath, proof, inputs) {
 
   const report = {
     node: { ...node, proofBytes: nodeProof.length },
+    wasmCache: {
+      prepareMs: node.prepareMs,
+      secondPrepareMs: node.secondPrepareMs,
+      firstProveMs: node.firstProveMs,
+      cachedProveMs: node.cachedProveMs,
+      preparedBytes: node.preparedBytes,
+      preparedCount: node.preparedCount,
+      proofsDiffer: node.proofsDiffer,
+      rejectsThirdPrepare: node.rejectsThirdPrepare,
+      rejectsDoubleRelease: node.rejectsDoubleRelease,
+      rejectsReleasedHandle: node.rejectsReleasedHandle,
+      rejectsZeroHandle: node.rejectsZeroHandle,
+      rejectsUnknownHandle: node.rejectsUnknownHandle,
+      rejectsClearedHandle: node.rejectsClearedHandle,
+      rejectsReleaseAfterClear: node.rejectsReleaseAfterClear,
+      preparedCountAfterClear: node.preparedCountAfterClear,
+      preparedBytesAfterClear: node.preparedBytesAfterClear,
+      maxPreparedKeys: 2,
+      maxPreparedBytes: 16 * 1024 * 1024,
+    },
     wasi: {
       proofVerifies: good.code === 0,
       tamperedRejected: tamperedResult.code === 1,

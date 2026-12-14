@@ -3,7 +3,7 @@
 //! Input is two hex lines:
 //!
 //! ```text
-//! <276-byte RCG16B1P proof>
+//! <276-byte RCG16B2P proof>
 //! <ordered canonical 32-byte big-endian Fr public inputs>
 //! ```
 //!

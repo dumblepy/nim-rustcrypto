@@ -452,17 +452,21 @@
       "id": "groth16_bls12381",
       "title": "Groth16 BLS12-381 verifier (experimental)",
       "files": [
-        "src/groth16_bls12381.rs"
+        "src/groth16_bls12381.rs",
+        "src/groth16_bls12381_codec.rs"
       ],
       "optional": true,
       "forbiddenSymbolPrefixes": [
         "rustcrypto_groth16_bn254_",
-        "rustcrypto_groth16_bls12381_prove",
         "rustcrypto_groth16_bls12381_setup",
-        "rustcrypto_halo2_",
-        "rustcrypto_bn254_",
+        "rustcrypto_groth16_bls12381_prove",
+        "rustcrypto_groth16_bls12381_prove_prepared",
+        "rustcrypto_groth16_bls12381_prepare",
+        "rustcrypto_groth16_bls12381_prepared_",
         "rustcrypto_groth16_bls12381_key_",
-        "rustcrypto_groth16_bls12381_prove_prepared"
+        "rustcrypto_groth16_bls12381_v2_",
+        "rustcrypto_halo2_",
+        "rustcrypto_bn254_"
       ],
       "systemLinkFlags": [
         "-lm"
@@ -472,9 +476,22 @@
       "id": "groth16_bls12381_prover",
       "title": "Groth16 BLS12-381 circuit-bound prover (experimental)",
       "files": [
-        "src/groth16_bls12381_prover.rs"
+        "src/groth16_bls12381_prover.rs",
+        "src/groth16_bls12381_rng.rs",
+        "src/groth16_bls12381_hash.rs",
+        "src/groth16_circuit.rs"
       ],
       "optional": true,
+      "rootSymbols": [
+        "rustcrypto_groth16_bls12381_setup",
+        "rustcrypto_groth16_bls12381_prove",
+        "rustcrypto_groth16_bls12381_prepare",
+        "rustcrypto_groth16_bls12381_prepared_prove",
+        "rustcrypto_groth16_bls12381_prepared_release",
+        "rustcrypto_groth16_bls12381_prepared_count",
+        "rustcrypto_groth16_bls12381_prepared_bytes",
+        "rustcrypto_groth16_bls12381_prepared_clear"
+      ],
       "forbiddenSymbolPrefixes": [
         "rustcrypto_groth16_bn254_",
         "rustcrypto_halo2_",

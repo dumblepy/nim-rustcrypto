@@ -89,7 +89,8 @@ proc verify() {.exportc: "nim_plonky3_verify", cdecl.} =
     let proofLen = readLE(prefix, body + 8)
     let expectedLen = readLE(prefix, body + 12)
     let payloadStart = body + headerLen
-    if (air == 3 or air == 4) and (revision == 1 or revision == 2) and proofLen > 0 and
+    if (air == 3 or air == 4 or air == 6 or air == 8 or air == 9) and
+        (revision == 1 or revision == 2) and proofLen > 0 and
         proofLen <= uint32(maxProof) and expectedLen > 0 and expectedLen <= uint32(maxPublic) and
         proofLen + expectedLen == uint32(total - payloadStart):
       argCopy(cast[int32](addr inputBuffer[0]), int32(payloadStart), int32(total - payloadStart))
