@@ -460,3 +460,25 @@ S10b の後に、G2 の NOT MEASURED を減らす追加検証を行った。
   NOT MEASURED から PASS へ更新した。
 - G2 は依然として未達（ICP composite blocker）。G4 は external-git SKIP の
   ため未達。PR READY ではない。
+
+## 14. external-git consumer の機構検証（2026-12-14）
+
+最終 candidate `3d28483b3faec7dc1d79d0a959ae3d5229575cd7` は未 push のため、
+published full SHA を用いた final-candidate 検証はできない。maintainer 判断で
+既存の published `b6a162ecae5affbf870b70861ffb197466aa0fdc`
+（`https://github.com/itsumura-h/nim-rustcrypto.git`）に対して
+`ci/test_plonky3_external_git_consumer.sh` の**機構のみ**を検証した。
+
+```text
+external Git consumer PASS
+  (sha=b6a162ecae5affbf870b70861ffb197466aa0fdc,
+   url=https://github.com/itsumura-h/nim-rustcrypto.git)
+EXTERNAL_GIT_EXIT=0
+```
+
+- これは Git dependency / lockfile / isolated target / Nim manifest resolver /
+  verify-only の機構が published SHA で動くことの確認である。
+- `b6a162e` は S01–S10 前の commit であり、**最終 candidate の G4 PASS ではない**。
+  最終 candidate を publish した full SHA で再実行するまで G4 は未達のまま。
+- G2 は ADR-0125 の maintainer 承認スコープで PASS。G4/G5 は未達のため
+  PR READY ではない。

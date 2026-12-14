@@ -290,7 +290,7 @@ truncated public の拒否、prove の `UnsupportedCapability` を確認した�
 WASI は verify のみで prove を実行しない。Node WASI の stdout は circuit 別
 ファイルに捕捉し、PASS 行と固定値を assert する。
 
-## 7. ICP verify-only（`0x2_0003` BLOCKED / `0x2_0004` PASS）
+## 7. ICP verify-only（`0x2_0003` BLOCKED / `0x2_0004` PASS / ADR-0125）
 
 canister は P1 IC verifier と同じ Candid blob 形式（16-byte header +
 proof + instances、circuit id/version を whitelist）で、

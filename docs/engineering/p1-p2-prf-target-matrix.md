@@ -53,6 +53,8 @@ R08 の AIR 7 は S01 で撤回され、P1 composite は AIR 8、PRF 単体は A
   現在は PASS。
 - **BLOCKED**: 入口・build は成立するが、runtime が環境/上流制約で完了しない。
   `0x2_0003` の ICP は k=14 keygen が PocketIC の init 窓で完了せず BLOCKED。
+  ADR-0125 の maintainer 承認により、P2 ICP の代表は `0x2_0004`（k=8）とし、
+  `0x2_0003` composite ICP のみ後続 Issue に分離する。
 - **NOT SUPPORTED**: 設計上入口がない、または target が対象外（browser threads）。
 - **NOT MEASURED**: 実行していない。成功として扱わない。
 
@@ -367,7 +369,7 @@ bash ci/test_zakura_wasm_archive.sh  # PASS (4m02.922s)
 | Nim smoke（prover / verify-only、AIR 6/8/9） | **PASS**（prover AIR 6/8/9 を CI 統合。S10 追補） |
 | `bash ci/test_zakura_verifyonly.sh` / `_wasm_archive.sh` | PASS（R08 / S05） |
 | `bash -n` / `git diff --check` | PASS（S10a で再確認） |
-| external-git-consumer | **SKIP**（published full SHA 不在。PASS ではない） |
+| external-git-consumer | **機構 PASS（`b6a162e`）/ final candidate 未検証**（published full SHA 不在。PASS ではない） |
 
 ## 8. 未測定・残課題と再開条件
 
@@ -375,9 +377,9 @@ bash ci/test_zakura_wasm_archive.sh  # PASS (4m02.922s)
   （AIR 6/8/9）と Nim AIR 6/8/9 real prove/verify を CI に統合し **PASS**。
 - **P2 `0x2_0003` の ICP runtime**: **BLOCKED**。`canister_init` の k=14
   keygen が PocketIC の 25 分窓でも完了せず、upstream に VK serialization が
-  無いため prepared VK を永続化できない。再開条件は (1) VK canonical
-  serialization、(2) 高速な VK 導出の承認、(3) 実ネット相当の init 上限で
-  の正式計測。build / symbol closure の PASS を runtime PASS と表示しない。
+  無いため prepared VK を永続化できない。**ADR-0125 の maintainer 承認により、
+  P2 ICP の代表は `0x2_0004`（k=8）とし、`0x2_0003` composite ICP のみ後続
+  Issue に分離する。** `0x2_0003` の他 target は必須のまま PASS。
 - **P2 `0x2_0004` の WASI**: S10 追補で `0x2_0003` と同じ WASI module により
   honest/pinned/wrong VK/tampered/wrong public を **PASS**。
 - **P2 Node/Worker の n=20**: S08 は時間制約で n=10。p95 を主張しない。

@@ -1,12 +1,14 @@
 # PR 説明案: #124 Poseidon/Merkle32/PRF gadget 移植と P1/P2/P3 target 統合
 
 状態: **DRAFT / NOT PR READY**。本ファイルは S10a/S10b と S10 追補の結果を反映した
-PR 説明案である。G2 は P2 `0x2_0003` ICP BLOCKED のため未達、G4 は
-external-git consumer SKIP のため未達で、PR READY、merge 承認、release、
+PR 説明案である。G2 は ADR-0125 の maintainer 承認スコープ（P2 ICP 代表 =
+`0x2_0004`、`0x2_0003` composite ICP は後続 Issue）で PASS。G4 は external-git
+consumer を published `b6a162e` で機構のみ PASS したが、最終 candidate の
+published full SHA ではないため未達。PR READY、merge 承認、release、
 production 承認のいずれでもない。
 
-- 基準 HEAD: `b6a162ecae5affbf870b70861ffb197466aa0fdc`（作業ツリーは dirty）
-- 日付: 2026-12-12（S10a 統合は 2026-12-13）
+- 最終 candidate: `3d28483b3faec7dc1d79d0a959ae3d5229575cd7`（本 docs 更新は未コミット）
+- 日付: 2026-12-14（S10a 統合は 2026-12-13、S10 追補は 2026-12-14）
 - ブランチ: `124-security-設計実装-groth16-bls12-381-の-poseidonmerkle32prf-gadget-移植123-完了後`
 - `git add` / `git commit` は実行していない。
 
@@ -166,15 +168,15 @@ evidence であり、PR READY 判定ではない。
 | S02 P1 secret handling | **PASS（P1）** | redacted Debug / zeroize / entropy failure / policy tests。P2/P3 は既知ギャップ |
 | S03 P2 wasm compile | **PASS** | wasm32-unknown / wasip1 check + release build |
 | S04 P1 target runtime | **PASS** | Node/Worker/ICP/WASI（AIR 6/8/9）、Nim prover AIR 6/8/9 を CI 統合。AIR 3/4 回帰 PASS |
-| S05 P2 target runtime | **PASS / BLOCKED** | native/C ABI/Nim/Node/Worker/WASI（0x2_0003/0x2_0004）、0x2_0004 ICP PASS。ICP `0x2_0003` は BLOCKED |
+| S05 P2 target runtime | **PASS（ADR-0125 scope）** | native/C ABI/Nim/Node/Worker/WASI（0x2_0003/0x2_0004）、0x2_0004 ICP/WASI PASS。P2 ICP 代表は 0x2_0004、0x2_0003 composite ICP のみ後続 Issue |
 | S06 performance convergence | **PASS（計測）** | prepared 推奨。T10 canonical 5 s は NOT MET |
 | S07 memory / stress | **PASS** | native/Browser stress、leak/UAF/deadlock なし |
 | S08 statistical gaps | **PASS（計測）** | MET / NOT MET / NOT MEASURED を分離。T10 Worker/WASI/ICP n=20 等は未測定 |
 | S09a P1/P2 unit real proof | **PASS（native）** | AIR 9 9 tests、`0x2_0004` 6 tests |
 | S09b cross-runtime KAT | **PASS（同一 repo）** | BLS 7 PRF + Poseidon 3 + Merkle、P1 9 vector、P2 runtime。第三者 KAT は NOT FOUND |
 | S10a docs / CI / Nimble / PR 説明 | **PASS** | 本ファイルと index / Nimble を同期。静的検査は §7 |
-| S10b final gate | **実行済み / PR READY 未達** | BLS/BLS web/PRF web/fuzz、Plonky3 app/web/ic、Zakura、Zakura external runtime、Groth16 web、Poseidon2 wasm、archive/release/migration/consumer は PASS（release consumer 初回の disk full は再実行 PASS）。G2/G4/G5 は未達 |
-| external-git-consumer | **SKIP** | published full SHA 不在。PASS ではない |
+| S10b final gate | **実行済み / PR READY 未達** | 全 gate PASS（release consumer 初回の disk full は再実行 PASS）。G2 は ADR-0125 scope で PASS。G4 は external-git published SHA 待ち、G5 はその後 |
+| external-git-consumer | **機構 PASS（`b6a162e`）/ final candidate 未検証** | published full SHA 不在。`b6a162e` は S01–S10 前。PASS ではない |
 | 第三者 KAT / 外部監査 / production | **NONE / NOT APPROVED** | Gate D |
 
 主要な実測値（詳細は各 evidence）:
@@ -194,7 +196,10 @@ evidence であり、PR READY 判定ではない。
 
 **未達 / 未測定（PR 説明に開示）**:
 
-- ICP `0x2_0003` の runtime は BLOCKED（k=14 init / VK serialization）。
+- ICP `0x2_0003` の runtime は BLOCKED（k=14 init / VK serialization 不在）。
+  ADR-0125 の maintainer 承認により、P2 ICP の代表は `0x2_0004` とし、
+  `0x2_0003` composite ICP のみ後続 Issue に分離する。`0x2_0003` の他 target は
+  必須のまま PASS。
 - P1 AIR 9 の WASI runtime、Nim prover CI、P2 `0x2_0004` の WASI は S10 追補で
   PASS。
 - mainnet ICP、mobile 実機、macOS arm64、非 Chromium engine は NOT MEASURED。
@@ -313,6 +318,7 @@ PLONKY3_EXTERNAL_GIT_SHA="$pin" \
 
 - [docs index](../README.md)
 - [ADR-0124](../adr/ADR-0124-goldilocks-full-digest-prf-context.md)
+- [ADR-0125](../adr/ADR-0125-p2-icp-verify-only-scope.md)
 - [h6-t01-t14-evidence](h6-t01-t14-evidence.md)
 - [p1-p2-prf-target-matrix](p1-p2-prf-target-matrix.md)
 - [prf-independent-kat](prf-independent-kat.md)
@@ -326,6 +332,7 @@ PLONKY3_EXTERNAL_GIT_SHA="$pin" \
 - [s09b-p1-p2-kat](s09b-p1-p2-kat.md)
 - [s10-final-verification](s10-final-verification.md)
 
-**この PR は PR READY ではない。** ICP `0x2_0003` blocker の解消/
-maintainer スコープ判断、external-git consumer の published SHA 検証、
-G2/G4/G5 の再監査が残っている。
+**この PR は PR READY ではない。** 最終 candidate の published full SHA での
+external-git consumer 検証（G4）と、その後の G5 最終監査が残っている。
+`b6a162e` の機構 PASS は final-candidate PASS ではない。P2 `0x2_0003` ICP は
+ADR-0125 のスコープ判断で後続 Issue に分離し、PASS とは表示しない。

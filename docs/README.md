@@ -75,6 +75,7 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [ADR-0122: Goldilocks/Plonky3 PRF key space v2（3-element typed key, revision 2）](adr/ADR-0122-goldilocks-prf-key-space-v2.md)
 - [ADR-0123: Groth16/BLS12-381 prepared-key memory budget（estimated reservation）](adr/ADR-0123-groth16-prepared-key-memory-budget.md)
 - [ADR-0124: Goldilocks PRF full-digest multi-context profile（revision 3 / AIR 8）](adr/ADR-0124-goldilocks-full-digest-prf-context.md)
+- [ADR-0125: P2 ICP verify-only の代表経路（`0x2_0004`）と `0x2_0003` の後続分離](adr/ADR-0125-p2-icp-verify-only-scope.md)
 - [Groth16 / BN254 verifier](groth16-bn254.md)（deprecated legacy）
 - [Groth16 / BN254 prover](groth16-prover.md)（deprecated legacy）
 - [Groth16 / BLS12-381 verifier (experimental, opt-in)](groth16-bls12381.md) — [ADR-0110](adr/ADR-0110-groth16-bls12381.md), [ADR-0118](adr/ADR-0118-groth16-bls12381-v2-cutover.md), [C header](groth16-bls12381.h)
