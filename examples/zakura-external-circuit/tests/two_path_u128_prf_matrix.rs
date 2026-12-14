@@ -15,7 +15,7 @@ use std::sync::OnceLock;
 
 use halo2_gadgets::poseidon::primitives::{ConstantLength, Domain};
 use halo2_proofs::arithmetic::Field;
-use halo2_proofs::dev::CircuitGates;
+use halo2_proofs::dev::{CircuitGates, MockProver};
 use halo2_proofs::pasta::Fp;
 use halo2_proofs::pasta::group::ff::PrimeField;
 use rust_crypto_ffi::zakura::ZakuraError;
@@ -212,6 +212,36 @@ fn instances_at(k: u32, statement: &Statement) -> Vec<u8> {
         ]],
     )
     .expect("encode instances")
+}
+
+fn mock_instances(statement: &Statement) -> Vec<Vec<Fp>> {
+    vec![vec![
+        statement.root,
+        fp_from_u128(statement.total_in),
+        fp_from_u128(statement.total_out),
+        fp_from_u128(statement.fee),
+        statement.prf0,
+        statement.prf1,
+    ]]
+}
+
+fn circuit_for(statement: &Statement) -> TwoPathU128PrfCircuit {
+    TwoPathU128PrfCircuit::new(
+        statement.leaves,
+        statement.siblings,
+        statement.directions,
+        statement.amounts,
+        statement.carries,
+        statement.keys,
+    )
+}
+
+fn mock_failure(circuit: &TwoPathU128PrfCircuit, instances: Vec<Vec<Fp>>) -> (String, usize) {
+    let prover = MockProver::run(K, circuit, instances).expect("mock prover");
+    let failures = prover
+        .verify()
+        .expect_err("statement must not satisfy");
+    (format!("{failures:?}"), failures.len())
 }
 
 struct Fixture {
@@ -725,6 +755,230 @@ fn tampered_proof_wrong_vk_handle_and_descriptor_are_rejected() {
     assert_eq!(
         registry::verify(fixture.handle, &fixture.proof, &other_circuit_instances),
         Err(ZakuraError::VersionMismatch)
+    );
+}
+
+/// T-A06: a wrong public instance must be rejected when the honest witness is
+/// fed to the *prover*, not only when a fixed proof is verified against a
+/// different instance. `create_proof` may emit a proof for an unsatisfied
+/// statement, so `Err` or `Ok(false)` from real verification is required.
+/// Removing either `constrain_instance(root*)` or `constrain_instance(prf0)`
+/// makes the corresponding case prove and verify successfully.
+#[test]
+fn t_a06_wrong_instance_is_rejected_by_real_proving() {
+    let fixture = fixture();
+    let s = &fixture.statement;
+
+    let wrong_root = Statement {
+        root: s.root + Fp::ONE,
+        ..*s
+    };
+    assert_real_rejection(
+        fixture.handle,
+        &fixture.witness,
+        &instances(&wrong_root),
+        "honest witness with a wrong root instance",
+    );
+
+    let wrong_prf0 = Statement {
+        prf0: s.prf0 + Fp::ONE,
+        ..*s
+    };
+    assert_real_rejection(
+        fixture.handle,
+        &fixture.witness,
+        &instances(&wrong_prf0),
+        "honest witness with a wrong prf0 instance",
+    );
+}
+
+/// T-A04: the decoder rejects non-boolean direction bytes, so this test
+/// constructs `TwoPathU128PrfCircuit::new` directly (bypassing the decoder) and
+/// checks the real Merkle gate. The fixture makes the level-0 sibling equal to
+/// the current leaf for both paths, so a direction of `2` / `p-1` leaves the
+/// left/right select equations and the shared root consistent and only the
+/// boolean gate can reject it.
+#[test]
+fn t_a04_non_boolean_direction_is_rejected_by_the_real_merkle_gate() {
+    let statement = direction_isolated_statement();
+    let prover = MockProver::run(
+        K,
+        &circuit_for(&statement),
+        mock_instances(&statement),
+    )
+    .expect("honest mock prover");
+    assert_eq!(prover.verify(), Ok(()), "honest 0/1 directions must pass");
+
+    for (path, level) in [(0usize, 0usize), (1, 0)] {
+        for bad in [Fp::from(2u64), -Fp::ONE] {
+            let mut changed = statement;
+            changed.directions[path][level] = bad;
+            let prover = MockProver::run(
+                K,
+                &circuit_for(&changed),
+                mock_instances(&changed),
+            )
+            .expect("mock prover");
+            let failures = prover.verify().expect_err("non-boolean direction must fail");
+            assert_eq!(
+                failures.len(),
+                1,
+                "path {path} level {level} direction {bad:?} must violate only the boolean gate: {failures:?}"
+            );
+            assert!(
+                format!("{failures:?}").contains("two-path merkle ordered pair"),
+                "path {path} level {level} direction {bad:?} was not rejected by the real Merkle gate: {failures:?}"
+            );
+        }
+    }
+
+    // The typed witness decoder still rejects a raw non-boolean byte before
+    // synthesis; that remains a separate fail-closed layer.
+    let mut witness = encode_witness(&statement);
+    let direction_start = FIELD_LEN + MERKLE_DEPTH * FIELD_LEN;
+    witness[direction_start] = 2;
+    assert_eq!(
+        decode_two_path_u128_prf(&witness).unwrap_err(),
+        ZakuraError::InvalidWitness
+    );
+}
+
+fn direction_isolated_statement() -> Statement {
+    let mut statement = honest_statement();
+    let leaf = Fp::from(11u64);
+    statement.leaves = [leaf, leaf];
+    statement.siblings[0][0] = leaf;
+    statement.siblings[1][0] = leaf;
+    statement.root = merkle_root(
+        statement.leaves[0],
+        &statement.siblings[0],
+        &bool_directions(&statement.directions[0]),
+    );
+    assert_eq!(
+        statement.root,
+        merkle_root(
+            statement.leaves[1],
+            &statement.siblings[1],
+            &bool_directions(&statement.directions[1]),
+        ),
+        "the isolated direction fixture must still share one root"
+    );
+    statement.prf0 = prf_native(statement.keys[0], PRF_DOMAIN, statement.leaves[0]);
+    statement.prf1 = prf_native(statement.keys[1], PRF_DOMAIN, statement.leaves[1]);
+    statement
+}
+
+/// T-A03: isolate the P2 final carry, conservation and u128 amount-binding
+/// cells with `MockProver`. The wrapping fixture keeps leaves, siblings, keys
+/// and PRF instances unchanged, so none of these negatives can be attributed to
+/// a Merkle or PRF mismatch.
+#[test]
+fn t_a03_wrapping_carry_conservation_and_fee_range_are_independent() {
+    let statement = honest_statement();
+    let prover = MockProver::run(
+        K,
+        &circuit_for(&statement),
+        mock_instances(&statement),
+    )
+    .expect("honest mock prover");
+    assert_eq!(prover.verify(), Ok(()), "honest statement must pass");
+
+    // Normal u128 boundaries: zero and u128::MAX (both operand orders).
+    for (amounts, total) in [
+        ([0u128, 0, 0, 0], 0u128),
+        ([u128::MAX, 0, u128::MAX, 0], u128::MAX),
+        ([0, u128::MAX, 0, u128::MAX], u128::MAX),
+    ] {
+        let boundary = Statement {
+            amounts,
+            fee: 0,
+            carries: [
+                sum_carries(amounts[0], amounts[1]),
+                sum3_carries(amounts[2], amounts[3], 0),
+            ],
+            total_in: total,
+            total_out: total,
+            ..statement
+        };
+        let prover = MockProver::run(
+            K,
+            &circuit_for(&boundary),
+            mock_instances(&boundary),
+        )
+        .expect("boundary mock prover");
+        assert_eq!(
+            prover.verify(),
+            Ok(()),
+            "u128 boundary {amounts:?} must satisfy the P2 circuit"
+        );
+    }
+
+    // Exact u128 overflow of `in0 + in1`: all limb equations and the wrapping
+    // result are consistent with the public totals; only the final carry is
+    // non-zero.
+    let overflow = Statement {
+        amounts: [u128::MAX, 1, 0, 0],
+        fee: 0,
+        carries: [sum_carries(u128::MAX, 1), sum3_carries(0, 0, 0)],
+        total_in: 0,
+        total_out: 0,
+        ..statement
+    };
+    assert_eq!(overflow.carries[0][LIMBS - 1], 1);
+    let (failure, count) = mock_failure(&circuit_for(&overflow), mock_instances(&overflow));
+    assert_eq!(
+        count, 1,
+        "the wrapping fixture must violate only the final-carry gate: {failure}"
+    );
+    assert!(
+        failure.contains("final carries vanish"),
+        "the wrapping fixture must be rejected by the final-carry gate: {failure}"
+    );
+
+    // Conservation only: the in/out results differ while both carry chains and
+    // the public total bindings are internally consistent.
+    let underflow = Statement {
+        amounts: [0, 0, 1, 0],
+        fee: 0,
+        carries: [sum_carries(0, 0), sum3_carries(1, 0, 0)],
+        total_in: 0,
+        total_out: 1,
+        ..statement
+    };
+    let (failure, count) = mock_failure(&circuit_for(&underflow), mock_instances(&underflow));
+    assert_eq!(
+        count, 1,
+        "the underflow fixture must violate only the conservation gate: {failure}"
+    );
+    assert!(
+        failure.contains("value conservation limbs"),
+        "the underflow fixture must be rejected by the conservation gate: {failure}"
+    );
+
+    // u128 amount binding for the public `fee`: a fee with bits above 128 is
+    // not equal to the weighted sum of its eight 16-bit limbs. Everything else
+    // is made consistent (fee-low limbs zero, in == out == 3000) so only the
+    // binding gate fires.
+    let fee_zero = Statement {
+        amounts: [1000, 2000, 1200, 1800],
+        fee: 0,
+        carries: [sum_carries(1000, 2000), sum3_carries(1200, 1800, 0)],
+        total_in: 3000,
+        total_out: 3000,
+        ..statement
+    };
+    let too_wide_fee = Fp::from_raw([0, 0, 0, 1]); // 2^192
+    assert_ne!(too_wide_fee, fp_from_u128(3000));
+    let mut instances = mock_instances(&fee_zero);
+    instances[0][3] = too_wide_fee;
+    let (failure, count) = mock_failure(&circuit_for(&fee_zero), instances);
+    assert_eq!(
+        count, 1,
+        "the wide fee must violate only the u128 amount binding gate: {failure}"
+    );
+    assert!(
+        failure.contains("u128 amount binding"),
+        "a fee >= 2^128 must be rejected by the amount binding gate: {failure}"
     );
 }
 

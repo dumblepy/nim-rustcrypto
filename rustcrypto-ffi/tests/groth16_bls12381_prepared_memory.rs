@@ -18,6 +18,10 @@ use rust_crypto_ffi::groth16_bls12381_prover::{
     rustcrypto_groth16_bls12381_prove, rustcrypto_groth16_bls12381_setup, MAX_PREPARED_KEYS,
     MAX_PREPARED_MEMORY_BYTES,
 };
+#[cfg(feature = "groth16-bls12381-test-hooks")]
+use rust_crypto_ffi::groth16_bls12381_prover::{
+    reset_prepared_memory_limit_for_tests, set_prepared_memory_limit_for_tests,
+};
 use rust_crypto_ffi::groth16_circuit::{Circuit, MAX_KEY_BYTES};
 use rust_crypto_ffi::{
     RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA, RUSTCRYPTO_ERR_INVALID_CURVE_POINT,
@@ -349,6 +353,68 @@ fn handle_cap_and_memory_limit_are_observed_together() {
         );
     }
     assert_eq!(prepared_memory_bytes(), 0);
+}
+
+#[cfg(feature = "groth16-bls12381-test-hooks")]
+struct MemoryLimitReset;
+
+#[cfg(feature = "groth16-bls12381-test-hooks")]
+impl Drop for MemoryLimitReset {
+    fn drop(&mut self) {
+        reset_prepared_memory_limit_for_tests();
+    }
+}
+
+/// T-A06: exceed only the memory budget. The test-only hook lowers the limit
+/// to between one and two reservations, so the 8-handle cap and the 64 MiB
+/// envelope cap cannot be the reason the second `prepare` fails. The second
+/// reservation is rejected and the failed attempt leaves no accounting behind.
+#[cfg(feature = "groth16-bls12381-test-hooks")]
+#[test]
+fn t_a06_memory_budget_rejects_a_second_prepare_below_the_handle_cap() {
+    let _guard = memory_guard();
+    let fixture = fixture();
+    let estimate = estimate_prepared_memory(&fixture.circuit, fixture.key.len());
+    let limit = estimate.reservation_bytes + estimate.reservation_bytes / 2;
+    assert!(limit > estimate.reservation_bytes);
+    assert!(limit < estimate.reservation_bytes.saturating_mul(2));
+    let _reset = MemoryLimitReset;
+    set_prepared_memory_limit_for_tests(limit);
+    assert_eq!(prepared_memory_limit(), limit);
+    assert_ne!(prepared_memory_limit(), MAX_PREPARED_MEMORY_BYTES);
+
+    let (status, first) = prepare_handle(&fixture.circuit_bytes, &fixture.key);
+    assert_eq!(status, RUSTCRYPTO_OK);
+    assert_eq!(rustcrypto_groth16_bls12381_prepared_count(), 1);
+    assert_eq!(
+        rustcrypto_groth16_bls12381_prepared_bytes(),
+        fixture.key.len()
+    );
+    assert_eq!(prepared_memory_bytes(), estimate.reservation_bytes);
+    assert!(prepared_memory_bytes() <= limit);
+    assert!(MAX_PREPARED_KEYS > 1);
+
+    // One more key would fit under the handle and envelope caps, but not the
+    // memory budget.
+    let (status, second) = prepare_handle(&fixture.circuit_bytes, &fixture.key);
+    assert_eq!(status, RUSTCRYPTO_ERR_RESOURCE_LIMIT);
+    assert_eq!(second, 0);
+
+    // The rejected prepare is rolled back: only the first key remains.
+    assert_eq!(rustcrypto_groth16_bls12381_prepared_count(), 1);
+    assert_eq!(
+        rustcrypto_groth16_bls12381_prepared_bytes(),
+        fixture.key.len()
+    );
+    assert_eq!(prepared_memory_bytes(), estimate.reservation_bytes);
+
+    assert_eq!(
+        rustcrypto_groth16_bls12381_prepared_release(first),
+        RUSTCRYPTO_OK
+    );
+    assert_eq!(prepared_memory_bytes(), 0);
+    assert_eq!(rustcrypto_groth16_bls12381_prepared_bytes(), 0);
+    assert_eq!(rustcrypto_groth16_bls12381_prepared_count(), 0);
 }
 
 #[test]

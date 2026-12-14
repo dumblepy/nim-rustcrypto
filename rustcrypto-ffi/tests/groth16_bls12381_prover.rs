@@ -1008,11 +1008,141 @@ fn prf_constant_circuit_constraint_count_matches_estimate() {
     assert_eq!(actual, cs.num_constraints());
 }
 
+/// `< 2^128` bounds check used only by the tests to describe the intended
+/// u128 domain of the range gadget.
+fn fits_u128(value: Fr) -> bool {
+    value.into_bigint().to_bits_le()[128..]
+        .iter()
+        .all(|bit| !bit)
+}
+
+/// Circuit with one `bounded_sum` of two 128-bit summands bound to a public
+/// total. Small enough to exercise both the R1CS assignment and real
+/// `setup`/`prove`/`verify`.
+fn bounded_sum_128_circuit() -> Circuit {
+    let mut circuit = Circuit::new(1, 2).unwrap();
+    let a = circuit.private(0).unwrap();
+    let b = circuit.private(1).unwrap();
+    let sum = circuit.bounded_sum(&[a, b], 128).unwrap();
+    circuit.equal(sum, circuit.public(0).unwrap()).unwrap();
+    circuit
+}
+
+fn assigned_satisfied(circuit: &Circuit, public: &[Fr], private: &[Fr]) -> bool {
+    let cs = ConstraintSystem::<Fr>::new_ref();
+    Assigned::new(circuit, public.to_vec(), private.to_vec())
+        .generate_constraints(cs.clone())
+        .expect("assignment must synthesize");
+    cs.is_satisfied().unwrap()
+}
+
+/// T-A03: the `bounded_sum` range gadget is checked independently of the field
+/// conservation equation. Both summands stay inside u128, the field sum is
+/// equal to the public total, but only the running-sum range (equivalently the
+/// u128 final carry) is violated.
+#[test]
+fn t_a03_bounded_sum_u128_range_and_conservation_boundaries() {
+    let circuit = bounded_sum_128_circuit();
+    let zero = Fr::from(0u64);
+    let max = Fr::from(u128::MAX);
+    let half = Fr::from(1u128 << 127);
+    let two_128 = half + half;
+    assert_eq!(two_128, Fr::from(1u128 << 127) * Fr::from(2u64));
+    assert!(!fits_u128(two_128));
+    assert!(fits_u128(max));
+
+    // Normal values and boundaries: 0, u128::MAX, and the last two pairs whose
+    // exact sum is still u128::MAX.
+    let normal = [
+        ("zero", zero, zero, zero),
+        ("max_plus_zero", max, zero, max),
+        ("zero_plus_max", zero, max, max),
+        ("max_minus_one_plus_one", max - Fr::from(1u64), Fr::from(1u64), max),
+    ];
+    for (label, a, b, total) in normal {
+        assert!(
+            assigned_satisfied(&circuit, &[total], &[a, b]),
+            "in-range boundary case {label} must satisfy the real R1CS"
+        );
+    }
+
+    // Exact u128 overflow: 2^127 + 2^127 = 2^128. Both summands are valid
+    // u128 values and the public total is the same field element, so the
+    // conservation `equal` holds; only the range check on the running sum
+    // rejects this assignment.
+    assert!(!assigned_satisfied(&circuit, &[two_128], &[half, half]));
+
+    // Summand-only range violation with every running sum in range: 1 + (-1)
+    // = 0. The first summand and both running sums pass the 128-bit check, so
+    // removing the per-summand range would accept this assignment; the real
+    // R1CS must not.
+    let minus_one = -Fr::from(1u64);
+    assert!(fits_u128(Fr::from(1u64)));
+    assert!(!fits_u128(minus_one));
+    assert_eq!(Fr::from(1u64) + minus_one, zero);
+    assert!(!assigned_satisfied(
+        &circuit,
+        &[zero],
+        &[Fr::from(1u64), minus_one]
+    ));
+
+    // Conservation-only failure: both summands and the sum are in range, but
+    // the public total is one larger than the field sum.
+    assert!(!assigned_satisfied(
+        &circuit,
+        &[max + Fr::from(1u64)],
+        &[Fr::from(3u64), Fr::from(4u64)]
+    ));
+
+    // Real proof: the u128::MAX boundary is accepted, while the range-only,
+    // summand-only and conservation-only witnesses are rejected by `prove`.
+    let (pk, vk) = setup(&circuit, &mut rng(351)).unwrap();
+    let public = inputs(&[max]);
+    let witness = inputs(&[max, zero]);
+    let proof = prove(&circuit, &pk, &public, &witness, &mut rng(352)).unwrap();
+    assert_eq!(verify(&circuit, &vk, &proof, &public), RUSTCRYPTO_OK);
+
+    for (label, public_value, values) in [
+        ("sum range (2^127 + 2^127)", two_128, [half, half]),
+        (
+            "summand range (1 + -1)",
+            zero,
+            [Fr::from(1u64), minus_one],
+        ),
+        (
+            "conservation only",
+            max + Fr::from(1u64),
+            [Fr::from(3u64), Fr::from(4u64)],
+        ),
+    ] {
+        assert_eq!(
+            prove(
+                &circuit,
+                &pk,
+                &inputs(&[public_value]),
+                &inputs(&values),
+                &mut rng(353)
+            ),
+            Err(RUSTCRYPTO_ERR_VERIFICATION_FAILED),
+            "real prove accepted the {label} negative"
+        );
+    }
+}
+
 /// Measured constraint count of T10: 2 Merkle32 (2 * 7584), 2 PRF (2 * 237),
 /// 2 bounded_sum(2 x u128) and six `equal` bindings. The conservative builder
 /// estimate is 21808; measured synthesis is 21212 (the range gadget is cheaper
 /// than its conservative 768-per-range estimate).
 fn t10_fixture() -> (Circuit, Vec<Fr>, Vec<Fr>) {
+    t10_fixture_with_bounded_sum(true)
+}
+
+/// Same T10 statement with a switch that replaces the two 128-bit
+/// `bounded_sum` operations by plain field additions. Used only to show that a
+/// conservation-consistent overflow is accepted once the range checks are
+/// removed, so the rejection of the real circuit is attributable to the range
+/// gadget and not to a Merkle/PRF/public-total mismatch.
+fn t10_fixture_with_bounded_sum(bounded: bool) -> (Circuit, Vec<Fr>, Vec<Fr>) {
     let mut circuit = Circuit::new(5, 140).unwrap();
 
     // Private slots: two 65-wire Merkle paths, two 3-wire PRFs, four u128
@@ -1051,8 +1181,16 @@ fn t10_fixture() -> (Circuit, Vec<Fr>, Vec<Fr>) {
     let prf1 = circuit.prf(prf1_domain, prf1_key, prf1_context).unwrap();
     circuit.equal(prf1, circuit.public(3).unwrap()).unwrap();
 
-    let input_sum = circuit.bounded_sum(&[a0, a1], 128).unwrap();
-    let output_sum = circuit.bounded_sum(&[b0, b1], 128).unwrap();
+    let input_sum = if bounded {
+        circuit.bounded_sum(&[a0, a1], 128).unwrap()
+    } else {
+        circuit.add(a0, a1).unwrap()
+    };
+    let output_sum = if bounded {
+        circuit.bounded_sum(&[b0, b1], 128).unwrap()
+    } else {
+        circuit.add(b0, b1).unwrap()
+    };
     circuit
         .equal(input_sum, circuit.public(4).unwrap())
         .unwrap();
@@ -1188,7 +1326,10 @@ fn t10_two_merkle_two_prf_u128_conservation_single_proof() {
         Err(RUSTCRYPTO_ERR_VERIFICATION_FAILED)
     );
 
-    // u128 overflow: each summand is < 2^128 but the sum is 2^128.
+    // u128 overflow with the original public total: each summand is < 2^128
+    // but the sum is 2^128. Because the public total is still 3000, this input
+    // also breaks the field conservation equality, so it is not a range-only
+    // negative. T-A03 below keeps the equality consistent.
     let mut overflow = witness.clone();
     overflow[136] = Fr::from(1u128 << 127);
     overflow[137] = Fr::from(1u128 << 127);
@@ -1201,6 +1342,193 @@ fn t10_two_merkle_two_prf_u128_conservation_single_proof() {
             &mut rng(706)
         ),
         Err(RUSTCRYPTO_ERR_VERIFICATION_FAILED)
+    );
+
+    // T-A03: conservation-consistent u128 overflow. Both summands are inside
+    // u128, both field sums are 2^128, and the public total is the same field
+    // element. The Merkle paths and PRFs are untouched, so only the range
+    // check on the two running sums can reject the real circuit.
+    let half = Fr::from(1u128 << 127);
+    let total_2_128 = half + half;
+    let mut consistent_overflow = witness.clone();
+    for slot in 136..=139 {
+        consistent_overflow[slot] = half;
+    }
+    let mut overflow_public = public.clone();
+    overflow_public[4] = total_2_128;
+    assert_eq!(
+        consistent_overflow[136] + consistent_overflow[137],
+        overflow_public[4]
+    );
+    assert_eq!(
+        consistent_overflow[138] + consistent_overflow[139],
+        overflow_public[4]
+    );
+
+    let cs = ConstraintSystem::<Fr>::new_ref();
+    Assigned::new(
+        &circuit,
+        overflow_public.clone(),
+        consistent_overflow.clone(),
+    )
+    .generate_constraints(cs.clone())
+    .unwrap();
+    assert!(
+        !cs.is_satisfied().unwrap(),
+        "2^127 + 2^127 must violate the u128 sum-range constraints"
+    );
+    assert_eq!(
+        prove(
+            &circuit,
+            &pk,
+            &inputs(&overflow_public),
+            &inputs(&consistent_overflow),
+            &mut rng(708)
+        ),
+        Err(RUSTCRYPTO_ERR_VERIFICATION_FAILED)
+    );
+
+    // The same statement with the two `bounded_sum` operations replaced by
+    // plain field additions satisfies the R1CS. Together with the rejection
+    // above, this isolates the missing/failed range gadget: the conservation
+    // equality, both Merkle roots and both PRF outputs are consistent.
+    let (unbounded_circuit, _, _) = t10_fixture_with_bounded_sum(false);
+    let cs = ConstraintSystem::<Fr>::new_ref();
+    Assigned::new(
+        &unbounded_circuit,
+        overflow_public.clone(),
+        consistent_overflow.clone(),
+    )
+    .generate_constraints(cs.clone())
+    .unwrap();
+    assert!(
+        cs.is_satisfied().unwrap(),
+        "the conservation-only T10 variant must accept 2^127 + 2^127"
+    );
+
+    // T-A03: per-summand range failure with every running sum in range.
+    // Using 1 + (-1) = 0 keeps the first summand, both running sums and the
+    // conservation equality valid; only the range check on the second summand
+    // rejects.
+    let minus_one = -Fr::from(1u64);
+    let mut summand_range = witness.clone();
+    summand_range[136] = Fr::from(1u64);
+    summand_range[137] = minus_one;
+    summand_range[138] = Fr::from(0u64);
+    summand_range[139] = Fr::from(0u64);
+    let mut summand_public = public.clone();
+    summand_public[4] = Fr::from(0u64);
+    assert_eq!(
+        summand_range[136] + summand_range[137],
+        summand_public[4]
+    );
+    assert_eq!(
+        summand_range[138] + summand_range[139],
+        summand_public[4]
+    );
+    assert_eq!(
+        prove(
+            &circuit,
+            &pk,
+            &inputs(&summand_public),
+            &inputs(&summand_range),
+            &mut rng(709)
+        ),
+        Err(RUSTCRYPTO_ERR_VERIFICATION_FAILED)
+    );
+    let cs = ConstraintSystem::<Fr>::new_ref();
+    Assigned::new(&unbounded_circuit, summand_public, summand_range)
+        .generate_constraints(cs.clone())
+        .unwrap();
+    assert!(
+        cs.is_satisfied().unwrap(),
+        "the no-range T10 variant must accept the in-range field sum"
+    );
+
+    // T-A03: normal boundary amounts, including 0 and u128::MAX, must satisfy
+    // the real R1CS; one u128::MAX statement is also proved and verified.
+    for (a0, a1, b0, b1, total) in [
+        (0u128, 0u128, 0u128, 0u128, 0u128),
+        (u128::MAX, 0, u128::MAX, 0, u128::MAX),
+        (0, u128::MAX, 0, u128::MAX, u128::MAX),
+    ] {
+        let mut boundary = witness.clone();
+        boundary[136] = Fr::from(a0);
+        boundary[137] = Fr::from(a1);
+        boundary[138] = Fr::from(b0);
+        boundary[139] = Fr::from(b1);
+        let mut boundary_public = public.clone();
+        boundary_public[4] = Fr::from(total);
+        let cs = ConstraintSystem::<Fr>::new_ref();
+        Assigned::new(&circuit, boundary_public, boundary.clone())
+            .generate_constraints(cs.clone())
+            .unwrap();
+        assert!(
+            cs.is_satisfied().unwrap(),
+            "u128 boundary {a0}+{a1} = {total} must satisfy the real R1CS"
+        );
+    }
+    let mut max_boundary = witness.clone();
+    max_boundary[136] = Fr::from(u128::MAX);
+    max_boundary[137] = Fr::from(0u64);
+    max_boundary[138] = Fr::from(u128::MAX);
+    max_boundary[139] = Fr::from(0u64);
+    let mut max_public = public.clone();
+    max_public[4] = Fr::from(u128::MAX);
+    let max_proof = prove(
+        &circuit,
+        &pk,
+        &inputs(&max_public),
+        &inputs(&max_boundary),
+        &mut rng(710),
+    )
+    .unwrap();
+    assert_eq!(
+        verify(&circuit, &vk, &max_proof, &inputs(&max_public)),
+        RUSTCRYPTO_OK,
+        "the u128::MAX boundary proof must verify"
+    );
+
+    // T-A04: inspect the real R1CS assignment produced by `Assigned` and
+    // mutate only the direction/sibling input cells. A non-boolean direction
+    // (2 and p-1) must make the live booleanity constraints unsatisfied for
+    // both paths; a sibling mutation must break the Merkle/root binding.
+    let cs = ConstraintSystem::<Fr>::new_ref();
+    Assigned::new(&circuit, public.clone(), witness.clone())
+        .generate_constraints(cs.clone())
+        .unwrap();
+    assert!(cs.is_satisfied().unwrap(), "honest T10 R1CS must be satisfied");
+    for (slot, label) in [(33usize, "path 0 direction"), (98, "path 1 direction")] {
+        let original = cs.borrow().unwrap().witness_assignment[slot];
+        cs.borrow_mut().unwrap().witness_assignment[slot] = Fr::from(2u64);
+        assert!(
+            !cs.is_satisfied().unwrap(),
+            "{label} = 2 must violate the real boolean constraints"
+        );
+        cs.borrow_mut().unwrap().witness_assignment[slot] = -Fr::from(1u64);
+        assert!(
+            !cs.is_satisfied().unwrap(),
+            "{label} = p-1 must violate the real boolean constraints"
+        );
+        cs.borrow_mut().unwrap().witness_assignment[slot] = original;
+    }
+    for (slot, label) in [
+        (1usize, "path 0 sibling 0"),
+        (32, "path 0 sibling 31"),
+        (66, "path 1 sibling 0"),
+        (97, "path 1 sibling 31"),
+    ] {
+        let original = cs.borrow().unwrap().witness_assignment[slot];
+        cs.borrow_mut().unwrap().witness_assignment[slot] += Fr::from(1u64);
+        assert!(
+            !cs.is_satisfied().unwrap(),
+            "{label} mutation must break the Merkle/root binding"
+        );
+        cs.borrow_mut().unwrap().witness_assignment[slot] = original;
+    }
+    assert!(
+        cs.is_satisfied().unwrap(),
+        "restoring the original T10 assignment must be satisfied again"
     );
 
     // Swap: public roots in the other order and swapped PRF domain/key args.

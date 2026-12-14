@@ -7,6 +7,11 @@
 //! * non-canonical field encodings in a G1 query and a G2 query,
 //! * an on-curve but non-subgroup G1 query point (caught by the deferred
 //!   batch check, not by deserialization),
+//! * an on-curve, canonical, non-infinity but **non-subgroup** G2 point in a
+//!   `b_g2_query` slot and in the `beta_g2`/`gamma_g2`/`delta_g2` VK slots
+//!   (also caught by the deferred G2 batch check). The fixed fixture is
+//!   independently asserted with arkworks (`is_on_curve` true, subgroup false,
+//!   canonical, checked decode rejected) and has a documented derivation,
 //! * the point at infinity in verifying-key slots (rejected with the legacy
 //!   `INVALID_CIRCUIT_DATA` status) versus a query slot (accepted, because
 //!   query points at infinity are valid for the decode),
@@ -22,9 +27,10 @@
 
 #![cfg(feature = "groth16-bls12381-prover")]
 
-use ark_bls12_381::{Fq, G1Affine};
+use ark_bls12_381::{Fq, Fq2, G1Affine, G2Affine};
+use ark_ec::AffineRepr;
 use ark_ff::PrimeField;
-use ark_serialize::CanonicalDeserialize;
+use ark_serialize::{CanonicalDeserialize, CanonicalSerialize, Valid};
 use rust_crypto_ffi::groth16_bls12381_prover::{
     estimate_prepared_memory, prepared_memory_bytes, rustcrypto_groth16_bls12381_prepare,
     rustcrypto_groth16_bls12381_prepared_bytes, rustcrypto_groth16_bls12381_prepared_clear,
@@ -138,7 +144,9 @@ fn u32_at(bytes: &[u8], offset: usize) -> usize {
 
 /// Offsets of the fields this test mutates inside a canonical `RCG16B2K`.
 struct Layout {
+    beta_g2: usize,
     gamma_g2: usize,
+    delta_g2: usize,
     ic_count_field: usize,
     ic_points: usize,
     ic_count: usize,
@@ -150,7 +158,8 @@ fn layout(key: &[u8]) -> Layout {
     let circuit_len = u32_at(key, 52);
     let vk_offset = 56 + circuit_len;
     // alpha_g1 (48) then beta_g2 (96); gamma_g2 follows beta_g2.
-    let gamma_g2 = vk_offset + 48 + 96;
+    let beta_g2 = vk_offset + 48;
+    let gamma_g2 = beta_g2 + 96;
     let delta_g2 = gamma_g2 + 96;
     let ic_count_field = delta_g2 + 96;
     let ic_count = u32_at(key, ic_count_field);
@@ -171,7 +180,9 @@ fn layout(key: &[u8]) -> Layout {
     assert!(b_g2_count > 0);
 
     Layout {
+        beta_g2,
         gamma_g2,
+        delta_g2,
         ic_count_field,
         ic_points,
         ic_count,
@@ -218,7 +229,6 @@ fn non_subgroup_g1_bytes() -> [u8; 48] {
 }
 
 fn infinity_g1_bytes() -> [u8; 48] {
-    use ark_serialize::CanonicalSerialize;
     let mut bytes = [0u8; 48];
     G1Affine::identity()
         .serialize_compressed(&mut bytes[..])
@@ -227,8 +237,6 @@ fn infinity_g1_bytes() -> [u8; 48] {
 }
 
 fn infinity_g2_bytes() -> [u8; 96] {
-    use ark_bls12_381::G2Affine;
-    use ark_serialize::CanonicalSerialize;
     let mut bytes = [0u8; 96];
     G2Affine::identity()
         .serialize_compressed(&mut bytes[..])
@@ -245,6 +253,105 @@ fn infinity_g2_bytes() -> [u8; 96] {
 fn non_canonical_fq_bytes() -> [u8; 48] {
     let mut bytes = fq_modulus_bytes();
     bytes[0] |= 0x80;
+    bytes
+}
+
+/// Deterministic arkworks-only derivation of the G2 non-subgroup fixture.
+///
+/// Rule (documented in `docs/engineering/s10c-g2-decode.md`): take the smallest
+/// `c >= 1` such that `x = (c0 = c, c1 = 0)` lifts to a curve point with the
+/// non-lexicographically-largest `y`. `Fq2::new(c0, c1)` matches the ordering
+/// used by `ark-bls12-381`'s `read_g2_compressed`. The point is then required to
+/// be non-infinity and outside the prime-order subgroup; on-curve holds by
+/// construction of `get_point_from_x_unchecked`.
+fn derived_non_subgroup_g2() -> G2Affine {
+    for candidate in 1u64..4096 {
+        let x = Fq2::new(Fq::from(candidate), Fq::from(0u64));
+        if let Some(point) = G2Affine::get_point_from_x_unchecked(x, false) {
+            if !point.is_zero() && !point.is_in_correct_subgroup_assuming_on_curve() {
+                return point;
+            }
+        }
+    }
+    panic!("no G2 non-subgroup point found in the documented search space");
+}
+
+/// Fixed compressed encoding of the G2 point derived by
+/// [`derived_non_subgroup_g2`]. Regenerate only with the documented rule.
+const NON_SUBGROUP_G2_HEX: &str =
+    "800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002";
+
+fn hex_96(hex: &str) -> [u8; 96] {
+    assert_eq!(hex.len(), 192, "G2 fixture hex must be 96 bytes");
+    let mut out = [0u8; 96];
+    for (index, byte) in out.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&hex[index * 2..index * 2 + 2], 16)
+            .expect("G2 fixture hex must be valid");
+    }
+    out
+}
+
+/// Independent assertions on the fixed G2 fixture.
+///
+/// The fixture must be canonical, on-curve, non-infinity and outside the
+/// prime-order subgroup. Checked deserialization must fail while unchecked
+/// deserialization succeeds, which isolates the rejection to the subgroup
+/// check. The fixed bytes must also match the documented derivation, so the
+/// fixture is reproducible with arkworks alone.
+fn non_subgroup_g2_bytes() -> [u8; 96] {
+    let bytes = hex_96(NON_SUBGROUP_G2_HEX);
+    assert_eq!(bytes[0] & 0xc0, 0x80, "compressed, non-infinity flags");
+
+    let mut reader = bytes.as_slice();
+    let point = G2Affine::deserialize_compressed_unchecked(&mut reader)
+        .expect("the fixed G2 fixture must decode unchecked");
+    assert!(reader.is_empty(), "the fixture must be exactly one point");
+    assert!(point.is_on_curve(), "the fixture must be on-curve");
+    assert!(!point.is_zero(), "the fixture must not be infinity");
+    assert!(
+        !point.is_in_correct_subgroup_assuming_on_curve(),
+        "the fixture must be outside the prime-order subgroup"
+    );
+
+    // The checked decode accepts every step of the unchecked decode and then
+    // additionally enforces the subgroup check, so it must reject this point.
+    let mut checked = bytes.as_slice();
+    assert!(
+        G2Affine::deserialize_compressed(&mut checked).is_err(),
+        "checked decode must reject a non-subgroup G2 point"
+    );
+
+    // Same call the PK `Reader::finish` makes: it must fail for the fixture and
+    // pass for a subgroup point.
+    assert!(
+        G2Affine::batch_check([point].iter()).is_err(),
+        "G2 batch_check must reject the fixture"
+    );
+    assert!(
+        G2Affine::batch_check([G2Affine::generator()].iter()).is_ok(),
+        "G2 batch_check must accept the generator"
+    );
+
+    let mut round = Vec::new();
+    point.serialize_compressed(&mut round).unwrap();
+    assert_eq!(round, bytes, "the fixture must be canonically encoded");
+
+    let mut derived = Vec::new();
+    derived_non_subgroup_g2()
+        .serialize_compressed(&mut derived)
+        .unwrap();
+    assert_eq!(
+        derived, bytes,
+        "the fixture must match the documented derivation"
+    );
+    bytes
+}
+
+fn subgroup_g2_bytes() -> [u8; 96] {
+    let mut bytes = [0u8; 96];
+    G2Affine::generator()
+        .serialize_compressed(&mut bytes[..])
+        .unwrap();
     bytes
 }
 
@@ -358,6 +465,81 @@ fn infinity_placement_and_wrong_vk_count_are_rejected() {
     assert_eq!(prepared_memory_bytes(), 0);
 }
 
+/// G2 subgroup negatives in a query slot and in every VK G2 slot.
+///
+/// The fixture is canonical, on-curve and non-infinity, so it can only be
+/// rejected by the G2 subgroup check in `Reader::finish`. Replacing the same
+/// slots with the valid subgroup generator must still decode, which proves the
+/// failure is about the point and not about the slot/layout.
+#[test]
+fn non_subgroup_g2_points_are_rejected_in_query_and_vk_slots() {
+    let _guard = decode_guard();
+    let fixture = fixture();
+    let layout = layout(&fixture.key);
+    let non_subgroup = non_subgroup_g2_bytes();
+    let subgroup = subgroup_g2_bytes();
+    let reservation = estimate(fixture).reservation_bytes;
+
+    let slots = [
+        ("b_g2_query", layout.b_g2_query_points),
+        ("beta_g2", layout.beta_g2),
+        ("gamma_g2", layout.gamma_g2),
+        ("delta_g2", layout.delta_g2),
+    ];
+
+    for (name, offset) in slots {
+        let mut bad = fixture.key.clone();
+        bad[offset..offset + 96].copy_from_slice(&non_subgroup);
+        let (status, handle) = prepare_c_abi(&fixture.circuit_bytes, &bad);
+        assert_eq!(
+            status, RUSTCRYPTO_ERR_INVALID_CURVE_POINT,
+            "{name}: a non-subgroup G2 point must fail the batch check"
+        );
+        assert_eq!(handle, 0, "{name}: a failed prepare must not write a handle");
+        assert_eq!(prepared_memory_bytes(), 0, "{name}: reservation leaked");
+        assert_eq!(rustcrypto_groth16_bls12381_prepared_count(), 0);
+        assert_eq!(rustcrypto_groth16_bls12381_prepared_bytes(), 0);
+    }
+
+    // Positive control for the same slots: a valid subgroup G2 point decodes
+    // and charges exactly the R05 reservation, so the slot offset itself is
+    // not the reason the non-subgroup fixture fails.
+    for (name, offset) in slots {
+        let mut good = fixture.key.clone();
+        good[offset..offset + 96].copy_from_slice(&subgroup);
+        let (status, handle) = prepare_c_abi(&fixture.circuit_bytes, &good);
+        assert_eq!(status, RUSTCRYPTO_OK, "{name}: valid G2 point must decode");
+        assert_eq!(prepared_memory_bytes(), reservation, "{name}: bad charge");
+        assert_eq!(rustcrypto_groth16_bls12381_prepared_count(), 1);
+        assert_eq!(
+            rustcrypto_groth16_bls12381_prepared_bytes(),
+            good.len(),
+            "{name}: envelope bytes must be charged"
+        );
+        assert_eq!(
+            rustcrypto_groth16_bls12381_prepared_release(handle),
+            RUSTCRYPTO_OK
+        );
+        assert_eq!(prepared_memory_bytes(), 0);
+        assert_eq!(rustcrypto_groth16_bls12381_prepared_count(), 0);
+        assert_eq!(rustcrypto_groth16_bls12381_prepared_bytes(), 0);
+    }
+
+    // Infinity placement in the same G2 query slot is allowed: query points at
+    // infinity are valid for this decode contract (unlike the VK, above).
+    let mut infinity_query = fixture.key.clone();
+    infinity_query[layout.b_g2_query_points..layout.b_g2_query_points + 96]
+        .copy_from_slice(&infinity_g2_bytes());
+    let (status, handle) = prepare_c_abi(&fixture.circuit_bytes, &infinity_query);
+    assert_eq!(status, RUSTCRYPTO_OK);
+    assert_eq!(prepared_memory_bytes(), reservation);
+    assert_eq!(
+        rustcrypto_groth16_bls12381_prepared_release(handle),
+        RUSTCRYPTO_OK
+    );
+    assert_eq!(prepared_memory_bytes(), 0);
+}
+
 #[test]
 fn truncated_envelope_and_wrong_digest_do_not_leak() {
     let _guard = decode_guard();
@@ -381,6 +563,24 @@ fn truncated_envelope_and_wrong_digest_do_not_leak() {
     assert_failed_without_leak(
         &fixture.circuit_bytes,
         &fixture.key[..31],
+        RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA,
+    );
+
+    // Trailing bytes after the last query array are rejected even when they are
+    // a well-formed point encoding.
+    let mut trailing = fixture.key.clone();
+    trailing.push(0);
+    assert_failed_without_leak(
+        &fixture.circuit_bytes,
+        &trailing,
+        RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA,
+    );
+
+    let mut trailing_point = fixture.key.clone();
+    trailing_point.extend_from_slice(&infinity_g2_bytes());
+    assert_failed_without_leak(
+        &fixture.circuit_bytes,
+        &trailing_point,
         RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA,
     );
 
@@ -426,6 +626,16 @@ fn repeated_invalid_pk_does_not_panic_or_leak() {
         .copy_from_slice(&non_canonical_fq_bytes());
     for _ in 0..32 {
         let (status, handle) = prepare_c_abi(&fixture.circuit_bytes, &non_canonical);
+        assert_eq!(status, RUSTCRYPTO_ERR_INVALID_CURVE_POINT);
+        assert_eq!(handle, 0);
+        assert_eq!(prepared_memory_bytes(), 0);
+    }
+
+    let mut non_subgroup_g2 = fixture.key.clone();
+    non_subgroup_g2[layout.b_g2_query_points..layout.b_g2_query_points + 96]
+        .copy_from_slice(&non_subgroup_g2_bytes());
+    for _ in 0..32 {
+        let (status, handle) = prepare_c_abi(&fixture.circuit_bytes, &non_subgroup_g2);
         assert_eq!(status, RUSTCRYPTO_ERR_INVALID_CURVE_POINT);
         assert_eq!(handle, 0);
         assert_eq!(prepared_memory_bytes(), 0);

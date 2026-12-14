@@ -1,9 +1,9 @@
 # PR 説明案: #124 Poseidon/Merkle32/PRF gadget 移植と P1/P2/P3 target 統合
 
-状態: **DRAFT / NOT PR READY**。2026-12-14 maintainer 方針変更: 下流利用・external-git consumer の最終 published SHA は #124 の必須範囲外（N/A）。同ブランチからビルドしたライブラリを使う内部/ローカル example・上流依存・既存回帰を検証する。G2 は ADR-0125 scope PASS。G4 ローカル evidence の最終照合、G1/G3 の条件確認、G5 最終監査が残る。merge/release/production 承認ではない。
+状態: **PR READY**（2026-12-14）。S10c T-A01–A07 と G1–G5 を完了し、strict 最終回帰は 16 gate 全 PASS / FAIL 0。external-git consumer・第三者下流互換・公開配布は §0 により N/A。PR READY は merge/release/production 承認ではない。
 
-- 最終 candidate: `3d28483b3faec7dc1d79d0a959ae3d5229575cd7`（本 docs 更新は未コミット）
-- 日付: 2026-12-14（S10a 統合は 2026-12-13、S10 追補は 2026-12-14）
+- 最終 candidate: HEAD `907f693bcc5b2b286be6d3941ca56799de968562` + S10c 未コミット変更
+- 日付: 2026-12-14
 - ブランチ: `124-security-設計実装-groth16-bls12-381-の-poseidonmerkle32prf-gadget-移植123-完了後`
 - `git add` / `git commit` は実行していない。
 
@@ -153,9 +153,7 @@ BN254 の破壊的廃止（#115）、curve/core/ceremony 本体、production/rel
 
 ## 4. 検証状況（S10a + S10b）
 
-S10b の最終 candidate gate は **実行済み**（`s10-final-verification.md`）。
-以下の PASS / FAIL / SKIP / BLOCKED / NOT MEASURED は各 S シリーズと S10b の
-evidence であり、PR READY 判定ではない。
+S10b/S10c の最終 candidate gate は **実行済み**（`s10-final-verification.md` / `s10c-final-verification.md`）。以下の PASS / FAIL / SKIP / BLOCKED / NOT MEASURED は各 S シリーズと最終 evidence であり、G1–G5 PASS の PR READY 判定である。
 
 | 系列 | 状態 | 根拠 / 備考 |
 |---|---|---|
@@ -170,8 +168,9 @@ evidence であり、PR READY 判定ではない。
 | S09a P1/P2 unit real proof | **PASS（native）** | AIR 9 9 tests、`0x2_0004` 6 tests |
 | S09b cross-runtime KAT | **PASS（同一 repo）** | BLS 7 PRF + Poseidon 3 + Merkle、P1 9 vector、P2 runtime。第三者 KAT は NOT FOUND |
 | S10a docs / CI / Nimble / PR 説明 | **PASS** | 本ファイルと index / Nimble を同期。静的検査は §7 |
-| S10b final gate | **ローカル実行済み / 最終照合待ち** | G2 ADR-0125 scope PASS、G4 はローカル evidence・上流依存・main 差分の最終照合、G5 はその後 |
-| external-git-consumer | **N/A（PR 必須外）** | 旧 b6a162e の機構 PASS は履歴。最終 candidate の Git 取得・下流利用は要件外 |
+| S10b final gate | **PASS** | 16 gate strict PASS / FAIL 0、T01–T14 matrix 全 PASS、G1–G5 PASS |
+| S10c T-A01–A07 | **PASS** | strict fail-closed 52 checks、全 test 接続、u128/Merkle 制約負例、G2 subgroup、mutation killed 17 / survived 0、最終 matrix |
+| external-git-consumer | **N/A（PR 必須外）** | §0 により下流公開取得は要件外。旧 b6a162e の機構 PASS は履歴 |
 | 第三者 KAT / 外部監査 / production | **NONE / NOT APPROVED** | Gate D |
 
 主要な実測値（詳細は各 evidence）:
@@ -299,5 +298,11 @@ evidence であり、PR READY 判定ではない。
 - [s09b-bls-kat](s09b-bls-kat.md)
 - [s09b-p1-p2-kat](s09b-p1-p2-kat.md)
 - [s10-final-verification](s10-final-verification.md)
+- [s10c-ci-fail-closed](s10c-ci-fail-closed.md)
+- [s10c-test-integration](s10c-test-integration.md)
+- [s10c-constraint-negatives](s10c-constraint-negatives.md)
+- [s10c-g2-decode](s10c-g2-decode.md)
+- [s10c-mutation-testing](s10c-mutation-testing.md)
+- [s10c-final-verification](s10c-final-verification.md)
 
-**現時点は NOT PR READY。** G4 のローカル evidence・上流依存の最終照合と G1/G3 条件確認、G5 最終監査が残る。external-git consumer は N/A。P2 `0x2_0003` ICP は ADR-0125 に従い後続 Issue に分離し、PASS とは表示しない。
+**PR READY**（2026-12-14）。G1–G5 は全 PASS、strict 16 gate / FAIL 0、T01–T14 matrix 全 PASS、mutation killed 17 / survived 0。external-git consumer・下流公開取得は N/A。merge/release/production 承認ではなく、P2 `0x2_0003` ICP は ADR-0125 に従い後続 Issue に分離し PASS とは表示しない。

@@ -171,8 +171,14 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [R11 performance matrix（BLS/P1/P2/Browser/WASI/ICP）](engineering/r11-performance-matrix.md)
 - [S06: BLS12-381 性能収束（PK decode 内訳 / prepared 推奨）](engineering/s06-performance-convergence.md)
 - [S08: 統計的性能計測の不足補完（BLS Nim / Browser / P1・P2 / WASI・ICP）](engineering/s08-statistical-gaps.md)
-- [PR 説明案（#124、S10a/S10b、NOT PR READY）](engineering/pr-description.md)
+- [PR 説明案（#124、S10a/S10b、PR READY）](engineering/pr-description.md)
 - [S10b: 最終 candidate gate 検証記録（PASS/FAIL/SKIP/BLOCKED）](engineering/s10-final-verification.md)
+- [S10c T-A01: CI fail-closed / strict runtime contract](engineering/s10c-ci-fail-closed.md)
+- [S10c T-A02: 未接続テストの gate 統合](engineering/s10c-test-integration.md)
+- [S10c T-A03/A04: u128 / Merkle direction の制約レベル負例](engineering/s10c-constraint-negatives.md)
+- [S10c T-A05: G2 subgroup / parallel PK decode](engineering/s10c-g2-decode.md)
+- [S10c T-A06: 限定 mutation testing（7 不変条件、survived 0）](engineering/s10c-mutation-testing.md)
+- [S10c T-A07: strict 最終回帰 / T01–T14 matrix / PR READY](engineering/s10c-final-verification.md)
 - [FRI external hash separation PoC 調査（BLOCKED）](engineering/fri-external-hash-poc.md)
 
 設計判断は [`adr/`](adr) を参照する。

@@ -17,7 +17,10 @@
 
 use std::sync::OnceLock;
 
-use p3_air::{AirLayout, SymbolicExpr, check_all_constraints, get_symbolic_constraints};
+use p3_air::{
+    Air, AirBuilder, AirLayout, BaseAir, SymbolicExpr, WindowAccess, check_all_constraints,
+    get_symbolic_constraints,
+};
 use p3_field::{PrimeCharacteristicRing, PrimeField64};
 use plonky3_external_air::spend_u128_prf::{
     self, AIR_ID, AIR_REVISION, LEAF_COLUMN, LEAF_DOMAIN, MERKLE_DIRECTION_COLUMN,
@@ -33,16 +36,33 @@ use rust_crypto_ffi::plonky3::{
     application_hash::{SpongeBlock, merkle_compress, sponge},
     application_prf::{PRF_KEY_ELEMS, PRF_MULTI_DOMAIN, PrfKey, prf_native_multi},
     config::Val,
-    descriptor::{APPLICATION_HEADER_BYTES, AirDescriptor},
+    descriptor::{
+        APPLICATION_HEADER_BYTES, AirDescriptor, AirLimits, AirShape, SchemaField, ValueEncoding,
+    },
     error::P3Error,
+    profile::MIN_TRACE_ROWS,
 };
 
 const MERKLE_LEVELS: usize = 32;
 const AMOUNT_LIMBS: usize = 8;
+const AMOUNT_GROUPS: usize = 7;
+const NOTE_COUNT: usize = 2;
 const LIMB_BASE: u64 = 1 << 16;
 const NOTE_WORDS: usize = 2 + AMOUNT_LIMBS;
 const LEAF_MESSAGE_LEN: usize = 1 + 2 + AMOUNT_LIMBS / 2;
 const PATH_BYTES: usize = MERKLE_LEVELS * 32 + MERKLE_LEVELS;
+
+// Largest-layout offsets derived from the public anchors. The trace layout is
+// pinned by `TRACE_WIDTH`/`LEAF_COLUMN`; these constants let the test address
+// the range and carry cells without re-exporting private implementation
+// constants.
+const RANGE_SELECTOR_BASE: usize = 1;
+const HASH_SELECTOR_BASE: usize = RANGE_SELECTOR_BASE + AMOUNT_GROUPS;
+const RANGE_BITS_BASE: usize = HASH_SELECTOR_BASE + 4;
+const RANGE_LIMB_BASE: usize = RANGE_BITS_BASE + AMOUNT_LIMBS * 16;
+const AMOUNTS_BASE: usize = MERKLE_DIRECTION_COLUMN + 1 + 2 * NOTE_WORDS;
+const CARRIES_BASE: usize = AMOUNTS_BASE + AMOUNT_GROUPS * AMOUNT_LIMBS;
+const OUT_0_GROUP: usize = 2;
 
 // Public field offsets in the decoded statement (one field column).
 const PUBLIC_CONTEXT: usize = 0;
@@ -492,6 +512,389 @@ fn direct_trace_mutations_are_rejected_by_the_air() {
     let mut merkle = trace;
     merkle.values[MERKLE_FIRST_ROW * width + MERKLE_DIRECTION_COLUMN] = Val::new(2);
     assert!(!check_all_constraints(&SpendU128PrfAir, &merkle, &values, Some(1)).is_ok());
+    let mut merkle = honest_trace();
+    merkle.values[MERKLE_FIRST_ROW * width + MERKLE_DIRECTION_COLUMN] =
+        Val::new(Val::ORDER_U64 - 1);
+    assert!(
+        !check_all_constraints(&SpendU128PrfAir, &merkle, &values, Some(1)).is_ok(),
+        "direction p-1 must be rejected by the AIR boolean gate"
+    );
+}
+
+fn honest_trace() -> p3_matrix::dense::RowMajorMatrix<Val> {
+    let honest = honest();
+    let values = decode_public::<SpendU128Prf>(&honest.public);
+    let decoded = <SpendU128Prf as ProverAir>::decode_witness(&honest.witness).unwrap();
+    <SpendU128Prf as ProverAir>::build_trace(&decoded, &values).unwrap()
+}
+
+fn p1_limbs(value: u128) -> [Val; AMOUNT_LIMBS] {
+    core::array::from_fn(|index| Val::from_u16(((value >> (16 * index)) & 0xffff) as u16))
+}
+
+/// Builds a fully consistent P1 statement for arbitrary amounts. Leaves, both
+/// Merkle paths, the shared root, both PRF outputs and all public totals are
+/// recomputed, so a rejection cannot be attributed to a hash/root/PRF mismatch.
+fn wrapping_fixture(
+    inputs: [u128; 2],
+    outputs: [u128; 2],
+    fee: u64,
+) -> (Vec<u8>, Vec<Val>) {
+    p1_statement(inputs, outputs, fee, false)
+}
+
+/// T-A06 fixture: the same fully consistent statement, except that lane 0
+/// level 0 uses its own current node as the sibling. The left/right selects
+/// and the Merkle compression are then independent of the direction value, so
+/// a non-boolean direction can violate only the AIR booleanity gate.
+fn sibling_equal_fixture() -> (Vec<u8>, Vec<Val>) {
+    p1_statement([1_000, 2_000], [1_200, 1_800], 0, true)
+}
+
+fn p1_statement(
+    inputs: [u128; 2],
+    outputs: [u128; 2],
+    fee: u64,
+    sibling_equals_current: bool,
+) -> (Vec<u8>, Vec<Val>) {
+    let context = Val::from_u16(0x1234);
+    let owners = [Val::from_u16(7), Val::from_u16(13)];
+    let rhos = [Val::from_u16(11), Val::from_u16(17)];
+
+    let mut notes = [[Val::ZERO; NOTE_WORDS]; NOTE_COUNT];
+    for lane in 0..NOTE_COUNT {
+        notes[lane][0] = owners[lane];
+        notes[lane][1] = rhos[lane];
+        for (limb, value) in p1_limbs(inputs[lane]).into_iter().enumerate() {
+            notes[lane][2 + limb] = value;
+        }
+    }
+    let leaves: [[Val; 4]; NOTE_COUNT] = core::array::from_fn(|lane| {
+        sponge(LEAF_DOMAIN, &native_leaf_message(context, &notes[lane]))
+            .expect("fixed leaf message shape")
+    });
+
+    let keys = [
+        PrfKey::from_limbs([
+            Val::new(0x0123_4567_89ab_cdef),
+            Val::new(0xfedc_ba98_7654_3210),
+            Val::new(0x0f1e_2d3c_4b5a_6978),
+        ]),
+        PrfKey::from_limbs([
+            Val::new(0x1111_2222_3333_4444),
+            Val::new(0x5555_6666_7777_8888),
+            Val::new(0x9999_aaaa_bbbb_cccc),
+        ]),
+    ];
+    let prf_digests: [[Val; 4]; NOTE_COUNT] = core::array::from_fn(|lane| {
+        prf_native_multi(
+            &keys[lane],
+            Val::new(PRF_MULTI_DOMAIN as u64),
+            &leaves[lane],
+        )
+    });
+
+    let mut siblings = [[[Val::ZERO; 4]; MERKLE_LEVELS]; NOTE_COUNT];
+    let mut directions = [[false; MERKLE_LEVELS]; NOTE_COUNT];
+    let mut branch = leaves;
+    for lane in 0..NOTE_COUNT {
+        for level in 0..MERKLE_LEVELS - 1 {
+            let sibling = if sibling_equals_current && lane == 0 && level == 0 {
+                branch[lane]
+            } else {
+                core::array::from_fn(|limb| Val::from_usize(1 + lane * 257 + level * 11 + limb))
+            };
+            let right = (lane + level) % 2 != 0;
+            siblings[lane][level] = sibling;
+            directions[lane][level] = right;
+            branch[lane] = if right {
+                merkle_compress(&sibling, &branch[lane])
+            } else {
+                merkle_compress(&branch[lane], &sibling)
+            };
+        }
+    }
+    siblings[0][MERKLE_LEVELS - 1] = branch[1];
+    siblings[1][MERKLE_LEVELS - 1] = branch[0];
+    directions[1][MERKLE_LEVELS - 1] = true;
+    let root = merkle_compress(&branch[0], &branch[1]);
+
+    let mut witness = Vec::with_capacity(WITNESS_BYTES);
+    for lane in 0..NOTE_COUNT {
+        witness.extend_from_slice(&owners[lane].as_canonical_u64().to_le_bytes());
+        witness.extend_from_slice(&rhos[lane].as_canonical_u64().to_le_bytes());
+        witness.extend_from_slice(&inputs[lane].to_le_bytes());
+    }
+    for output in outputs {
+        witness.extend_from_slice(&output.to_le_bytes());
+    }
+    for lane in 0..NOTE_COUNT {
+        for word in siblings[lane].iter().flatten() {
+            witness.extend_from_slice(&word.as_canonical_u64().to_le_bytes());
+        }
+        witness.extend(directions[lane].iter().map(|&right| u8::from(right)));
+    }
+    for key in &keys {
+        witness.extend_from_slice(&key.to_canonical_bytes());
+    }
+    assert_eq!(witness.len(), WITNESS_BYTES);
+
+    let mut public = vec![context];
+    public.extend(root);
+    public.extend(p1_limbs(inputs[0].wrapping_add(inputs[1])));
+    public.extend(p1_limbs(outputs[0].wrapping_add(outputs[1])));
+    let fee_limbs = p1_limbs(u128::from(fee));
+    public.extend_from_slice(&fee_limbs[..4]);
+    for digest in &prf_digests {
+        public.extend(digest.iter().copied());
+    }
+    assert_eq!(public.len(), PUBLIC_COUNT);
+    (witness, public)
+}
+
+/// T-A03: the exact u128 overflow fixture from the P2 matrix, reproduced for
+/// P1 with every hash/root/PRF/total relation recomputed. The carry chain is
+/// satisfied with a wrapped result and only the final-carry-zero assertion is
+/// violated; this is the case that kills removal of that assertion.
+#[test]
+fn t_a03_wrapping_final_carry_is_isolated_from_hash_and_conservation() {
+    let (witness, values) = wrapping_fixture([u128::MAX, 1], [0, 0], 0);
+    let public = encode_public::<SpendU128Prf>(&values);
+    application::validate_public::<SpendU128Prf>(&public).expect("canonical public envelope");
+    let decoded = <SpendU128Prf as ProverAir>::decode_witness(&witness).unwrap();
+    let trace = <SpendU128Prf as ProverAir>::build_trace(&decoded, &values).unwrap();
+
+    // Leaves, root and PRF outputs are recomputed from the modified input notes,
+    // so the only inconsistent relation is the non-zero final carry.
+    assert!(
+        !check_all_constraints(&SpendU128PrfAir, &trace, &values, Some(1)).is_ok(),
+        "the wrapping final carry must be rejected by the AIR"
+    );
+    let report = check_all_constraints(&SpendU128PrfAir, &trace, &values, Some(8));
+    assert_eq!(
+        report.failures.len(),
+        1,
+        "the wrapping fixture must violate only the final-carry assertion: {:?}",
+        report.failures
+    );
+    assert_eq!(
+        application::prove::<SpendU128Prf>(&witness, &public),
+        Err(P3Error::InvalidWitness),
+        "real proving must reject the wrapping final carry"
+    );
+}
+
+/// T-A06: isolate the Merkle direction booleanity gate from the direction's
+/// use in the left/right select. Lane 0 level 0 uses its own current node as
+/// the sibling, so `2` and `p-1` build exactly the same left/right message,
+/// compress to the same node and still reach the same public root. Only
+/// `assert_bool(direction)` can reject them, which is what kills removal of
+/// that assertion.
+#[test]
+fn t_a06_direction_booleanity_is_isolated_when_sibling_equals_current() {
+    let (witness, values) = sibling_equal_fixture();
+    let public = encode_public::<SpendU128Prf>(&values);
+    application::validate_public::<SpendU128Prf>(&public).expect("canonical public envelope");
+    let decoded = <SpendU128Prf as ProverAir>::decode_witness(&witness).unwrap();
+    let trace = <SpendU128Prf as ProverAir>::build_trace(&decoded, &values).unwrap();
+    let width = TRACE_WIDTH;
+    let row = MERKLE_FIRST_ROW; // lane 0, level 0
+
+    // Precondition: the sibling cell equals the current node on this row.
+    let note = decode_note(&witness[0..32]);
+    let leaf = sponge(
+        LEAF_DOMAIN,
+        &native_leaf_message(values[PUBLIC_CONTEXT], &note),
+    )
+    .expect("fixed leaf message shape");
+    let (siblings, directions) = decode_path(&witness, WITNESS_PATH_0);
+    assert_eq!(siblings[0], leaf, "the fixture must use sibling == current");
+    assert!(!directions[0]);
+    assert_eq!(
+        trace.values[row * width + MERKLE_DIRECTION_COLUMN],
+        Val::ZERO
+    );
+
+    // The fixture is otherwise a fully consistent statement.
+    assert!(
+        check_all_constraints(&SpendU128PrfAir, &trace, &values, Some(1)).is_ok(),
+        "the sibling-equal fixture must satisfy the AIR for a boolean direction"
+    );
+
+    // The honest path still reaches the public root.
+    let mut node = leaf;
+    for level in 0..MERKLE_LEVELS {
+        let sibling = siblings[level];
+        node = if directions[level] {
+            merkle_compress(&sibling, &node)
+        } else {
+            merkle_compress(&node, &sibling)
+        };
+    }
+    assert_eq!(&values[PUBLIC_ROOT..PUBLIC_ROOT + 4], &node);
+
+    // The row's hash witness is the compression of (node, node), because the
+    // sibling equals the current node. `PRF_STEP_COLUMN` follows the shared
+    // hash block, so it anchors the block base exactly.
+    let hash_start = PRF_STEP_COLUMN - SpongeBlock::width();
+    let digest_column = hash_start + SpongeBlock::digest_offset();
+    let expected_digest = merkle_compress(&leaf, &leaf);
+    assert_eq!(
+        &trace.values[row * width + digest_column..row * width + digest_column + 4],
+        &expected_digest,
+        "the sibling-equal row must hash (node, node)"
+    );
+
+    for bad in [Val::new(2), Val::new(Val::ORDER_U64 - 1)] {
+        let mut changed = trace.clone();
+        changed.values[row * width + MERKLE_DIRECTION_COLUMN] = bad;
+        // With sibling == current the direction cancels out of both select
+        // equations, so only the booleanity assertion can fail.
+        let report = check_all_constraints(&SpendU128PrfAir, &changed, &values, Some(8));
+        assert_eq!(
+            report.failures.len(),
+            1,
+            "direction {bad:?} must violate only the booleanity gate: {:?}",
+            report.failures
+        );
+        assert_eq!(
+            report.failures[0].row, row,
+            "direction {bad:?} must be rejected on the mutated Merkle row"
+        );
+        // The hash witness cells are byte-identical: the rejection cannot be
+        // attributed to a changed Merkle message or root.
+        for column in hash_start..hash_start + SpongeBlock::width() {
+            assert_eq!(
+                changed.values[row * width + column],
+                trace.values[row * width + column],
+                "a direction mutation must not change the Merkle hash witness"
+            );
+        }
+    }
+}
+
+/// T-A03: isolate the u128 range, final-carry and conservation cells in the
+/// real AIR trace. Every mutation changes only one family of cells; the leaf,
+/// root and PRF cells are untouched where the case is meant to be independent
+/// of hash binding.
+#[test]
+fn t_a03_trace_range_carry_and_conservation_are_independent() {
+    let honest = honest();
+    let values = decode_public::<SpendU128Prf>(&honest.public);
+    let trace = honest_trace();
+    let width = TRACE_WIDTH;
+    assert_eq!(MERKLE_DIRECTION_COLUMN + 1 + 2 * NOTE_WORDS, AMOUNTS_BASE);
+    assert_eq!(
+        AMOUNTS_BASE + AMOUNT_GROUPS * AMOUNT_LIMBS,
+        CARRIES_BASE
+    );
+    assert!(
+        check_all_constraints(&SpendU128PrfAir, &trace, &values, Some(1)).is_ok(),
+        "baseline trace must satisfy the AIR"
+    );
+
+    // Final carry of the `in0 + in1` checked addition: only the final-carry
+    // zero assertion and the last carry-chain equation are affected.
+    let mut final_carry = trace.clone();
+    final_carry.values[CARRIES_BASE + AMOUNT_LIMBS] = Val::ONE;
+    assert!(
+        !check_all_constraints(&SpendU128PrfAir, &final_carry, &values, Some(1)).is_ok(),
+        "a non-zero final carry must be rejected by the AIR"
+    );
+
+    // Range-row limb mismatch: the selected u128 limb no longer equals the
+    // 16-bit range decomposition. Amount, leaf, root and PRF cells are still
+    // the honest values.
+    let range_row = 1 + OUT_0_GROUP;
+    let mut range_limb = trace.clone();
+    range_limb.values[range_row * width + RANGE_LIMB_BASE] += Val::ONE;
+    assert!(
+        !check_all_constraints(&SpendU128PrfAir, &range_limb, &values, Some(1)).is_ok(),
+        "a range limb mismatch must be rejected by the AIR"
+    );
+
+    // Non-boolean range bit: only the 16-bit decomposition is affected.
+    let mut range_bit = trace.clone();
+    range_bit.values[range_row * width + RANGE_BITS_BASE] = Val::new(2);
+    assert!(
+        !check_all_constraints(&SpendU128PrfAir, &range_bit, &values, Some(1)).is_ok(),
+        "a non-boolean range bit must be rejected by the AIR"
+    );
+
+    // Conservation: change the output-0 amount consistently in every copied
+    // amount cell and in its range row. The leaves/PRF/root are unchanged
+    // because outputs are not hashed, so this cannot be confused with a
+    // leaf/root/PRF mismatch.
+    let mut conservation = trace.clone();
+    for row in 0..TRACE_ROWS {
+        conservation.values[row * width + AMOUNTS_BASE + OUT_0_GROUP * AMOUNT_LIMBS] = Val::ONE;
+    }
+    conservation.values[range_row * width + RANGE_LIMB_BASE] = Val::ONE;
+    for bit in 0..16 {
+        conservation.values[range_row * width + RANGE_BITS_BASE + bit] = if bit == 0 {
+            Val::ONE
+        } else {
+            Val::ZERO
+        };
+    }
+    for column in LEAF_COLUMN..LEAF_COLUMN + 8 {
+        assert_eq!(
+            conservation.values[column],
+            trace.values[column],
+            "the conservation negative must not change the leaf cells"
+        );
+    }
+    for column in PRF_KEY_COLUMN..PRF_KEY_COLUMN + 6 {
+        assert_eq!(
+            conservation.values[column],
+            trace.values[column],
+            "the conservation negative must not change the PRF key cells"
+        );
+    }
+    assert!(
+        !check_all_constraints(&SpendU128PrfAir, &conservation, &values, Some(1)).is_ok(),
+        "a conservation-only amount change must be rejected by the AIR"
+    );
+
+    // A witness-level output amount change is also rejected by the real
+    // prover, while the trace leaves/PRF cells remain identical. This is the
+    // host-generated counterpart of the direct trace mutation above.
+    let mut output_change = honest.witness.clone();
+    output_change[WITNESS_OUTPUT_0_AMOUNT] ^= 1;
+    let decoded = <SpendU128Prf as ProverAir>::decode_witness(&output_change).unwrap();
+    let output_trace = <SpendU128Prf as ProverAir>::build_trace(&decoded, &values).unwrap();
+    for column in LEAF_COLUMN..LEAF_COLUMN + 8 {
+        assert_eq!(
+            output_trace.values[column],
+            trace.values[column],
+            "an output amount change must not alter the leaf digest"
+        );
+    }
+    assert!(
+        !check_all_constraints(&SpendU128PrfAir, &output_trace, &values, Some(1)).is_ok(),
+        "an output amount change must break conservation"
+    );
+    assert_eq!(
+        application::prove::<SpendU128Prf>(&output_change, &honest.public),
+        Err(P3Error::InvalidWitness)
+    );
+
+    // An input amount change is a combined leaf/root/PRF inconsistency: the
+    // recomputed leaf differs, which is deliberately a different failure class
+    // from the range/carry/conservation cells above.
+    let mut input_change = honest.witness.clone();
+    input_change[WITNESS_INPUT_0_AMOUNT] ^= 1;
+    let decoded = <SpendU128Prf as ProverAir>::decode_witness(&input_change).unwrap();
+    let input_trace = <SpendU128Prf as ProverAir>::build_trace(&decoded, &values).unwrap();
+    assert_ne!(
+        input_trace.values[LEAF_COLUMN],
+        trace.values[LEAF_COLUMN],
+        "an input amount change must alter the leaf digest"
+    );
+    assert_eq!(
+        application::prove::<SpendU128Prf>(&input_change, &honest.public),
+        Err(P3Error::InvalidWitness)
+    );
 }
 
 #[test]
@@ -612,5 +1015,152 @@ fn full_digest_context_separates_the_removed_linear_collision() {
             domain.as_canonical_u64().to_le_bytes(),
             &context_bytes(&leaf_b),
         )
+    );
+}
+
+// ---- T-A06: registration fail-closed on an unused public column ------------
+
+const UNUSED_PUBLIC_AIR_ID: u32 = 0x9001;
+const BOTH_PUBLIC_AIR_ID: u32 = 0x9002;
+
+static UNUSED_PUBLIC_SCHEMA: [SchemaField; 2] = [
+    SchemaField {
+        name: "lhs",
+        encoding: ValueEncoding::Field,
+    },
+    SchemaField {
+        name: "rhs",
+        encoding: ValueEncoding::Field,
+    },
+];
+
+/// Minimal AIR with two public values. `UnusedPublicAir` deliberately reads
+/// only `public[0]`; `BothPublicUsedAir` is the positive control that reads
+/// both. Registration must reject the former because a public column that no
+/// symbolic constraint references would be an unconstrained statement field.
+struct UnusedPublicAir;
+struct BothPublicUsedAir;
+
+impl BaseAir<Val> for UnusedPublicAir {
+    fn width(&self) -> usize {
+        1
+    }
+
+    fn num_public_values(&self) -> usize {
+        2
+    }
+
+    fn main_next_row_columns(&self) -> Vec<usize> {
+        Vec::new()
+    }
+}
+
+impl<AB: AirBuilder<F = Val>> Air<AB> for UnusedPublicAir {
+    fn eval(&self, builder: &mut AB) {
+        let value = builder.main().current_slice()[0];
+        builder.assert_eq(value * value, builder.public_values()[0]);
+    }
+}
+
+impl BaseAir<Val> for BothPublicUsedAir {
+    fn width(&self) -> usize {
+        1
+    }
+
+    fn num_public_values(&self) -> usize {
+        2
+    }
+
+    fn main_next_row_columns(&self) -> Vec<usize> {
+        Vec::new()
+    }
+}
+
+impl<AB: AirBuilder<F = Val>> Air<AB> for BothPublicUsedAir {
+    fn eval(&self, builder: &mut AB) {
+        let value: AB::Expr = builder.main().current_slice()[0].into();
+        let public: Vec<AB::Expr> = builder
+            .public_values()
+            .iter()
+            .map(|&value| value.into())
+            .collect();
+        builder.assert_eq(
+            value.clone() * value.clone() + value,
+            public[0].clone() + public[1].clone(),
+        );
+    }
+}
+
+fn registration_descriptor(air_id: u32) -> AirDescriptor {
+    let public_count = 2u32;
+    AirDescriptor {
+        air_id,
+        air_revision: 1,
+        source_digest: [0x11; 32],
+        layout_digest: [0x22; 32],
+        dependency_digest: [0x33; 32],
+        context_digest: [0x44; 32],
+        public_schema: &UNUSED_PUBLIC_SCHEMA,
+        witness_schema: &[],
+        shape: AirShape {
+            trace_rows: MIN_TRACE_ROWS as u32,
+            committed_degree_bits: MIN_TRACE_ROWS.trailing_zeros() + 1,
+            trace_width: 1,
+            public_count,
+            max_constraint_degree: 2,
+            constraint_count_bound: 2,
+            quotient_chunks: 4,
+            next_row_columns: &[],
+        },
+        limits: AirLimits {
+            witness_bytes: 0,
+            public_bytes: (APPLICATION_HEADER_BYTES + public_count as usize * 8) as u32,
+            max_proof_bytes: 4096,
+            max_decode_alloc_bytes: 4096,
+        },
+    }
+}
+
+static UNUSED_PUBLIC_DESCRIPTOR: OnceLock<AirDescriptor> = OnceLock::new();
+static BOTH_PUBLIC_DESCRIPTOR: OnceLock<AirDescriptor> = OnceLock::new();
+
+impl ApprovedAir for UnusedPublicAir {
+    type Air = UnusedPublicAir;
+
+    fn descriptor() -> &'static AirDescriptor {
+        UNUSED_PUBLIC_DESCRIPTOR.get_or_init(|| registration_descriptor(UNUSED_PUBLIC_AIR_ID))
+    }
+
+    fn air() -> Self::Air {
+        UnusedPublicAir
+    }
+}
+
+impl ApprovedAir for BothPublicUsedAir {
+    type Air = BothPublicUsedAir;
+
+    fn descriptor() -> &'static AirDescriptor {
+        BOTH_PUBLIC_DESCRIPTOR.get_or_init(|| registration_descriptor(BOTH_PUBLIC_AIR_ID))
+    }
+
+    fn air() -> Self::Air {
+        BothPublicUsedAir
+    }
+}
+
+/// T-A06 / M05-M08 note: the P1 AIR rejects a mutated root/PRF public column
+/// through `application::registration` before any assertion-level negative can
+/// run. That framework behaviour is recorded as fail-closed (not a killed
+/// mutation), and this test pins it explicitly.
+#[test]
+fn t_a06_registration_rejects_an_unused_public_column() {
+    // Positive control: the same shape with both public values referenced.
+    application::inspect::<BothPublicUsedAir>().expect("both public values are referenced");
+
+    // The identical shape with `public[1]` unreferenced must fail closed.
+    assert_eq!(
+        application::inspect::<UnusedPublicAir>().err(),
+        Some(P3Error::InvalidParameter),
+        "registration must reject an AIR with an unused public column"
     );
 }

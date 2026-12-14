@@ -90,12 +90,38 @@ echo "==> Rust library tests (plonky3)"
 )
 report_line "PASS rust-library-plonky3"
 
+# `--lib plonky3` only runs in-crate unit tests; the Goldilocks PRF integration
+# tests live in `tests/` and were never connected to this gate. Run both
+# targets explicitly with the same feature set the library tests use.
+echo "==> Rust PRF integration tests (plonky3)"
+(
+  cd "$repo_root/rustcrypto-ffi"
+  cargo test --locked --release --no-default-features --features plonky3 \
+    --test plonky3_prf 2>&1 | tee "$out_dir/rust-plonky3-prf.txt"
+)
+grep -Eq 'test result: ok\. [1-9][0-9]* passed' "$out_dir/rust-plonky3-prf.txt"
+report_line "PASS rust-integration-plonky3-prf"
+
+echo "==> Rust PRF independent KAT (plonky3)"
+(
+  cd "$repo_root/rustcrypto-ffi"
+  cargo test --locked --release --no-default-features --features plonky3 \
+    --test plonky3_prf_independent_kat 2>&1 \
+    | tee "$out_dir/rust-plonky3-prf-independent-kat.txt"
+)
+grep -Eq 'test result: ok\. [1-9][0-9]* passed' \
+  "$out_dir/rust-plonky3-prf-independent-kat.txt"
+report_line "PASS rust-integration-plonky3-prf-independent-kat"
+
 echo "==> External AIR crate tests (prover)"
 (
   cd "$repo_root/rustcrypto-ffi"
   cargo test --locked --release \
-    --manifest-path "$repo_root/examples/plonky3-external-air/Cargo.toml"
+    --manifest-path "$repo_root/examples/plonky3-external-air/Cargo.toml" \
+    2>&1 | tee "$out_dir/external-air-prover-tests.txt"
 )
+grep -Eq 'test result: ok\. [1-9][0-9]* passed' \
+  "$out_dir/external-air-prover-tests.txt"
 report_line "PASS external-air-prover-tests"
 
 echo "==> External AIR crate tests (verify-only)"
@@ -103,8 +129,10 @@ echo "==> External AIR crate tests (verify-only)"
   cd "$repo_root/rustcrypto-ffi"
   cargo test --locked --release \
     --manifest-path "$repo_root/examples/plonky3-external-air/Cargo.toml" \
-    --features verify-only
+    --features verify-only 2>&1 | tee "$out_dir/external-air-verify-only-tests.txt"
 )
+grep -Eq 'test result: ok\. [1-9][0-9]* passed' \
+  "$out_dir/external-air-verify-only-tests.txt"
 report_line "PASS external-air-verify-only-tests"
 
 echo "==> Generate shared fixtures"

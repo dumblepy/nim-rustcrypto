@@ -72,6 +72,12 @@ task buildPlonky3ExampleBundle, "Build the example/consumer Plonky3 bundle via t
   exec "bash ci/build_plonky3_example_bundle.sh wasm32-unknown-unknown verify-only"
   exec "bash ci/build_plonky3_example_bundle.sh linux-x86_64 prover"
 
+task testPlonky3ApplicationWeb, "Run the strict Plonky3 external AIR Chromium Worker + Node + WASI gate":
+  exec "bash ci/test_plonky3_application_web.sh"
+
+task testPlonky3ApplicationIc, "Run the strict Plonky3 external AIR Rust/Nim PocketIC gate":
+  exec "bash ci/test_plonky3_application_ic.sh"
+
 task testLean, "Build the opt-in leanSPHINCS/leanXMSS/leanVM archives and run the Nim tests":
   exec "bash ci/test_lean.sh"
 
@@ -81,8 +87,14 @@ task testZakura, "Build the opt-in Zakura/Pasta archive and run the Rust/Nim tes
 task testZakuraExternalCircuit, "Run the standalone Pasta external-circuit example":
   exec "cd examples/zakura-external-circuit && cargo test --locked"
 
-task testZakuraExternalRuntime, "Run the P2 external-circuit runtime matrix (C ABI/Nim/Node/Worker/WASI/ICP best effort)":
+task testStrictGateContract, "Run the fail-closed contract test for the strict CI runtime gates":
+  exec "bash ci/test_strict_gate_contract.sh"
+
+task testZakuraExternalRuntime, "Run the strict P2 external-circuit runtime matrix (C ABI/Nim/Node/Chromium Worker/WASI/ICP)":
   exec "bash ci/test_zakura_external_runtime.sh"
+
+task testZakuraExternalRuntimeDev, "Run the P2 external-circuit runtime matrix with optional local runtimes allowed":
+  exec "ZAKURA_EXTERNAL_ALLOW_OPTIONAL=1 bash ci/test_zakura_external_runtime.sh"
 
 task testZakuraIsolation, "Verify the minimal zakura-only archive is isolated from other ZK backends":
   exec "bash ci/test_zakura_isolation.sh"
@@ -125,7 +137,10 @@ task testZakuraBento, "Run the Bento Pod layout/embedding PoC for Udon values":
 task testGroth16Bls12381, "Run the opt-in Groth16/BLS12-381 isolation and Rust/Nim test gate":
   exec "bash ci/test_groth16_bls12381.sh"
 
-task testGroth16Bls12381PrfWeb, "Run the H3 PRF/T10 Groth16/BLS12-381 web/WASI/ICP cross-runtime gate":
+task testGroth16Bls12381Web, "Run the strict Groth16/BLS12-381 Node/Chromium Worker/WASI/PocketIC gate":
+  exec "bash ci/test_groth16_bls12381_web.sh"
+
+task testGroth16Bls12381PrfWeb, "Run the strict H3 PRF/T10 Groth16/BLS12-381 web/WASI/ICP 3x3 matrix gate":
   exec "bash ci/test_groth16_bls12381_prf_web.sh"
 
 task testGroth16Bls12381Fuzz, "Run the RCCIRB2/PRF deterministic fuzz and robustness gate":

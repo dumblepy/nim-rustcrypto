@@ -58,10 +58,71 @@ rm -f "$repo_root/src/rustcrypto/vendor/rustcrypto-ffi/$native_target/librust_cr
 find "$repo_root/src/rustcrypto/vendor/rustcrypto-ffi/$native_target" -maxdepth 1 -type f \
   -name 'librust_crypto_ffi-*.a' -delete
 
-echo "==> External Zakura circuit PRF regression"
+echo "==> External Zakura circuit regression (all applicable test targets)"
+# Every integration test target of the consumer-owned example crate is part of
+# this required gate: external_circuit, ffi (C ABI), prf, prf_independent_kat,
+# prf_real, two_path_u128, two_path_u128_prf and two_path_u128_prf_matrix.
+# Running the whole crate (instead of a `--test` subset) keeps new regression
+# targets connected by default; the explicit list below only asserts that the
+# expected targets were actually executed with a non-zero test count.
+external_log="$(mktemp "${TMPDIR:-/tmp}/zakura-external-tests.XXXXXX")"
+trap 'rm -f "$external_log"' EXIT
 cargo test --locked --release \
   --manifest-path "$repo_root/examples/zakura-external-circuit/Cargo.toml" \
-  --test two_path_u128_prf --test prf_independent_kat
+  2>&1 | tee "$external_log"
+python3 - "$external_log" <<'PY'
+import re
+import sys
+
+required = [
+    "tests/external_circuit.rs",
+    "tests/ffi.rs",
+    "tests/prf.rs",
+    "tests/prf_independent_kat.rs",
+    "tests/prf_real.rs",
+    "tests/two_path_u128.rs",
+    "tests/two_path_u128_prf.rs",
+    "tests/two_path_u128_prf_matrix.rs",
+]
+
+target = None
+counts = {}
+with open(sys.argv[1], encoding="utf-8", errors="replace") as handle:
+    for line in handle:
+        match = re.match(r"\s*Running (?:unittests )?(\S+) \(", line)
+        if match:
+            target = match.group(1)
+            continue
+        match = re.match(
+            r"test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored", line
+        )
+        if match and target:
+            passed, failed, ignored = (int(value) for value in match.groups())
+            counts[target] = (passed, failed, ignored)
+            target = None
+
+missing = [name for name in required if name not in counts]
+if missing:
+    raise SystemExit(f"external zakura test targets were not executed: {missing}")
+empty = [name for name in required if counts[name][0] == 0]
+if empty:
+    raise SystemExit(f"external zakura test targets executed 0 tests: {empty}")
+failed = {name: counts[name] for name in counts if counts[name][1]}
+if failed:
+    raise SystemExit(f"external zakura test failures: {failed}")
+print(
+    "external zakura test targets: "
+    + ", ".join(
+        f"{name}={counts[name][0]} passed/{counts[name][2]} ignored"
+        for name in required
+    )
+)
+PY
+# `verify-only` is not a test target of this crate: it forwards to
+# rustcrypto-ffi/zakura-verify-only and removes the proving roots, so the real
+# proof tests above cannot compile under it. Verify-only closure is covered by
+# the core `zakura-verify-only` unit test above, ci/test_zakura_verifyonly.sh
+# and the ICP verify-only canister build in ci/test_zakura_external_runtime.sh.
 
 echo "==> Nim zakura integration tests"
 cd "$repo_root"

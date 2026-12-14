@@ -442,6 +442,17 @@ run_in_crate cargo-test-prover-ffi.log \
   --features groth16-bls12381-prover --test groth16_bls12381_ffi
 pass "Rust canonical Groth16/BLS12-381 C ABI tests (including v2 prepared keys)"
 
+# The default FFI suite keeps the full 7,584-constraint Merkle32 roundtrip
+# behind `#[ignore]` for runtime reasons. The Rust prover API covers the
+# Merkle32 gadget, but no other test drives a Merkle32 circuit through the
+# C ABI setup/prove/verify path, so the required gate executes it explicitly in
+# release mode (`--ignored --exact` runs only that one test).
+run_in_crate cargo-test-ffi-merkle32-ignored.log \
+  cargo test --locked --release --no-default-features \
+  --features groth16-bls12381-prover --test groth16_bls12381_ffi \
+  canonical_merkle32_roundtrip_through_c_abi -- --ignored --exact
+pass "Rust Merkle32 C ABI roundtrip (default \`#[ignore]\`d test, run explicitly)"
+
 # Run the prepared-key lifecycle/cap/concurrency subset explicitly so a
 # regression is attributed to the v2 prepared C ABI rather than the whole file.
 run_in_crate cargo-test-prepared-ffi.log \

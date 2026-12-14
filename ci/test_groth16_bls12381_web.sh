@@ -12,21 +12,196 @@
 #   - wasm-bindgen-cli 0.2.129
 #   - Node >= 22
 #   - wasm32-unknown-unknown and wasm32-wasip1 targets
-#   - optional: Playwright/Chromium for the Browser Worker smoke
-#   - optional: @dfinity/pic for the local PocketIC smoke
+#   - Playwright/Chromium for the Browser Worker smoke (required by default)
+#   - @dfinity/pic for the local PocketIC smoke (required by default)
 #
-# Missing build artifacts are fatal (fail closed). Missing optional browser or
-# ICP dependencies are reported as NOT MEASURED with a reason; no browser or ICP
-# result is claimed unless it actually ran.
+# Missing build artifacts are fatal (fail closed). Fail-closed policy (S10c
+# T-A01): the Node WASM prove/verify + WASI verification, the real Chromium
+# module Worker, the local PocketIC canister, the T01 KATs, the
+# tamper/wrong-input rejections and every required report field are mandatory.
+# A failed child, a missing/false/unknown report or a timeout exits non-zero.
+# `BLS12381_WEB_ALLOW_OPTIONAL=1` is the explicit local-development mode that
+# turns an unavailable browser or PocketIC into `NOT MEASURED`; it never turns a
+# failed child or a missing/false report into PASS. Required node/wasi results
+# stay mandatory in both modes.
 #
 # Environment:
 #   BLS12381_FIXTURE        fixture path (default:
 #                           tests/fixtures/groth16_bls12381_v1.hex)
 #   BLS12381_WEB_ARTIFACTS  artifact directory (default: mktemp -d)
+#   BLS12381_WEB_ALLOW_OPTIONAL  1 = local development, unavailable optional
+#                           runtimes may be NOT MEASURED (default 0 = strict)
+#   BLS12381_CHILD_TIMEOUT_SEC   optional per-child wall-clock limit
+#                           (0/empty = no shell-level limit)
 #   CARGO_TARGET_DIR        forwarded cargo target directory
+#   CI_STRICT_GATE_CONTRACT_ONLY
+#                           TEST ONLY: validate an existing artifact directory
+#                           instead of running the pipeline. Never set in CI.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+allow_optional="${BLS12381_WEB_ALLOW_OPTIONAL:-0}"
+case "$allow_optional" in
+  0) strict=1 ;;
+  1) strict=0 ;;
+  *)
+    echo "invalid BLS12381_WEB_ALLOW_OPTIONAL=$allow_optional (expected 0 or 1)" >&2
+    exit 2
+    ;;
+esac
+mode_label="strict"
+[[ "$strict" == "1" ]] || mode_label="non-strict"
+
+child_timeout="${BLS12381_CHILD_TIMEOUT_SEC:-0}"
+[[ "$child_timeout" =~ ^[0-9]+$ ]] || {
+  echo "invalid BLS12381_CHILD_TIMEOUT_SEC=$child_timeout" >&2
+  exit 2
+}
+
+run_with_timeout() {
+  local seconds="$1"
+  shift
+  if [[ "$seconds" == "0" ]]; then
+    "$@"
+    return $?
+  fi
+  if command -v timeout >/dev/null 2>&1; then
+    timeout --signal=TERM --kill-after=15 "$seconds" "$@"
+    return $?
+  fi
+  echo "timeout(1) is unavailable; running without a shell-level limit: $*" >&2
+  "$@"
+}
+
+fail_required() {
+  local target="$1"
+  shift
+  echo "FAIL [$target] $*" >&2
+  exit 1
+}
+
+validate_web_outputs() {
+  local dir="$1"
+  local mode="$2"
+  node - "$dir" "$mode" <<'NODE'
+const fs = require("node:fs");
+const path = require("node:path");
+
+const [dir, mode] = process.argv.slice(2);
+const strict = mode === "strict";
+const errors = [];
+const readJson = (name, label) => {
+  const file = path.join(dir, name);
+  try {
+    if (!fs.existsSync(file)) throw new Error("missing");
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch (error) {
+    errors.push(`${label}: ${file} (${error.message})`);
+    return null;
+  }
+};
+const requireTrue = (value, label) => {
+  if (value !== true) errors.push(`${label} is not true (${JSON.stringify(value)})`);
+};
+const requirePositive = (value, label) => {
+  if (!(typeof value === "number" && Number.isFinite(value) && value > 0)) {
+    errors.push(`${label} is not a positive number (${JSON.stringify(value)})`);
+  }
+};
+const requireKat = (kat, label) => {
+  if (!kat) {
+    errors.push(`${label} is missing`);
+    return;
+  }
+  requireTrue(kat.matches, `${label}.matches`);
+  if (kat.cases !== 7) errors.push(`${label}.cases != 7 (${kat.cases})`);
+  if (!kat.poseidon) errors.push(`${label}.poseidon is missing`);
+  else {
+    requireTrue(kat.poseidon.matches, `${label}.poseidon.matches`);
+    if (kat.poseidon.cases !== 3) errors.push(`${label}.poseidon.cases != 3 (${kat.poseidon.cases})`);
+  }
+  if (!kat.merkle) errors.push(`${label}.merkle is missing`);
+  else requireTrue(kat.merkle.matches, `${label}.merkle.matches`);
+};
+
+const node = readJson("node-measurements.json", "required report");
+if (node) {
+  if (!node.node || typeof node.node !== "object") errors.push("node-measurements.json.node is missing");
+  requirePositive(node.node?.proofBytes, "node-measurements.json.node.proofBytes");
+  requireKat(node.node?.t01Kat, "node-measurements.json.node.t01Kat");
+  const wasi = node.wasi ?? {};
+  requireTrue(wasi.proofVerifies, "node-measurements.json.wasi.proofVerifies");
+  requireTrue(wasi.tamperedRejected, "node-measurements.json.wasi.tamperedRejected");
+  requireTrue(wasi.wrongInputRejected, "node-measurements.json.wasi.wrongInputRejected");
+  requireTrue(wasi.committedFixtureVerifies, "node-measurements.json.wasi.committedFixtureVerifies");
+  const cache = node.wasmCache ?? {};
+  for (const key of [
+    "proofsDiffer", "rejectsThirdPrepare", "rejectsDoubleRelease", "rejectsReleasedHandle",
+    "rejectsZeroHandle", "rejectsUnknownHandle", "rejectsClearedHandle", "rejectsReleaseAfterClear",
+  ]) {
+    requireTrue(cache[key], `node-measurements.json.wasmCache.${key}`);
+  }
+}
+
+const browserFile = path.join(dir, "browser-measurements.json");
+if (!fs.existsSync(browserFile)) {
+  if (strict) errors.push(`required report: ${browserFile} (missing; Chromium Worker is required)`);
+} else {
+  const browser = readJson("browser-measurements.json", "required report");
+  if (browser) {
+    const worker = browser.browser ?? {};
+    requireTrue(worker.inWorker, "browser-measurements.json.browser.inWorker");
+    requireTrue(worker.witnessZeroized, "browser-measurements.json.browser.witnessZeroized");
+    requireTrue(worker.rejectsBadWitness, "browser-measurements.json.browser.rejectsBadWitness");
+    requireTrue(worker.rejectsEntropyFailure, "browser-measurements.json.browser.rejectsEntropyFailure");
+    requireTrue(worker.proofsDiffer, "browser-measurements.json.browser.proofsDiffer");
+    if (worker.preparedCount !== 0) {
+      errors.push(`browser-measurements.json.browser.preparedCount != 0 (${worker.preparedCount})`);
+    }
+    if (worker.preparedBytes !== 0) {
+      errors.push(`browser-measurements.json.browser.preparedBytes != 0 (${worker.preparedBytes})`);
+    }
+    requireKat(browser.t01Kat, "browser-measurements.json.t01Kat");
+    requireTrue(browser.wasi?.browserProofVerifies, "browser-measurements.json.wasi.browserProofVerifies");
+    requireTrue(browser.wasi?.committedFixtureVerifies, "browser-measurements.json.wasi.committedFixtureVerifies");
+    requireTrue(browser.wasi?.tamperedRejected, "browser-measurements.json.wasi.tamperedRejected");
+  }
+}
+
+const icFile = path.join(dir, "ic-measurements.json");
+if (!fs.existsSync(icFile)) {
+  if (strict) errors.push(`required report: ${icFile} (missing; PocketIC is required)`);
+} else {
+  const ic = readJson("ic-measurements.json", "required report");
+  if (ic) {
+    requireTrue(ic.validProofVerified, "ic-measurements.json.validProofVerified");
+    requireTrue(ic.malformedRejected, "ic-measurements.json.malformedRejected");
+    requireTrue(ic.tamperedRejected, "ic-measurements.json.tamperedRejected");
+    requireTrue(ic.wrongPublicInputRejected, "ic-measurements.json.wrongPublicInputRejected");
+    const instructions = Number(ic.verifierInstructions);
+    if (!(Number.isFinite(instructions) && instructions > 0)) {
+      errors.push(`ic-measurements.json.verifierInstructions is not positive (${ic.verifierInstructions})`);
+    }
+  }
+}
+
+if (errors.length > 0) {
+  console.error(`strict gate: FAIL (${mode})`);
+  for (const error of errors) console.error(`  - ${error}`);
+  process.exit(1);
+}
+console.log(`strict gate: PASS (${mode}; Node/WASI + Worker + PocketIC reports validated)`);
+NODE
+}
+
+contract_dir="${CI_STRICT_GATE_CONTRACT_ONLY:-}"
+if [[ -n "$contract_dir" ]]; then
+  contract_dir="$(cd "$contract_dir" && pwd)"
+  validate_web_outputs "$contract_dir" "$mode_label"
+  exit $?
+fi
+
 artifacts="${BLS12381_WEB_ARTIFACTS:-$(mktemp -d)}"
 mkdir -p "$artifacts"
 artifacts="$(cd "$artifacts" && pwd)"
@@ -78,7 +253,7 @@ grep -q '^CIRCUIT=52434349524232' "$artifacts/fixture.hex" || {
 
 # 2. Materialize fixture bytes and regenerate the test-only proving key. The
 #    helper asserts that the regenerated VK matches the committed fixture VK.
-cargo run --locked --release \
+run_with_timeout "$child_timeout" cargo run --locked --release \
   --manifest-path ../web/groth16-bls12381-prover/Cargo.toml \
   --example fixture_keygen -- "$artifacts/fixture.hex" "$artifacts"
 for name in circuit.bin proving-key.bin verifying-key.bin proof.bin public-inputs.bin; do
@@ -87,7 +262,7 @@ done
 
 # 3. WASI verify-only binary, with the fixture VK pinned at build time.
 GROTH16_BLS12381_APPROVED_VK="$artifacts/verifying-key.bin" \
-  cargo build --locked --release \
+  run_with_timeout "$child_timeout" cargo build --locked --release \
   --manifest-path ../examples/groth16-bls12381-ic-verifier/Cargo.toml \
   --target wasm32-wasip1 --bin groth16_bls12381_verify_stdin
 wasi_verifier="$CARGO_TARGET_DIR/wasm32-wasip1/release/groth16_bls12381_verify_stdin.wasm"
@@ -95,17 +270,17 @@ require_file "$wasi_verifier"
 
 # 4. ICP canister (verify-only). Same pinned VK, no prover/setup root.
 GROTH16_BLS12381_APPROVED_VK="$artifacts/verifying-key.bin" \
-  cargo build --locked --release \
+  run_with_timeout "$child_timeout" cargo build --locked --release \
   --manifest-path ../examples/groth16-bls12381-ic-verifier/Cargo.toml \
   --target wasm32-unknown-unknown --lib
 ic_verifier="$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/groth16_bls12381_ic_verifier.wasm"
 require_file "$ic_verifier"
 
 # 5. Browser/Node wasm prover + wasm-bindgen output.
-cargo build --locked --release \
+run_with_timeout "$child_timeout" cargo build --locked --release \
   --manifest-path ../web/groth16-bls12381-prover/Cargo.toml \
   --target wasm32-unknown-unknown
-wasm-bindgen "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/groth16_bls12381_browser.wasm" \
+run_with_timeout "$child_timeout" wasm-bindgen "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/groth16_bls12381_browser.wasm" \
   --target web --out-dir ../web/groth16-bls12381-prover/pkg
 for name in groth16_bls12381_browser.js groth16_bls12381_browser_bg.wasm; do
   require_file "$repo_root/web/groth16-bls12381-prover/pkg/$name"
@@ -117,7 +292,7 @@ cd "$repo_root/web/groth16-bls12381-prover"
 #    prepare -> prepared_prove x2 -> release/clear cache flow and verifies the
 #    Node proof, the committed fixture proof and proof/input rejection with the
 #    pinned WASI verifier.
-node node-smoke.cjs "$artifacts" "$wasi_verifier" "$artifacts/fixture.hex"
+run_with_timeout "$child_timeout" node node-smoke.cjs "$artifacts" "$wasi_verifier" "$artifacts/fixture.hex"
 
 # 6b. Independent cache-contract check on the recorded Node measurements. This
 #     fails the script instead of trusting that node-smoke.cjs asserted it.
@@ -236,8 +411,10 @@ else
   else
     npm_install=(npm install --no-audit --no-fund)
   fi
-  if "${npm_install[@]}"; then
+  if run_with_timeout "$child_timeout" "${npm_install[@]}"; then
     deps_ready=1
+  elif [[ "$strict" == "1" ]]; then
+    fail_required "prerequisite" "npm install failed and the Chromium Worker + PocketIC are required (use BLS12381_WEB_ALLOW_OPTIONAL=1 only for local development)"
   else
     echo "NOT MEASURED: browser/ICP smoke because npm install failed (no network or npm cache)." >&2
   fi
@@ -246,7 +423,10 @@ fi
 browser_ready=0
 if [[ "$deps_ready" == "1" ]] && node -e "require('playwright')" >/dev/null 2>&1; then
   if [[ "${BLS12381_BROWSER_DEPS_INSTALLED:-0}" != "1" ]]; then
-    if ! npx playwright install chromium; then
+    if ! run_with_timeout "$child_timeout" npx playwright install chromium; then
+      if [[ "$strict" == "1" ]]; then
+        fail_required "chrome" "Playwright Chromium install failed; the real module Worker is required (use BLS12381_WEB_ALLOW_OPTIONAL=1 only for local development)"
+      fi
       echo "NOT MEASURED: browser Worker smoke because Playwright Chromium install failed." >&2
     else
       browser_ready=1
@@ -257,7 +437,7 @@ if [[ "$deps_ready" == "1" ]] && node -e "require('playwright')" >/dev/null 2>&1
 fi
 
 if [[ "$browser_ready" == "1" ]]; then
-  node smoke.mjs "$artifacts" "$wasi_verifier" "$artifacts/browser-measurements.json"
+  run_with_timeout "$child_timeout" node smoke.mjs "$artifacts" "$wasi_verifier" "$artifacts/browser-measurements.json"
 
   # 7b. Independent T01 KAT check on the recorded Chromium Worker result. The
   #     smoke asserts it too; this fails the script instead of trusting only
@@ -307,15 +487,20 @@ if (!kat.merkle || kat.merkle.matches !== true || kat.merkle.root !== merkleExpe
 }
 console.log(JSON.stringify({ t01Kat: kat }));
 NODE
+elif [[ "$strict" == "1" ]]; then
+  fail_required "chrome" "Playwright/Chromium is unavailable; the real module Worker is required (use BLS12381_WEB_ALLOW_OPTIONAL=1 only for local development)"
 else
   echo "NOT MEASURED: browser Worker smoke. Reason: Playwright/Chromium unavailable or BLS12381_BROWSER_DEPS_INSTALLED was not provisioned. Node WASM smoke above is not a browser run." >&2
 fi
 
 # 8. Optional local PocketIC smoke.
 if [[ "$deps_ready" == "1" ]] && node -e "require('@dfinity/pic')" >/dev/null 2>&1; then
-  node ic-smoke.cjs "$artifacts" "$ic_verifier"
+  run_with_timeout "$child_timeout" node ic-smoke.cjs "$artifacts" "$ic_verifier"
+elif [[ "$strict" == "1" ]]; then
+  fail_required "icp" "@dfinity/pic is unavailable; the local PocketIC canister smoke is required (use BLS12381_WEB_ALLOW_OPTIONAL=1 only for local development)"
 else
   echo "NOT MEASURED: ICP canister smoke. Reason: @dfinity/pic is unavailable. The canister was built but not executed." >&2
 fi
 
+validate_web_outputs "$artifacts" "$mode_label"
 echo "Development artifacts and measurements: $artifacts"

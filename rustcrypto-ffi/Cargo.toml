@@ -366,6 +366,11 @@ groth16-bls12381-parallel = [
   # the native opt-in build; wasm keeps the serial batch check.
   "ark-serialize/parallel",
 ]
+# Test-only hooks for the S10c T-A06 prepared-key memory-budget evidence.
+# Never enabled by `full`: it only compiles a test-only AtomicUsize override so
+# a regression test can exercise the memory cap without the 8-handle cap or a
+# 384 MiB allocation. Production builds keep `MAX_PREPARED_MEMORY_BYTES`.
+groth16-bls12381-test-hooks = []
 
 [[example]]
 name = "bulletproofs_r1cs_web"

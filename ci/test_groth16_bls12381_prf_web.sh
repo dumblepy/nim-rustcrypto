@@ -4,15 +4,21 @@
 # Groth16/BLS12-381 profile.
 #
 # The T10 fixture is generated from a fixed development seed in rustcrypto-ffi,
-# then the existing web pipeline (Node WASM, WASI verify, optional Chromium
-# Worker, optional local PocketIC) is executed with BLS12381_FIXTURE pointed at
-# that fixture. The script writes a consolidated JSON report with proof/VK/PK
-# bytes and the timings, memory and PocketIC instructions that were actually
-# measured.
+# then the existing web pipeline (Node WASM, WASI verify, Chromium Worker,
+# local PocketIC) is executed with BLS12381_FIXTURE pointed at that fixture.
+# The script writes a consolidated JSON report with proof/VK/PK bytes and the
+# timings, memory and PocketIC instructions that were actually measured.
 #
 # Optional runtimes are never fabricated: when Playwright/Chromium or
 # @dfinity/pic is unavailable the corresponding entry is reported as
 # NOT MEASURED with a reason.
+#
+# Fail-closed policy (S10c T-A01): `BLS12381_PRF_WEB_ALLOW_OPTIONAL=1` is the
+# explicit local-development mode. By default the Node WASM + WASI pipeline, the
+# real Chromium Worker, PocketIC and the 3x3 cross-runtime matrix are required.
+# The consolidated evidence and the matrix report must contain PASS results,
+# 9/9 measured combinations, the T01 KATs and tamper/wrong-input rejections; a
+# missing/false/unknown field, a failed child or a timeout exits non-zero.
 #
 # This is experimental evidence. It is not a ceremony, audit, production
 # performance approval, or mainnet ICP quote.
@@ -22,11 +28,168 @@
 #
 # Environment:
 #   BLS12381_PRF_WORK_DIR  artifact directory (default: mktemp under /tmp/opencode)
+#   BLS12381_PRF_WEB_ALLOW_OPTIONAL  1 = local development, unavailable optional
+#                           runtimes may be NOT MEASURED (default 0 = strict)
+#   BLS12381_PRF_WEB_CHILD_TIMEOUT_SEC
+#                           optional per-child wall-clock limit
+#                           (0/empty = no shell-level limit)
 #   CARGO_TARGET_DIR       forwarded to cargo/the web script
 #   BLS12381_BENCH_*       not used here; the web script owns its smoke settings
+#   CI_STRICT_GATE_CONTRACT_ONLY
+#                           TEST ONLY: validate existing matrix/evidence reports
+#                           instead of running the pipeline. Never set in CI.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+allow_optional="${BLS12381_PRF_WEB_ALLOW_OPTIONAL:-0}"
+case "$allow_optional" in
+  0) strict=1 ;;
+  1) strict=0 ;;
+  *)
+    echo "invalid BLS12381_PRF_WEB_ALLOW_OPTIONAL=$allow_optional (expected 0 or 1)" >&2
+    exit 2
+    ;;
+esac
+mode_label="strict"
+[[ "$strict" == "1" ]] || mode_label="non-strict"
+
+child_timeout="${BLS12381_PRF_WEB_CHILD_TIMEOUT_SEC:-0}"
+[[ "$child_timeout" =~ ^[0-9]+$ ]] || {
+  echo "invalid BLS12381_PRF_WEB_CHILD_TIMEOUT_SEC=$child_timeout" >&2
+  exit 2
+}
+
+run_with_timeout() {
+  local seconds="$1"
+  shift
+  if [[ "$seconds" == "0" ]]; then
+    "$@"
+    return $?
+  fi
+  if command -v timeout >/dev/null 2>&1; then
+    timeout --signal=TERM --kill-after=15 "$seconds" "$@"
+    return $?
+  fi
+  echo "timeout(1) is unavailable; running without a shell-level limit: $*" >&2
+  "$@"
+}
+
+validate_prf_outputs() {
+  local dir="$1"
+  local mode="$2"
+  node - "$dir" "$mode" <<'NODE'
+const fs = require("node:fs");
+const path = require("node:path");
+
+const [dir, mode] = process.argv.slice(2);
+const strict = mode === "strict";
+const errors = [];
+const readJson = (name, label) => {
+  const file = path.join(dir, name);
+  try {
+    if (!fs.existsSync(file)) throw new Error("missing");
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch (error) {
+    errors.push(`${label}: ${file} (${error.message})`);
+    return null;
+  }
+};
+const requireTrue = (value, label) => {
+  if (value !== true) errors.push(`${label} is not true (${JSON.stringify(value)})`);
+};
+const requirePositive = (value, label) => {
+  if (!(typeof value === "number" && Number.isFinite(value) && value > 0)) {
+    errors.push(`${label} is not a positive number (${JSON.stringify(value)})`);
+  }
+};
+
+const matrix = readJson("cross-runtime-matrix.json", "required report");
+if (matrix) {
+  if (matrix.status !== "PASS") errors.push(`matrix.status is not PASS (${JSON.stringify(matrix.status)})`);
+  if (matrix.expectedValidCombinations !== 9) {
+    errors.push(`matrix.expectedValidCombinations != 9 (${matrix.expectedValidCombinations})`);
+  }
+  if (matrix.measuredValidCombinations !== 9) {
+    errors.push(`matrix.measuredValidCombinations != 9 (${matrix.measuredValidCombinations})`);
+  }
+  if (!Array.isArray(matrix.matrix)) {
+    errors.push("matrix.matrix is missing");
+  } else {
+    const passing = matrix.matrix.filter(row => row.status === "PASS");
+    if (passing.length !== 9) errors.push(`matrix.matrix PASS rows != 9 (${passing.length})`);
+    const combos = new Set(passing.map(row => `${row.source}/${row.verifier}`));
+    for (const source of ["fixture", "node", "browser"]) {
+      for (const verifier of ["native", "wasi", "ic"]) {
+        if (!combos.has(`${source}/${verifier}`)) {
+          errors.push(`matrix is missing a PASS for ${source}/${verifier}`);
+        }
+      }
+    }
+  }
+  if (!Array.isArray(matrix.negativeFailures) || matrix.negativeFailures.length !== 0) {
+    errors.push(`matrix.negativeFailures is not empty: ${JSON.stringify(matrix.negativeFailures)}`);
+  }
+  if (!Array.isArray(matrix.negative) || matrix.negative.length === 0) {
+    errors.push("matrix.negative is missing");
+  } else {
+    for (const row of matrix.negative) {
+      requireTrue(row.tamperedRejected, `matrix.negative[${row.verifier}/${row.source}].tamperedRejected`);
+      requireTrue(row.wrongPublicInputRejected, `matrix.negative[${row.verifier}/${row.source}].wrongPublicInputRejected`);
+      if (row.malformedRejected !== undefined) {
+        requireTrue(row.malformedRejected, `matrix.negative[${row.verifier}/${row.source}].malformedRejected`);
+      }
+    }
+  }
+  if (strict && (!Array.isArray(matrix.notMeasured) || matrix.notMeasured.length !== 0)) {
+    errors.push(`matrix.notMeasured is not empty in strict mode: ${JSON.stringify(matrix.notMeasured)}`);
+  }
+}
+
+const evidence = readJson("h3-prf-web-evidence.json", "required report");
+if (evidence) {
+  if (evidence.status !== "PASS") errors.push(`evidence.status is not PASS (${JSON.stringify(evidence.status)})`);
+  if (evidence.node?.status !== "PASS") errors.push(`evidence.node.status is not PASS (${JSON.stringify(evidence.node?.status)})`);
+  requireTrue(evidence.node?.wasiVerify?.proofVerified, "evidence.node.wasiVerify.proofVerified");
+  requireTrue(evidence.node?.wasiVerify?.tamperedRejected, "evidence.node.wasiVerify.tamperedRejected");
+  requireTrue(evidence.node?.wasiVerify?.wrongPublicInputRejected, "evidence.node.wasiVerify.wrongPublicInputRejected");
+  requireTrue(evidence.node?.wasiVerify?.committedFixtureVerified, "evidence.node.wasiVerify.committedFixtureVerified");
+  requireTrue(evidence.node?.t01Kat?.matches, "evidence.node.t01Kat.matches");
+  if (evidence.node?.t01Kat?.cases !== 7) errors.push("evidence.node.t01Kat.cases != 7");
+  if (strict) {
+    if (evidence.chromiumWorker?.status !== "PASS") {
+      errors.push(`evidence.chromiumWorker.status is not PASS (${JSON.stringify(evidence.chromiumWorker?.status)})`);
+    }
+    requireTrue(evidence.chromiumWorker?.inWorker, "evidence.chromiumWorker.inWorker");
+    requireTrue(evidence.chromiumWorker?.t01Kat?.matches, "evidence.chromiumWorker.t01Kat.matches");
+    requireTrue(evidence.chromiumWorker?.wasiVerify?.browserProofVerified, "evidence.chromiumWorker.wasiVerify.browserProofVerified");
+    requireTrue(evidence.chromiumWorker?.wasiVerify?.tamperedRejected, "evidence.chromiumWorker.wasiVerify.tamperedRejected");
+    if (evidence.ic?.status !== "PASS") errors.push(`evidence.ic.status is not PASS (${JSON.stringify(evidence.ic?.status)})`);
+    requireTrue(evidence.ic?.malformedRejected, "evidence.ic.malformedRejected");
+    requireTrue(evidence.ic?.tamperedRejected, "evidence.ic.tamperedRejected");
+    requirePositive(Number(evidence.ic?.verifierInstructions), "evidence.ic.verifierInstructions");
+    if (!Array.isArray(evidence.notMeasured) || evidence.notMeasured.length !== 0) {
+      errors.push(`evidence.notMeasured is not empty in strict mode: ${JSON.stringify(evidence.notMeasured)}`);
+    }
+  }
+}
+
+if (errors.length > 0) {
+  console.error(`strict gate: FAIL (${mode})`);
+  for (const error of errors) console.error(`  - ${error}`);
+  process.exit(1);
+}
+console.log(`strict gate: PASS (${mode}; 3x3 matrix + cross-runtime evidence validated)`);
+NODE
+}
+
+contract_dir="${CI_STRICT_GATE_CONTRACT_ONLY:-}"
+if [[ -n "$contract_dir" ]]; then
+  contract_dir="$(cd "$contract_dir" && pwd)"
+  validate_prf_outputs "$contract_dir" "$mode_label"
+  exit $?
+fi
+
 tmp_root="${TMPDIR:-/tmp/opencode}"
 mkdir -p "$tmp_root"
 work_dir="${BLS12381_PRF_WORK_DIR:-$(mktemp -d "$tmp_root/h3-prf-web.XXXXXX")}"
@@ -47,7 +210,7 @@ echo "NOT PRODUCTION: fixed-seed test fixture, local runtimes only."
 echo "Generating H3/T10 PRF fixture..."
 (
   cd "$repo_root/rustcrypto-ffi"
-  cargo run --locked --release --no-default-features \
+  run_with_timeout "$child_timeout" cargo run --locked --release --no-default-features \
     --features groth16-bls12381-prover --example groth16_bls12381_prf_fixture -- \
     "$fixture"
 )
@@ -66,6 +229,8 @@ grep -Fxq 'PROFILE=rccirb2-h3-poseidon-keyed-sponge-prf' "$fixture" || {
 #    the web script when their dependencies are absent.
 echo "Running web pipeline against the T10/H3 PRF fixture..."
 if ! BLS12381_FIXTURE="$fixture" BLS12381_WEB_ARTIFACTS="$artifacts" \
+  BLS12381_WEB_ALLOW_OPTIONAL="$allow_optional" \
+  BLS12381_CHILD_TIMEOUT_SEC="$child_timeout" \
   bash "$repo_root/ci/test_groth16_bls12381_web.sh" 2>&1 | tee "$log"; then
   echo "FAIL: web pipeline failed for the T10/H3 PRF fixture (see $log)" >&2
   exit 1
@@ -420,7 +585,7 @@ done
 
 echo "Building native verify-only binary for the matrix..."
 GROTH16_BLS12381_APPROVED_VK="$artifacts/verifying-key.bin" \
-  cargo build --locked --release \
+  run_with_timeout "$child_timeout" cargo build --locked --release \
   --manifest-path "$repo_root/examples/groth16-bls12381-ic-verifier/Cargo.toml" \
   --bin groth16_bls12381_verify_stdin
 if [[ ! -x "$native_verifier" ]]; then
@@ -437,14 +602,18 @@ matrix_args=(
 )
 if [[ -s "$ic_verifier" ]]; then
   matrix_args+=(--ic "$ic_verifier")
+elif [[ "$strict" == "1" ]]; then
+  echo "FAIL: matrix prerequisite is missing: $ic_verifier (PocketIC matrix is required)" >&2
+  exit 1
 fi
 
 echo "Running cross-runtime verification matrix..."
-node "$repo_root/web/groth16-bls12381-prover/ic-matrix.cjs" "${matrix_args[@]}"
+run_with_timeout "$child_timeout" node "$repo_root/web/groth16-bls12381-prover/ic-matrix.cjs" "${matrix_args[@]}"
 if [[ ! -s "$matrix_report" ]]; then
   echo "FAIL: matrix report was not written: $matrix_report" >&2
   exit 1
 fi
+validate_prf_outputs "$work_dir" "$mode_label"
 
 echo "Cross-runtime matrix: $matrix_report"
 echo "Web pipeline log: $log"

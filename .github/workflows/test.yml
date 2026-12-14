@@ -124,6 +124,9 @@ jobs:
     env:
       CC_wasm32_unknown_unknown: clang
       CC_wasm32_wasip1: clang
+      # strict P2 external-circuit runtime gate (S10c T-A01). Any required
+      # failure, timeout, missing report or skipped Worker/PocketIC fails.
+      ZAKURA_EXTERNAL_ALLOW_OPTIONAL: "0"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -142,6 +145,18 @@ jobs:
           nim-version: "2.2.x"
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Install Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/groth16-prover/package-lock.json
+
+      - name: Install wasm-bindgen CLI
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.129
+
       - name: Cache Cargo registry
         uses: actions/cache@v4
         with:
@@ -156,7 +171,21 @@ jobs:
       - name: Set shared Cargo build directory
         run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/zakura-cargo-target" >> "$GITHUB_ENV"
 
-      - name: Run Zakura native Rust/Nim tests
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('web/groth16-prover/package-lock.json') }}
+
+      # The strict external-circuit runtime requires the real Chromium module
+      # Worker and the local PocketIC binary; it is not a best-effort phase.
+      - name: Install browser and PocketIC dependencies
+        working-directory: web/groth16-prover
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Run Zakura native Rust/Nim tests (includes strict P2 runtime)
         run: bash ci/test_zakura.sh
 
       - name: Run Zakura external-circuit example
@@ -182,6 +211,39 @@ jobs:
 
       - name: Build Zakura wasm32-wasip1 archive
         run: ZAKURA_WASM_TARGET=wasm32-wasip1 bash ci/test_zakura_wasm_archive.sh
+
+  # Fail-closed contract test for the required runtime gates (S10c T-A01).
+  # It uses the test-only CI_STRICT_GATE_CONTRACT_ONLY hook to validate the
+  # exact PASS decision blocks with good/bad reports, and a stub `cargo` on
+  # PATH to prove child failure/timeout propagation. No runtime is fabricated.
+  ci-strict-gate-contract:
+    name: CI strict gate fail-closed contract
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Install Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/groth16-prover/package-lock.json
+
+      - name: Install wasm-bindgen CLI
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.129
+
+      # The plonky3 web gate checks its Playwright import before the first
+      # child; the contract test needs that prerequisite to reach the stub.
+      - name: Install locked web dependencies
+        working-directory: web/groth16-prover
+        run: npm ci
+
+      - name: Run strict gate contract test
+        run: bash ci/test_strict_gate_contract.sh
 
   # default feature の native / wasm32 アーカイブを使う Halo2 KZG + IPA 検証。
   zkp-halo2:
@@ -876,6 +938,9 @@ jobs:
     env:
       ZKP_RUST_WASM_TARGETS_INSTALLED: "1"
       BLS12381_BROWSER_DEPS_INSTALLED: "1"
+      # strict Node/Worker/WASI/PocketIC and 3x3 matrix gates (S10c T-A01)
+      BLS12381_WEB_ALLOW_OPTIONAL: "0"
+      BLS12381_PRF_WEB_ALLOW_OPTIONAL: "0"
       CC_wasm32_unknown_unknown: clang
       CC_wasm32_wasip1: clang
     steps:

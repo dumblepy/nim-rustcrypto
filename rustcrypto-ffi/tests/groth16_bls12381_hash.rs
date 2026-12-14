@@ -20,12 +20,14 @@ use ark_r1cs_std::{
     eq::EqGadget,
     fields::{FieldVar, fp::FpVar},
 };
-use ark_relations::r1cs::{ConstraintSystem, ConstraintSystemRef};
+use ark_relations::r1cs::{ConstraintSynthesizer, ConstraintSystem, ConstraintSystemRef};
 use rust_crypto_ffi::groth16_bls12381_hash::{
     MERKLE_DEPTH, PRF_ARITY, PRF_CONSTRAINTS, PROFILE, PrfKeyPolicyError, ROUND_CONSTANT_COUNT,
     cap_tag, fr_to_scalar, merkle_root32_var, native_merkle_root32, native_poseidon, native_prf,
     poseidon_hash_var, prf_key_is_acceptable, prf_keyed_sponge_var, scalar_to_fr, validate_prf_key,
 };
+use rust_crypto_ffi::groth16_bls12381_prover::Assigned;
+use rust_crypto_ffi::groth16_circuit::{Circuit, Wire};
 
 // Nominal permutation cost is 8 full rounds * 3 lanes * 3 mul constraints
 // (72) + 55 partial rounds * 3 (165) = 237. The first full round's lane 0 is
@@ -287,6 +289,207 @@ fn non_boolean_direction_is_rejected_by_boolean_constraints() {
         !cs.is_satisfied().unwrap(),
         "a Boolean direction cannot be bound to 2"
     );
+}
+
+/// T-A04: real `Assigned::generate_constraints` path for the boolean direction
+/// slots. The unbound circuit is used for the booleanity-only mutation so a
+/// changed direction cannot also fail the public-root equality and mask which
+/// constraint rejected it.
+#[test]
+fn t_a04_real_assigned_direction_booleanity_is_enforced() {
+    let all_left = [false; MERKLE_DEPTH];
+    let all_right = [true; MERKLE_DEPTH];
+    let mixed: [bool; MERKLE_DEPTH] = core::array::from_fn(|i| i % 3 == 0);
+
+    for (label, directions) in [
+        ("all_left", all_left),
+        ("all_right", all_right),
+        ("mixed", mixed),
+    ] {
+        let leaf = Fr::from(7u64);
+        let siblings: [Fr; MERKLE_DEPTH] = core::array::from_fn(|i| Fr::from(100 + i as u64));
+        let root = native_merkle_root32(leaf, &siblings, &directions);
+        let mut private = Vec::with_capacity(65);
+        private.push(leaf);
+        private.extend_from_slice(&siblings);
+        private.extend(
+            directions
+                .iter()
+                .map(|bit| if *bit { Fr::from(1u64) } else { Fr::from(0u64) }),
+        );
+
+        // Valid 0/1 directions satisfy the real assignment including the root
+        // binding.
+        let circuit = input_direction_merkle_circuit(true);
+        let cs = ConstraintSystem::<Fr>::new_ref();
+        Assigned::new(&circuit, vec![root], private.clone())
+            .generate_constraints(cs.clone())
+            .unwrap();
+        assert!(
+            cs.is_satisfied().unwrap(),
+            "valid {label} directions must satisfy the real R1CS"
+        );
+
+        // With the root binding removed, changing direction slot 0 to 2 or p-1
+        // leaves every Merkle/Poseidon equation satisfiable but must violate
+        // the booleanity constraint allocated by the real `Assigned` path.
+        let unbound = input_direction_merkle_circuit(false);
+        let cs = ConstraintSystem::<Fr>::new_ref();
+        Assigned::new(&unbound, vec![root], private.clone())
+            .generate_constraints(cs.clone())
+            .unwrap();
+        assert!(cs.is_satisfied().unwrap());
+        let original = cs.borrow().unwrap().witness_assignment[33];
+        for bad in [Fr::from(2u64), -Fr::from(1u64)] {
+            cs.borrow_mut().unwrap().witness_assignment[33] = bad;
+            assert!(
+                !cs.is_satisfied().unwrap(),
+                "{label} direction slot 0 = {bad:?} must violate the real booleanity constraint"
+            );
+        }
+        cs.borrow_mut().unwrap().witness_assignment[33] = original;
+        assert!(cs.is_satisfied().unwrap());
+
+        // Sibling and root mutations on the bound circuit.
+        let cs = ConstraintSystem::<Fr>::new_ref();
+        Assigned::new(&circuit, vec![root], private.clone())
+            .generate_constraints(cs.clone())
+            .unwrap();
+        let original_sibling = cs.borrow().unwrap().witness_assignment[1];
+        cs.borrow_mut().unwrap().witness_assignment[1] += Fr::from(1u64);
+        assert!(
+            !cs.is_satisfied().unwrap(),
+            "{label} sibling mutation must break the Merkle root binding"
+        );
+        cs.borrow_mut().unwrap().witness_assignment[1] = original_sibling;
+        let cs = ConstraintSystem::<Fr>::new_ref();
+        Assigned::new(&circuit, vec![root + Fr::from(1u64)], private.clone())
+            .generate_constraints(cs.clone())
+            .unwrap();
+        assert!(
+            !cs.is_satisfied().unwrap(),
+            "{label} public root mutation must break the equality binding"
+        );
+    }
+
+    // Normal synthesis still rejects a non-boolean input first (assignment
+    // error). This is recorded as a precondition, not as constraint-level
+    // soundness evidence; the controlled assignment mutation above is the
+    // actual booleanity check.
+    let circuit = input_direction_merkle_circuit(true);
+    let leaf = Fr::from(7u64);
+    let siblings: [Fr; MERKLE_DEPTH] = core::array::from_fn(|i| Fr::from(100 + i as u64));
+    let mut private = vec![leaf];
+    private.extend_from_slice(&siblings);
+    private.extend(core::iter::repeat(Fr::from(0u64)).take(MERKLE_DEPTH));
+    private[33] = Fr::from(2u64);
+    let cs = ConstraintSystem::<Fr>::new_ref();
+    assert!(
+        Assigned::new(&circuit, vec![leaf], private)
+            .generate_constraints(cs)
+            .is_err(),
+        "non-boolean input direction is an assignment error before constraint checking"
+    );
+}
+
+/// T-A04: a direction produced by an earlier operation goes through
+/// `field_to_boolean`, which allocates a Boolean witness and binds it to the
+/// field wire with `enforce_equal`. Both the booleanity and the wire binding are
+/// inspected through the real `Assigned` synthesis.
+#[test]
+fn t_a04_computed_direction_wire_binding_is_enforced() {
+    let leaf = Fr::from(7u64);
+    let siblings: [Fr; MERKLE_DEPTH] = core::array::from_fn(|i| Fr::from(100 + i as u64));
+    let selectors = [false; MERKLE_DEPTH];
+    let root = native_merkle_root32(leaf, &siblings, &selectors);
+
+    let mut private = Vec::with_capacity(65);
+    private.push(leaf);
+    private.extend_from_slice(&siblings);
+    private.extend(
+        selectors
+            .iter()
+            .map(|bit| if *bit { Fr::from(1u64) } else { Fr::from(0u64) }),
+    );
+
+    let circuit = computed_direction_merkle_circuit(true);
+    let cs = ConstraintSystem::<Fr>::new_ref();
+    Assigned::new(&circuit, vec![root], private.clone())
+        .generate_constraints(cs.clone())
+        .unwrap();
+    assert!(
+        cs.is_satisfied().unwrap(),
+        "computed 0/1 directions must satisfy the real R1CS"
+    );
+
+    // The first 65 witness variables are the private inputs (leaf, 32
+    // siblings, 32 selector-derived direction wires). `field_to_boolean`
+    // allocates the 32 Boolean direction witnesses at 65..=96.
+    assert!(
+        cs.num_witness_variables() > 65 + 32,
+        "the Boolean direction witnesses must follow the inputs"
+    );
+
+    // The selector-derived field direction wire for level 0 is input 33; the
+    // Boolean lane is witness 65. Both start at 0. Changing only the field wire
+    // leaves the Merkle/Poseidon path and public root untouched, so the
+    // `enforce_equal(field_wire, boolean)` binding is the only relation that
+    // can fail.
+    let original_field = cs.borrow().unwrap().witness_assignment[33];
+    assert_eq!(original_field, Fr::from(0u64));
+    cs.borrow_mut().unwrap().witness_assignment[33] = Fr::from(1u64);
+    assert!(
+        !cs.is_satisfied().unwrap(),
+        "the Boolean direction witness must be equality-bound to the field wire"
+    );
+
+    // A non-boolean field direction wire (p-1) cannot be hidden by the
+    // unchanged Boolean lane: the equality binding must reject it.
+    cs.borrow_mut().unwrap().witness_assignment[33] = -Fr::from(1u64);
+    assert!(
+        !cs.is_satisfied().unwrap(),
+        "p-1 on the field direction wire must violate the field/Boolean binding"
+    );
+    cs.borrow_mut().unwrap().witness_assignment[33] = original_field;
+    assert!(cs.is_satisfied().unwrap());
+}
+
+fn input_direction_merkle_circuit(bound: bool) -> Circuit {
+    let mut circuit = Circuit::new(1, 65).unwrap();
+    let leaf = circuit.private(0).unwrap();
+    let siblings: Vec<Wire> = (1..33).map(|i| circuit.private(i).unwrap()).collect();
+    let directions: Vec<Wire> = (33..65).map(|i| circuit.private(i).unwrap()).collect();
+    let root = circuit
+        .merkle_root32(leaf, &siblings, &directions)
+        .unwrap();
+    if bound {
+        circuit.equal(root, circuit.public(0).unwrap()).unwrap();
+    }
+    circuit
+}
+
+fn computed_direction_merkle_circuit(bound: bool) -> Circuit {
+    let mut circuit = Circuit::new(1, 65).unwrap();
+    let leaf = circuit.private(0).unwrap();
+    let siblings: Vec<Wire> = (1..33).map(|i| circuit.private(i).unwrap()).collect();
+    let selectors: Vec<Wire> = (33..65).map(|i| circuit.private(i).unwrap()).collect();
+    let mut canonical = [0u8; 32];
+    canonical[31] = 1;
+    let one = circuit.constant(canonical).unwrap();
+    // `mul` keeps the direction as a computed field wire without materializing
+    // an extra select witness, so the `field_to_boolean` Boolean witnesses are
+    // allocated immediately after the 65 inputs.
+    let directions: Vec<Wire> = selectors
+        .into_iter()
+        .map(|selector| circuit.mul(selector, one).unwrap())
+        .collect();
+    let root = circuit
+        .merkle_root32(leaf, &siblings, &directions)
+        .unwrap();
+    if bound {
+        circuit.equal(root, circuit.public(0).unwrap()).unwrap();
+    }
+    circuit
 }
 
 #[test]

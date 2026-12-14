@@ -107,6 +107,8 @@ use rand_core::{CryptoRng, RngCore};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+#[cfg(feature = "groth16-bls12381-test-hooks")]
+use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use zeroize::Zeroize;
@@ -946,6 +948,38 @@ pub const MAX_PREPARED_BYTES: usize = 64 * 1024 * 1024;
 /// prepared keys are also within this budget.
 pub const MAX_PREPARED_MEMORY_BYTES: usize = 384 * 1024 * 1024;
 
+/// Test-only override of the memory budget, compiled only with
+/// `groth16-bls12381-test-hooks`. Production builds never include this static
+/// and keep enforcing [`MAX_PREPARED_MEMORY_BYTES`] (the ADR-0123 384 MiB
+/// value) unchanged.
+#[cfg(feature = "groth16-bls12381-test-hooks")]
+static PREPARED_MEMORY_LIMIT: AtomicUsize = AtomicUsize::new(MAX_PREPARED_MEMORY_BYTES);
+
+fn prepared_memory_limit_bytes() -> usize {
+    #[cfg(feature = "groth16-bls12381-test-hooks")]
+    {
+        PREPARED_MEMORY_LIMIT.load(Ordering::SeqCst)
+    }
+    #[cfg(not(feature = "groth16-bls12381-test-hooks"))]
+    {
+        MAX_PREPARED_MEMORY_BYTES
+    }
+}
+
+/// Test-only: lowers the prepared-key memory budget so a single extra key can
+/// exceed it without reaching [`MAX_PREPARED_KEYS`]. Only available with the
+/// `groth16-bls12381-test-hooks` feature; not part of the production surface.
+#[cfg(feature = "groth16-bls12381-test-hooks")]
+pub fn set_prepared_memory_limit_for_tests(limit: usize) {
+    PREPARED_MEMORY_LIMIT.store(limit, Ordering::SeqCst);
+}
+
+/// Test-only: restores the production memory budget.
+#[cfg(feature = "groth16-bls12381-test-hooks")]
+pub fn reset_prepared_memory_limit_for_tests() {
+    PREPARED_MEMORY_LIMIT.store(MAX_PREPARED_MEMORY_BYTES, Ordering::SeqCst);
+}
+
 struct PreparedEntryInner {
     key: PreparedProvingKey,
     /// Estimated bytes charged from [`PreparedState::memory_bytes`]. It is
@@ -1019,7 +1053,7 @@ fn reserve_prepared_memory(
     let mut state = lock_prepared();
     if state.keys.len() >= MAX_PREPARED_KEYS
         || state.bytes.saturating_add(envelope_len) > MAX_PREPARED_BYTES
-        || state.memory_bytes.saturating_add(reservation) > MAX_PREPARED_MEMORY_BYTES
+        || state.memory_bytes.saturating_add(reservation) > prepared_memory_limit_bytes()
     {
         return Err(RUSTCRYPTO_ERR_RESOURCE_LIMIT);
     }
@@ -1036,9 +1070,12 @@ pub fn prepared_memory_bytes() -> usize {
     catch_unwind(AssertUnwindSafe(|| lock_prepared().memory_bytes)).unwrap_or(0)
 }
 
-/// Returns [`MAX_PREPARED_MEMORY_BYTES`].
+/// Returns the active prepared-key memory budget.
+///
+/// This is [`MAX_PREPARED_MEMORY_BYTES`] in every production build. The
+/// `groth16-bls12381-test-hooks` feature may lower it in test binaries.
 pub fn prepared_memory_limit() -> usize {
-    MAX_PREPARED_MEMORY_BYTES
+    prepared_memory_limit_bytes()
 }
 
 /// Non-zero handle source. Starts at 1; a wrap to 0 is skipped so handle 0 is
@@ -1113,7 +1150,7 @@ pub extern "C" fn rustcrypto_groth16_bls12381_prepare(
             // another entry while the decode ran outside the lock.
             if state.keys.len() >= MAX_PREPARED_KEYS
                 || state.bytes.saturating_add(key_len) > MAX_PREPARED_BYTES
-                || state.memory_bytes > MAX_PREPARED_MEMORY_BYTES
+                || state.memory_bytes > prepared_memory_limit_bytes()
             {
                 // `state` drops before `prepared`, so the entry's Drop can
                 // re-lock the registry and roll back the reservation.
