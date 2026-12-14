@@ -119,6 +119,16 @@ run_in_crate() {
   ( cd "$crate_dir" && "$@" ) 2>&1 | tee "$tmp/$name"
 }
 
+# Each targeted Cargo invocation must execute at least one real test.
+# Explicit color control keeps the libtest summary machine-readable in CI.
+run_test_in_crate() {
+  local name="$1"
+  shift
+  run_in_crate "$name" cargo test --locked --color never "$@"
+  grep -Eq '^test result: ok\. [1-9][0-9]* passed; 0 failed;' "$tmp/$name" \
+    || fail "no successful non-zero Rust test result in $name"
+}
+
 run_in_repo() {
   local name="$1"
   current_step="$name"
@@ -417,28 +427,25 @@ fi
 
 # ---------------------------------------------------------------------------
 echo "==> Targeted Rust tests"
-run_in_crate cargo-test-verifier-prover.log \
-  cargo test --locked --no-default-features \
+run_test_in_crate cargo-test-verifier-prover.log --no-default-features \
   --features groth16-bls12381-prover --lib groth16_bls12381
 pass "Rust verifier/prover tests (no-default-features + groth16-bls12381-prover)"
 
-run_in_crate cargo-test-full-cross-reject.log \
-  cargo test --locked --features full,groth16-bls12381-prover \
+run_test_in_crate cargo-test-full-cross-reject.log --features full,groth16-bls12381-prover \
   --lib groth16_bls12381
 pass "Rust full+prover tests (includes BN254/BLS12-381 cross-reject)"
 
-run_in_crate cargo-test-hash.log \
-  cargo test --locked --no-default-features \
+run_test_in_crate cargo-test-hash.log --no-default-features \
   --features groth16-bls12381-prover --test groth16_bls12381_hash
 pass "Rust Poseidon/Merkle32 hash gadget tests"
 
-run_in_crate cargo-test-prover.log \
-  cargo test --locked --no-default-features \
+# Use release for real setup/prove/verify: unoptimized curve/FFT/MSM arithmetic
+# dominates CI runtime. All ordinary assert! checks remain enabled.
+run_test_in_crate cargo-test-prover.log --release --no-default-features \
   --features groth16-bls12381-prover --test groth16_bls12381_prover
 pass "Rust canonical RCCIRB2 setup/prove tests"
 
-run_in_crate cargo-test-prover-ffi.log \
-  cargo test --locked --no-default-features \
+run_test_in_crate cargo-test-prover-ffi.log --release --no-default-features \
   --features groth16-bls12381-prover --test groth16_bls12381_ffi
 pass "Rust canonical Groth16/BLS12-381 C ABI tests (including v2 prepared keys)"
 
@@ -447,44 +454,37 @@ pass "Rust canonical Groth16/BLS12-381 C ABI tests (including v2 prepared keys)"
 # Merkle32 gadget, but no other test drives a Merkle32 circuit through the
 # C ABI setup/prove/verify path, so the required gate executes it explicitly in
 # release mode (`--ignored --exact` runs only that one test).
-run_in_crate cargo-test-ffi-merkle32-ignored.log \
-  cargo test --locked --release --no-default-features \
+run_test_in_crate cargo-test-ffi-merkle32-ignored.log --release --no-default-features \
   --features groth16-bls12381-prover --test groth16_bls12381_ffi \
   canonical_merkle32_roundtrip_through_c_abi -- --ignored --exact
+grep -Fxq 'test canonical_merkle32_roundtrip_through_c_abi ... ok' \
+  "$tmp/cargo-test-ffi-merkle32-ignored.log" \
+  || fail "required ignored Merkle32 C ABI test did not execute successfully"
 pass "Rust Merkle32 C ABI roundtrip (default \`#[ignore]\`d test, run explicitly)"
 
-# Run the prepared-key lifecycle/cap/concurrency subset explicitly so a
-# regression is attributed to the v2 prepared C ABI rather than the whole file.
-run_in_crate cargo-test-prepared-ffi.log \
-  cargo test --locked --no-default-features \
-  --features groth16-bls12381-prover --test groth16_bls12381_ffi prepared_
-pass "Rust v2 prepared-key C ABI lifecycle/cap/concurrency tests"
+# The unfiltered C ABI suite above already runs all non-ignored
+# prepared_* lifecycle/cap/concurrency tests; do not repeat the subset.
 
-run_in_crate cargo-test-prepared-memory.log \
-  cargo test --locked --no-default-features \
+run_test_in_crate cargo-test-prepared-memory.log --release --no-default-features \
   --features groth16-bls12381-prover --test groth16_bls12381_prepared_memory
 pass "Rust prepared-key memory estimate/boundary/rollback/concurrency tests (R05)"
 
 # S07: longer lifecycle/concurrency/cap stress. Release keeps the T10 composite
 # setup, 1-2 T10 decodes and the synthetic envelope decodes bounded; the debug
 # build of the same cases is much slower.
-run_in_crate cargo-test-prepared-stress.log \
-  cargo test --locked --release --no-default-features \
+run_test_in_crate cargo-test-prepared-stress.log --release --no-default-features \
   --features groth16-bls12381-prover --test groth16_bls12381_prepared_stress
 pass "Rust prepared-key stress: 120 cycles, 6 threads, T10 caps, rollback/concurrency (S07)"
 
-run_in_crate cargo-test-pk-decode-negative.log \
-  cargo test --locked --no-default-features \
+run_test_in_crate cargo-test-pk-decode-negative.log --release --no-default-features \
   --features groth16-bls12381-prover --test groth16_bls12381_pk_decode_negative
 pass "Rust PK decode canonical/subgroup/infinity negative tests (R09)"
 
-run_in_crate cargo-test-reject.log \
-  cargo test --locked --no-default-features \
+run_test_in_crate cargo-test-reject.log --no-default-features \
   --features groth16-bls12381-prover --test groth16_bls12381_reject
 pass "Rust v1 circuit/key/proof/VK rejection tests"
 
-run_in_crate cargo-test-fuzz.log \
-  cargo test --locked --no-default-features \
+run_test_in_crate cargo-test-fuzz.log --no-default-features \
   --features groth16-bls12381-prover --test groth16_bls12381_fuzz
 pass "Rust RCCIRB2/PRF deterministic fuzz and robustness tests"
 

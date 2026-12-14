@@ -157,3 +157,12 @@ git push origin HEAD
   互換性を確認。
 - ただし **Docker コンテナ内 gate と macOS `/bin/bash` 実機は未実行**。
   M03d は完了扱いにせず、M06 の Linux Docker / macOS arm64 job で確認する。
+
+
+## 8. 2026-12-15 — BLS native CI の重複実行削減
+
+[run 49394639634/job 152027790791](https://github.com/dumblepy/nim-rustcrypto/actions/runs/49394639634/job/152027790791) では debug `groth16_bls12381_prover` 20件が1629.64s、FFI 18件が58.38s、hash 11件が2.35s。workflow と `ci/test_groth16_bls12381.sh` が同一 suite を重複実行し、2回目の prover suite 中に cancelled。その他通常17 job は success（manual benchmark は skipped）。
+
+採用: 分割より先に重複削減と release test。workflow の単独 hash/prover/FFI step を削除し native gate に一本化。native gate の unfiltered FFI suite が既に実行する prepared_ subset を削除。prover/FFI/prepared memory/PK decode を release へ切替、ignored Merkle32 と stress の release を維持。debug unit（2 feature 構成）/hash/reject/fuzz、migration/PoC、archive closure、Nim、WASM checks と既存 web/ICP job は変更しない。テスト関数・入力・制約・assert・feature・資源上限は変更しない。新しい nonzero libtest summary guard と ignored Merkle32 exact success guard を追加。ジョブ名と60分timeoutを維持し、必須 status の変更は不要。
+
+検証: 編集時のコマンド集合比較、stub cargo の成功/0件/失敗/結果欠落/非ゼロ伝播を確認。実 Cargo/Nim toolchain が利用できないため実 proof/CI の再実行は未確認。次の PR CI の全18通常 job と BLS native gate の実行時間を確認し、必要なら並列分割を検討する。M05b/M06c/M06b/G4 は未完了、MERGE READY ではない。
