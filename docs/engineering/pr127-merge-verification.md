@@ -108,3 +108,52 @@ M06 で必要な確認:
 - **残リスク**: Gate D（第三者 KAT、独立 cryptanalysis、外部監査、ceremony/
   key provenance、release/production）は未了。本 doc は merge/release/
   production 承認ではない。
+
+## 7. Maintainer handoff（M06a/M06b）
+
+本作業では AGENTS.md の `git add` / `git commit` 禁止を遵守し、commit/push を
+実行していない。M06 を進めるための候補とコマンドは以下。
+
+- 候補: HEAD `3a3599f9a0d0bd2c719b2a5ced64bce7a04c664b` + M01–M05 の
+  working tree 変更（commit 前）。
+- commit 例（maintainer が実行）:
+
+```sh
+cd /application
+git add -A
+git commit -F - <<'MSG'
+fix(ci): #124 PR #127 の CI 失敗（F01–F04）と feature 契約を修正
+
+- M01: Zakura 色付き Cargo ログを ANSI/CRLF 正規化 parser で認識
+- M02: poseidon1_smoke を bn254-field-only 契約に修正
+- M03: groth16_bls12381_hash_bench の required-features を追加
+- M04: feature contract / strict gate / workflow false-green を修正
+- M05: T01–T14 local regression（49 実行、48 PASS + 順序依存 1 再実行 PASS）
+MSG
+git push origin HEAD
+```
+
+- 旧 run の rerun ではなく、新しい `pull_request` workflow を起動する。
+- M06b で確認する必須 job/step:
+  - 18 required/non-manual jobs の success（manual benchmark のみ skip 可）
+  - F01–F04 の解消と前回未到達 step（Zakura 8 target、strict P2 runtime、
+    C header/verify-only/staging/両 wasm、Poseidon1 native/full/field-only
+    WASI/plain wasm、Poseidon2 Halo2、Linux Docker package+staging、
+    macOS arm64 package+Bash 3.2 boundary+staging）
+  - feature contract / KAT strict / skip guard / timeout step
+  - 0x2_0003 ICP の承認済み timeout 以外の必須 failure がないこと
+  - run URL / head / base / merge SHA / attempt / job / step / 結論を保存
+- M06a の commit/push は maintainer の権限・branch protection に従う。
+  force push / 保護解除は行わない。
+
+## 8. M03d local prep（Docker/macOS 実機の代替）
+
+- Linux host `bash test.sh`: exit 0 / 469 s。cargo test 369 passed / 1 ignored、
+  archive split 3 target、Nim 330 OK、exec smoke PASS。
+- `RUSTCRYPTO_STAGE_REAL_TARGETS="linux-x86_64 wasm32-unknown-unknown wasm32-wasip1" RUSTCRYPTO_STAGE_REQUIRE_REAL=1 ci/test_release_archive_staging.sh`:
+  3 target 19 case PASS。
+- GNU bash 3.2.57(2)（Linux build）で `test.sh` 全体: exit 0、369 passed / 1 ignored、
+  3 target archive split、Nim tests、exec smoke PASS。Bash 3.2 の実 script 実行でも
+  互換性を確認。
+- ただし **Docker コンテナ内 gate と macOS `/bin/bash` 実機は未実行**。
+  M03d は完了扱いにせず、M06 の Linux Docker / macOS arm64 job で確認する。

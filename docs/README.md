@@ -183,6 +183,7 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [M02/M03: Poseidon1 field-only / BLS hash bench feature contracts](engineering/m02-m03-feature-contracts.md)
 - [M04: feature contract regression / CI false-green audit](engineering/m04-ci-contract.md)
 - [M05: local affected regression / T01–T14 matrix](engineering/m05-local-regression.md)
+- [M03d: test.sh local package/staging and Bash 3.2 preparation](engineering/m03d-package-macos-prep.md)
 - [PR #127 merge verification（local fixes / M06 CI pending）](engineering/pr127-merge-verification.md)
 - [FRI external hash separation PoC 調査（BLOCKED）](engineering/fri-external-hash-poc.md)
 
