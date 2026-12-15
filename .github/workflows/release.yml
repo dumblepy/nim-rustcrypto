@@ -20,6 +20,7 @@ jobs:
     env:
       CC_wasm32_unknown_unknown: clang
       CC_wasm32_wasip1: clang
+      WASI_ARTIFACT_DIR: ${{ runner.temp }}/wasi-artifacts
 
     steps:
       # ソースと履歴を取得し、タグ由来のリリース作成に必要な情報を揃える。
@@ -30,15 +31,16 @@ jobs:
 
       # Rust FFI をビルドするための toolchain と wasm targets を入れる。
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: "1.99.1"
           targets: wasm32-unknown-unknown, wasm32-wasip1
 
       # Nim パッケージのテストとインストール検証に必要な Nim/Nimble を入れる。
       - name: Install Nim toolchain
         uses: jiro4989/setup-nim-action@v2
         with:
-          nim-version: "2.2.x"
+          nim-version: "2.2.12"
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       # runner 側の PATH 問題を早期に検出できるよう、利用する Nim/Nimble をログに残す。
@@ -639,6 +641,14 @@ jobs:
             rustcrypto-ffi/dist/rustcrypto-ffi-bn254-field-only-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz.sha256
           generate_release_notes: true
 
+      - name: Upload WASI artifacts (release)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-wasi-artifacts
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/wasi-artifacts/**
+
       - name: Upload Bare Wasm report
         if: always()
         uses: actions/upload-artifact@v4
@@ -668,12 +678,14 @@ jobs:
           fetch-depth: 0
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.99.1"
 
       - name: Install Nim toolchain
         uses: jiro4989/setup-nim-action@v2
         with:
-          nim-version: "2.2.x"
+          nim-version: "2.2.12"
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Print Nim versions

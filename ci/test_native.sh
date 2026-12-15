@@ -31,11 +31,13 @@ log() {
   printf '==> %s\n' "$*"
 }
 
-for tool in nim nimble python3; do
+for tool in nim nimble python3 rustc cargo; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     fail "required tool not found on PATH: $tool"
   fi
 done
+source "$repo_root/ci/lib/test_toolchain.sh"
+test_toolchain_validate nim || fail "test toolchain version mismatch"
 if ! command -v sha256sum >/dev/null 2>&1 && ! command -v shasum >/dev/null 2>&1; then
   fail "sha256sum or shasum is required for manifest/archive verification"
 fi

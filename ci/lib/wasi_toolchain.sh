@@ -7,10 +7,14 @@
 #   WASMER                        default `wasmer` on PATH (Wasmer 7.6.0)
 #   WASMER_EXPECTED_VERSION       default 7.6.0
 #   NIM                           default `nim` on PATH (Nim 2.2.x)
-#   NIM_EXPECTED_VERSION          default 2.2.
+#   NIM_EXPECTED_VERSION          default 2.2.12
+#   RUST_EXPECTED_VERSION         default 1.99.1
 #
 # This file is sourced by other scripts; it does not change shell options.
 # All checks fail closed with a non-zero exit status and a diagnostic.
+
+# shellcheck source=ci/lib/test_toolchain.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/test_toolchain.sh"
 
 wasi_log() {
   printf 'wasi: %s\n' "$*" >&2
@@ -52,11 +56,11 @@ wasi_validate_toolchain() {
   # Sets the following globals for the caller:
   #   WASI_SDK_PATH WASI_CLANG WASI_SYSROOT WASMER_BIN NIM_BIN
   local sdk_path="${WASI_SDK_PATH:-/opt/wasi-sdk}"
-  local expected_sdk_version="${WASI_SDK_EXPECTED_VERSION:-35}"
+  local expected_sdk_version="${WASI_SDK_EXPECTED_VERSION:-$WASI_SDK_TEST_VERSION}"
   local wasmer_tool="${WASMER:-wasmer}"
-  local expected_wasmer_version="${WASMER_EXPECTED_VERSION:-7.6.0}"
+  local expected_wasmer_version="${WASMER_EXPECTED_VERSION:-$WASMER_TEST_VERSION}"
   local nim_tool="${NIM:-nim}"
-  local expected_nim_version="${NIM_EXPECTED_VERSION:-2.2.}"
+  local expected_nim_version="${NIM_EXPECTED_VERSION:-$NIM_TEST_VERSION}"
 
   if [[ ! -d "$sdk_path" ]]; then
     wasi_fail "WASI SDK not found at WASI_SDK_PATH=$sdk_path"
@@ -106,12 +110,14 @@ wasi_validate_toolchain() {
   local nim_version
   nim_version="$("$NIM_BIN" --version 2>&1 | head -n 1)"
   case "$nim_version" in
-    "Nim Compiler Version $expected_nim_version"*)
+    "Nim Compiler Version $expected_nim_version "*)
       ;;
     *)
-      wasi_fail "Nim version mismatch: expected 'Nim Compiler Version $expected_nim_version*', found '$nim_version' at $NIM_BIN"
+      wasi_fail "Nim version mismatch: expected 'Nim Compiler Version $expected_nim_version', found '$nim_version' at $NIM_BIN"
       ;;
   esac
+
+  test_toolchain_validate "$NIM_BIN" || wasi_fail "test toolchain version mismatch"
 
   WASI_SDK_PATH="$sdk_path"
   export WASI_SDK_PATH WASI_CLANG WASI_SYSROOT WASMER_BIN NIM_BIN

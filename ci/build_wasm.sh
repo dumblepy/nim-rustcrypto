@@ -199,9 +199,12 @@ if [[ -z "$out_dir" ]]; then
   out_dir="$repo_root/build/wasm/$target/$profile"
 fi
 
-for tool in nim rustc clang python3; do
+for tool in nim rustc cargo clang python3; do
   command -v "$tool" >/dev/null 2>&1 || fail "missing required tool: $tool"
 done
+
+source "$repo_root/ci/lib/test_toolchain.sh"
+test_toolchain_validate nim || fail "test toolchain version mismatch"
 
 rust_sysroot="$(rustc --print sysroot)" || fail "failed to query rustc sysroot"
 rust_host="$(rustc -vV | sed -n 's/^host: //p')" || fail "failed to query rustc host"

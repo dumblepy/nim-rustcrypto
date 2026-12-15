@@ -16,13 +16,17 @@ RUN apt update && \
 
 # rust
 WORKDIR /root
-RUN curl https://sh.rustup.rs -sSf | sh -s -- -y
+ARG RUST_VERSION=1.99.1
+RUN curl https://sh.rustup.rs -sSf | sh -s -- -y --default-toolchain "$RUST_VERSION"
 ENV PATH $PATH:/root/.cargo/bin
+RUN rustup component add llvm-tools-preview
 
 # nim
 WORKDIR /root
 RUN curl https://nim-lang.org/choosenim/init.sh -o init.sh
 RUN sh init.sh -y
+ARG NIM_VERSION=2.2.12
+RUN /root/.nimble/bin/choosenim "$NIM_VERSION"
 RUN rm -f init.sh
 ENV PATH $PATH:/root/.nimble/bin
 

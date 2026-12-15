@@ -159,6 +159,29 @@ if [[ -n "$features" && "$features" != "full" && "$profile_label" == "$profile" 
   fail "opt-in --features requires a distinct --profile-label"
 fi
 
+# Create the diagnostic workspace before fixture/toolchain validation.
+umask 077
+temp_base="${TMPDIR:-/tmp/opencode}"
+mkdir -p "$temp_base"
+work_root="$(mktemp -d "$temp_base/rustcrypto-wasi.XXXXXX")"
+phase=fixture
+# shellcheck source=ci/lib/wasi_artifacts.sh
+source "$repo_root/ci/lib/wasi_artifacts.sh"
+cleanup() {
+  local status=$?
+  trap - EXIT
+  if ! wasi_save_artifacts "$status"; then
+    echo "test_wasi: ERROR: failed to save diagnostics" >&2
+    if [[ "$status" -eq 0 ]]; then status=1; fi
+  fi
+  if ! rm -rf "$work_root"; then
+    echo "test_wasi: ERROR: failed to remove temporary workspace" >&2
+    if [[ "$status" -eq 0 ]]; then status=1; fi
+  fi
+  exit "$status"
+}
+trap cleanup EXIT
+
 # Validate fixture presence before compiling or running anything.
 fixture_root="${WASI_FIXTURE_ROOT:-$repo_root/tests/fixtures}"
 if [[ ! -d "$fixture_root" ]]; then
@@ -201,8 +224,10 @@ if [[ -n "$preopen_spec" ]]; then
 fi
 
 # Fail closed on missing/mismatched Wasmer, WASI SDK, and Nim.
+phase=toolchain
 wasi_validate_toolchain
 wasi_require_command timeout
+wasi_require_command python3
 llvm_nm="$WASI_SDK_PATH/bin/llvm-nm"
 if [[ ! -x "$llvm_nm" ]]; then
   fail "WASI SDK llvm-nm is missing: $llvm_nm"
@@ -213,6 +238,7 @@ cargo_toml="$repo_root/rustcrypto-ffi/Cargo.toml"
 cargo_version="$(awk -F'"' '/^[[:space:]]*version[[:space:]]*=/{print $2; exit}' "$cargo_toml")"
 [[ -n "$cargo_version" ]] || fail "failed to read package version from $cargo_toml"
 
+phase=archives
 if [[ "$prepare_archives" -eq 1 ]]; then
   build_args=(
     --target wasm32-wasip1
@@ -224,11 +250,12 @@ if [[ "$prepare_archives" -eq 1 ]]; then
     build_args+=(--features "$features")
   fi
   echo "==> preparing wasm32-wasip1 archives (profile=$profile_label)"
-  if ! bash "$repo_root/ci/build_test_archives.sh" "${build_args[@]}"; then
+  if ! bash "$repo_root/ci/build_test_archives.sh" "${build_args[@]}" 2>&1 | tee "$work_root/archive.log"; then
     fail "archive preparation failed"
   fi
 fi
 
+phase=resolver
 echo "==> validating manifest-aware Nim resolver target"
 resolved_manifest="$(
   cd "$repo_root"
@@ -316,16 +343,8 @@ if [[ "$suite" == "failure" ]] &&
   fail "failure fixture is missing the deliberate failure marker: $suite_source"
 fi
 
-temp_base="${TMPDIR:-/tmp/opencode}"
-mkdir -p "$temp_base"
-work_root="$(mktemp -d "$temp_base/rustcrypto-wasi.XXXXXX")"
-cleanup() {
-  local status=$?
-  rm -rf "$work_root"
-  exit "$status"
-}
-trap cleanup EXIT
 
+phase=compile
 wrapper_c="$work_root/wasi_main.c"
 wrapper_o="$work_root/wasi_main.o"
 echo "==> building WASI entry wrapper"
@@ -396,6 +415,7 @@ if [[ ! -s "$wasm_path" ]]; then
   fail "WASI wasm output is missing or empty: $wasm_path"
 fi
 
+phase=validate
 echo "==> validating wasm imports/exports and symbol closure"
 wasi_validate_wasm_imports "$wasm_path"
 nm_output="$("$llvm_nm" "$wasm_path")"
@@ -436,6 +456,7 @@ if [[ ${#app_args[@]} -gt 0 ]]; then
   run_args+=("${app_args[@]}")
 fi
 
+phase=run
 echo "==> running Wasmer (timeout ${timeout_seconds}s)"
 if timeout --kill-after=5 "${timeout_seconds}s" \
     "$WASMER_BIN" "${run_args[@]}" >"$stdout_log" 2>"$stderr_log"; then
@@ -458,6 +479,7 @@ if [[ "$run_status" -eq 124 || "$run_status" -eq 137 ]]; then
   fail "Wasmer run timed out after ${timeout_seconds}s"
 fi
 
+phase=summary
 tests_executed="0"
 tests_failed="0"
 case "$suite" in
@@ -532,26 +554,4 @@ esac
 wasm_size="$(wc -c < "$wasm_path" | tr -d '[:space:]')"
 echo "result: source=$suite_source wasm=$wasm_size bytes profile=$profile_label policy=$policy"
 
-if [[ -n "${WASI_ARTIFACT_DIR:-}" ]]; then
-  mkdir -p "$WASI_ARTIFACT_DIR"
-  artifact_suite="$suite"
-  if [[ "$suite" == "custom" ]]; then
-    artifact_suite="custom_$(basename "$suite_source" .nim)"
-  fi
-  safe_name="$(printf '%s' "$artifact_suite" | tr -c 'A-Za-z0-9._-' '_')"
-  cp "$wasm_path" "$WASI_ARTIFACT_DIR/$safe_name.wasm"
-  cp "$stdout_log" "$WASI_ARTIFACT_DIR/$safe_name.stdout.log"
-  cp "$stderr_log" "$WASI_ARTIFACT_DIR/$safe_name.stderr.log"
-  cp "$build_log" "$WASI_ARTIFACT_DIR/$safe_name.build.log"
-  {
-    echo "suite=$suite"
-    echo "source=$suite_source"
-    echo "profile=$profile_label"
-    echo "policy=$policy"
-    echo "wasm_size=$wasm_size"
-    echo "wasmer_exit=$run_status"
-    echo "tests_executed=$tests_executed"
-    echo "tests_failed=$tests_failed"
-  } > "$WASI_ARTIFACT_DIR/$safe_name.summary.txt"
-  echo "artifacts: $WASI_ARTIFACT_DIR"
-fi
+phase=complete
