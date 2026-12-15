@@ -8,5 +8,5 @@
 ^rustcrypto_plonky3_app_prove$
 ^rustcrypto_plonky3_prove$
 ^rustcrypto_fresh_air_prove$
-^rustcrypto_groth16_bls12381_(prepared_)?prove$
+^rustcrypto_groth16_bls12381_(setup|prove|prepare|key_|keygen|v2_)
 ^rustcrypto_zakura_.*prove

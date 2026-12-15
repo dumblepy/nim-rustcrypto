@@ -609,6 +609,8 @@ def main() -> None:
     for path_text in args.forbid_symbol_file:
         forbidden_patterns.extend(read_regex_file(pathlib.Path(path_text), "forbidden-symbol regex"))
 
+    from verify_only_policy import check_bundle, fingerprint, policy
+    policy_digest = None
     manifest_symbols: list[tuple[str, str]] = []
     if args.manifest is not None:
         manifest_path = args.manifest.resolve()
@@ -618,6 +620,15 @@ def main() -> None:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         except Exception as error:
             fail(f"failed to parse manifest {manifest_path}: {error}")
+        spec = policy(manifest.get("profile"))
+        if spec is not None:
+            try:
+                policy_digest = check_bundle(spec, manifest_path, args.nm.resolve())
+            except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
+                fail(f"verify-only bundle rejected: {error}")
+            forbidden_patterns.extend(re.compile(p) for p in spec["patterns"])
+        elif "verify-only" in str(manifest.get("profile")) or "verifyonly" in str(manifest.get("profile")):
+            fail("unregistered verify-only policy")
         for archive_id, entry in sorted(manifest.get("archives", {}).items()):
             if not isinstance(entry, dict) or not isinstance(entry.get("symbols"), list):
                 fail(f"manifest archive entry {archive_id!r} has invalid symbols list")
@@ -678,6 +689,7 @@ def main() -> None:
         "undefined_symbols": undefined_symbols,
         "forbidden_symbol_hits": forbidden_hits,
         "manifest_checked": args.manifest is not None,
+        "verify_only_policy_sha256": policy_digest,
     }
     if args.json_out is not None:
         out = args.json_out.resolve()

@@ -82,6 +82,9 @@ fi
 expect_pass "checked-in case inventory and missing/skip/duplicate contract" \
   python3 "$repo_root/ci/test_validate_test_cases.py"
 
+expect_pass "verify-only scheme-specific negative contracts" \
+  python3 "$repo_root/ci/wasm/test_verify_only_policy.py"
+
 expect_pass "WASI success/failure artifact contract" bash "$repo_root/ci/test_wasi_artifacts.sh"
 
 # --- S2 WASI runner contract -------------------------------------------------

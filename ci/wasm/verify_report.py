@@ -11,6 +11,8 @@ the expected exports/local symbols must be present in the report.
 """
 
 import argparse
+import hashlib
+from verify_only_policy import fingerprint, policy
 import json
 import pathlib
 import sys
@@ -64,6 +66,22 @@ def main() -> None:
         errors.append("forbidden_symbol_hits is missing")
     elif validation.get("forbidden_symbol_hits") not in ([], 0):
         errors.append(f"forbidden symbol hits: {validation.get('forbidden_symbol_hits')!r}")
+    # Bind the report to the actual output bytes and the resolved manifest.
+    wasm = args.report.parent / "probe.wasm"
+    if not wasm.is_file():
+        errors.append("actual probe.wasm is missing")
+    else:
+        digest = hashlib.sha256(wasm.read_bytes()).hexdigest()
+        if digest != report.get("wasm_sha256") or digest != validation.get("sha256"):
+            errors.append("wasm sha256 mismatch")
+    manifest = pathlib.Path(report.get("manifest", ""))
+    if not manifest.is_file():
+        errors.append("resolved manifest missing")
+    elif hashlib.sha256(manifest.read_bytes()).hexdigest() != report.get("manifest_sha256"):
+        errors.append("manifest sha256 mismatch")
+    spec = policy(args.profile)
+    if spec is not None and validation.get("verify_only_policy_sha256") != fingerprint(spec):
+        errors.append("verify-only policy was not applied or has changed")
     if errors:
         for error in errors:
             print(f"verify_report: FAIL: {error}", file=sys.stderr)

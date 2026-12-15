@@ -418,6 +418,8 @@ fi
 phase=validate
 echo "==> validating wasm imports/exports and symbol closure"
 wasi_validate_wasm_imports "$wasm_path"
+python3 "$repo_root/ci/wasm/verify_only_policy.py" --profile "$profile_label" \
+  --manifest "$manifest_path" --nm "$llvm_nm" --wasm "$wasm_path"
 nm_output="$("$llvm_nm" "$wasm_path")"
 if grep -Fq 'undefined_weak:' <<<"$nm_output"; then
   fail "wasm contains an unresolved weak symbol stub (likely C ABI/main mismatch)"

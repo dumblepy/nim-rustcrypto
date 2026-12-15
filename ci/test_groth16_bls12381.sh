@@ -321,6 +321,8 @@ PY
 
 nm_tool="$(find_nm)"
 [[ -n "$nm_tool" ]] || fail "nm/llvm-nm is required to inspect the archive"
+python3 "$repo_root/ci/wasm/verify_only_policy.py" --profile bls-verifier \
+  --native-minimal --manifest "$verifier_dist/manifest.json" --nm "$nm_tool"
 
 defined_symbols "$verifier_dist/librust_crypto_ffi_groth16_bls12381.a" \
   > "$tmp/nm-verifier-groth16-bls12381.txt"
