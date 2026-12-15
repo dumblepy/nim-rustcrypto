@@ -1,0 +1,187 @@
+{
+  "sha256": {
+    "define": "coverage_sha256",
+    "export": "nim_probe_archive_sha256",
+    "root": "rustcrypto_sha256"
+  },
+  "sha3": {
+    "define": "coverage_sha3",
+    "export": "nim_probe_archive_sha3",
+    "root": "rustcrypto_sha3_256"
+  },
+  "blake2": {
+    "define": "coverage_blake2",
+    "export": "nim_probe_archive_blake2",
+    "root": "rustcrypto_blake2b_512"
+  },
+  "hmac": {
+    "define": "coverage_hmac",
+    "export": "nim_probe_archive_hmac",
+    "root": "rustcrypto_hmac_sha256"
+  },
+  "hkdf": {
+    "define": "coverage_hkdf",
+    "export": "nim_probe_archive_hkdf",
+    "root": "rustcrypto_hkdf_sha256_extract"
+  },
+  "pbkdf2": {
+    "define": "coverage_pbkdf2",
+    "export": "nim_probe_archive_pbkdf2",
+    "root": "rustcrypto_pbkdf2_hmac_sha256"
+  },
+  "scrypt": {
+    "define": "coverage_scrypt",
+    "export": "nim_probe_archive_scrypt",
+    "root": "rustcrypto_scrypt"
+  },
+  "argon2": {
+    "define": "coverage_argon2",
+    "export": "nim_probe_archive_argon2",
+    "root": "rustcrypto_argon2id_derive"
+  },
+  "password_hash": {
+    "define": "coverage_password_hash",
+    "export": "nim_probe_archive_password_hash",
+    "root": "rustcrypto_password_hash_validate"
+  },
+  "bcrypt": {
+    "define": "coverage_bcrypt",
+    "export": "nim_probe_archive_bcrypt",
+    "root": "rustcrypto_bcrypt_validate_hash"
+  },
+  "aes_gcm": {
+    "define": "coverage_aes_gcm",
+    "export": "nim_probe_archive_aes_gcm",
+    "root": "rustcrypto_aes256gcm_encrypt"
+  },
+  "aes_gcm_siv": {
+    "define": "coverage_aes_gcm_siv",
+    "export": "nim_probe_archive_aes_gcm_siv",
+    "root": "rustcrypto_aes256gcmsiv_encrypt"
+  },
+  "chacha20poly1305": {
+    "define": "coverage_chacha20poly1305",
+    "export": "nim_probe_archive_chacha20poly1305",
+    "root": "rustcrypto_chacha20poly1305_encrypt"
+  },
+  "secp256k1": {
+    "define": "coverage_secp256k1",
+    "export": "nim_probe_archive_secp256k1",
+    "root": "rustcrypto_secp256k1_public_key_from_secret_key"
+  },
+  "schnorr": {
+    "define": "coverage_schnorr",
+    "export": "nim_probe_archive_schnorr",
+    "root": "rustcrypto_secp256k1_schnorr_public_key_from_secret_key"
+  },
+  "p256": {
+    "define": "coverage_p256",
+    "export": "nim_probe_archive_p256",
+    "root": "rustcrypto_p256_public_key_from_secret_key"
+  },
+  "p384": {
+    "define": "coverage_p384",
+    "export": "nim_probe_archive_p384",
+    "root": "rustcrypto_p384_public_key_from_secret_key"
+  },
+  "ed25519": {
+    "define": "coverage_ed25519",
+    "export": "nim_probe_archive_ed25519",
+    "root": "rustcrypto_ed25519_public_key_from_secret_key"
+  },
+  "rsa": {
+    "define": "coverage_rsa",
+    "export": "nim_probe_archive_rsa",
+    "root": "rustcrypto_rsa_public_key_to_spki_der"
+  },
+  "hpke": {
+    "define": "coverage_hpke",
+    "export": "nim_probe_archive_hpke",
+    "root": "rustcrypto_hpke_public_key"
+  },
+  "x509": {
+    "define": "coverage_x509",
+    "export": "nim_probe_archive_x509",
+    "root": "rustcrypto_x509_cert_validate_der"
+  },
+  "bls": {
+    "define": "coverage_bls",
+    "export": "nim_probe_archive_bls",
+    "root": "rustcrypto_bls12_381_g1_generator"
+  },
+  "field_profile": {
+    "define": "coverage_field_profile",
+    "export": "nim_probe_archive_field_profile",
+    "root": "rustcrypto_field_profile_validate"
+  },
+  "plonky2": {
+    "define": "coverage_plonky2",
+    "export": "nim_probe_archive_plonky2",
+    "root": "rustcrypto_plonky2_verify"
+  },
+  "bn254": {
+    "define": "coverage_bn254",
+    "export": "nim_probe_archive_bn254",
+    "root": "rustcrypto_bn254_g1_validate"
+  },
+  "bn254_field": {
+    "define": "coverage_bn254_field",
+    "export": "nim_probe_archive_bn254_field",
+    "root": "rustcrypto_bn254_field_fr_validate"
+  },
+  "poseidon": {
+    "define": "coverage_poseidon",
+    "export": "nim_probe_archive_poseidon",
+    "root": "rustcrypto_poseidon_bn254_hash"
+  },
+  "poseidon2": {
+    "define": "coverage_poseidon2",
+    "export": "nim_probe_archive_poseidon2",
+    "root": "rustcrypto_poseidon2_bn254_hash"
+  },
+  "groth16": {
+    "define": "coverage_groth16",
+    "export": "nim_probe_archive_groth16",
+    "root": "rustcrypto_groth16_bn254_verify"
+  },
+  "plonk_bn254": {
+    "define": "coverage_plonk_bn254",
+    "export": "nim_probe_archive_plonk_bn254",
+    "root": "rustcrypto_plonk_bn254_verify"
+  },
+  "halo2_kzg": {
+    "define": "coverage_halo2_kzg",
+    "export": "nim_probe_archive_halo2_kzg",
+    "root": "rustcrypto_halo2_kzg_bn254_verify"
+  },
+  "halo2_ipa": {
+    "define": "coverage_halo2_ipa",
+    "export": "nim_probe_archive_halo2_ipa",
+    "root": "rustcrypto_halo2_ipa_bn254_verify"
+  },
+  "groth16_prover": {
+    "define": "coverage_groth16_prover",
+    "export": "nim_probe_archive_groth16_prover",
+    "root": "rustcrypto_groth16_bn254_setup"
+  },
+  "groth16_bls12381": {
+    "define": "coverage_groth16_bls12381",
+    "export": "nim_probe_archive_groth16_bls12381",
+    "root": "rustcrypto_groth16_bls12381_verify"
+  },
+  "zakura": {
+    "define": "coverage_zakura",
+    "export": "nim_probe_archive_zakura",
+    "root": "rustcrypto_zakura_verify"
+  },
+  "bulletproofs_r1cs": {
+    "define": "coverage_bulletproofs_r1cs",
+    "export": "nim_probe_archive_bulletproofs_r1cs",
+    "root": "rustcrypto_bulletproofs_r1cs_verify"
+  },
+  "plonky3_app": {
+    "define": "coverage_plonky3_app",
+    "export": "nim_probe_archive_plonky3_app",
+    "root": "rustcrypto_plonky3_app_verify"
+  }
+}
