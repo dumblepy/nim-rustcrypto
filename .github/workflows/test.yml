@@ -27,6 +27,27 @@ concurrency:
 #   native bench / FRI parameter sweep）は PR ゲートから外し、workflow_dispatch 時のみ実行する。
 # - 合否判定を持つ検証は 1 件も削除していない。
 jobs:
+  # Temporary diagnostic for #115: print the actual Cargo resolver diff.
+  # Never let unlocked resolution replace a required locked test.
+  plonky3-lockfile-diagnostic:
+    name: Plonky3 Cargo lockfile resolver diagnostic
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Resolve lockfiles and report patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          for crate in plonky3-legacy-air plonky3-external-air; do
+            manifest="examples/$crate/Cargo.toml"
+            cargo metadata --format-version 1 --all-features --manifest-path "$manifest" > /dev/null
+            cargo metadata --locked --format-version 1 --all-features --manifest-path "$manifest" > /dev/null
+          done
+          git diff --no-ext-diff -- examples/plonky3-legacy-air/Cargo.lock examples/plonky3-external-air/Cargo.lock
+          git diff --exit-code -- examples/plonky3-legacy-air/Cargo.lock examples/plonky3-external-air/Cargo.lock
+
   # 方式別 .a の生成・manifest 境界・native 未使用コード除去を 1 ジョブで検証する。
   # 既存の ZKP matrix とは独立させ、失敗箇所を切り分けられるようにする。
   archive-split-native:

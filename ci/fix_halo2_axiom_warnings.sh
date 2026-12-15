@@ -9,10 +9,10 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$repo_root/rustcrypto-ffi"
+cd "$repo_root/rustcrypto-ffi/third_party/halo2-axiom-0.5.3"
 
 echo "==> Applying cargo fix to vendored halo2-axiom"
-cargo fix --locked --no-default-features --features rustcrypto-ffi/bn254-legacy -p halo2-axiom --lib --allow-dirty "$@"
+cargo fix --locked --lib --features multicore --allow-dirty "$@"
 
 echo "==> Review the diff under third_party/halo2-axiom-0.5.3 before committing"
 "$repo_root/ci/check_halo2_axiom_warnings.sh"

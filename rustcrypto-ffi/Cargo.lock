@@ -1347,6 +1347,7 @@ dependencies = [
  "blake2b_simd",
  "crossbeam",
  "ff 0.13.1",
+ "getrandom 0.2.17",
  "group 0.13.0",
  "halo2curves-axiom",
  "itertools 0.11.0",

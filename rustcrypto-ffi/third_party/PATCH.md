@@ -59,6 +59,11 @@ wasm targets at zero warnings. Run
 
 `multicore` remains an opt-in feature. Native builds select it explicitly.
 
+For standalone library builds on `wasm32-unknown-unknown`, the existing
+`getrandom` 0.2 dependency with `js` enabled is a target-specific normal
+dependency instead of a dev-dependency. This matches the facade's existing
+WASM entropy backend and does not enable BN254 in default/full.
+
 ## Diff: warning cleanup
 
 `cargo fix --lib -p halo2-axiom` applied the lifetime/import/unused-attribute
@@ -79,8 +84,8 @@ Warning policy:
 - Local: `ci/fix_halo2_axiom_warnings.sh` applies `cargo fix` and immediately
   runs the warning check.
 - CI: `ci/check_halo2_axiom_warnings.sh` runs
-  `cargo rustc -p halo2-axiom --lib -- -D warnings` for native and both wasm
-  targets. It is wired into the `ZKP vendored halo2-axiom warnings` job.
+  `cargo rustc --locked --lib -- -D warnings` from the standalone vendored
+  manifest (with `--features multicore` on native, and target flags on wasm). It is wired into the `ZKP vendored halo2-axiom warnings` job.
 - CI does not run `cargo fix` (it would mutate the tree). Apply fixes locally,
   review, and commit.
 
