@@ -1,5 +1,18 @@
 # rustcrypto — Cryptography for Nim
 
+> **Release 0.4.0 breaking change — BN254 Stage C.** BN254 proof/curve profiles
+> (Groth16/BN254, PLONK/BN254, Halo2 KZG/BN254, Halo2 IPA/BN254, Poseidon/Poseidon2
+> BN254) are **deprecated legacy and no longer part of the default `full` / standard
+> release bundle**. They are available only as explicit opt-in during the 0.4.x
+> migration window (Cargo features, Nim defines, separate assets, and fetch tasks;
+> see [v0.4.0 release notes](docs/releases/v0.4.0.md) and the
+> [migration guide](docs/migration-bn254-field-profiles.md)). Stage D (full removal)
+> is **not complete** (earliest 0.5.0, after consumer migration evidence of at least
+> 90 days / one release cycle). No profile is production-approved or independently
+> audited; BN254 security warnings apply, and no AI-proof / PQ-safe claim is made.
+> For new hash-dependent or transparent statements prefer **Goldilocks / Plonky3**,
+> then **Pasta / Zakura**; **BLS12-381 / Groth16** is an experimental opt-in fallback.
+>
 > **#124 policy (2026-12-11):** [ADR-0115](docs/adr/ADR-0115-bls12381-hash-profile-review.md) authorizes experimental Hash/Merkle32/PRF implementation and integration without individual maintainer/audit waiting. P0–P3 and audited > widely used/maintained > technically suitable library priority apply. The Groth16/BLS12-381 profile is **v2-only** ([ADR-0118](docs/adr/ADR-0118-groth16-bls12381-v2-cutover.md)): revision 1 and the old `_v2`/prepared-key APIs are removed with no compatibility alias. Current unsupported APIs remain unsupported until implemented and tested. Production is not approved. Older blocked statements below describe previous status.
 
 
@@ -10,7 +23,7 @@ Nim bindings to RustCrypto through a small Rust FFI static library. High-level A
 
 ## Features (summary)
 
-Hashing (SHA-256, SHA3-256, Keccak-256, BLAKE2, Poseidon1/BN254, **Poseidon2/BN254**), HMAC, HKDF, PBKDF2, scrypt, Argon2id, bcrypt, AEAD (ChaCha20-Poly1305, AES-256-GCM, AES-256-GCM-SIV), secp256k1 (ECDSA, Schnorr, recoverable ECDSA), Ed25519, NIST P-256 / P-384 ECDSA, **BLS12-381** (low-level curve/pairing via [`blst`](https://github.com/supranational/blst), `bls-signatures`-compatible minimal-pk-size signing, and minimal-signature-size G2-pk / G1-sig AUG hash-to-G1 verification), RSA (sign/verify, OAEP, PKCS#1 v1.5), X.509 minimal parsing, PKCS#8 / SPKI / PEM for supported keys, plus **Bitcoin**, **Lightning (BOLT-11 signing)**, **Ethereum**, **JWT** helpers, and **zero-knowledge proof verifiers** (Groth16/BN254, a fixed PLONK/BN254 profile, Plonky2/Goldilocks, a fixed Halo2 KZG/BN254 profile, a **transparent Halo2 IPA/BN254 profile with no trusted setup**, and an **experimental transparent Plonky3 hiding-FRI profile**).
+Hashing (SHA-256, SHA3-256, Keccak-256, BLAKE2; **deprecated legacy opt-in Poseidon1/BN254 and Poseidon2/BN254**), HMAC, HKDF, PBKDF2, scrypt, Argon2id, bcrypt, AEAD (ChaCha20-Poly1305, AES-256-GCM, AES-256-GCM-SIV), secp256k1 (ECDSA, Schnorr, recoverable ECDSA), Ed25519, NIST P-256 / P-384 ECDSA, **BLS12-381** (low-level curve/pairing via [`blst`](https://github.com/supranational/blst), `bls-signatures`-compatible minimal-pk-size signing, and minimal-signature-size G2-pk / G1-sig AUG hash-to-G1 verification), RSA (sign/verify, OAEP, PKCS#1 v1.5), X.509 minimal parsing, PKCS#8 / SPKI / PEM for supported keys, plus **Bitcoin**, **Lightning (BOLT-11 signing)**, **Ethereum**, **JWT** helpers, and **zero-knowledge proof verifiers**. Preferred migration targets are **Goldilocks / Plonky3** (experimental opt-in) and **Pasta / Zakura** (experimental opt-in). **Deprecated legacy opt-in only (not in the default 0.4.0 bundle):** Groth16/BN254, fixed PLONK/BN254, Halo2 KZG/BN254, transparent Halo2 IPA/BN254, Poseidon/Poseidon2 BN254. Standard non-BN254 verifier included: Plonky2/Goldilocks; standard codec: `field_profile` (pure canonical field codec, supports BN254 legacy profile ID 1 validation only — not a proof/curve backend).
 
 ## Installation
 
@@ -24,7 +37,7 @@ Or in your `.nimble` file:
 requires "https://github.com/itsumura-h/nim-rustcrypto"
 ```
 
-On Linux x86_64, `nimble add` / `nimble install` automatically downloads and unpacks the per-algorithm Rust FFI archive bundle from GitHub Release, so normal consumers do not need Rust installed. The bundle contains `librust_crypto_ffi_<id>.a` for each algorithm, `librust_crypto_ffi_common.a`, and `manifest.json`; importing a Nim algorithm module registers only its manifest closure, and no manual `--passL` is needed. Use `nimble fetchRustFfi` to refresh the bundle, or `nimble buildRustFfiLocal` to build and sync it locally during development. The old aggregate `librust_crypto_ffi.a` is not distributed.
+On Linux x86_64, `nimble add` / `nimble install` automatically downloads and unpacks the per-algorithm Rust FFI archive bundle from GitHub Release, so normal consumers do not need Rust installed. The 0.4.0 standard bundle contains `librust_crypto_ffi_<id>.a` for the 24 standard algorithms (including `field_profile`, `bls`, `plonky2`; **no BN254 archive**), `librust_crypto_ffi_common.a`, and `manifest.json`; importing a Nim algorithm module registers only its manifest closure, and no manual `--passL` is needed. Use `nimble fetchRustFfi` to refresh the bundle, or `nimble buildRustFfiLocal` to build and sync it locally during development. BN254 legacy / field-only are separate opt-in assets and fetch tasks: `nimble fetchRustFfiBn254Legacy` / `nimble fetchRustFfiBn254FieldOnly` (with `-d:rustcryptoBn254Legacy` / `-d:rustcryptoBn254FieldOnly`). The old aggregate `librust_crypto_ffi.a` is not distributed.
 
 ### Release consumer install check
 
@@ -46,10 +59,12 @@ envelope path: only the canonical magic is accepted.
 ## Target support
 
 Linux x86_64, macOS arm64, `wasm32-unknown-unknown`, and `wasm32-wasip1` ship Rust FFI
-static archives. The Halo2 KZG/BN254 verifier is now available on both wasm targets:
-the committed v1 fixture is verified through the C ABI under Node `WebAssembly`
-(`wasm32-unknown-unknown`) and Node WASI (`wasm32-wasip1`), while native targets keep
-the parallel verification path. See [Halo2 KZG docs](docs/halo2-kzg.md) for the exact tested
+static archives. The **legacy opt-in** Halo2 KZG/BN254 verifier is available on both
+wasm targets when built with `full,bn254-legacy` and fetched/linked with the legacy
+opt-in asset/define: the committed v1 fixture is verified through the C ABI under Node
+`WebAssembly` (`wasm32-unknown-unknown`) and Node WASI (`wasm32-wasip1`), while native
+targets keep the parallel verification path. Since 0.4.0 `halo2_kzg` is not in the
+standard bundle. See [Halo2 KZG docs](docs/halo2-kzg.md) for the exact tested
 runtimes, the vendored `halo2-axiom` feature patch, and security notes.
 
 The **Plonky3** profile is an optional Cargo feature (`plonky3`, or
@@ -83,15 +98,19 @@ x86_64 and macOS arm64 are the initial targets; wasm is not claimed. See
 [leanVM](docs/lean-vm.md), and
 [ADR-0106](docs/adr/0106-lean-pq-signatures.md).
 
-The **Halo2 IPA/BN254** profile (no trusted setup) and **Poseidon2/BN254** are also
-verified on both wasm targets. Their wasm smokes execute the committed KATs/fixture
-under Node. The Poseidon2 cdylib has zero host imports; the IPA verifier is executed
-with every imported host function replaced by a throwing stub, proving the verify
-path does not request RNG or OS services. Browser Web Worker proving (cubic id 1
-and Poseidon2 arity 3 id `0x103`), verify-only ICP canisters with an IPA params
-cache (PocketIC-measured, including VK pinning but not in-canister proving), a
-registered Poseidon2 hash circuit (arity `0..=12`, ids `0x100 + n`), and a
-Poseidon2 Halo2 custom-gate `wasm32-wasip1` prove/verify run are included.
+The **Halo2 IPA/BN254** profile (no trusted setup) and **Poseidon2/BN254** are
+**deprecated legacy opt-in** since 0.4.0 and are **not in the standard bundle**; the
+existing wasm verification records below apply only to explicit legacy/field-only
+opt-in builds (`full,bn254-legacy` / `bn254-field-only` + fetch task/define). Their
+wasm smokes execute the committed KATs/fixture under Node. The Poseidon2 cdylib has
+zero host imports; the IPA verifier is executed with every imported host function
+replaced by a throwing stub, proving the verify path does not request RNG or OS
+services. Browser Web Worker proving (cubic id 1 and Poseidon2 arity 3 id `0x103`),
+verify-only ICP canisters with an IPA params cache (PocketIC-measured, including VK
+pinning but not in-canister proving), a registered Poseidon2 hash circuit (arity
+`0..=12`, ids `0x100 + n`), and a Poseidon2 Halo2 custom-gate `wasm32-wasip1`
+prove/verify run are included. These are legacy historical-compatibility paths, not
+new-asset recommendations; old proofs/roots/PK/VK/SRS must not be reused or cast.
 
 > **Single canonical format.** All Halo2 IPA circuits (cubic id `1`, Poseidon2
 > `0x100 + arity`, and external circuits `>= 0x10000`) use the same envelopes:
@@ -138,8 +157,10 @@ re-prove every statement ([ADR-0118](docs/adr/ADR-0118-groth16-bls12381-v2-cutov
 [v2 cutover](docs/engineering/v2-cutover.md)). Neither feature is part of `full`, so
 the default archive bundle does not contain them. The verifier uses arkworks checked
 compressed G1/G2 encoding, which is **not** interchangeable with `bls.nim`/`blst`
-signatures. Legacy Groth16/BN254 remains available but is deprecated; there is no
-silent BN254→BLS12-381 migration. The v2 prover includes the Poseidon / Merkle32
+signatures. Legacy Groth16/BN254 remains available only as explicit opt-in during the
+0.4.x migration window; it is deprecated and not in the standard bundle. There is no
+silent or implicit BN254→BLS12-381 migration, and old proofs/keys/SRS must not be
+reused, converted, or cast. The v2 prover includes the Poseidon / Merkle32
 gadgets plus an experimental Poseidon keyed-sponge PRF (opcode 9, 237 constraints;
 T10 estimated 21,808 / actual 21,212 in one proof; Node WASM / Chromium Worker /
 WASI / PocketIC measured) implemented per
@@ -152,13 +173,29 @@ The profile is un-audited and not production-approved. See
 
 **Migration priority:** BN254 abolition is the highest priority. For new
 hash-dependent or transparent statements, prefer **Goldilocks / Plonky3** first,
-then **Pasta / Zakura**, and use **BLS12-381 / Groth16 only as the fallback** when
-neither fits. New BN254 coupling is blocked by CI. Stage A/B of the staged
-removal are implemented; removing BN254 from the default `full` bundle is a
-separate major-release step. The Stage C–D execution plan (preconditions,
-rollback, verification matrix, open decisions) is tracked in the
-[BN254 Stage C–D plan](docs/engineering/bn254-stage-c-d-plan.md); it does not
-claim removal is complete. H0a/H0b evaluated the preferred profiles and BLS
+then **Pasta / Zakura**, and use **BLS12-381 / Groth16 only as the experimental
+opt-in fallback** when neither fits. New BN254 coupling is blocked by CI.
+Stage A/B and fail-closed regression are integrated in main/current branch
+(#124/#125/#126/#127). **Stage C is implemented in this branch as the 0.4.0
+breaking release:** `default = ["full"]` is maintained, but `full` excludes both
+`bn254-legacy` and `bn254-field-only`, the standard bundle contains no BN254
+curve/field/proof archives, and legacy BN254 is explicit opt-in only during the
+0.4.x migration window (`full,bn254-legacy` / `minimal,bn254-legacy`,
+`bn254-field-only` / `full,bn254-field-only`, Nim `-d:rustcryptoBn254Legacy` /
+`-d:rustcryptoBn254FieldOnly`, separate opt-in assets, and
+`nimble fetchRustFfiBn254Legacy` / `nimble fetchRustFfiBn254FieldOnly`). **Stage D
+is not complete** (earliest 0.5.0, only after consumer migration evidence of at
+least 90 days / one release cycle). `field_profile` remains in the standard bundle
+as a pure codec supporting BN254 legacy profile ID 1 validation only (not a proof
+or curve backend). Existing API/wire semantics are not implicitly changed; legacy
+verification is historical-only and old proof/root/PK/VK/SRS reuse, conversion, or
+casting is forbidden. See [v0.4.0 release notes](docs/releases/v0.4.0.md),
+[migration guide](docs/migration-bn254-field-profiles.md),
+[ADR-0114](docs/adr/ADR-0114-migration-priority.md),
+[BN254 Stage C–D plan](docs/engineering/bn254-stage-c-d-plan.md), and
+[migration-priority evidence](docs/engineering/migration-priority-evidence.md);
+there is no claim of production approval, audit completion, AI-proof, or PQ safety.
+H0a/H0b evaluated the preferred profiles and BLS
 hash candidates; ADR-0116 selects **Neptune / Filecoin Poseidon (BLS12-381
 Fr)** as an experimental profile (L2, audit mapping pending). The H0d PoC now
 includes an independent reference KAT (Grain LFSR / MDS / 7 vectors) and
@@ -229,18 +266,24 @@ per-protocol guides. Per-primitive and per-protocol guides (English):
 
 ### Zero-knowledge proof verifiers
 
-- [BN254 fields and curve encodings](docs/bn254.md)
-- [Poseidon / BN254](docs/poseidon-bn254.md)
-- [Poseidon2 / BN254 (Noir/Barretenberg-compatible)](docs/poseidon2-bn254.md)
-- [Groth16 / BN254 verifier](docs/groth16-bn254.md)（deprecated legacy）
+- [Release notes 0.4.0 (breaking: BN254 legacy opt-in)](docs/releases/v0.4.0.md)
+- [BN254 migration guide (field/hash + opt-in)](docs/migration-bn254-field-profiles.md)
+- [ADR-0114: migration priority](docs/adr/ADR-0114-migration-priority.md)
+- [BN254 Stage C–D plan (Stage C implemented, Stage D pending)](docs/engineering/bn254-stage-c-d-plan.md)
+- [Migration priority evidence](docs/engineering/migration-priority-evidence.md)
+- [BN254 fields and curve encodings](docs/bn254.md)（deprecated legacy opt-in）
+- [Field profiles (canonical codec)](docs/field-profiles.md) / [Hash profiles](docs/hash-profiles.md)
+- [Poseidon / BN254](docs/poseidon-bn254.md)（deprecated legacy opt-in, field-only）
+- [Poseidon2 / BN254 (Noir/Barretenberg-compatible)](docs/poseidon2-bn254.md)（deprecated legacy opt-in, field-only）
+- [Groth16 / BN254 verifier](docs/groth16-bn254.md)（deprecated legacy opt-in）
 - [Groth16 / BLS12-381 verifier (experimental, opt-in)](docs/groth16-bls12381.md) — [ADR-0110](docs/adr/ADR-0110-groth16-bls12381.md), [ADR-0118](docs/adr/ADR-0118-groth16-bls12381-v2-cutover.md)
 - [Groth16 / BLS12-381 prover / circuit IR RCCIRB2 (experimental, opt-in, v2-only)](docs/groth16-bls12381-prover.md) — [ADR-0118: v2 cutover / v1 removal](docs/adr/ADR-0118-groth16-bls12381-v2-cutover.md), [v2 cutover guide](docs/engineering/v2-cutover.md)
-- [PLONK / BN254 verifier (genshi-core profile)](docs/plonk-bn254.md)
+- [PLONK / BN254 verifier (genshi-core profile)](docs/plonk-bn254.md)（deprecated legacy opt-in）
 - [Plonky2 / Goldilocks / FRI verifier](docs/plonky2.md)
-- [Halo2 KZG / BN254 verifier (PSE/Axiom SHPLONK profile)](docs/halo2-kzg.md)
-- [Halo2 IPA / BN254 (transparent, no trusted setup; circuits, Poseidon gates, wasm/Browser/ICP, params, benchmarks)](docs/halo2-ipa.md)
-- [Zakura / Pasta transparent ZKP namespace (opt-in; Vesta IPA, Poseidon preimage, u64/u128 range, value conservation, depth-32/arbitrary-depth Merkle, conditional/equality, note commitment/nullifier, compile-time external circuits; experimental)](docs/zakura.md) — [ADR-0105](docs/adr/ADR-0105-zakura.md), [native benchmark](docs/engineering/zakura-performance.md), [Udon PoC](docs/engineering/zakura-udon-poc.md), [Sinsemilla evaluation](docs/engineering/zakura-sinsemilla-evaluation.md)
-- [Plonky3 generic AIR framework / application profile / independent fixed v1 legacy package (experimental; Goldilocks, Poseidon2, Merkle/u128 AIRs, native benchmarks, real WASM gate)](docs/plonky3.md) — [ADR-0108](docs/adr/ADR-0108-plonky3-air-framework-boundary.md), [ADR-0109](docs/adr/ADR-0109-plonky3-air-framework-ownership.md)
+- [Halo2 KZG / BN254 verifier (PSE/Axiom SHPLONK profile)](docs/halo2-kzg.md)（deprecated legacy opt-in）
+- [Halo2 IPA / BN254 (transparent, no trusted setup; circuits, Poseidon gates, wasm/Browser/ICP, params, benchmarks)](docs/halo2-ipa.md)（deprecated legacy opt-in）
+- [Zakura / Pasta transparent ZKP namespace (opt-in; Vesta IPA, Poseidon preimage, u64/u128 range, value conservation, depth-32/arbitrary-depth Merkle, conditional/equality, note commitment/nullifier, compile-time external circuits; experimental; preferred Pasta migration path)](docs/zakura.md) — [ADR-0105](docs/adr/ADR-0105-zakura.md), [native benchmark](docs/engineering/zakura-performance.md), [Udon PoC](docs/engineering/zakura-udon-poc.md), [Sinsemilla evaluation](docs/engineering/zakura-sinsemilla-evaluation.md)
+- [Plonky3 generic AIR framework / application profile / independent fixed v1 legacy package (experimental; Goldilocks, Poseidon2, Merkle/u128 AIRs, native benchmarks, real WASM gate; preferred Goldilocks migration path)](docs/plonky3.md) — [ADR-0108](docs/adr/ADR-0108-plonky3-air-framework-boundary.md), [ADR-0109](docs/adr/ADR-0109-plonky3-air-framework-ownership.md)
 - [ZKP verifier dependencies, licenses, and target matrix](docs/zkp-dependencies.md)
 - [Bulletproofs R1CS / Ristretto255 single experimental profile (u128 composite circuits)](docs/bulletproofs-r1cs.md) — [ADR](docs/adr/ADR-0095-bulletproofs-r1cs.md), [benchmarks](docs/engineering/benchmarks-bulletproofs-r1cs.md)
 
@@ -263,4 +306,6 @@ Build and test Rust from `rustcrypto-ffi`, Nim from the repository root (see pro
 
 Use under **MIT** or **Apache-2.0**, at your option.
 
-Groth16/BN254 の回路構築と proof 生成: [Groth16 prover](docs/groth16-prover.md)。
+Legacy opt-in Groth16/BN254 の回路構築と proof 生成:
+[Groth16 prover](docs/groth16-prover.md)（deprecated legacy opt-in。標準 bundle 外、
+履歴検証のみ。旧 PK / VK / proof を再利用・変換・cast しない）。

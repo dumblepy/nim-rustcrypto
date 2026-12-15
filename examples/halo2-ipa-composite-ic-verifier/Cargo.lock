@@ -1149,6 +1149,7 @@ dependencies = [
  "blake2b_simd",
  "crossbeam",
  "ff 0.13.1",
+ "getrandom 0.2.17",
  "group 0.13.0",
  "halo2curves-axiom",
  "itertools 0.11.0",
@@ -2138,7 +2139,7 @@ dependencies = [
 
 [[package]]
 name = "rustcrypto-ffi"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "aes-gcm",
  "aes-gcm-siv",

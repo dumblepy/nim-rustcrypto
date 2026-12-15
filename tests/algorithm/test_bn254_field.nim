@@ -1,7 +1,6 @@
 import unittest
 import std/strutils
 import ./utils
-import ../../src/rustcrypto/algorithm/bn254
 import ../../src/rustcrypto/algorithm/bn254_field
 
 const
@@ -42,14 +41,14 @@ suite "bn254 field-only":
       "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
     check fromHexFr(Other).frToHex == Other
 
-  test "alias Bn254 shares the same semantics":
-    check Bn254.isCanonicalFr(fr("00".repeat(32)))
-    check Bn254.isCanonicalFr(fr(FrModulusMinusOneHex))
-    check not Bn254.isCanonicalFr(fr(FrModulusHex))
-    check not Bn254.isCanonicalFr(fr("ff".repeat(32)))
+  test "field-only namespace accepts canonical values":
+    check Bn254Field.isCanonicalFr(fr("00".repeat(32)))
+    check Bn254Field.isCanonicalFr(fr(FrModulusMinusOneHex))
+    check not Bn254Field.isCanonicalFr(fr(FrModulusHex))
+    check not Bn254Field.isCanonicalFr(fr("ff".repeat(32)))
 
     let value = fr("00".repeat(31) & "07")
-    check Bn254.isCanonicalFr(value) == Bn254Field.isCanonicalFr(value)
+    check Bn254Field.isCanonicalFr(value)
 
   test "field profile metadata":
     check fieldProfileId() == 1'u32

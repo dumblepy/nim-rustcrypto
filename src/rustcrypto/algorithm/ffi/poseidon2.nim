@@ -1,6 +1,9 @@
 ## Raw C ABI declarations for the `poseidon2` archive.
 ## Link registration comes from the manifest-aware resolver.
 
+when not (defined(rustcryptoBn254FieldOnly) or defined(rustcryptoBn254Legacy)):
+  {.error: "BN254 field/hash API is opt-in and not part of the standard bundle; compile with -d:rustcryptoBn254FieldOnly or -d:rustcryptoBn254Legacy and install the matching opt-in bundle via nimble fetchRustFfiBn254FieldOnly or nimble fetchRustFfiBn254Legacy.".}
+
 import ./link
 
 linkRustCryptoArchive("poseidon2")

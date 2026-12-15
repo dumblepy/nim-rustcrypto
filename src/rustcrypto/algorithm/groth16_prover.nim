@@ -1,3 +1,6 @@
+when not defined(rustcryptoBn254Legacy):
+  {.error: "BN254 legacy curve/proof API is opt-in and not part of the standard bundle; compile with -d:rustcryptoBn254Legacy and install the opt-in bundle via nimble fetchRustFfiBn254Legacy.".}
+
 import std/sysrand
 import ./ffi/types
 import ./ffi/groth16_prover

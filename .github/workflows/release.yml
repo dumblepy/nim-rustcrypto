@@ -238,7 +238,8 @@ jobs:
             )
           done
 
-      # manifest の schema / version / checksum / symbol ownership / 旧集約 .a の不在を検証する。
+      # manifest の schema / version / checksum / symbol ownership / 旧集約 .a の不在と、
+      # 標準 bundle に BN254 archive / root が含まれないことを検証する。
       - name: Validate per-algorithm manifests
         shell: bash
         env:
@@ -247,7 +248,64 @@ jobs:
           set -euo pipefail
           for target in linux-x86_64 wasm32-unknown-unknown wasm32-wasip1; do
             bash ci/validate_rustcrypto_ffi_bundle.sh \
-              "rustcrypto-ffi/dist/$target/release" "$target" "$VERSION" release
+              "rustcrypto-ffi/dist/$target/release" "$target" "$VERSION" release standard
+          done
+
+      # BN254 legacy / field-only は Stage C 以降も明示 opt-in の別 bundle として
+      # 公開する。標準 bundle には混ぜず、専用 asset 名で tar.gz + sha256 を作る。
+      - name: Build opt-in BN254 legacy/field-only archives (native + wasm)
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd rustcrypto-ffi
+          export NM="$LLVM_BINDIR/llvm-nm"
+          export AR="$LLVM_BINDIR/llvm-ar"
+          for kind in bn254-legacy bn254-field-only; do
+            case "$kind" in
+              bn254-legacy)
+                features="full,bn254-legacy"
+                policy="legacy"
+                ;;
+              bn254-field-only)
+                features="full,bn254-field-only"
+                policy="field-only"
+                ;;
+              *)
+                echo "unexpected opt-in kind: $kind" >&2
+                exit 1
+                ;;
+            esac
+            for target in linux-x86_64 wasm32-unknown-unknown wasm32-wasip1; do
+              target_dir="target/${kind}-${target}"
+              if [ "$target" = "linux-x86_64" ]; then
+                CARGO_TARGET_DIR="$target_dir" cargo build --locked --release --lib \
+                  --features "$features"
+                staging="$target_dir/release/librust_crypto_ffi.a"
+              else
+                CARGO_TARGET_DIR="$target_dir" cargo build --locked --release --lib \
+                  --target "$target" --features "$features"
+                staging="$target_dir/$target/release/librust_crypto_ffi.a"
+              fi
+              test -s "$staging"
+              rm -rf "dist/$kind/$target/release"
+              mkdir -p "dist/$kind/$target"
+              python3 tools/build_archives.py \
+                --target "$target" \
+                --profile release \
+                --staging "$staging" \
+                --output "dist/$kind/$target/release"
+              bash ../ci/validate_rustcrypto_ffi_bundle.sh \
+                "dist/$kind/$target/release" \
+                "$target" "$VERSION" release "$policy"
+              RUSTCRYPTO_RELEASE_ASSET_KIND="$kind" \
+                bash ../ci/stage_rustcrypto_ffi_release.sh \
+                  "dist/$kind" "$target" "$VERSION" "$policy"
+              tarball="rustcrypto-ffi-${kind}-v${VERSION}-${target}.tar.gz"
+              mv "dist/$kind/$tarball" "dist/$tarball"
+              mv "dist/$kind/$tarball.sha256" "dist/$tarball.sha256"
+            done
           done
 
       # native executable に未使用方式の C ABI が残らないことを nm で検査する。
@@ -298,18 +356,16 @@ jobs:
           EOF
           cat > main.nim <<EOF
           import rustcrypto/algorithm/sha256
-          import rustcrypto/algorithm/halo2
-          import rustcrypto/algorithm/halo2_ipa
-          import rustcrypto/algorithm/poseidon2
+          import rustcrypto/algorithm/field_profile
           import rustcrypto/algorithm/ffi
 
           doAssert sha256Hex("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 
-          var emptyHalo2Params: array[Halo2KzgBn254ParamsV1Len, byte]
-          doAssert not Halo2KzgBn254.validateParams(emptyHalo2Params)
-
-          doAssert Poseidon2Bn254.hash([]).len == Bn254FrLen
-          doAssert not Halo2IpaBn254.validateVerifyingKey(newSeq[byte](20))
+          let zero: array[32, byte] = default(array[32, byte])
+          doAssert FieldProfile.validate(fpBn254FrLegacy, zero)
+          let goldilocks = [1'u8, 0, 0, 0, 0, 0, 0, 0]
+          doAssert FieldProfile.validate(fpGoldilocks, goldilocks)
+          doAssert FieldProfile.statusRaw(99'u32, zero) == fpsUnsupportedProfile
 
           echo "verification: true"
           EOF
@@ -332,12 +388,41 @@ jobs:
             test -s "$installed_bundle/manifest.json"
             for archive in \
               librust_crypto_ffi_sha256.a \
-              librust_crypto_ffi_halo2_kzg.a \
-              librust_crypto_ffi_halo2_ipa.a \
-              librust_crypto_ffi_poseidon2.a \
+              librust_crypto_ffi_field_profile.a \
               librust_crypto_ffi_common.a; do
               test -s "$installed_bundle/$archive"
             done
+            for forbidden_archive in \
+              librust_crypto_ffi_bn254.a \
+              librust_crypto_ffi_bn254_field.a \
+              librust_crypto_ffi_poseidon.a \
+              librust_crypto_ffi_poseidon2.a \
+              librust_crypto_ffi_groth16.a \
+              librust_crypto_ffi_groth16_prover.a \
+              librust_crypto_ffi_plonk_bn254.a \
+              librust_crypto_ffi_halo2_kzg.a \
+              librust_crypto_ffi_halo2_ipa.a; do
+              test ! -e "$installed_bundle/$forbidden_archive"
+            done
+            python3 - "$installed_bundle/manifest.json" <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          manifest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          archives = set(manifest.get("archives", {}))
+          algorithms = set(manifest.get("algorithms", []))
+          forbidden = {
+              "bn254", "bn254_field", "poseidon", "poseidon2", "groth16",
+              "groth16_prover", "plonk_bn254", "halo2_kzg", "halo2_ipa",
+          }
+          bad = sorted(forbidden & (archives | algorithms))
+          if bad:
+              raise SystemExit(f"installed standard manifest contains BN254 archives: {bad}")
+          missing = sorted({"sha256", "field_profile", "common"} - archives)
+          if missing:
+              raise SystemExit(f"installed standard manifest is missing archives: {missing}")
+          PY
             test ! -e "$installed_dir/rustcrypto/vendor/rustcrypto-ffi/$target/librust_crypto_ffi.a"
             test ! -e "$installed_dir/rustcrypto/vendor/rustcrypto-ffi/$target/librust_crypto_ffi-$target.a"
           done
@@ -356,7 +441,8 @@ jobs:
         run: |
           set -euo pipefail
           for target in linux-x86_64 wasm32-unknown-unknown wasm32-wasip1; do
-            bash ci/stage_rustcrypto_ffi_release.sh rustcrypto-ffi/dist "$target" "$VERSION"
+            bash ci/stage_rustcrypto_ffi_release.sh \
+              rustcrypto-ffi/dist "$target" "$VERSION" standard
           done
 
       # 生成した tar.gz と sha256 を GitHub Release asset として公開する。
@@ -381,6 +467,18 @@ jobs:
             rustcrypto-ffi/dist/rustcrypto-ffi-zakura-v${{ steps.version.outputs.version }}-wasm32-unknown-unknown.tar.gz.sha256
             rustcrypto-ffi/dist/rustcrypto-ffi-zakura-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz
             rustcrypto-ffi/dist/rustcrypto-ffi-zakura-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz.sha256
+            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-legacy-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz
+            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-legacy-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz.sha256
+            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-legacy-v${{ steps.version.outputs.version }}-wasm32-unknown-unknown.tar.gz
+            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-legacy-v${{ steps.version.outputs.version }}-wasm32-unknown-unknown.tar.gz.sha256
+            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-legacy-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz
+            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-legacy-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz.sha256
+            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-field-only-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz
+            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-field-only-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz.sha256
+            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-field-only-v${{ steps.version.outputs.version }}-wasm32-unknown-unknown.tar.gz
+            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-field-only-v${{ steps.version.outputs.version }}-wasm32-unknown-unknown.tar.gz.sha256
+            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-field-only-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz
+            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-field-only-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz.sha256
           generate_release_notes: true
 
       # 失敗時にも release 前 boundary audit のレポート/ログを取得できるようにする。
@@ -488,7 +586,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           bash ci/validate_rustcrypto_ffi_bundle.sh \
-            rustcrypto-ffi/dist/macos-arm64/release macos-arm64 "$VERSION" release
+            rustcrypto-ffi/dist/macos-arm64/release macos-arm64 "$VERSION" release standard
 
       - name: Verify per-algorithm archives (macos-arm64)
         run: |
@@ -533,18 +631,16 @@ jobs:
           EOF
           cat > main.nim <<EOF
           import rustcrypto/algorithm/sha256
-          import rustcrypto/algorithm/halo2
-          import rustcrypto/algorithm/halo2_ipa
-          import rustcrypto/algorithm/poseidon2
+          import rustcrypto/algorithm/field_profile
           import rustcrypto/algorithm/ffi
 
           doAssert sha256Hex("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 
-          var emptyHalo2Params: array[Halo2KzgBn254ParamsV1Len, byte]
-          doAssert not Halo2KzgBn254.validateParams(emptyHalo2Params)
-
-          doAssert Poseidon2Bn254.hash([]).len == Bn254FrLen
-          doAssert not Halo2IpaBn254.validateVerifyingKey(newSeq[byte](20))
+          let zero: array[32, byte] = default(array[32, byte])
+          doAssert FieldProfile.validate(fpBn254FrLegacy, zero)
+          let goldilocks = [1'u8, 0, 0, 0, 0, 0, 0, 0]
+          doAssert FieldProfile.validate(fpGoldilocks, goldilocks)
+          doAssert FieldProfile.statusRaw(99'u32, zero) == fpsUnsupportedProfile
 
           echo "verification: true"
           EOF
@@ -565,12 +661,41 @@ jobs:
           test -s "$installed_bundle/manifest.json"
           for archive in \
             librust_crypto_ffi_sha256.a \
-            librust_crypto_ffi_halo2_kzg.a \
-            librust_crypto_ffi_halo2_ipa.a \
-            librust_crypto_ffi_poseidon2.a \
+            librust_crypto_ffi_field_profile.a \
             librust_crypto_ffi_common.a; do
             test -s "$installed_bundle/$archive"
           done
+          for forbidden_archive in \
+            librust_crypto_ffi_bn254.a \
+            librust_crypto_ffi_bn254_field.a \
+            librust_crypto_ffi_poseidon.a \
+            librust_crypto_ffi_poseidon2.a \
+            librust_crypto_ffi_groth16.a \
+            librust_crypto_ffi_groth16_prover.a \
+            librust_crypto_ffi_plonk_bn254.a \
+            librust_crypto_ffi_halo2_kzg.a \
+            librust_crypto_ffi_halo2_ipa.a; do
+            test ! -e "$installed_bundle/$forbidden_archive"
+          done
+          python3 - "$installed_bundle/manifest.json" <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          manifest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          archives = set(manifest.get("archives", {}))
+          algorithms = set(manifest.get("algorithms", []))
+          forbidden = {
+              "bn254", "bn254_field", "poseidon", "poseidon2", "groth16",
+              "groth16_prover", "plonk_bn254", "halo2_kzg", "halo2_ipa",
+          }
+          bad = sorted(forbidden & (archives | algorithms))
+          if bad:
+              raise SystemExit(f"installed standard manifest contains BN254 archives: {bad}")
+          missing = sorted({"sha256", "field_profile", "common"} - archives)
+          if missing:
+              raise SystemExit(f"installed standard manifest is missing archives: {missing}")
+          PY
           test ! -e "$installed_dir/rustcrypto/vendor/rustcrypto-ffi/macos-arm64/librust_crypto_ffi.a"
           test ! -e "$installed_dir/rustcrypto/vendor/rustcrypto-ffi/macos-arm64/librust_crypto_ffi-macos-arm64.a"
 
@@ -579,13 +704,61 @@ jobs:
           cd rustcrypto-ffi
           cargo rustc --release --lib -- --print native-static-libs | tee native-static-libs.txt
 
+      # BN254 legacy / field-only opt-in bundles (macos-arm64). Separate
+      # CARGO_TARGET_DIRs and dist/<kind>/macos-arm64/release outputs; the
+      # standard dist/macos-arm64/release bundle and vendor tree are untouched.
+      - name: Build opt-in BN254 legacy/field-only archives (macos-arm64)
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd rustcrypto-ffi
+          for kind in bn254-legacy bn254-field-only; do
+            case "$kind" in
+              bn254-legacy)
+                features="full,bn254-legacy"
+                policy="legacy"
+                ;;
+              bn254-field-only)
+                features="full,bn254-field-only"
+                policy="field-only"
+                ;;
+              *)
+                echo "unexpected opt-in kind: $kind" >&2
+                exit 1
+                ;;
+            esac
+            target_dir="target/${kind}-macos-arm64"
+            CARGO_TARGET_DIR="$target_dir" cargo build --locked --release --lib \
+              --features "$features"
+            staging="$target_dir/release/librust_crypto_ffi.a"
+            test -s "$staging"
+            rm -rf "dist/$kind/macos-arm64/release"
+            mkdir -p "dist/$kind/macos-arm64"
+            python3 tools/build_archives.py \
+              --target macos-arm64 \
+              --profile release \
+              --staging "$staging" \
+              --output "dist/$kind/macos-arm64/release"
+            bash ../ci/validate_rustcrypto_ffi_bundle.sh \
+              "dist/$kind/macos-arm64/release" \
+              macos-arm64 "$VERSION" release "$policy"
+            RUSTCRYPTO_RELEASE_ASSET_KIND="$kind" \
+              bash ../ci/stage_rustcrypto_ffi_release.sh \
+                "dist/$kind" macos-arm64 "$VERSION" "$policy"
+            tarball="rustcrypto-ffi-${kind}-v${VERSION}-macos-arm64.tar.gz"
+            mv "dist/$kind/$tarball" "dist/$tarball"
+            mv "dist/$kind/$tarball.sha256" "dist/$tarball.sha256"
+          done
+
       - name: Stage macOS arm64 release archive
         shell: bash
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          bash ci/stage_rustcrypto_ffi_release.sh rustcrypto-ffi/dist macos-arm64 "$VERSION"
+          bash ci/stage_rustcrypto_ffi_release.sh rustcrypto-ffi/dist macos-arm64 "$VERSION" standard
 
       - name: Upload GitHub Release asset (macOS arm64)
         uses: softprops/action-gh-release@v2
@@ -596,6 +769,10 @@ jobs:
           files: |
             rustcrypto-ffi/dist/rustcrypto-ffi-v${{ steps.version.outputs.version }}-macos-arm64.tar.gz
             rustcrypto-ffi/dist/rustcrypto-ffi-v${{ steps.version.outputs.version }}-macos-arm64.tar.gz.sha256
+            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-legacy-v${{ steps.version.outputs.version }}-macos-arm64.tar.gz
+            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-legacy-v${{ steps.version.outputs.version }}-macos-arm64.tar.gz.sha256
+            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-field-only-v${{ steps.version.outputs.version }}-macos-arm64.tar.gz
+            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-field-only-v${{ steps.version.outputs.version }}-macos-arm64.tar.gz.sha256
           generate_release_notes: false
 
       # 失敗時にも macOS release boundary audit のレポート/ログを取得できるようにする。

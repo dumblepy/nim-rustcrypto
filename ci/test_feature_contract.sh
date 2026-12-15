@@ -135,11 +135,40 @@ def check(label: str, passed: bool, detail: str = "") -> None:
 # ---------------------------------------------------------------------------
 EXPECTED_EXAMPLE_FEATURES = {
     "poseidon1_smoke": ["bn254-field-only"],
+    "poseidon1_web": ["bn254-field-only"],
+    "poseidon2_smoke": ["bn254-field-only"],
+    "poseidon2_web": ["bn254-field-only"],
+    "groth16_bls12381_external_vector": ["groth16-bls12381"],
     "groth16_bls12381_hash_bench": ["groth16-bls12381-prover"],
 }
 FORBIDDEN_EXAMPLE_FEATURES = {
     "poseidon1_smoke": {"full", "bn254-legacy"},
+    "poseidon1_web": {"full", "bn254-legacy"},
+    "poseidon2_smoke": {"full", "bn254-legacy"},
+    "poseidon2_web": {"full", "bn254-legacy"},
+    "groth16_bls12381_external_vector": {"full", "bn254-legacy"},
     "groth16_bls12381_hash_bench": {"full", "bn254-legacy"},
+}
+# Stage C: default/full must not directly include either BN254 opt-in feature
+# or the legacy dependency closure (ark-bn254/ark-ec/ark-ff/.../chacha20).
+FULL_FORBIDDEN_FEATURES = {
+    "bn254-legacy",
+    "bn254-field-only",
+    "dep:ark-bn254",
+    "dep:ark-ec",
+    "dep:ark-ff",
+    "dep:ark-groth16",
+    "dep:ark-r1cs-std",
+    "dep:ark-relations",
+    "dep:ark-serialize",
+    "dep:genshi-core",
+    "dep:genshi-math",
+    "dep:halo2-axiom",
+    "dep:light-poseidon",
+    "dep:snark-verifier",
+    "dep:chacha20",
+    "groth16-bls12381",
+    "groth16-bls12381-prover",
 }
 FIELD_ONLY_REQUIRED = {"dep:ark-bn254", "dep:ark-ff", "dep:light-poseidon"}
 # bn254-field-only must stay a field/hash capability: no curve, proof backend,
@@ -227,6 +256,11 @@ def validate_manifest(doc: dict) -> list[str]:
     if default != ["full"]:
         errors.append(f"default feature is {default}, expected ['full']")
 
+    if "bn254-legacy" not in features:
+        errors.append("missing bn254-legacy opt-in feature definition")
+    if "bn254-field-only" not in features:
+        errors.append("missing bn254-field-only opt-in feature definition")
+
     field_only = set(features.get("bn254-field-only", []))
     missing = sorted(FIELD_ONLY_REQUIRED - field_only)
     if missing:
@@ -247,9 +281,9 @@ def validate_manifest(doc: dict) -> list[str]:
         errors.append("groth16-bls12381-prover: does not imply groth16-bls12381")
 
     full = set(features.get("full", []))
-    in_full = sorted({"groth16-bls12381", "groth16-bls12381-prover"} & full)
+    in_full = sorted(FULL_FORBIDDEN_FEATURES & full)
     if in_full:
-        errors.append(f"full: includes the opt-in BLS profile {in_full}")
+        errors.append(f"full: includes Stage C-forbidden opt-in/legacy entries {in_full}")
     return errors
 
 
@@ -267,18 +301,15 @@ def run_static_checks() -> None:
         return
 
     ok("manifest: [[example]] names are unique")
-    ok(
-        "manifest: poseidon1_smoke required-features == "
-        f"{EXPECTED_EXAMPLE_FEATURES['poseidon1_smoke']}"
-    )
-    ok(
-        "manifest: groth16_bls12381_hash_bench required-features == "
-        f"{EXPECTED_EXAMPLE_FEATURES['groth16_bls12381_hash_bench']}"
-    )
+    for name, expected in EXPECTED_EXAMPLE_FEATURES.items():
+        ok(f"manifest: {name} required-features == {expected}")
     ok("manifest: bn254-field-only keeps field/hash deps and no curve/proof roots")
     ok("manifest: groth16-bls12381 verify-only closure has no prover roots")
     ok("manifest: groth16-bls12381-prover implies groth16-bls12381")
-    ok("manifest: default/full exclude the opt-in BLS profile")
+    ok(
+        "manifest: default/full exclude BN254 legacy, BN254 field-only, "
+        "legacy deps, and the opt-in BLS profile"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -292,7 +323,7 @@ edition = "2024"
 
 [features]
 default = ["full"]
-full = ["bn254-legacy"]
+full = []
 bn254-legacy = ["dep:ark-bn254", "dep:ark-ec", "dep:ark-groth16"]
 bn254-field-only = ["dep:ark-bn254", "dep:ark-ff", "dep:light-poseidon"]
 groth16-bls12381 = ["dep:ark-bls12-381", "dep:ark-ec", "dep:ark-ff", "dep:ark-groth16", "dep:ark-serialize"]
@@ -301,6 +332,22 @@ groth16-bls12381-prover = ["groth16-bls12381", "dep:ark-r1cs-std", "dep:neptune"
 [[example]]
 name = "poseidon1_smoke"
 required-features = ["bn254-field-only"]
+
+[[example]]
+name = "poseidon1_web"
+required-features = ["bn254-field-only"]
+
+[[example]]
+name = "poseidon2_smoke"
+required-features = ["bn254-field-only"]
+
+[[example]]
+name = "poseidon2_web"
+required-features = ["bn254-field-only"]
+
+[[example]]
+name = "groth16_bls12381_external_vector"
+required-features = ["groth16-bls12381"]
 
 [[example]]
 name = "groth16_bls12381_hash_bench"
@@ -334,6 +381,12 @@ def fixture_cases() -> dict[str, str]:
     prover_split = BASE_FIXTURE.replace(
         PROVER_FEATURE_LINE, 'groth16-bls12381-prover = ["dep:neptune"]', 1
     )
+    full_legacy = BASE_FIXTURE.replace(
+        'full = []', 'full = ["bn254-legacy"]', 1
+    )
+    full_field_only = BASE_FIXTURE.replace(
+        'full = []', 'full = ["bn254-field-only"]', 1
+    )
     return {
         "valid fixture accepted": BASE_FIXTURE,
         "missing required-features rejected": missing,
@@ -341,6 +394,8 @@ def fixture_cases() -> dict[str, str]:
         "duplicate example registration rejected": duplicate,
         "field-only proof root rejected": field_root,
         "prover not implying verify-only rejected": prover_split,
+        "full including bn254-legacy rejected": full_legacy,
+        "full including bn254-field-only rejected": full_field_only,
     }
 
 
@@ -435,8 +490,21 @@ def run_metadata_check() -> None:
 # ---------------------------------------------------------------------------
 PASS_CHECKS = [
     (
-        "default/full examples",
+        "default/full examples (BN254-free)",
         ["cargo", "check", "--locked", "--examples"],
+    ),
+    (
+        "full+bn254-legacy lib+examples (explicit opt-in)",
+        [
+            "cargo",
+            "check",
+            "--locked",
+            "--no-default-features",
+            "--features",
+            "full,bn254-legacy",
+            "--lib",
+            "--examples",
+        ],
     ),
     (
         "bn254-field-only lib+examples",
@@ -488,6 +556,16 @@ REJECT_CHECKS = [
         "default build rejects poseidon1_smoke without bn254-field-only",
         ["cargo", "check", "--locked", "--example", "poseidon1_smoke"],
         "bn254-field-only",
+    ),
+    (
+        "default build rejects poseidon2_smoke without bn254-field-only",
+        ["cargo", "check", "--locked", "--example", "poseidon2_smoke"],
+        "bn254-field-only",
+    ),
+    (
+        "default build rejects halo2_verify without bn254-legacy",
+        ["cargo", "check", "--locked", "--example", "halo2_verify"],
+        "bn254-legacy",
     ),
 ]
 

@@ -1,8 +1,8 @@
 import unittest
 import std/strutils
 import ./utils
-import ../../src/rustcrypto/algorithm/ffi
-import ../../src/rustcrypto/algorithm/bn254
+import ../../src/rustcrypto/algorithm/ffi/types
+import ../../src/rustcrypto/algorithm/bn254_field
 import ../../src/rustcrypto/algorithm/poseidon2
 
 const
@@ -102,7 +102,7 @@ suite "poseidon2 bn254":
 
   test "rejects non-canonical field elements":
     let bad = fromHexFr("ff".repeat(32))
-    check not Bn254.isCanonicalFr(bad)
+    check not Bn254Field.isCanonicalFr(bad)
 
     expect ValueError:
       discard Poseidon2Bn254.hash([bad])

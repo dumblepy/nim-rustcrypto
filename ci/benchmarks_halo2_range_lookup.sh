@@ -43,7 +43,8 @@ artifact_dir="$(cd "$artifact_dir" && pwd)"
 
 echo "artifact dir: $artifact_dir"
 echo "building native release example ($example) ..."
-cargo build --locked --release --manifest-path "$crate_dir/Cargo.toml" --example "$example"
+cargo build --locked --release --features full,bn254-legacy \
+  --manifest-path "$crate_dir/Cargo.toml" --example "$example"
 
 native_bin="$target_dir/release/examples/$example"
 [[ -x "$native_bin" ]] || { echo "missing native example: $native_bin" >&2; exit 1; }
@@ -318,6 +319,7 @@ if [ "$wasm_status" = "skipped" ] && [ "$skip_wasm" != "1" ] \
     echo "building wasm32-wasip1 release example ..."
     wasm_build_log="$artifact_dir/wasm-build.txt"
     if CARGO_TARGET_DIR="$target_dir" cargo build --locked --release \
+        --features full,bn254-legacy \
         --manifest-path "$crate_dir/Cargo.toml" --example "$example" \
         --target wasm32-wasip1 > "$wasm_build_log" 2>&1; then
         wasm="$target_dir/wasm32-wasip1/release/examples/${example}.wasm"

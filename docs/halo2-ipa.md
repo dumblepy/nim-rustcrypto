@@ -1,5 +1,23 @@
 # Halo2 IPA（BN254 / IPA-BGH19 / Blake2b、trusted setup 不要）
 
+> **DEPRECATED — legacy opt-in only（0.4.0 Stage C で標準 bundle / `full` から除外済み）。**
+> BN254 Halo2 IPA は pairing-free でも BN254 G1 DLP 依存であり、廃止対象の legacy
+> profile である。新規資産の発行・支出認可に使用しない。標準 default bundle に
+> `halo2_ipa` archive は含まれない。0.4.0 以降は明示 opt-in が必要:
+> Cargo `full,bn254-legacy` / `minimal,bn254-legacy`、Nim
+> `-d:rustcryptoBn254Legacy` + `nimble fetchRustFfiBn254Legacy`、または
+> `rustcrypto-ffi-bn254-legacy-v<version>-<target>.tar.gz`（+ `.sha256`）。
+> define なしの直接 import は compile-time fail closed、archive 欠落は link fail closed
+> で silent fallback しない。opt-in 時の既存 API / wire の意味は不変。
+> 旧 proof / VK / PK / params / SRS の再利用・変換・cast は禁止し、旧 proof の検証成功は
+> 履歴互換のみで新規認可の根拠にしない。移行先は **Pasta / Zakura（Vesta IPA）** を
+> 優先し、次に **Goldilocks / Plonky3**。**Groth16/BLS12-381** は experimental /
+> opt-in fallback であり、BN254 からの暗黙移行はない。0.4.x は migration window で、
+> Stage D は未完了（earliest 0.5.0、consumer 移行 evidence 後）。詳細は
+> [v0.4.0 release notes](releases/v0.4.0.md)、
+> [migration guide](migration-bn254-field-profiles.md)、
+> [ADR-0114](adr/ADR-0114-migration-priority.md) を参照する。
+
 Module: `rustcrypto/algorithm/halo2_ipa`（marker type `Halo2IpaBn254`）
 
 Rust core:
@@ -162,7 +180,12 @@ int rustcrypto_halo2_ipa_bn254_vk_validate_pinned(
 
 Nim の type-first API:
 
+0.4.0 以降、直接 import には `-d:rustcryptoBn254Legacy` と legacy asset
+（`nimble fetchRustFfiBn254Legacy`）が必要である。以下の例は legacy opt-in 構成を
+前提とする。
+
 ```nim
+# 例: nim c -d:rustcryptoBn254Legacy ...
 import rustcrypto/algorithm/halo2_ipa
 
 # 承認済み VK envelope の SHA-256 を独立に固定する（32 bytes）。
@@ -1477,6 +1500,10 @@ canonical fixture を再生成した時点の値。VK/PK/instances/witness の�
 
 ## Target support / build notes
 
+以下は legacy opt-in 構成（`full,bn254-legacy` または同等の明示 feature）での記録で
+ある。0.4.0 以降、標準 default bundle に `halo2_ipa` archive は含まれない。
+ICP verify-only canister も同じく legacy opt-in 構成の対象である。
+
 | Target | Build | Execute |
 |---|---|---|
 | Linux x86_64 | yes | yes（Nim + Rust tests） |
@@ -1499,6 +1526,11 @@ canonical fixture を再生成した時点の値。VK/PK/instances/witness の�
 
 ## セキュリティノート
 
+- **BN254 legacy の安全性警告:** BN254 Halo2 IPA は deprecated legacy opt-in であり、
+  標準 bundle から除外されている。pairing を呼ばないことは安全性を保証しない
+  （BN254 G1 DLP は pairing 経由で target group DLP に帰着する）。新規資産に使わず、
+  旧 proof / VK / PK / params を再利用・変換・cast しない。未監査・production 未承認・
+  AI-proof / PQ-safe ではない。Stage D は未完了である。
 - VK/PK は呼び出し側が与える信頼入力である。本ライブラリは構造検証と証明
   検証のみを行い、回路がアプリケーションの意図する命題を表すことまでは保証
   しない。**構造解析（magic / circuit id / 内部 VK）は認可境界ではない。**

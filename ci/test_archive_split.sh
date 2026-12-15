@@ -50,18 +50,38 @@ if [[ ! -f "$native_bundle/manifest.json" || "${RUSTCRYPTO_ARCHIVE_SPLIT_REBUILD
   )
 fi
 
-echo "==> Validating native manifest"
+echo "==> Validating native manifest (standard policy: no BN254)"
 bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
-  "$native_bundle" linux-x86_64 "" release
+  "$native_bundle" linux-x86_64 "" release standard
+python3 - "$native_bundle/manifest.json" <<'PY'
+import json
+import pathlib
+import sys
+
+manifest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+forbidden = {
+    "bn254", "bn254_field", "poseidon", "poseidon2", "groth16",
+    "groth16_prover", "plonk_bn254", "halo2_kzg", "halo2_ipa",
+}
+archives = set(manifest.get("archives", {}))
+algorithms = set(manifest.get("algorithms", []))
+bad = sorted(forbidden & (archives | algorithms))
+if bad:
+    raise SystemExit(f"standard manifest contains forbidden BN254 archives: {bad}")
+for archive_id in forbidden:
+    if (pathlib.Path(sys.argv[1]).parent / f"librust_crypto_ffi_{archive_id}.a").exists():
+        raise SystemExit(f"standard bundle contains forbidden archive file: {archive_id}")
+print("standard manifest/archive inventory has no BN254 entries")
+PY
 
 # The wasm bundles are produced by the release job.  When they are present
 # (Linux only), validate their manifests too; this gate never links wasm.
 for wasm_target in wasm32-unknown-unknown wasm32-wasip1; do
   wasm_bundle="$repo_root/rustcrypto-ffi/dist/$wasm_target/release"
   if [[ -f "$wasm_bundle/manifest.json" ]]; then
-    echo "==> Validating $wasm_target manifest"
+    echo "==> Validating $wasm_target manifest (standard policy)"
     bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
-      "$wasm_bundle" "$wasm_target" "" release
+      "$wasm_bundle" "$wasm_target" "" release standard
   fi
 done
 
@@ -127,7 +147,7 @@ assert_forbidden_absent() {
   local offenders
   offenders="$("$nm_tool" -g --defined-only "$executable" \
     | awk '{print $NF}' \
-    | grep -E '^rustcrypto_(rsa|bls12|halo2|groth16|plonk|poseidon|secp256k1)' \
+    | grep -E '^rustcrypto_(rsa|bls12|bn254|halo2|groth16|plonk_|plonky2_|poseidon|secp256k1)' \
     | sort -u || true)"
   if [[ -n "$offenders" ]]; then
     echo "archive split gate: $executable retained unrelated rustcrypto symbols:" >&2

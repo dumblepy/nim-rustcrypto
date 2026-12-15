@@ -1,5 +1,19 @@
 # Documentation index
 
+> **Release 0.4.0 breaking change — BN254 Stage C:** BN254 proof/curve profiles
+> （Groth16/BN254、PLONK/BN254、Halo2 KZG/BN254、Halo2 IPA/BN254、Poseidon/Poseidon2
+> BN254）は **deprecated legacy opt-in** であり、0.4.0 以降の標準 default bundle /
+> `full` に含まれない。0.4.x の migration window に限り、Cargo feature、Nim define、
+> 別 asset、fetch task で明示 opt-in する。Stage D（完全削除）は**未完了**
+> （earliest 0.5.0、consumer 移行 evidence が少なくとも 90 日 / 1 release cycle 後）。
+> すべての profile は未監査・production 未承認であり、BN254 security warning は
+> 維持される。AI-proof / PQ-safe を主張しない。詳細は
+> [v0.4.0 release notes](releases/v0.4.0.md)、
+> [migration guide](migration-bn254-field-profiles.md)、
+> [ADR-0114](adr/ADR-0114-migration-priority.md)、
+> [Stage C–D plan](engineering/bn254-stage-c-d-plan.md)、
+> [migration priority evidence](engineering/migration-priority-evidence.md) を参照する。
+
 `docs/` は暗号プリミティブ／プロトコルごとに 1 ファイルを基本とする。
 Halo2 は単一の証明形式ではないため、**KZG/SHPLONK プロファイル**と
 **transparent IPA プロファイル**を別ファイルにしている。両者は proof / VK /
@@ -7,14 +21,22 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 （回路 ID、wire format、鍵生成、証明生成・検証、VK pinning、params）は
 [`halo2-ipa.md`](halo2-ipa.md) を single source of truth とする。
 
+## リリース / 移行
+
+- [v0.4.0 release notes（breaking: BN254 legacy opt-in）](releases/v0.4.0.md)
+- [BN254 field/hash profile 移行ガイド](migration-bn254-field-profiles.md)
+- [ADR-0114: 移行優先順位（BN254 廃止 → Goldilocks / Pasta → BLS fallback）](adr/ADR-0114-migration-priority.md)
+- [BN254 Stage C–D migration plan（Stage C implemented / Stage D pending）](engineering/bn254-stage-c-d-plan.md)
+- [Migration priority evidence（Stage A/B/C、Stage D 未完了）](engineering/migration-priority-evidence.md)
+
 ## ハッシュ / MAC
 
 - [SHA-256](sha256.md)
 - [SHA3-256 / Keccak-256](sha3-keccak.md)
 - [BLAKE2b-512 / BLAKE2s-256](blake2.md)
 - [HMAC-SHA256](hmac.md)
-- [Poseidon / BN254](poseidon-bn254.md)
-- [Poseidon2 / BN254](poseidon2-bn254.md)
+- [Poseidon / BN254](poseidon-bn254.md)（deprecated legacy opt-in、field-only。標準 bundle 外）
+- [Poseidon2 / BN254](poseidon2-bn254.md)（deprecated legacy opt-in、field-only。標準 bundle 外）
 
 ## 鍵導出 / パスワード
 
@@ -57,10 +79,10 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 
 ## ゼロ知識証明
 
-- [BN254 fields and curve encodings](bn254.md)
-- [Field profiles（canonical codec / profile ID）](field-profiles.md)
-- [Hash profiles（Poseidon / Poseidon2 / Pasta / Goldilocks）](hash-profiles.md)
-- [BN254 field/hash profile 移行ガイド](migration-bn254-field-profiles.md)
+- [BN254 fields and curve encodings](bn254.md)（deprecated legacy opt-in。標準 bundle 外）
+- [Field profiles（canonical codec / profile ID）](field-profiles.md)（`field_profile` は標準の pure codec。BN254 profile ID 1 は validation のみ）
+- [Hash profiles（Poseidon / Poseidon2 / Pasta / Goldilocks）](hash-profiles.md)（HP-1/HP-2 は legacy opt-in）
+- [BN254 field/hash profile 移行ガイド（0.4.0 opt-in 手順を含む）](migration-bn254-field-profiles.md)
 - [ADR-0111: BN254 field-only と hash profile registry](adr/ADR-0111-bn254-field-only-and-hash-profiles.md)
 - [ADR-0112: FRI external hash separation PoC（research BLOCKED）](adr/ADR-0112-fri-external-hash-separation.md)
 - [ADR-0113: BLS12-381 hash gadget 旧 blocked 判断（ADR-0115 で置換）](adr/ADR-0113-bls12381-hash-gadget-blocked.md)
@@ -76,14 +98,14 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [ADR-0123: Groth16/BLS12-381 prepared-key memory budget（estimated reservation）](adr/ADR-0123-groth16-prepared-key-memory-budget.md)
 - [ADR-0124: Goldilocks PRF full-digest multi-context profile（revision 3 / AIR 8）](adr/ADR-0124-goldilocks-full-digest-prf-context.md)
 - [ADR-0125: P2 ICP verify-only の代表経路（`0x2_0004`）と `0x2_0003` の後続分離](adr/ADR-0125-p2-icp-verify-only-scope.md)
-- [Groth16 / BN254 verifier](groth16-bn254.md)（deprecated legacy）
-- [Groth16 / BN254 prover](groth16-prover.md)（deprecated legacy）
+- [Groth16 / BN254 verifier](groth16-bn254.md)（deprecated legacy opt-in。標準 bundle 外）
+- [Groth16 / BN254 prover](groth16-prover.md)（deprecated legacy opt-in。標準 bundle 外）
 - [Groth16 / BLS12-381 verifier (experimental, opt-in)](groth16-bls12381.md) — [ADR-0110](adr/ADR-0110-groth16-bls12381.md), [ADR-0118](adr/ADR-0118-groth16-bls12381-v2-cutover.md), [C header](groth16-bls12381.h)
 - [Groth16 / BLS12-381 prover / circuit IR RCCIRB2 (experimental, opt-in, v2-only)](groth16-bls12381-prover.md) — 旧 revision 1 は廃止: [ADR-0118](adr/ADR-0118-groth16-bls12381-v2-cutover.md), [v2 cutover guide](engineering/v2-cutover.md)
-- [PLONK / BN254 verifier (genshi-core profile)](plonk-bn254.md)
+- [PLONK / BN254 verifier (genshi-core profile)](plonk-bn254.md)（deprecated legacy opt-in。標準 bundle 外）
 - [Plonky2 / Goldilocks / FRI verifier](plonky2.md)
-- [Halo2 KZG / BN254 verifier (PSE/Axiom SHPLONK)](halo2-kzg.md)
-- [Halo2 IPA / BN254 (transparent, no trusted setup)](halo2-ipa.md)
+- [Halo2 KZG / BN254 verifier (PSE/Axiom SHPLONK)](halo2-kzg.md)（deprecated legacy opt-in。標準 bundle 外）
+- [Halo2 IPA / BN254 (transparent, no trusted setup)](halo2-ipa.md)（deprecated legacy opt-in。標準 bundle 外）
 - [Zakura / Pasta transparent namespace (opt-in; Vesta IPA)](zakura.md) — [ADR-0105](adr/ADR-0105-zakura.md), [C header](zakura.h)
 - [Bulletproofs R1CS / Ristretto255](bulletproofs-r1cs.md)
 - [Spartan+WHIR / BN254 Phase 0 調査](spartan-whir.md)
@@ -165,8 +187,8 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [H6: Groth16/BLS12-381 v2 の T01–T14 evidence](engineering/h6-t01-t14-evidence.md)
 - [S09b: BLS PRF 7 vector / Poseidon / Merkle32 cross-runtime KAT](engineering/s09b-bls-kat.md)
 - [S09b: P1 AIR 9 / P2 0x2_0004 cross-runtime KAT](engineering/s09b-p1-p2-kat.md)
-- [BN254 Stage C/D migration plan（#115、未実行）](engineering/bn254-stage-c-d-plan.md)
-- [Migration priority evidence（BN254 境界 / Goldilocks / Pasta）](engineering/migration-priority-evidence.md)
+- [BN254 Stage C/D migration plan（#115、Stage C 0.4.0 実装済み / Stage D 未完了）](engineering/bn254-stage-c-d-plan.md)
+- [Migration priority evidence（Stage A/B/C evidence、Stage D 未完了）](engineering/migration-priority-evidence.md)
 - [P1 / P2 composite native benchmark](engineering/p1-p2-composite-benchmark.md)
 - [R11 performance matrix（BLS/P1/P2/Browser/WASI/ICP）](engineering/r11-performance-matrix.md)
 - [S06: BLS12-381 性能収束（PK decode 内訳 / prepared 推奨）](engineering/s06-performance-convergence.md)

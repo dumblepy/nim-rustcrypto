@@ -219,6 +219,8 @@ version = "0.3.1"
 version = "0.6"
 features = ["getrandom"]
 
-[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dev-dependencies.getrandom]
+# Enable the existing getrandom 0.2 JS backend for standalone library builds,
+# not only tests. Native and WASI keep their existing entropy backends.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies.getrandom]
 version = "0.2"
 features = ["js"]

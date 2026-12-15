@@ -2,13 +2,22 @@
 # Stage a per-algorithm rustcrypto FFI release archive for one target.
 #
 # Usage:
-#   bash ci/stage_rustcrypto_ffi_release.sh <dist-dir> <target> <version>
+#   bash ci/stage_rustcrypto_ffi_release.sh <dist-dir> <target> <version> [policy]
+#
+# policy (optional, default "any"): any | standard | legacy | field-only.
+# It is forwarded to the validator and the archive listing checker.
 #
 # <dist-dir> must contain <target>/release/{manifest.json,*.a}.  The script
 # validates that bundle, stages <target>/release into
 # rustcrypto-ffi-v<version>-<target>.tar.gz, delegates the archive listing
 # contract to ci/check_release_archive_listing.sh, and only publishes the
 # tarball together with its SHA-256 file once every check has succeeded.
+#
+# Optional environment:
+#   RUSTCRYPTO_RELEASE_ASSET_KIND  asset kind inserted after `rustcrypto-ffi-`
+#                                  (e.g. bn254-legacy -> rustcrypto-ffi-bn254-legacy-v...).
+#   RUSTCRYPTO_RELEASE_PROFILE     expected manifest profile (default release;
+#                                  opt-in field-only bundles use field-only).
 #
 # Design notes:
 # - Fail closed: a missing / broken tarball, checksum, or listing check must
@@ -22,18 +31,19 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 usage() {
   cat >&2 <<'USAGE'
-usage: bash ci/stage_rustcrypto_ffi_release.sh <dist-dir> <target> <version>
+usage: bash ci/stage_rustcrypto_ffi_release.sh <dist-dir> <target> <version> [policy]
   <target> must be one of:
     linux-x86_64
     wasm32-unknown-unknown
     wasm32-wasip1
     macos-arm64
   <version> must match ^[0-9A-Za-z][0-9A-Za-z._+-]*$ (max 128 chars)
+  [policy] is one of: any (default), standard, legacy, field-only
 USAGE
 }
 
-if [ "$#" -ne 3 ]; then
-  echo "stage_rustcrypto_ffi_release: expected 3 arguments, got $#" >&2
+if [ "$#" -lt 3 ] || [ "$#" -gt 4 ]; then
+  echo "stage_rustcrypto_ffi_release: expected 3 or 4 arguments, got $#" >&2
   usage
   exit 2
 fi
@@ -41,6 +51,26 @@ fi
 dist_dir="$1"
 target="$2"
 version="$3"
+policy="${4:-any}"
+case "$policy" in
+  any|standard|legacy|field-only)
+    ;;
+  *)
+    echo "stage_rustcrypto_ffi_release: invalid policy: $policy" >&2
+    usage
+    exit 2
+    ;;
+esac
+asset_kind="${RUSTCRYPTO_RELEASE_ASSET_KIND:-}"
+if [ -n "$asset_kind" ] && ! [[ "$asset_kind" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
+  echo "stage_rustcrypto_ffi_release: invalid RUSTCRYPTO_RELEASE_ASSET_KIND: $asset_kind" >&2
+  exit 2
+fi
+release_profile="${RUSTCRYPTO_RELEASE_PROFILE:-release}"
+if ! [[ "$release_profile" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+  echo "stage_rustcrypto_ffi_release: invalid RUSTCRYPTO_RELEASE_PROFILE: $release_profile" >&2
+  exit 2
+fi
 
 case "$target" in
   linux-x86_64|wasm32-unknown-unknown|wasm32-wasip1|macos-arm64)
@@ -102,7 +132,11 @@ fi
 dist_abs="$(cd "$dist_dir" && pwd -P)"
 
 bundle="$dist_abs/$target/release"
-asset_basename="rustcrypto-ffi-v${version}-${target}.tar.gz"
+if [ -n "$asset_kind" ]; then
+  asset_basename="rustcrypto-ffi-${asset_kind}-v${version}-${target}.tar.gz"
+else
+  asset_basename="rustcrypto-ffi-v${version}-${target}.tar.gz"
+fi
 final_tarball="$dist_abs/$asset_basename"
 final_checksum="$dist_abs/$asset_basename.sha256"
 
@@ -131,7 +165,7 @@ workdir="$(mktemp -d "$dist_abs/.stage-${target}.XXXXXX")"
 # Re-validate the input bundle with the existing validator (no weakening of
 # the manifest / archive / checksum contract).  Any failure propagates.
 bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
-  "$bundle" "$target" "$version" release
+  "$bundle" "$target" "$version" "$release_profile" "$policy"
 
 tmp_tarball="$workdir/$asset_basename"
 if ! tar -C "$dist_abs" -czf "$tmp_tarball" "$target/release"; then
@@ -143,7 +177,7 @@ fi
 # 0/1/2+, legacy archive rejection, exact entry set, extracted validator) are
 # owned by the shared helper so Linux and macOS share one implementation.
 bash "$repo_root/ci/check_release_archive_listing.sh" \
-  "$tmp_tarball" "$target" "$bundle" "$version" release
+  "$tmp_tarball" "$target" "$bundle" "$version" "$release_profile" "$policy"
 
 # Choose the platform's SHA-256 implementation (GNU coreutils vs. macOS).
 if command -v sha256sum >/dev/null 2>&1; then

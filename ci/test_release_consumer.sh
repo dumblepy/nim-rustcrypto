@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Release-consumer install check.
 #
-# Builds the per-algorithm Rust FFI bundles for native Linux x86_64,
-# wasm32-unknown-unknown, and wasm32-wasip1, syncs them into the package vendor
-# tree under <target>/release, installs rustcrypto into an ISOLATED Nimble
-# directory, and builds/runs a sha256 + halo2 consumer against that
-# installation without any manual passL flags.
+# Builds the per-algorithm standard (BN254-free) Rust FFI bundles for native
+# Linux x86_64, wasm32-unknown-unknown, and wasm32-wasip1, syncs them into the
+# package vendor tree under <target>/release, installs rustcrypto into an
+# ISOLATED Nimble directory, and builds/runs a sha256 + field_profile consumer
+# against that installation without any manual passL flags.  The installed
+# standard bundle must contain none of the 9 BN254 archives, and a direct
+# legacy BN254 import must fail compile/link without the explicit opt-in.
 #
 # The global Nimble directory is never used for the install. NIMBLE_DIR and
 # XDG_CACHE_HOME point at temporary directories and are removed on exit.
@@ -163,7 +165,7 @@ for target in "${target_ids[@]}"; do
     --profile release \
     --staging "$staging"
   bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
-    "$rustcrypto_ffi_dir/dist/$target/release" "$target" "" release
+    "$rustcrypto_ffi_dir/dist/$target/release" "$target" "" release standard
 done
 
 echo "==> Sync archive bundles into package vendor path"
@@ -238,8 +240,12 @@ fi
 installed_pkg="${installed_packages[0]}"
 echo "==> Installed package: $installed_pkg"
 
-echo "==> Verify installed package bundles"
+echo "==> Verify installed package bundles (standard: no BN254 archives)"
 installed_vendor="$installed_pkg/rustcrypto/vendor/rustcrypto-ffi"
+standard_forbidden_archives=(
+  bn254 bn254_field poseidon poseidon2 groth16
+  groth16_prover plonk_bn254 halo2_kzg halo2_ipa
+)
 for target in "${target_ids[@]}"; do
   module_bundle="$module_vendor/$target/release"
   installed_bundle="$installed_vendor/$target/release"
@@ -247,6 +253,27 @@ for target in "${target_ids[@]}"; do
     echo "installed package is missing manifest: $installed_bundle/manifest.json" >&2
     exit 1
   fi
+  python3 - "$installed_bundle/manifest.json" "${standard_forbidden_archives[@]}" <<'PY'
+import json
+import pathlib
+import sys
+
+manifest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+archives = set(manifest.get("archives", {}))
+algorithms = set(manifest.get("algorithms", []))
+bad = sorted(set(sys.argv[2:]) & (archives | algorithms))
+if bad:
+    raise SystemExit(f"installed standard manifest contains BN254 archives: {bad}")
+for archive_id in ("sha256", "field_profile", "common"):
+    if archive_id not in archives:
+        raise SystemExit(f"installed standard manifest is missing required archive {archive_id}")
+PY
+  for archive_id in "${standard_forbidden_archives[@]}"; do
+    if [[ -e "$installed_bundle/librust_crypto_ffi_${archive_id}.a" ]]; then
+      echo "installed standard bundle contains forbidden BN254 archive: $archive_id" >&2
+      exit 1
+    fi
+  done
   while IFS= read -r archive; do
     installed_archive="$installed_bundle/$archive"
     if [[ ! -s "$installed_archive" ]]; then
@@ -304,7 +331,7 @@ for target in "${target_ids[@]}"; do
   done
 done
 
-echo "==> Create consumer (sha256 + halo2, no manual passL)"
+echo "==> Create standard BN254-free consumer (sha256 + field_profile, no manual passL)"
 cat > "$consumer_dir/consumer.nimble" <<'EOF'
 version = "0.1.0"
 author = "CI"
@@ -318,19 +345,17 @@ EOF
 
 cat > "$consumer_dir/main.nim" <<'EOF'
 import rustcrypto/algorithm/sha256
-import rustcrypto/algorithm/halo2
-import rustcrypto/algorithm/halo2_ipa
-import rustcrypto/algorithm/poseidon2
+import rustcrypto/algorithm/field_profile
 import rustcrypto/algorithm/ffi
 
 doAssert sha256Hex("abc") ==
   "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 
-var emptyHalo2Params: array[Halo2KzgBn254ParamsV1Len, byte]
-doAssert not Halo2KzgBn254.validateParams(emptyHalo2Params)
-
-doAssert Poseidon2Bn254.hash([]).len == Bn254FrLen
-doAssert not Halo2IpaBn254.validateVerifyingKey(newSeq[byte](20))
+let zero: array[32, byte] = default(array[32, byte])
+doAssert FieldProfile.validate(fpBn254FrLegacy, zero)
+let goldilocks = [1'u8, 0, 0, 0, 0, 0, 0, 0]
+doAssert FieldProfile.validate(fpGoldilocks, goldilocks)
+doAssert FieldProfile.statusRaw(99'u32, zero) == fpsUnsupportedProfile
 
 echo "verification: true"
 EOF
@@ -375,7 +400,39 @@ consumer_output="$work_root/consumer.out"
 ) | tee "$consumer_output"
 
 if ! grep -qx 'verification: true' "$consumer_output"; then
-  echo "consumer did not report a successful sha256 + halo2 smoke" >&2
+  echo "consumer did not report a successful sha256 + field_profile smoke" >&2
+  exit 1
+fi
+
+echo "==> Verify direct legacy BN254 import fails against the standard installation"
+cat > "$work_root/legacy_import_fail.nim" <<'NIM'
+import rustcrypto/algorithm/bn254
+
+var point: Bn254G1
+doAssert Bn254.isValidG1(point)
+NIM
+if nim c --hints:off --warnings:off --path:"$installed_pkg" \
+  -o:"$work_root/legacy_import_fail" "$work_root/legacy_import_fail.nim" \
+  >"$work_root/legacy_import_fail.log" 2>&1; then
+  echo "direct legacy BN254 import unexpectedly compiled without an opt-in define" >&2
+  exit 1
+fi
+if ! grep -Eq 'rustcryptoBn254Legacy|bn254-legacy|opt-in' \
+  "$work_root/legacy_import_fail.log"; then
+  cat "$work_root/legacy_import_fail.log" >&2
+  echo "legacy import failure did not include the explicit opt-in message" >&2
+  exit 1
+fi
+if nim c --hints:off --warnings:off -d:rustcryptoBn254Legacy \
+  --path:"$installed_pkg" \
+  -o:"$work_root/legacy_import_fail_define" "$work_root/legacy_import_fail.nim" \
+  >"$work_root/legacy_import_fail_define.log" 2>&1; then
+  echo "legacy BN254 import unexpectedly linked against the standard installation" >&2
+  exit 1
+fi
+if ! grep -q 'bn254' "$work_root/legacy_import_fail_define.log"; then
+  cat "$work_root/legacy_import_fail_define.log" >&2
+  echo "legacy import against standard bundle failed without a bn254 resolution error" >&2
   exit 1
 fi
 

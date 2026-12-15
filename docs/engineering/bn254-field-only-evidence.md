@@ -1,5 +1,10 @@
 # BN254 field-only / hash profile evidence（2026-12-10）
 
+> **履歴記録（Branch 123、Stage C 前）:** 本文の 34 archives / default full 327 passed は
+> 当時の値。0.4.0 では BN254 archive は標準 bundle 外の opt-in であり、標準 bundle は
+> 24 algorithm + `common`（25 archive）。現行は
+> [migration-priority-evidence.md](migration-priority-evidence.md) §4h を参照する。
+
 Branch 123 の実装・検証 evidence。基準 commit は
 `d44f2c348607f07e69f1f94812bd60fc3f49278e`（`d44f2c3`）で、本作業ツリーは未 commit。
 数値と PASS は実行したコマンドに対応する。実行していない target は

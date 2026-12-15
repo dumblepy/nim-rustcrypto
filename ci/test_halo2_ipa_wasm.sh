@@ -28,9 +28,11 @@ if [[ "${ZKP_RUST_WASM_TARGETS_INSTALLED:-0}" != "1" ]]; then
   rustup target add wasm32-unknown-unknown wasm32-wasip1
 fi
 
+legacy_features=(--features full,bn254-legacy)
+
 echo "==> Build wasm static archives"
-cargo build --locked --release --lib --target wasm32-unknown-unknown
-cargo build --locked --release --lib --target wasm32-wasip1
+cargo build --locked --release --lib "${legacy_features[@]}" --target wasm32-unknown-unknown
+cargo build --locked --release --lib "${legacy_features[@]}" --target wasm32-wasip1
 
 echo "==> Locate llvm-nm"
 llvm_nm=""
@@ -100,15 +102,15 @@ for archive in "${archives[@]}"; do
 done
 
 echo "==> Native fixture smoke"
-timeout "$run_timeout_seconds" cargo run --locked --release --example halo2_ipa_verify
+timeout "$run_timeout_seconds" cargo run --locked --release "${legacy_features[@]}" --example halo2_ipa_verify
 
 echo "==> wasm fixture smoke (wasm32-wasip1 via Node WASI)"
-cargo build --locked --release --example halo2_ipa_verify --target wasm32-wasip1
+cargo build --locked --release "${legacy_features[@]}" --example halo2_ipa_verify --target wasm32-wasip1
 timeout "$run_timeout_seconds" node "$repo_root/ci/halo2_ipa_wasm_smoke.mjs" \
   "$CARGO_TARGET_DIR/wasm32-wasip1/release/examples/halo2_ipa_verify.wasm"
 
 echo "==> wasm fixture smoke (wasm32-unknown-unknown via WebAssembly)"
-cargo build --locked --release --example halo2_ipa_verify_web --target wasm32-unknown-unknown
+cargo build --locked --release "${legacy_features[@]}" --example halo2_ipa_verify_web --target wasm32-unknown-unknown
 
 {
   uname -sm

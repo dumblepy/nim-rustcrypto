@@ -5,7 +5,11 @@
 実際にビルド・リンク・実行できるかを確認する手順をまとめたものである。
 リリース公開・監査を完了したという意味ではない。現時点の成果物は未公開・
 未コミットであり、個別の SHA-256 で固定して初めて再現可能な配布物として
-扱える。
+扱える。0.4.0（Stage C）は **breaking release** で、標準 bundle から BN254 の
+curve / field / proof archive を除外し、legacy BN254 を 0.4.x の migration window
+に限り明示 opt-in とする。詳細は [v0.4.0 release notes](releases/v0.4.0.md) と
+[migration guide](migration-bn254-field-profiles.md) を参照する。BN254 は deprecated
+legacy であり、production 承認・独立監査完了・Stage D 完了ではない。
 
 設計と実測の背景は
 [ADR 0097](adr/ADR-0097-per-algorithm-ffi-archives.md) を参照する。
@@ -37,10 +41,10 @@ rustcrypto-ffi/dist/<target>/<profile>/
   librust_crypto_ffi_sha3.a
   librust_crypto_ffi_blake2.a
   librust_crypto_ffi_hmac.a
-  ... （標準 33 方式）
+  ... （0.4.0 標準 24 方式）
 ```
 
-標準 bundle の方式 ID は次の 33 個である。
+0.4.0 標準 bundle の方式 ID は次の 24 個である（BN254 9 archive は含まない）。
 
 ```text
 sha256 sha3 blake2
@@ -48,15 +52,55 @@ hmac hkdf pbkdf2 scrypt argon2 password_hash bcrypt
 aes_gcm aes_gcm_siv chacha20poly1305
 secp256k1 schnorr p256 p384 ed25519 rsa hpke
 x509
-bls bn254 bn254_field field_profile poseidon poseidon2
-groth16 groth16_prover plonk_bn254 plonky2 halo2_kzg halo2_ipa
+bls field_profile plonky2
 ```
 
-これに `common` を加えた 34 archive が標準 bundle である。`plonky3` と
-`bulletproofs_r1cs` は optional であり、標準 bundle には含めない。それぞれ
-別の Cargo feature / 別 bundle としてビルドし、consumer が明示した場合だけ
+これに `common` を加えた **25 archive** が標準 bundle である。`field_profile` は
+純粋な canonical codec であり、BN254 legacy profile ID 1 の codec validation を
+提供するが proof / curve backend ではなく、BN254 archive を必要としない。
+`plonky3` と `bulletproofs_r1cs` は optional であり、標準 bundle には含めない。
+それぞれ別の Cargo feature / 別 bundle としてビルドし、consumer が明示した場合だけ
 リンクする。Halo2 IPA の verify-only も full とは別 profile の bundle とし、
-同一リンクに混在させない。
+同一リンクに混在させない（0.4.0 では legacy opt-in 構成が前提）。
+
+### BN254 legacy / field-only（deprecated, opt-in, 0.4.0 Stage C）
+
+以下の 9 archive は `archives.json` で `optional: true` であり、標準 bundle に
+含めない:
+
+```text
+bn254 bn254_field poseidon poseidon2 groth16 groth16_prover plonk_bn254 halo2_kzg halo2_ipa
+```
+
+| 用途 | Cargo feature | Nim define | 別 asset | Nimble fetch task |
+|---|---|---|---|---|
+| legacy curve/proof + field/hash | `full,bn254-legacy` または `minimal,bn254-legacy` | `-d:rustcryptoBn254Legacy` | `rustcrypto-ffi-bn254-legacy-v<version>-<target>.tar.gz`（+ `.sha256`） | `nimble fetchRustFfiBn254Legacy` |
+| field/hash-only（curve/proof なし） | `bn254-field-only` または `full,bn254-field-only` | `-d:rustcryptoBn254FieldOnly` | `rustcrypto-ffi-bn254-field-only-v<version>-<target>.tar.gz`（+ `.sha256`） | `nimble fetchRustFfiBn254FieldOnly` |
+
+- 別 asset は標準 bundle と別に公開し、標準 tarball には混ぜない。
+- 既定 `import rustcrypto` は BN254 module を公開せず、BN254 archive を要求しない。
+  `bn254` / `groth16` / `plonk` / `halo2` / `halo2_ipa` の直接 import は
+  `-d:rustcryptoBn254Legacy` なしで compile-time fail closed する。field-only
+  module（`bn254_field` / `poseidon` / `poseidon2`）はどちらかの define を要求する。
+- define 付きでも標準 bundle のみでは link resolver が fail closed する。
+  silent fallback / 旧集約 archive fallback はない。
+- opt-in 時の既存 API / wire の意味は不変。legacy は履歴検証のみに使い、旧 proof /
+  root / PK / VK / SRS の再利用・変換・cast を禁止する。Stage D（完全削除）は未完了。
+
+opt-in bundle のローカル生成例:
+
+```sh
+cd /application/rustcrypto-ffi
+cargo build --locked --release --lib --no-default-features \
+  --features full,bn254-legacy
+cargo build --locked --release --lib --no-default-features \
+  --features full,bn254-field-only
+```
+
+生成した bundle は標準 bundle とは別の dist 名 / asset 名で staging し、
+`ci/validate_rustcrypto_ffi_bundle.sh` と
+`ci/check_release_archive_listing.sh` で検証する。標準 bundle に BN254 archive が
+ないこと、opt-in asset に対象 archive があることを確認する。
 
 ### Groth16/BLS12-381（experimental, optional）
 
@@ -154,7 +198,7 @@ src/rustcrypto/vendor/rustcrypto-ffi/linux-x86_64/release/
   librust_crypto_ffi_sha256.a
   ...
 
-$XDG_CACHE_HOME/rustcrypto/ffi/v0.3.2/linux-x86_64/release/
+$XDG_CACHE_HOME/rustcrypto/ffi/v0.4.0/linux-x86_64/release/
   manifest.json
   librust_crypto_ffi_common.a
   ...
@@ -165,11 +209,14 @@ $XDG_CACHE_HOME/rustcrypto/ffi/v0.3.2/linux-x86_64/release/
 別である。** Nim の resolver は import された方式の manifest closure だけを
 link し、section GC が未使用 section を落とす。
 
-### 実測サイズ（2026-11-30、Linux x86_64、release）
+### 実測サイズ（履歴: 2026-11-30、Linux x86_64、release。Stage C 前の記録）
 
-以下は `rustcrypto-ffi/dist/linux-x86_64/release/manifest.json` の
-`archives.*.size` の記録である。archive サイズであり、最終バイナリサイズでは
-ない。toolchain や再ビルドで数 B〜数百 B 変動し得る。
+以下は 0.4.0 前（BN254 archive が標準 bundle に含まれていた時期）の
+`rustcrypto-ffi/dist/linux-x86_64/release/manifest.json` の `archives.*.size` の
+記録である。archive サイズであり、最終バイナリサイズではない。toolchain や再ビルドで
+数 B〜数百 B 変動し得る。**0.4.0 の標準 bundle は下表の BN254 archive
+（`bn254`, `poseidon`, `poseidon2`, `groth16`, `groth16_prover`, `plonk_bn254`,
+`halo2_kzg` 等）を含まない。** 現行サイズは 0.4.0 bundle を再生成して取得する。
 
 | archive | size (bytes) | MiB |
 |---|---:|---:|
@@ -204,11 +251,12 @@ link し、section GC が未使用 section を落とす。
 | `librust_crypto_ffi_plonky2.a` | 1,153,364 | 1.10 |
 | `librust_crypto_ffi_halo2_kzg.a` | 39,760 | 0.04 |
 
-### Branch 123 で追加された field-only archive（2026-12-10、Linux x86_64、release）
+### Branch 123 で追加された field-only archive（履歴: 2026-12-10、Linux x86_64、release）
 
-`bn254-field-only` feature と field-only 分離で追加された archive の実測サイズ。
-既存 `bn254` / `poseidon` / `poseidon2` は再ビルド後の値も併記する。数値は
-archive サイズであり、最終バイナリサイズではない。
+Branch 123 の field-only 分離で追加された archive の実測サイズ（Stage C 前の記録）。
+0.4.0 では `bn254_field` / `bn254` / `poseidon` / `poseidon2` / `halo2_ipa` は
+標準 bundle 外（opt-in）であり、標準に残るのは `field_profile` のみである。
+数値は archive サイズであり、最終バイナリサイズではない。
 
 | archive | size (bytes) | MiB | 用途 |
 |---|---:|---:|---|
@@ -285,7 +333,7 @@ member だけを展開するので、リンク入力の多さは最終シンボ�
       "objects": ["rust_crypto_ffi-....rcgu.o"],
       "symbols": ["rustcrypto_sha256"],
       "dependencies": ["common"],
-      "linkOrder": ["sha256", "bn254", "groth16", "halo2_ipa", "halo2_kzg", "common"]
+      "linkOrder": ["sha256", "common"]
     },
     "common": {
       "file": "librust_crypto_ffi_common.a",
@@ -431,6 +479,11 @@ cache へ置く場合は、`rustcrypto.nimble` の version を使って
 
 ### 3.3 隔離 Nimble での consumer install
 
+0.4.0 の標準 bundle / 標準 install では BN254 archive（`halo2`、`poseidon`、
+`poseidon2`、`groth16`、`bn254` 等）は利用できない。BN254 を使う consumer は
+§1 の opt-in asset / fetch task / define と Cargo feature を明示する必要がある。
+以下の標準 consumer 手順は BN254 非依存の example を対象とする。
+
 ```sh
 cd /application
 work="$(mktemp -d /tmp/opencode/rustcrypto-consumer.XXXXXX)"
@@ -529,7 +582,15 @@ symbol が標準 release manifest に現れた場合、gate は fail-closed で�
 実行結果、対象 SHA、SKIP 理由は [ADR-0109](adr/ADR-0109-plonky3-air-framework-ownership.md)
 に記録する。
 
-## 4. Halo2 IPA の canonical envelope
+## 4. Halo2 IPA の canonical envelope（legacy opt-in）
+
+> **0.4.0 Stage C:** `halo2_ipa` archive は deprecated legacy / opt-in であり、
+> 標準 bundle には含まれない。利用には Cargo `full,bn254-legacy` /
+> `minimal,bn254-legacy`、Nim `-d:rustcryptoBn254Legacy` +
+> `nimble fetchRustFfiBn254Legacy`（または legacy asset）が必要である。
+> verify-only bundle も `bn254-legacy` + `halo2-ipa-verify-only` の明示 opt-in で
+> 生成する。旧 proof / VK / PK / params の再利用・変換・cast は禁止し、BN254 は
+> 新規資産の安全性前提にしない。Stage D は未完了。
 
 Halo2 IPA の VK/PK/proof/instances は、cubic・Poseidon2・外部回路で共通の
 canonical envelope を使う。現在の Poseidon2 artifact もこの形式で生成する。
@@ -552,12 +613,19 @@ consumer が参照する bundle 内の `librust_crypto_ffi_halo2_ipa.a` も、�
 archive 内部の magic を個別に再検査するものではない。canonical magic の受理と
 非正規 magic の拒否は Rust/Nim のテストで確認する。
 
-verify-only の Halo2 IPA は `halo2-ipa-verify-only` feature でビルドした別
-bundle であり、`prepare` / `prove` を含まない。full と verify-only を同じリンクに
-混在させない。
+verify-only の Halo2 IPA は `bn254-legacy` と `halo2-ipa-verify-only` feature を
+併用してビルドした別 bundle であり、`prepare` / `prove` を含まない。full と
+verify-only を同じリンクに混在させない。0.4.0 では `halo2_ipa` 自体が opt-in で、
+標準 bundle には含まれない。
 
 ## 5. 制約・未完了事項
 
+- 0.4.0 の標準 bundle は BN254 の curve / field / proof archive を含まない。
+  BN254 legacy / field-only は 0.4.x の migration window に限る明示 opt-in であり、
+  標準 bundle に混ぜない。Stage D（完全削除）は未完了（earliest 0.5.0）。
+- BN254 は deprecated legacy であり、production 承認・独立監査完了ではなく、
+  AI-proof / PQ-safe ではない。旧 proof / root / PK / VK / SRS の再利用・変換・cast は
+  禁止する。
 - この検証は **mainnet への配備、release asset の公開、package registry への
   公開を行っていない**。ローカルの隔離 Nimble 環境での consumer install のみを
   確認した。
@@ -699,14 +767,14 @@ Linux x86_64 の bundle を staging する。
 
 ```sh
 cd /application
-bash ci/stage_rustcrypto_ffi_release.sh rustcrypto-ffi/dist linux-x86_64 0.3.2
+bash ci/stage_rustcrypto_ffi_release.sh rustcrypto-ffi/dist linux-x86_64 0.4.0
 ```
 
 成功すると `rustcrypto-ffi/dist/` に次の 2 ファイルができる。
 
 ```text
-rustcrypto-ffi-v0.3.2-linux-x86_64.tar.gz
-rustcrypto-ffi-v0.3.2-linux-x86_64.tar.gz.sha256
+rustcrypto-ffi-v0.4.0-linux-x86_64.tar.gz
+rustcrypto-ffi-v0.4.0-linux-x86_64.tar.gz.sha256
 ```
 
 sidecar は `<SHA-256><空白 2 つ><basename>` という `sha256sum` の既定形式
@@ -715,17 +783,17 @@ sidecar は `<SHA-256><空白 2 つ><basename>` という `sha256sum` の既定�
 
 ```sh
 cd rustcrypto-ffi/dist
-sha256sum -c rustcrypto-ffi-v0.3.2-linux-x86_64.tar.gz.sha256      # Linux
-shasum -a 256 -c rustcrypto-ffi-v0.3.2-linux-x86_64.tar.gz.sha256  # macOS
+sha256sum -c rustcrypto-ffi-v0.4.0-linux-x86_64.tar.gz.sha256      # Linux
+shasum -a 256 -c rustcrypto-ffi-v0.4.0-linux-x86_64.tar.gz.sha256  # macOS
 ```
 
 展開して bundle 契約を再検証する。
 
 ```sh
 work="$(mktemp -d /tmp/opencode/rustcrypto-stage.XXXXXX)"
-tar -xzf rustcrypto-ffi/dist/rustcrypto-ffi-v0.3.2-linux-x86_64.tar.gz -C "$work"
+tar -xzf rustcrypto-ffi/dist/rustcrypto-ffi-v0.4.0-linux-x86_64.tar.gz -C "$work"
 bash ci/validate_rustcrypto_ffi_bundle.sh \
-  "$work/linux-x86_64/release" linux-x86_64 0.3.2 release
+  "$work/linux-x86_64/release" linux-x86_64 0.4.0 release
 ```
 
 一覧・展開・validator の検査だけを独立に実行する場合は
@@ -734,8 +802,8 @@ bash ci/validate_rustcrypto_ffi_bundle.sh \
 
 ```sh
 bash ci/check_release_archive_listing.sh \
-  rustcrypto-ffi/dist/rustcrypto-ffi-v0.3.2-linux-x86_64.tar.gz \
-  linux-x86_64 rustcrypto-ffi/dist/linux-x86_64/release 0.3.2 release
+  rustcrypto-ffi/dist/rustcrypto-ffi-v0.4.0-linux-x86_64.tar.gz \
+  linux-x86_64 rustcrypto-ffi/dist/linux-x86_64/release 0.4.0 release
 ```
 
 ### 7.4 4 target の実 staging
@@ -748,7 +816,7 @@ target をビルドできるホストで `build_archives.py` により生成済�
 ```sh
 cd /application
 for target in linux-x86_64 wasm32-unknown-unknown wasm32-wasip1; do
-  bash ci/stage_rustcrypto_ffi_release.sh rustcrypto-ffi/dist "$target" 0.3.2
+  bash ci/stage_rustcrypto_ffi_release.sh rustcrypto-ffi/dist "$target" 0.4.0
 done
 ```
 
@@ -756,8 +824,14 @@ macOS arm64 では macOS ホストで同じスクリプトを実行する。
 
 ```sh
 cd /application
-bash ci/stage_rustcrypto_ffi_release.sh rustcrypto-ffi/dist macos-arm64 0.3.2
+bash ci/stage_rustcrypto_ffi_release.sh rustcrypto-ffi/dist macos-arm64 0.4.0
 ```
+
+opt-in asset（legacy / field-only）は標準 dist とは別に staging し、上記の標準
+tarball listing に BN254 archive が無いこと、opt-in tarball に対象 archive が
+あることをそれぞれ検証する。asset 名は
+`rustcrypto-ffi-bn254-legacy-v<version>-<target>.tar.gz` と
+`rustcrypto-ffi-bn254-field-only-v<version>-<target>.tar.gz`（各 `.sha256` 付き）。
 
 `.github/workflows/release.yml` の Linux Stage release archives と macOS
 Stage macOS arm64 release archive は、本ブランチでこの共通スクリプトを呼ぶ

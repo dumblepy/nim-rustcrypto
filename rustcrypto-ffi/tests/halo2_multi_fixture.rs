@@ -1,3 +1,4 @@
+#![cfg(feature = "bn254-legacy")]
 //! Integration test for the multi-instance-column Halo2 KZG/BN254 v1 fixture.
 //!
 //! Exercises the public C ABI in `rust_crypto_ffi::halo2` against

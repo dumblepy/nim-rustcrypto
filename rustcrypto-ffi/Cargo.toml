@@ -1,6 +1,6 @@
 [package]
 name = "rustcrypto-ffi"
-version = "0.3.2"
+version = "0.4.0"
 edition = "2024"
 # Build outputs are not part of the published library source. In particular,
 # dist/ may contain example/legacy bundles produced by local CI runs.
@@ -146,7 +146,6 @@ full = [
   # AEAD / stream ciphers
   "dep:aes-gcm",
   "dep:aes-gcm-siv",
-  "dep:chacha20",
   "dep:chacha20poly1305",
   # Password hashing / KDF
   "dep:argon2",
@@ -175,19 +174,16 @@ full = [
   "dep:pem-rfc7468",
   "dep:x509-cert",
   # ZK / SNARK / STARK backends
-  # BN254 legacy is a named sub-feature so a future major release can drop it
-  # from `full` (ADR-0114 Stage C). `full` keeps it for compatibility today.
-  "bn254-legacy",
+  # BN254 legacy and field-only surfaces are opt-in since Stage C (0.4.0).
   "dep:plonky2",
   "dep:qp-plonky2-verifier",
   # Legacy RNG path and wasm entropy (getrandom 0.2; 0.4 belongs to plonky3)
   "dep:rand_core",
   "dep:getrandom",
 ]
-# BN254 legacy surface (ADR-0114 Stage B). This is included by `full` today so
-# the default build and existing wire/tests are unchanged. The feature boundary
-# makes the legacy dependency set explicit; Stage C can remove it from `full`
-# and the default Nim bundle without rewriting module cfg gates.
+# BN254 legacy surface (ADR-0114 Stage B/C). Opt-in only: not included in
+# `full` since Stage C, so the default build and standard Nim bundle carry no
+# BN254 proof/curve dependencies.
 bn254-legacy = [
   "dep:ark-bn254",
   "dep:ark-ec",
@@ -533,7 +529,7 @@ required-features = ["bn254-legacy"]
 
 [[example]]
 name = "plonk_fixture"
-required-features = ["full"]
+required-features = ["bn254-legacy"]
 
 [[example]]
 name = "plonky2_fixture"
@@ -541,7 +537,7 @@ required-features = ["full"]
 
 [[example]]
 name = "poseidon1_halo2_ipa"
-required-features = ["full"]
+required-features = ["bn254-legacy"]
 
 # Poseidon1 native hashing only needs the BN254 field/hash capability, not the
 # proof stack. Declaring the narrowest owning feature keeps the field-only WASI
@@ -553,31 +549,31 @@ required-features = ["bn254-field-only"]
 
 [[example]]
 name = "poseidon1_web"
-required-features = ["full"]
+required-features = ["bn254-field-only"]
 
 [[example]]
 name = "poseidon2_halo2_ipa"
-required-features = ["full"]
+required-features = ["bn254-legacy"]
 
 [[example]]
 name = "poseidon2_halo2_wasm"
-required-features = ["full"]
+required-features = ["bn254-legacy"]
 
 [[example]]
 name = "poseidon2_packed_ipa"
-required-features = ["full"]
+required-features = ["bn254-legacy"]
 
 [[example]]
 name = "poseidon2_smoke"
-required-features = ["full"]
+required-features = ["bn254-field-only"]
 
 [[example]]
 name = "poseidon2_web"
-required-features = ["full"]
+required-features = ["bn254-field-only"]
 
 [[example]]
 name = "poseidon_bench"
-required-features = ["full"]
+required-features = ["bn254-legacy"]
 
 # Per-algorithm archive distribution relies on module-level object provenance.
 # Keep dependency objects at their normal release settings and emit the FFI

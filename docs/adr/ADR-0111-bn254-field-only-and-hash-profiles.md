@@ -1,6 +1,14 @@
 # ADR 0111 — BN254 field-only 境界と hash profile registry
 
 > **2026-12-11 追補:** #123 の HP-5 unsupported は現行 runtime の状態であり開発禁止ではない。[ADR-0115](ADR-0115-bls12381-hash-profile-review.md) が #124 の experimental 選定・実装を許可する。既存 field/profile ID・codec・legacy 安全性境界は不変。
+>
+> **2026-12-15 追補（ADR-0114 Stage C / 0.4.0）:** BN254 の `bn254_field` / `poseidon` /
+> `poseidon2` archive は標準 bundle から除外され、明示 opt-in となった。標準に残る
+> `field_profile` は pure codec として BN254 legacy profile ID 1 の validation を
+> 提供するが proof / curve / hash backend ではない。本文中の `full` / 327 passed 等の
+> 記述は 2026-12-10 時点の履歴である。現行は
+> [ADR-0114](ADR-0114-migration-priority.md) と
+> [migration-priority-evidence.md](../engineering/migration-priority-evidence.md) §4h を参照。
 
 
 状態: **Experimental（実装済み。production / 実資産用途は未承認、Gate D 未了、独立監査なし）**

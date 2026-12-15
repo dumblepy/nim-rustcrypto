@@ -13,13 +13,8 @@ import ./ffi/argon2
 import ./ffi/bcrypt
 import ./ffi/blake2
 import ./ffi/bls
-import ./ffi/bn254
 import ./ffi/chacha20poly1305
 import ./ffi/ed25519
-import ./ffi/groth16
-import ./ffi/groth16_prover
-import ./ffi/halo2_ipa
-import ./ffi/halo2_kzg
 import ./ffi/hkdf
 import ./ffi/hmac
 import ./ffi/hpke
@@ -27,10 +22,7 @@ import ./ffi/p256
 import ./ffi/p384
 import ./ffi/password_hash
 import ./ffi/pbkdf2
-import ./ffi/plonk_bn254
 import ./ffi/plonky2
-import ./ffi/poseidon
-import ./ffi/poseidon2
 import ./ffi/rsa
 import ./ffi/schnorr
 import ./ffi/scrypt
@@ -38,6 +30,21 @@ import ./ffi/secp256k1
 import ./ffi/sha256
 import ./ffi/sha3
 import ./ffi/x509
+
+# BN254 raw declarations are opt-in only; the standard bundle has no BN254
+# archives. Field/hash raw modules need either opt-in define, while curve/proof
+# raw modules require the legacy define.
+when defined(rustcryptoBn254Legacy):
+  import ./ffi/bn254
+  import ./ffi/groth16
+  import ./ffi/groth16_prover
+  import ./ffi/halo2_ipa
+  import ./ffi/halo2_kzg
+  import ./ffi/plonk_bn254
+when defined(rustcryptoBn254Legacy) or defined(rustcryptoBn254FieldOnly):
+  import ./ffi/bn254_field
+  import ./ffi/poseidon
+  import ./ffi/poseidon2
 
 when defined(rustcryptoLean):
   import ./ffi/lean_sphincs
@@ -56,13 +63,8 @@ export argon2
 export bcrypt
 export blake2
 export bls
-export bn254
 export chacha20poly1305
 export ed25519
-export groth16
-export groth16_prover
-export halo2_ipa
-export halo2_kzg
 export hkdf
 export hmac
 export hpke
@@ -70,10 +72,7 @@ export p256
 export p384
 export password_hash
 export pbkdf2
-export plonk_bn254
 export plonky2
-export poseidon
-export poseidon2
 export rsa
 export schnorr
 export scrypt
@@ -81,6 +80,18 @@ export secp256k1
 export sha256
 export sha3
 export x509
+
+when defined(rustcryptoBn254Legacy):
+  export bn254
+  export groth16
+  export groth16_prover
+  export halo2_ipa
+  export halo2_kzg
+  export plonk_bn254
+when defined(rustcryptoBn254Legacy) or defined(rustcryptoBn254FieldOnly):
+  export bn254_field
+  export poseidon
+  export poseidon2
 
 when defined(rustcryptoLean):
   export lean_sphincs

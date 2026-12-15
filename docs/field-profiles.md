@@ -7,20 +7,33 @@ profile とは別の層であり、field profile を切り替えても hash や 
 
 規範的な位置づけ:
 
-- 本表は **設計契約** である。基準 commit `d44f2c3` の追跡コードには、ここに書く
-  新 C ABI と `bn254-field-only` feature はまだ存在しないが、本ブランチで Rust /
-  Nim / archive に実装済みである。実行した検証は
-  [engineering/hash-profile-kat.md](engineering/hash-profile-kat.md) に記録する。
+- 本表は **設計契約** である。field profile C ABI と `bn254-field-only` feature は
+  Branch 123 で Rust / Nim / archive に実装され、0.4.0（Stage C）で
+  `bn254_field` / `poseidon` / `poseidon2` は明示 opt-in の別 archive に移動した。
+  実行した検証は [engineering/hash-profile-kat.md](engineering/hash-profile-kat.md) に
+  記録する。
+- **0.4.0 の配布境界:** 標準 default bundle に BN254 の curve / field / proof archive は
+  含まれない。標準に残る `field_profile` archive は複数 field の純粋な canonical
+  codec であり、BN254 legacy profile ID 1（32B BE）の codec validation を提供する。
+  これは proof / curve backend でも hash 実装でもなく、BN254 archive を必要としない。
+  `bn254_field`（`rustcrypto_bn254_field_*`）と `poseidon` / `poseidon2` は opt-in
+  （Cargo `bn254-field-only` / `full,bn254-field-only` または legacy 全体の
+  `full,bn254-legacy` / `minimal,bn254-legacy`、Nim `-d:rustcryptoBn254FieldOnly` /
+  `-d:rustcryptoBn254Legacy` + 対応 fetch task / asset）でのみ利用できる。
+  define なしの直接 import は compile-time fail closed、archive 欠落は link resolver
+  が fail closed し、silent fallback しない。
 - 本表の field profile は experimental であり、production-ready / 監査済みではない。
-- 暗号学的な推奨や 128-bit security の保証ではない。hash profile は
-  [hash-profiles.md](hash-profiles.md)、移行は
-  [migration-bn254-field-profiles.md](migration-bn254-field-profiles.md) を参照する。
+  BN254 は deprecated legacy であり、新規資産には Goldilocks / Pasta を優先する。
+- 暗号学的な推奨や 128-bit security の保証ではない。AI-proof / PQ-safe でもない。
+  hash profile は [hash-profiles.md](hash-profiles.md)、移行は
+  [migration-bn254-field-profiles.md](migration-bn254-field-profiles.md)、release は
+  [v0.4.0 release notes](releases/v0.4.0.md) を参照する。
 
 ## 1. Profile table
 
 | ID | 名前 | modulus | encoding | canonical length | canonical rule | 状態 |
 |---:|---|---|---|---:|---|---|
-| 1 | BN254 `Fr` legacy | `0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001`<br>（10 進: `21888242871839275222246405745257275088548364400416034343698204186575808495617`） | 32 byte **big-endian** unsigned integer | 32 | `value < p` を厳格に要求。`p` 以上、長さ不正、trailing bytes は拒否 | supported（legacy） |
+| 1 | BN254 `Fr` legacy | `0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001`<br>（10 進: `21888242871839275222246405745257275088548364400416034343698204186575808495617`） | 32 byte **big-endian** unsigned integer | 32 | `value < p` を厳格に要求。`p` 以上、長さ不正、trailing bytes は拒否 | supported legacy codec（`field_profile` で validation 可）。BN254 archive / proof は opt-in |
 | 2 | Pasta `Fp` | `0x40000000000000000000000000000000224698fc094cf91b992d30ed00000001` | 32 byte **big-endian** unsigned integer | 32 | `value < p` を厳格に要求。`p` 以上、長さ不正、trailing bytes は拒否 | supported |
 | 3 | BLS12-381 scalar | `0x73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001` | 32 byte **big-endian** unsigned integer | 32 | `value < p` を厳格に要求。`p` 以上、長さ不正、trailing bytes は拒否 | supported |
 | 4 | Goldilocks | `0xffffffff00000001`<br>（`2^64 - 2^32 + 1`、10 進: `18446744069414584321`） | 8 byte **little-endian** `u64` | 8 | `u64::from_le_bytes(value) < p` を厳格に要求。`p` 以上、長さ不正、trailing bytes は拒否 | supported |
@@ -97,20 +110,29 @@ int rustcrypto_field_profile_validate(
 `rustcrypto_bn254_fr_validate` と同じ受理意味を持つ field-only root である。
 既存 root は `bn254` curve archive 側に残り、意味・status を変更しない。
 
-### ownership / archive
+### ownership / archive（0.4.0）
 
+- `field_profile` archive は `rustcrypto_field_profile_canonical_len`、
+  `rustcrypto_field_profile_validate` を所有する。**標準 bundle に含まれる**純粋な
+  codec であり、BN254 の curve / proof archive を必要とせず、profile ID 1 の
+  canonical validation を提供する。proof / curve / hash backend ではない。
 - `bn254_field` archive は `rustcrypto_bn254_field_fr_validate`、
   `rustcrypto_bn254_field_profile_id`、`rustcrypto_bn254_field_codec_version` を所有する。
-- `field_profile` archive は `rustcrypto_field_profile_canonical_len`、
-  `rustcrypto_field_profile_validate` を所有する。
+  0.4.0 で `optional: true` となり、標準 bundle には含まれない（field-only / legacy opt-in）。
 - `poseidon` / `poseidon2` は `bn254_field` に依存してよい。`bn254`（G1/G2）や
-  Groth16 / Halo2 の archive に依存してはならない。
+  Groth16 / Halo2 の archive に依存してはならない。0.4.0 で両方とも `optional: true`
+  となり、標準 bundle には含まれない。
+- `bn254`（curve）と proof archive も `optional: true` で標準 bundle 外。
+  明示 opt-in（Cargo feature / Nim define / 専用 asset / fetch task）が必要。
 - 各 C ABI root はちょうど 1 つの archive が所有する。重複定義を作らない。
 
-> 実装状態: 上記 ABI と archive は本ブランチで実装済みである。基準 commit
-> `d44f2c3` の追跡コードには存在しない。Rust/Nim テストと fresh consumer の
-> symbol 検査は [engineering/hash-profile-kat.md](engineering/hash-profile-kat.md)
-> §5 に記録する。
+> 実装状態: 上記 ABI と archive は Branch 123 で実装され、0.4.0 Stage C で
+> 標準 bundle から BN254 archive を除外して `field_profile` のみ標準に残した。
+> Rust/Nim テストと fresh consumer の symbol 検査は
+> [engineering/hash-profile-kat.md](engineering/hash-profile-kat.md) §5 に記録する。
+> Stage C の最終統合検証結果は
+> [migration-priority-evidence.md](engineering/migration-priority-evidence.md) §4h に
+> 記録する。
 
 ## 4. Nim API（実装済み）
 
@@ -161,9 +183,14 @@ proc name*(profile: FieldProfileId): string
   raise する。メッセージに profile 名と status を含める。
 - `canonicalLength` は profile 1/2/3 で 32、profile 4 で 8 を返す。
 - 旧 `Bn254Fr` / `Bn254.isCanonicalFr` の意味は変更しない。`Bn254` は
-  `Bn254Field` の alias であり、legacy API は profile 1 の既存 surface として残す。
+  `Bn254Field` の alias であり、legacy API は opt-in 時の profile 1 の既存 surface
+  として意味を維持する。0.4.0 の既定 `import rustcrypto` は BN254 module を公開せず、
+  `bn254` / `bn254_field` の直接 import は対応 define なしで compile-time fail closed
+  する（`field_profile` は標準で利用可能）。
 - field-only の `bn254_field` module は `Bn254Field`、`Bn254Fr`、`fromHexFr`、
   `frToHex`、`isCanonicalFr`、`fieldProfileId()`、`codecVersion()` を提供する。
+  field-only opt-in は `-d:rustcryptoBn254FieldOnly`（または `-d:rustcryptoBn254Legacy`）
+  と対応 fetch task / asset を必要とする。
 
 ## 5. Edge cases
 
@@ -211,6 +238,8 @@ proc name*(profile: FieldProfileId): string
 
 ## 7. 関連
 
+- [v0.4.0 release notes](releases/v0.4.0.md)
+- [ADR-0114](adr/ADR-0114-migration-priority.md)
 - [ADR-0111](adr/ADR-0111-bn254-field-only-and-hash-profiles.md)
 - [hash-profiles.md](hash-profiles.md)
 - [migration-bn254-field-profiles.md](migration-bn254-field-profiles.md)

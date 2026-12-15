@@ -7,18 +7,27 @@ import ./rustcrypto/algorithm/secp256k1
 import ./rustcrypto/algorithm/schnorr
 import ./rustcrypto/algorithm/p256
 import ./rustcrypto/algorithm/bls
-import ./rustcrypto/algorithm/bn254
+# BN254 proof/curve APIs are legacy opt-in. The standard bundle does not
+# include their archives; opt in with `-d:rustcryptoBn254Legacy` and
+# `nimble fetchRustFfiBn254Legacy`. Field/hash-only APIs opt in separately
+# with `-d:rustcryptoBn254FieldOnly` (or the legacy define).
+when defined(rustcryptoBn254Legacy):
+  import ./rustcrypto/algorithm/bn254
+when defined(rustcryptoBn254Legacy) or defined(rustcryptoBn254FieldOnly):
+  import ./rustcrypto/algorithm/bn254_field
+  import ./rustcrypto/algorithm/poseidon
+  import ./rustcrypto/algorithm/poseidon2
 import ./rustcrypto/algorithm/field_profile
-import ./rustcrypto/algorithm/poseidon
-import ./rustcrypto/algorithm/poseidon2
-import ./rustcrypto/algorithm/groth16
-when not defined(wasm32):
-  import ./rustcrypto/algorithm/groth16_prover
-import ./rustcrypto/algorithm/plonk
+when defined(rustcryptoBn254Legacy):
+  import ./rustcrypto/algorithm/groth16
+  when not defined(wasm32):
+    import ./rustcrypto/algorithm/groth16_prover
+  import ./rustcrypto/algorithm/plonk
 import ./rustcrypto/algorithm/plonky2
 import ./rustcrypto/algorithm/plonky3_app
-import ./rustcrypto/algorithm/halo2
-import ./rustcrypto/algorithm/halo2_ipa
+when defined(rustcryptoBn254Legacy):
+  import ./rustcrypto/algorithm/halo2
+  import ./rustcrypto/algorithm/halo2_ipa
 import ./rustcrypto/algorithm/ed25519
 import ./rustcrypto/algorithm/rsa
 import ./rustcrypto/algorithm/bcrypt
@@ -36,18 +45,23 @@ export secp256k1
 export schnorr
 export p256
 export bls
-export bn254
+when defined(rustcryptoBn254Legacy):
+  export bn254
+when defined(rustcryptoBn254Legacy) or defined(rustcryptoBn254FieldOnly):
+  export bn254_field
+  export poseidon
+  export poseidon2
 export field_profile
-export poseidon
-export poseidon2
-export groth16
-when not defined(wasm32):
-  export groth16_prover
-export plonk
+when defined(rustcryptoBn254Legacy):
+  export groth16
+  when not defined(wasm32):
+    export groth16_prover
+  export plonk
 export plonky2
 export plonky3_app
-export halo2
-export halo2_ipa
+when defined(rustcryptoBn254Legacy):
+  export halo2
+  export halo2_ipa
 export ed25519
 export rsa
 export bcrypt

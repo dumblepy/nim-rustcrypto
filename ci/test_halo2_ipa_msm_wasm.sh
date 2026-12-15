@@ -49,11 +49,13 @@ native_json="$artifacts/native.json"
 wasm_json="$artifacts/wasm.json"
 
 echo "==> Build wasm32-wasip1 example"
-cargo build --locked --release --example "$example" --target wasm32-wasip1
+cargo build --locked --release --features full,bn254-legacy \
+  --example "$example" --target wasm32-wasip1
 
 echo "==> Native MSM/arithmetic profile (full plan)"
 native_start="$(date +%s%N)"
-timeout "$run_timeout_seconds" cargo run --locked --release --example "$example" \
+timeout "$run_timeout_seconds" cargo run --locked --release --features full,bn254-legacy \
+  --example "$example" \
   | tee "$native_json"
 native_end="$(date +%s%N)"
 native_wall_ms=$(( (native_end - native_start) / 1000000 ))

@@ -344,7 +344,7 @@
       "files": [
         "src/bn254.rs"
       ],
-      "optional": false,
+      "optional": true,
       "forbiddenSymbolPrefixes": [
         "rustcrypto_halo2_ipa_",
         "rustcrypto_groth16_",
@@ -360,7 +360,7 @@
       "files": [
         "src/bn254_field.rs"
       ],
-      "optional": false,
+      "optional": true,
       "forbiddenSymbolPrefixes": [
         "rustcrypto_bn254_g1_",
         "rustcrypto_bn254_g2_",
@@ -392,7 +392,7 @@
       "files": [
         "src/poseidon.rs"
       ],
-      "optional": false,
+      "optional": true,
       "forbiddenSymbolPrefixes": [
         "rustcrypto_halo2_",
         "rustcrypto_groth16_",
@@ -408,7 +408,7 @@
       "files": [
         "src/poseidon2.rs"
       ],
-      "optional": false,
+      "optional": true,
       "forbiddenSymbolPrefixes": [
         "rustcrypto_halo2_",
         "rustcrypto_groth16_",
@@ -424,7 +424,7 @@
       "files": [
         "src/groth16.rs"
       ],
-      "optional": false,
+      "optional": true,
       "forbiddenSymbolPrefixes": [
         "rustcrypto_groth16_bn254_prove",
         "rustcrypto_groth16_bn254_setup",
@@ -440,7 +440,7 @@
       "files": [
         "src/groth16_prover_ffi.rs"
       ],
-      "optional": false,
+      "optional": true,
       "forbiddenSymbolPrefixes": [
         "rustcrypto_halo2_ipa_"
       ],
@@ -507,7 +507,7 @@
       "files": [
         "src/plonk_bn254.rs"
       ],
-      "optional": false,
+      "optional": true,
       "forbiddenSymbolPrefixes": [
         "rustcrypto_groth16_bn254_prove",
         "rustcrypto_halo2_ipa_"
@@ -537,7 +537,7 @@
       "files": [
         "src/halo2.rs"
       ],
-      "optional": false,
+      "optional": true,
       "forbiddenSymbolPrefixes": [
         "rustcrypto_halo2_ipa_",
         "rustcrypto_groth16_bn254_prove"
@@ -552,7 +552,7 @@
       "files": [
         "src/halo2_ipa.rs"
       ],
-      "optional": false,
+      "optional": true,
       "forbiddenSymbolPrefixes": [
         "rustcrypto_groth16_bn254_prove",
         "rustcrypto_zakura_"

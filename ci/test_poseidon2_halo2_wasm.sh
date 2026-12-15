@@ -38,11 +38,13 @@ native_stdout="$artifacts/native.json"
 wasm_stdout="$artifacts/wasm.json"
 
 echo "==> Build wasm32-wasip1 example"
-cargo build --locked --release --example "$example" --target wasm32-wasip1
+cargo build --locked --release --features full,bn254-legacy \
+  --example "$example" --target wasm32-wasip1
 
 echo "==> Native prove/verify smoke"
 native_start="$(date +%s%N)"
-timeout "$run_timeout_seconds" cargo run --locked --release --example "$example" \
+timeout "$run_timeout_seconds" cargo run --locked --release --features full,bn254-legacy \
+  --example "$example" \
   | tee "$native_stdout"
 native_end="$(date +%s%N)"
 native_wall_ms=$(( (native_end - native_start) / 1000000 ))

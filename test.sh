@@ -32,6 +32,27 @@ sync_bundle() {
   rm -f "$repo_root/src/rustcrypto/vendor/rustcrypto-ffi/$target/librust_crypto_ffi.a"
   find "$repo_root/src/rustcrypto/vendor/rustcrypto-ffi/$target" -maxdepth 1 -type f \
     -name 'librust_crypto_ffi-*.a' -delete
+  # Stage C: the default vendor bundle must not ship any BN254 archive.
+  python3 - "$dst/manifest.json" "$dst" <<'PY'
+import json
+import pathlib
+import sys
+
+manifest_path = pathlib.Path(sys.argv[1])
+bundle = pathlib.Path(sys.argv[2])
+manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+forbidden = {
+    "bn254", "bn254_field", "poseidon", "poseidon2", "groth16",
+    "groth16_prover", "plonk_bn254", "halo2_kzg", "halo2_ipa",
+}
+ids = set(manifest.get("archives", {})) | set(manifest.get("algorithms", []))
+bad = sorted(forbidden & ids)
+if bad:
+    raise SystemExit(f"standard vendor manifest contains BN254 archives: {bad}")
+for archive_id in forbidden:
+    if (bundle / f"librust_crypto_ffi_{archive_id}.a").exists():
+        raise SystemExit(f"standard vendor bundle contains BN254 archive: {archive_id}")
+PY
 }
 
 find_llvm_tool() {
@@ -124,4 +145,9 @@ nim r --hints:off --warnings:off --path:src ci/rustcrypto_exec_smoke.nim
 if [[ "${RUSTCRYPTO_LEAN:-0}" == "1" ]]; then
   echo "==> Opt-in lean PQ surface (ci/test_lean.sh)"
   bash "$repo_root/ci/test_lean.sh"
+fi
+
+if [[ "${RUSTCRYPTO_BN254_OPTIN:-0}" == "1" ]]; then
+  echo "==> Opt-in BN254 legacy/field-only gate (ci/test_bn254_legacy_optin.sh)"
+  bash "$repo_root/ci/test_bn254_legacy_optin.sh"
 fi

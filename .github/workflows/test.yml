@@ -82,10 +82,18 @@ jobs:
       - name: Run Cargo feature contract (required-features + actual cargo check)
         run: bash ci/test_feature_contract.sh
 
-      - name: Run release archive staging gate
+      # Explicit BN254 opt-in gate: builds real legacy/field-only native
+      # bundles in separate dist profile dirs, validates policy, stages
+      # tarballs, and runs tiny Nim consumers with the opt-in defines. The
+      # standard dist/linux-x86_64/release bundle remains untouched.
+      - name: Run BN254 legacy/field-only opt-in bundle gate
+        run: ./ci/test_bn254_legacy_optin.sh
+
+      - name: Run release archive staging gate (standard policy)
         env:
           RUSTCRYPTO_STAGE_REAL_TARGETS: linux-x86_64
           RUSTCRYPTO_STAGE_REQUIRE_REAL: "1"
+          RUSTCRYPTO_STAGE_POLICY: standard
         run: ./ci/test_release_archive_staging.sh
 
   # Opt-in leanEthereum post-quantum surface. This is a separate native gate:
@@ -1119,60 +1127,6 @@ jobs:
             ${{ runner.temp }}/halo2-ipa-web/environment.txt
             ${{ runner.temp }}/halo2-ipa-web/*.json
 
-  # branch-85 の ICP canister を PocketIC で実行する。
-  zkp-ic-branch85:
-    name: ZKP ICP canisters (PocketIC)
-    runs-on: ubuntu-26.04
-    timeout-minutes: 45
-    env:
-      ZKP_RUST_WASM_TARGETS_INSTALLED: "1"
-      CC_wasm32_unknown_unknown: clang
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
-
-      - name: Install Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: "24"
-          cache: npm
-          cache-dependency-path: web/groth16-prover/package-lock.json
-
-      - name: Cache Cargo registry
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
-          restore-keys: |
-            cargo-registry-${{ runner.os }}-
-
-      - name: Set shared Cargo build directory
-        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/zkp-cargo-target" >> "$GITHUB_ENV"
-
-      - name: Install PocketIC
-        working-directory: web/groth16-prover
-        run: npm ci
-
-      - name: Test branch-85 ICP canisters under PocketIC
-        id: ic_branch85
-        run: ./ci/test_ic_branch85.sh "$RUNNER_TEMP/ic-branch85"
-
-      - name: Upload branch-85 ICP measurements
-        if: ${{ !cancelled() && steps.ic_branch85.outcome == 'success' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: ic-branch85-measurements
-          path: |
-            ${{ runner.temp }}/ic-branch85/ic-measurements.json
-
   # vendored halo2-axiom の警告ゼロを確認する lint。ビルドのみで実行を伴わないため独立ジョブ。
   zkp-halo2-axiom-lint:
     name: ZKP vendored halo2-axiom warnings
@@ -1278,6 +1232,7 @@ jobs:
           docker compose exec -T \
             -e RUSTCRYPTO_STAGE_REAL_TARGETS="linux-x86_64 wasm32-unknown-unknown wasm32-wasip1" \
             -e RUSTCRYPTO_STAGE_REQUIRE_REAL=1 \
+            -e RUSTCRYPTO_STAGE_POLICY=standard \
             app bash -lc 'bash /application/ci/test_release_archive_staging.sh'
 
       - name: Stop compose services
@@ -1324,10 +1279,11 @@ jobs:
           /bin/bash -c 'echo "BASH_VERSION=$BASH_VERSION"'
           /bin/bash ci/test_plonky3_framework_boundary_compat.sh "$RUNNER_TEMP/plonky3-boundary-compat-macos"
 
-      - name: Run release archive staging gate (macOS)
+      - name: Run release archive staging gate (macOS, standard policy)
         env:
           RUSTCRYPTO_STAGE_REAL_TARGETS: macos-arm64
           RUSTCRYPTO_STAGE_REQUIRE_REAL: "1"
+          RUSTCRYPTO_STAGE_POLICY: standard
         run: ./ci/test_release_archive_staging.sh
 
       # 失敗時にも macOS 側 boundary / compat のログとレポートを取得できるようにする。

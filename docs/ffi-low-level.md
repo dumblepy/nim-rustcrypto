@@ -32,11 +32,13 @@ src/rustcrypto/algorithm/
   and status codes without pulling Rust code into the link.
 - `ffi/<id>.nim` declares the raw procs for one algorithm and calls
   `linkRustCryptoArchive("<id>")`.
-- `ffi.nim` imports and re-exports every raw module, so importing it registers
-  every standard archive. It is kept for source compatibility. New code should
-  import `ffi/types` plus only the raw modules it calls, so the link closure and
-  the resulting symbol set stay explicit.
-- Optional algorithms (`plonky3`, `bulletproofs_r1cs`) are separate bundles; see
+- `ffi.nim` imports and re-exports standard raw modules (including `field_profile`),
+  so importing it registers standard archives. Since 0.4.0 it does not register or
+  re-export BN254 legacy/field-only modules unless the corresponding opt-in define
+  is set. New code should import `ffi/types` plus only the raw modules it calls, so
+  the link closure and the resulting symbol set stay explicit.
+- Optional algorithms (`plonky3`, `bulletproofs_r1cs`, lean PQ, BN254 legacy /
+  field-only) are separate bundles / opt-in paths; see
   [Optional profiles](#optional-profiles).
 
 ### lean PQ raw modules
@@ -101,13 +103,24 @@ proc sha256Raw*(
 
 Only imported raw modules register archives. Duplicate registration of the same
 ID is harmless: the linker extracts an archive member at most once. The
-umbrella `ffi.nim` registers every standard archive, but ordinary archive
-extraction plus section GC means unused algorithm roots do not reach the final
-binary. Direct imports are still preferred because they make the intended
-closure visible and avoid relying on GC for unrelated algorithms.
+umbrella `ffi.nim` registers standard archives (including `field_profile`), but
+ordinary archive extraction plus section GC means unused algorithm roots do not
+reach the final binary. Direct imports are still preferred because they make the
+intended closure visible and avoid relying on GC for unrelated algorithms.
+
+The 0.4.0 standard bundle has **24 algorithm archives + `common` (25 archives)**.
+The 9 BN254 archives (`bn254`, `bn254_field`, `poseidon`, `poseidon2`, `groth16`,
+`groth16_prover`, `plonk_bn254`, `halo2_kzg`, `halo2_ipa`) are `optional: true`
+and not in the standard bundle. `field_profile` remains standard as a pure codec
+(BN254 legacy profile ID 1 validation only; not a proof/curve backend).
 
 A missing manifest, a missing archive file, an empty archive, a schema
-mismatch, or a target mismatch is a compile-time error. The legacy aggregate
+mismatch, or a target mismatch is a compile-time error. With an opt-in define but
+only a standard bundle (no matching opt-in archive), the resolver fails closed;
+it does not silently ignore the define or fall back to another archive. Direct
+import of BN254 legacy modules without `-d:rustcryptoBn254Legacy` fails closed at
+compile time; field-only modules (`bn254_field`, `poseidon`, `poseidon2`) require
+`-d:rustcryptoBn254Legacy` or `-d:rustcryptoBn254FieldOnly`. The legacy aggregate
 `librust_crypto_ffi.a` / `librust_crypto_ffi-<target>.a` is rejected with a
 migration error; it is not a fallback.
 
@@ -182,8 +195,28 @@ symbol prefix appears in the physical archive.
 
 ## Optional profiles
 
-Optional algorithms are not part of the default 31-archive bundle.
+Optional algorithms are not part of the 0.4.0 standard bundle (24 algorithm
+archives + `common`).
 
+- **BN254 legacy (deprecated, opt-in, 0.4.x migration window):** 9 archives
+  (`bn254`, `bn254_field`, `poseidon`, `poseidon2`, `groth16`, `groth16_prover`,
+  `plonk_bn254`, `halo2_kzg`, `halo2_ipa`) are not in the standard bundle. Cargo
+  opt-in: `full,bn254-legacy` / `minimal,bn254-legacy` (legacy curve/proof +
+  field/hash). Nim opt-in: `-d:rustcryptoBn254Legacy` and
+  `nimble fetchRustFfiBn254Legacy`, or release asset
+  `rustcrypto-ffi-bn254-legacy-v<version>-<target>.tar.gz` (+ `.sha256`).
+  Direct import of `bn254` / `groth16` / `plonk` / `halo2` / `halo2_ipa` without
+  the define fails closed at compile time; a standard bundle with the define
+  fails closed at link time. Legacy verify only; old proof / root / PK / VK / SRS
+  reuse, conversion, and cast are forbidden.
+- **BN254 field-only (deprecated hash surface, opt-in):** `bn254_field`,
+  `poseidon`, `poseidon2` only. Cargo opt-in: `bn254-field-only` /
+  `full,bn254-field-only` (no curve/proof). Nim opt-in:
+  `-d:rustcryptoBn254FieldOnly` (or `-d:rustcryptoBn254Legacy`), with
+  `nimble fetchRustFfiBn254FieldOnly` or asset
+  `rustcrypto-ffi-bn254-field-only-v<version>-<target>.tar.gz` (+ `.sha256`).
+  Legacy hash compatibility is preserved only when opted in. Standard
+  `field_profile` remains a pure codec (BN254 profile ID 1 validation only).
 - **Plonky3:** build with the `plonky3` Cargo feature (or
   `plonky3-verify-only`) as a separate bundle. The raw module registers its
   archive only under `-d:rustcryptoPlonky3`. The old
@@ -195,13 +228,14 @@ Optional algorithms are not part of the default 31-archive bundle.
   `-d:rustCryptoBulletproofsArchive=<path>` flag is a compile-time error.
 - **Halo2 IPA verify-only:** the archive ID remains `halo2_ipa`; the
   `halo2-ipa-verify-only` Cargo feature produces a separate bundle/profile
-  without `prepare` / `prove`. Do not link a full IPA archive and a verify-only
-  archive in the same program.
+  without `prepare` / `prove`. In 0.4.0 it is also opt-in (needs
+  `bn254-legacy` with `halo2-ipa-verify-only` and the legacy asset/define). Do
+  not link a full IPA archive and a verify-only archive in the same program.
 
-For all optional cases, the missing optional bundle does not prevent importing
-the module; the error is raised only when that algorithm is registered or
-called. Feature-set and verify-only mismatches are build/profile selection
-errors, not an ABI fallback.
+For all optional cases, a missing opt-in asset fails closed when the module is
+imported/linked (no silent fallback or aggregate archive fallback). Feature-set
+and verify-only mismatches are build/profile selection errors, not an ABI
+fallback.
 
 ## BLS12-381 (`rustcrypto_bls12_381_*`)
 
@@ -227,19 +261,35 @@ These symbols are owned by `librust_crypto_ffi_bls.a`. Prefer the high-level
 
 ## Zero-knowledge proof verifier families
 
-- **BN254 / Poseidon / Groth16:** `rustcrypto_bn254_*`,
-  `rustcrypto_poseidon_bn254_*`, and `rustcrypto_groth16_bn254_*`.
-  Verification helpers include `rustcrypto_groth16_bn254_verify`,
-  `_vk_validate`, and `_proof_validate`.
-- **PLONK (genshi-core profile):** `rustcrypto_plonk_bn254_verify`,
-  `_vk_validate`, `_proof_validate`.
-- **Plonky2:** `rustcrypto_plonky2_verify`,
+**0.4.0 Stage C:** the following BN254 families are deprecated legacy and are
+**not in the standard bundle** (`rustcrypto_bn254_*`,
+`rustcrypto_bn254_field_*`, `rustcrypto_poseidon_bn254_*`,
+`rustcrypto_poseidon2_bn254_*`, `rustcrypto_groth16_bn254_*`, legacy
+`rustcrypto_groth16_*`, `rustcrypto_plonk_*`, `rustcrypto_halo2_kzg_*`,
+`rustcrypto_halo2_ipa_*`). They require explicit opt-in
+(`-d:rustcryptoBn254Legacy` for curve/proof families, including Halo2 IPA;
+`-d:rustcryptoBn254FieldOnly` or legacy for field/hash) plus the matching opt-in
+asset. Old proof / root / PK / VK / SRS must not be reused, converted, or cast.
+
+- **BN254 / Poseidon / Groth16 (legacy opt-in only):** `rustcrypto_bn254_*`,
+  `rustcrypto_poseidon_bn254_*`, `rustcrypto_groth16_bn254_*` (and legacy
+  `rustcrypto_groth16_*`). Verification helpers include
+  `rustcrypto_groth16_bn254_verify`, `_vk_validate`, and `_proof_validate`.
+- **PLONK (genshi-core profile, legacy opt-in only):**
+  `rustcrypto_plonk_bn254_verify`, `_vk_validate`, `_proof_validate`.
+- **Plonky2 (standard bundle):** `rustcrypto_plonky2_verify`,
   `rustcrypto_plonky2_verifier_validate`, `rustcrypto_plonky2_common_validate`.
-- **Halo2 (PSE/Axiom KZG/BN254, SHPLONK, Blake2b):**
+- **Halo2 (PSE/Axiom KZG/BN254, SHPLONK, Blake2b; legacy opt-in only):**
   `rustcrypto_halo2_kzg_bn254_verify`, `_params_validate`, `_vk_validate`, and
-  `_instances_validate`. Present in the native and both wasm bundles; the wasm
-  verifier runs sequentially. See [halo2-kzg.md](halo2-kzg.md) for the executed
-  wasm hosts.
+  `_instances_validate`. When built with `full,bn254-legacy`, available on the
+  native and both wasm targets; the wasm verifier runs sequentially. See
+  [halo2-kzg.md](halo2-kzg.md) for the executed wasm hosts.
+- **Field profile codec (standard bundle):** `rustcrypto_field_profile_canonical_len`,
+  `rustcrypto_field_profile_validate`. Pure codec; BN254 legacy profile ID 1
+  validation only, not a proof/curve backend.
+- **Groth16/BLS12-381 (experimental opt-in, not standard):**
+  `rustcrypto_groth16_bls12381_*` (v2-only). See
+  [groth16-bls12381.md](groth16-bls12381.md).
 
 All verifier entry points return `RustCryptoOk` on success,
 `RustCryptoErrVerificationFailed` for a well-formed but invalid proof, and a

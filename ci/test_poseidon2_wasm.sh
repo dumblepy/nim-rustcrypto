@@ -25,8 +25,8 @@ if [[ "${POSEIDON2_RUST_WASM_TARGETS_INSTALLED:-0}" != "1" ]]; then
 fi
 
 echo "==> Build wasm static archives"
-cargo build --locked --release --lib --target wasm32-unknown-unknown
-cargo build --locked --release --lib --target wasm32-wasip1
+cargo build --locked --release --lib --features bn254-field-only --target wasm32-unknown-unknown
+cargo build --locked --release --lib --features bn254-field-only --target wasm32-wasip1
 
 echo "==> Locate llvm-nm"
 llvm_nm=""
@@ -91,10 +91,10 @@ for archive in "${archives[@]}"; do
 done
 
 echo "==> Native smoke"
-cargo run --locked --release --example poseidon2_smoke
+cargo run --locked --release --features bn254-field-only --example poseidon2_smoke
 
 echo "==> wasm smoke (wasm32-wasip1 via Node WASI)"
-cargo build --locked --release --example poseidon2_smoke --target wasm32-wasip1
+cargo build --locked --release --features bn254-field-only --example poseidon2_smoke --target wasm32-wasip1
 node "$repo_root/ci/poseidon2_wasm_smoke.mjs" \
   "$CARGO_TARGET_DIR/wasm32-wasip1/release/examples/poseidon2_smoke.wasm"
 

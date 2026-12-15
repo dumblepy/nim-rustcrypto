@@ -1,5 +1,10 @@
 # M02/M03: Cargo `required-features` 契約の修正（#124 / PR #127）
 
+> **履歴記録（2026-12-14、Stage C 前）:** 本文の `full` は当時 `bn254-legacy` を
+> 含んでいた。0.4.0（Stage C）では `full` から `bn254-legacy` と `bn254-field-only` を
+> 除外しており、現行状態は [migration-priority-evidence.md](migration-priority-evidence.md)
+> §4h を参照する。
+
 更新: 2026-12-14 JST。対象 HEAD: `3a3599f9a0d0bd2c719b2a5ced64bce7a04c664b`。
 本ファイルは #124 の M02（F02）と M03（F03/F04）の再現・修正・検証を記録する。
 暗号パラメータ、制約、proof backend、既存 KAT、archive 契約は変更していない。

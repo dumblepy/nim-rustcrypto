@@ -1,7 +1,7 @@
 import unittest
 import std/strutils
 import ./utils
-import ../../src/rustcrypto/algorithm/bn254
+import ../../src/rustcrypto/algorithm/bn254_field
 import ../../src/rustcrypto/algorithm/poseidon
 
 suite "poseidon bn254":

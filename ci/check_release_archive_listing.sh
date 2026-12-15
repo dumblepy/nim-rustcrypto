@@ -3,7 +3,13 @@
 #
 # Usage:
 #   bash ci/check_release_archive_listing.sh <tarball> <target> <bundle-dir> \
-#     [expected-version] [expected-profile]
+#     [expected-version] [expected-profile] [policy]
+#
+# policy (optional, default "any"): any | standard | legacy | field-only.
+# In addition to the manifest/checksum validation, the listing itself is
+# checked against the policy (standard forbids the 9 BN254 archives, legacy
+# requires them, field-only requires the field/hash archives and forbids
+# curve/proof archives).
 #
 # The listing is produced exactly once and written to a file.  Checks then run
 # against that file instead of piping tar into grep -q, which avoids the
@@ -17,11 +23,11 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: $0 <tarball> <target> <bundle-dir> [expected-version] [expected-profile]" >&2
+  echo "usage: $0 <tarball> <target> <bundle-dir> [expected-version] [expected-profile] [policy]" >&2
   exit 2
 }
 
-if [ "$#" -lt 3 ] || [ "$#" -gt 5 ]; then
+if [ "$#" -lt 3 ] || [ "$#" -gt 6 ]; then
   usage
 fi
 
@@ -30,6 +36,15 @@ target="$2"
 bundle_dir="$3"
 expected_version="${4:-}"
 expected_profile="${5:-release}"
+policy="${6:-any}"
+
+case "$policy" in
+  any|standard|legacy|field-only) ;;
+  *)
+    echo "invalid policy: $policy (expected any, standard, legacy, or field-only)" >&2
+    usage
+    ;;
+esac
 
 case "$target" in
   linux-x86_64|wasm32-unknown-unknown|wasm32-wasip1|macos-arm64)
@@ -114,7 +129,7 @@ done < "$listing"
 # Check the complete listing against the manifest.  Only newline characters are
 # stripped from each line; surrounding whitespace is significant and will be
 # reported as an unexpected entry.
-python3 - "$listing" "$target" "$bundle_dir" "$tarball" <<'PY'
+python3 - "$listing" "$target" "$bundle_dir" "$tarball" "$policy" <<'PY'
 import json
 import pathlib
 import sys
@@ -124,6 +139,21 @@ listing_path = pathlib.Path(sys.argv[1])
 target = sys.argv[2]
 bundle_dir = pathlib.Path(sys.argv[3])
 tarball_path = pathlib.Path(sys.argv[4])
+policy = sys.argv[5]
+
+BN254_ARCHIVES = {
+    "bn254",
+    "bn254_field",
+    "poseidon",
+    "poseidon2",
+    "groth16",
+    "groth16_prover",
+    "plonk_bn254",
+    "halo2_kzg",
+    "halo2_ipa",
+}
+BN254_FIELD_ARCHIVES = {"bn254_field", "poseidon", "poseidon2"}
+BN254_CURVE_PROOF_ARCHIVES = BN254_ARCHIVES - BN254_FIELD_ARCHIVES
 
 
 def fail(message):
@@ -209,6 +239,35 @@ for entry in entries:
 for entry in sorted(expected_files - seen):
     errors.append(f"missing expected entry: {entry}")
 
+# Policy checks on the listing itself (fail closed, independent of manifest).
+listed_archive_files = {
+    entry[len(release_prefix):]
+    for entry in seen
+    if entry.startswith(release_prefix)
+    and entry[len(release_prefix):].endswith(".a")
+    and "/" not in entry[len(release_prefix):]
+}
+listed_archive_ids = {
+    name[len("librust_crypto_ffi_") : -len(".a")]
+    for name in listed_archive_files
+    if name.startswith("librust_crypto_ffi_") and name.endswith(".a")
+}
+if policy == "standard":
+    bad = sorted(BN254_ARCHIVES & listed_archive_ids)
+    if bad:
+        errors.append(f"standard policy forbids BN254 archives in tarball: {bad}")
+elif policy == "legacy":
+    missing = sorted(BN254_ARCHIVES - listed_archive_ids)
+    if missing:
+        errors.append(f"legacy policy requires 9 BN254 archives; missing: {missing}")
+elif policy == "field-only":
+    missing = sorted(BN254_FIELD_ARCHIVES - listed_archive_ids)
+    if missing:
+        errors.append(f"field-only policy requires field/hash archives; missing: {missing}")
+    bad = sorted(BN254_CURVE_PROOF_ARCHIVES & listed_archive_ids)
+    if bad:
+        errors.append(f"field-only policy forbids curve/proof archives: {bad}")
+
 # Validate member types before extraction.  A name-only listing cannot tell a
 # regular file from a symlink directory; extracting a symlinked
 # <target>/release would let later members escape the private directory.
@@ -261,6 +320,7 @@ bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
   "$extract/$target/release" \
   "$target" \
   "$expected_version" \
-  "$expected_profile"
+  "$expected_profile" \
+  "$policy"
 
-echo "release tarball listing OK: $tarball"
+echo "release tarball listing OK: $tarball (policy=$policy)"

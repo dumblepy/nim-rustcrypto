@@ -7,8 +7,8 @@
 # archive (fail-open).  These tests pin down the replacement contract:
 #
 #   ci/check_release_archive_listing.sh <tarball> <target> <bundle-dir>
-#       [expected-version] [expected-profile]
-#   ci/stage_rustcrypto_ffi_release.sh <dist-dir> <target> <version>
+#       [expected-version] [expected-profile] [policy]
+#   ci/stage_rustcrypto_ffi_release.sh <dist-dir> <target> <version> [policy]
 #
 # They use synthetic bundles only: python3 writes the manifest/archives and
 # builds the tarballs, so no Rust toolchain is required.  The deliberately
@@ -22,9 +22,19 @@
 #   RUSTCRYPTO_STAGE_REAL_TARGETS  space-separated targets to stage for real
 #   RUSTCRYPTO_STAGE_REQUIRE_REAL  set to 1 to fail when a requested bundle is
 #                                  absent
+#   RUSTCRYPTO_STAGE_POLICY        policy for real-bundle smoke (default any;
+#                                  CI standard bundle uses standard)
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+stage_policy="${RUSTCRYPTO_STAGE_POLICY:-any}"
+case "$stage_policy" in
+  any|standard|legacy|field-only) ;;
+  *)
+    echo "release archive staging tests: invalid RUSTCRYPTO_STAGE_POLICY: $stage_policy" >&2
+    exit 1
+    ;;
+esac
 
 helper="$repo_root/ci/check_release_archive_listing.sh"
 stager="$repo_root/ci/stage_rustcrypto_ffi_release.sh"
@@ -89,9 +99,12 @@ import sys
 import tarfile
 
 
-def make_bundle(out, target, version, count, id_len):
+def make_bundle(out, target, version, count, id_len, explicit_ids=None):
     os.makedirs(out, exist_ok=True)
-    algorithm_ids = ["alg_%04d_%s" % (index, "x" * id_len) for index in range(count)]
+    if explicit_ids is not None:
+        algorithm_ids = list(explicit_ids)
+    else:
+        algorithm_ids = ["alg_%04d_%s" % (index, "x" * id_len) for index in range(count)]
     all_ids = ["common"] + algorithm_ids
     archives = {}
     owners = {}
@@ -216,6 +229,12 @@ def main():
     if command == "make-bundle":
         id_len = int(sys.argv[6]) if len(sys.argv) > 6 else 24
         make_bundle(sys.argv[2], sys.argv[3], sys.argv[4], int(sys.argv[5]), id_len)
+    elif command == "make-policy-bundle":
+        explicit_ids = [item for item in sys.argv[5].split(",") if item]
+        make_bundle(
+            sys.argv[2], sys.argv[3], sys.argv[4], len(explicit_ids), 0,
+            explicit_ids=explicit_ids,
+        )
     elif command == "pack":
         argument = sys.argv[6] if len(sys.argv) > 6 else ""
         pack(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], argument)
@@ -315,7 +334,7 @@ verify_staged_artifact() {
   fi
   local stderr_file="$work_root/$case_name-validator.stderr"
   if ! bash "$validator" "$extract/$target/release" "$target" "$version" release \
-    >/dev/null 2>"$stderr_file"; then
+    "$stage_policy" >/dev/null 2>"$stderr_file"; then
     echo "FAIL: $case_name: validator rejected the extracted bundle" >&2
     cat "$stderr_file" >&2
     exit 1
@@ -760,13 +779,13 @@ case_real_bundle_smoke() {
       continue
     fi
     local tdist="$work_root/$case_name-$target/dist"
-    mkdir -p "$tdist"
-    if ! cp -R "$dist_root/$target" "$tdist/$target"; then
+    mkdir -p "$tdist/$target"
+    if ! cp -R "$dist_root/$target/release" "$tdist/$target/release"; then
       fail_case "$case_name" "could not copy real bundle for $target"
     fi
 
     local stderr_file="$work_root/$case_name-$target.stderr"
-    if ! bash "$stager" "$tdist" "$target" "$release_version" \
+    if ! bash "$stager" "$tdist" "$target" "$release_version" "$stage_policy" \
       >/dev/null 2>"$stderr_file"; then
       echo "FAIL: $case_name: staging failed for $target" >&2
       cat "$stderr_file" >&2
@@ -785,6 +804,60 @@ case_real_bundle_smoke() {
   else
     pass_case "$case_name"
   fi
+}
+
+# ---------------------------------------------------------------------------
+# Case 15b: distribution policy checks (ADR-0114 Stage C).
+# ---------------------------------------------------------------------------
+case_policy_staging() {
+  local case_name="policy-staging"
+
+  local standard_dist="$work_root/$case_name-standard/dist"
+  python3 "$fixture_tool" make-policy-bundle \
+    "$standard_dist/$fixture_target/release" "$fixture_target" "$fixture_version" \
+    "sha256,field_profile"
+  local standard_tar="$work_root/$case_name-standard.tar.gz"
+  pack_tar "$standard_dist" "$standard_tar" "$fixture_target"
+  assert_helper_succeeds "$case_name-standard" \
+    "$standard_tar" "$fixture_target" "$standard_dist/$fixture_target/release" \
+    "$fixture_version" release standard
+  local standard_stderr="$work_root/$case_name-standard-stage.stderr"
+  if ! bash "$stager" "$standard_dist" "$fixture_target" "$fixture_version" standard \
+    >/dev/null 2>"$standard_stderr"; then
+    echo "FAIL: $case_name: standard staging unexpectedly failed" >&2
+    cat "$standard_stderr" >&2
+    exit 1
+  fi
+
+  local legacy_dist="$work_root/$case_name-legacy/dist"
+  python3 "$fixture_tool" make-policy-bundle \
+    "$legacy_dist/$fixture_target/release" "$fixture_target" "$fixture_version" \
+    "bn254,bn254_field,poseidon,poseidon2,groth16,groth16_prover,plonk_bn254,halo2_kzg,halo2_ipa"
+  local legacy_tar="$work_root/$case_name-legacy.tar.gz"
+  pack_tar "$legacy_dist" "$legacy_tar" "$fixture_target"
+  assert_helper_succeeds "$case_name-legacy" \
+    "$legacy_tar" "$fixture_target" "$legacy_dist/$fixture_target/release" \
+    "$fixture_version" release legacy
+  assert_helper_fails "$case_name-standard-rejects-bn254" "standard policy" \
+    "$legacy_tar" "$fixture_target" "$legacy_dist/$fixture_target/release" \
+    "$fixture_version" release standard
+
+  local field_dist="$work_root/$case_name-field/dist"
+  python3 "$fixture_tool" make-policy-bundle \
+    "$field_dist/$fixture_target/release" "$fixture_target" "$fixture_version" \
+    "field_profile,bn254_field,poseidon,poseidon2"
+  local field_tar="$work_root/$case_name-field.tar.gz"
+  pack_tar "$field_dist" "$field_tar" "$fixture_target"
+  assert_helper_succeeds "$case_name-field-only" \
+    "$field_tar" "$fixture_target" "$field_dist/$fixture_target/release" \
+    "$fixture_version" release field-only
+  assert_helper_fails "$case_name-field-only-rejects-curve" "field-only policy" \
+    "$legacy_tar" "$fixture_target" "$legacy_dist/$fixture_target/release" \
+    "$fixture_version" release field-only
+  assert_helper_fails "$case_name-legacy-requires-all" "legacy policy" \
+    "$field_tar" "$fixture_target" "$field_dist/$fixture_target/release" \
+    "$fixture_version" release legacy
+  pass_case "$case_name"
 }
 
 # ---------------------------------------------------------------------------
@@ -827,6 +900,7 @@ case_duplicate_entry
 case_checksum_generation_failure
 case_stale_outputs_removed
 case_successful_staging
+case_policy_staging
 case_real_bundle_smoke
 case_invalid_arguments
 
