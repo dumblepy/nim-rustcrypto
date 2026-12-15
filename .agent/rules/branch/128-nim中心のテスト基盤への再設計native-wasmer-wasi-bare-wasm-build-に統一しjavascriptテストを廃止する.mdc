@@ -433,6 +433,13 @@ WASI PoC や必須 feature の実行がブロックされる場合、合理的�
 - 再開条件: 変更をコミット・push できる権限と GitHub token を持つ管理者が、最新 HEAD で `test.yml`（PR または workflow_dispatch）を実行し、S1/S2/S3・契約 job の成功 URL/件数と release 検証経路の証跡を PR に添付し、required check 名を確認・更新する。Docker が利用可能な環境では `docker compose build app` と docker job を実行する。
 - 未完了状態のため正常終了（全条件充足）は宣言しない。上記ブランチ保護・Actions 結果・Docker 実行が確認できた時点で R09 と最終再監査を再評価する。
 
+
+### 2026-12-16 R09: Actions workflow 定義の修正
+
+- HEAD `72f769600a073d211285bb38c0595c8a2b287d3e` の run `49646956419`（test）/ `49646953783`（release）は failure、GitHub API の jobs は双方 0 件。個別のエラー annotation は取得できなかった。
+- 両 workflow の job-level `env` に GitHub Actions の context availability に反する `runner.temp` 参照が計 10 箇所存在。対象 6 jobs の先頭 step で `$RUNNER_TEMP` と `$GITHUB_ENV` を使って artifact 保存先を設定するよう修正。既存 upload path、matrix 分離、fail-closed、trigger、release 条件は変更しない。
+- 静的照合: job-level runner 参照の除去、全 10 保存先と upload path の一致、job 数の維持を確認。actionlint および実 runner の検証は未実施。R09 と最終再監査は最新 HEAD の実行結果および branch protection 確認まで未完了とする。公開 release/タグは作成しない。
+
 ## 9. 参考資料
 
 - [現行 test workflow](https://github.com/dumblepy/nim-rustcrypto/blob/main/.github/workflows/test.yml)

@@ -23,8 +23,6 @@ jobs:
     name: S1 Native (Linux x86_64, ${{ matrix.profile }})
     runs-on: ubuntu-26.04
     timeout-minutes: 60
-    env:
-      NATIVE_ARTIFACT_DIR: ${{ runner.temp }}/native-artifacts-s1-linux-${{ matrix.profile }}
     strategy:
       fail-fast: false
       matrix:
@@ -32,6 +30,12 @@ jobs:
           - release
           - field-only
     steps:
+      # runner context is available only after the job has been assigned a runner.
+      - name: Configure diagnostic artifact directories
+        shell: bash
+        run: |
+          printf '%s\n' "NATIVE_ARTIFACT_DIR=$RUNNER_TEMP/native-artifacts-s1-linux-${{ matrix.profile }}" >> "$GITHUB_ENV"
+
       - name: Checkout repository
         uses: actions/checkout@v5
 
@@ -80,11 +84,16 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     env:
-      WASI_ARTIFACT_DIR: ${{ runner.temp }}/wasi-artifacts
-      PROOF_INTEROP_ARTIFACT_DIR: ${{ runner.temp }}/interop-artifacts
       CC_wasm32_unknown_unknown: clang
       CC_wasm32_wasip1: clang
     steps:
+      # runner context is available only after the job has been assigned a runner.
+      - name: Configure diagnostic artifact directories
+        shell: bash
+        run: |
+          printf '%s\n' "WASI_ARTIFACT_DIR=$RUNNER_TEMP/wasi-artifacts" >> "$GITHUB_ENV"
+          printf '%s\n' "PROOF_INTEROP_ARTIFACT_DIR=$RUNNER_TEMP/interop-artifacts" >> "$GITHUB_ENV"
+
       - name: Checkout repository
         uses: actions/checkout@v5
 
@@ -220,8 +229,13 @@ jobs:
     env:
       CC_wasm32_unknown_unknown: clang
       CC_wasm32_wasip1: clang
-      BARE_ARTIFACT_DIR: ${{ runner.temp }}/bare-artifacts-s3
     steps:
+      # runner context is available only after the job has been assigned a runner.
+      - name: Configure diagnostic artifact directories
+        shell: bash
+        run: |
+          printf '%s\n' "BARE_ARTIFACT_DIR=$RUNNER_TEMP/bare-artifacts-s3" >> "$GITHUB_ENV"
+
       - name: Checkout repository
         uses: actions/checkout@v5
 
@@ -1303,10 +1317,14 @@ jobs:
     name: macOS arm64 (Apple Silicon)
     runs-on: macos-15
     timeout-minutes: 60
-    env:
-      NATIVE_ARTIFACT_DIR: ${{ runner.temp }}/native-artifacts-macos-arm64
 
     steps:
+      # runner context is available only after the job has been assigned a runner.
+      - name: Configure diagnostic artifact directories
+        shell: bash
+        run: |
+          printf '%s\n' "NATIVE_ARTIFACT_DIR=$RUNNER_TEMP/native-artifacts-macos-arm64" >> "$GITHUB_ENV"
+
       - name: Checkout repository
         uses: actions/checkout@v5
 

@@ -20,12 +20,17 @@ jobs:
     env:
       CC_wasm32_unknown_unknown: clang
       CC_wasm32_wasip1: clang
-      WASI_ARTIFACT_DIR: ${{ runner.temp }}/wasi-artifacts
-      NATIVE_ARTIFACT_DIR: ${{ runner.temp }}/native-artifacts-release-linux
-      BARE_ARTIFACT_DIR: ${{ runner.temp }}/bare-artifacts-release-linux
-      PROOF_INTEROP_ARTIFACT_DIR: ${{ runner.temp }}/interop-artifacts-release-linux
 
     steps:
+      # runner context is available only after the job has been assigned a runner.
+      - name: Configure diagnostic artifact directories
+        shell: bash
+        run: |
+          printf '%s\n' "WASI_ARTIFACT_DIR=$RUNNER_TEMP/wasi-artifacts" >> "$GITHUB_ENV"
+          printf '%s\n' "NATIVE_ARTIFACT_DIR=$RUNNER_TEMP/native-artifacts-release-linux" >> "$GITHUB_ENV"
+          printf '%s\n' "BARE_ARTIFACT_DIR=$RUNNER_TEMP/bare-artifacts-release-linux" >> "$GITHUB_ENV"
+          printf '%s\n' "PROOF_INTEROP_ARTIFACT_DIR=$RUNNER_TEMP/interop-artifacts-release-linux" >> "$GITHUB_ENV"
+
       # ソースと履歴を取得し、タグ由来のリリース作成に必要な情報を揃える。
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -708,10 +713,14 @@ jobs:
 
   build-release-macos-arm64:
     runs-on: macos-15
-    env:
-      NATIVE_ARTIFACT_DIR: ${{ runner.temp }}/native-artifacts-release-macos
 
     steps:
+      # runner context is available only after the job has been assigned a runner.
+      - name: Configure diagnostic artifact directories
+        shell: bash
+        run: |
+          printf '%s\n' "NATIVE_ARTIFACT_DIR=$RUNNER_TEMP/native-artifacts-release-macos" >> "$GITHUB_ENV"
+
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
