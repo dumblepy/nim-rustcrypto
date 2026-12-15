@@ -42,7 +42,15 @@ Lint可能化のため、規範ルールは **Rule ID** を持つ。
 | SYW-DEV-001 | MUST | manual | 開発手順 | Rust/Nimともテスト駆動開発で進める |
 | SYW-NIM-001 | SHOULD | manual | Nimラッパー | アプリ側にリンク指定を漏らさない |
 | SYW-API-001 | MUST | manual | 公開API設計 | 公開鍵暗号と高レベルAPIは marker type + type-first の static 関数風APIを正規面にする |
-| SYW-TEST-001 | MUST | manual | 検証 | 既知のテストベクトルでFFI経由の結果を確認する |
+| SYW-TEST-001 | MUST | manual | 機能検証の正規面 | Nim公開APIを機能検証の正規面とし、既知のテストベクトルでFFI経由の結果を確認する |
+| SYW-TEST-002 | MUST | manual | 共通Nimテスト | Native/WASIで同一のNimテスト・fixture・期待値を共有し、target別に再実装しない |
+| SYW-TEST-003 | MUST | config | WASI実行 | wasm32-wasip1を固定バージョンのWasmerで実行し、Node WASIを使用しない |
+| SYW-TEST-004 | MUST | manual | Bare Wasm | wasm32-unknown-unknownはNim consumerのfinal linkとWasm検証までとし、実行PASSと主張しない |
+| SYW-TEST-005 | MUST NOT | grep | JSテスト基盤 | Node/npm/npx/Playwright/Chromium/JSテスト/wasm-bindgen CLI/PocketIC実行をテスト実行経路に含めない |
+| SYW-TEST-006 | MUST | manual | Rust内部検証 | Nimから観測できない内部不変条件・ABI安全性・codec/fuzz・feature/symbol closureはRustに残す |
+| SYW-TEST-007 | MUST | manual | fail closed | runner/toolchain/target/archive/fixture欠落、0 tests、skip、timeoutを成功扱いしない |
+| SYW-TEST-008 | MUST | manual | coverage/契約 | 旧テストの移行表と明示非対応表を維持し、置換前に旧gateを削除しない |
+| SYW-TEST-009 | MUST | config | 実行入口 | nimble test / testWasi / buildWasmを入口とし、CIとローカルで同一のci/ scriptを使う |
 
 ## 1. 目的・スコープ
 このプロジェクトでは、RustCryptoをRust側で利用し、C言語FFI向けの静的アーカイブとしてビルドし、NimからFFI経由で安全に呼び出せるラッパーライブラリを作る。
@@ -88,6 +96,9 @@ Ubuntuでは静的ライブラリの配布名として `librust_crypto_ffi_<id>.
 3. Rustでビルドして静的アーカイブを出力する。
 4. Nimで静的アーカイブを呼ぶFFIラッパーライブラリを実装する。
 5. Nimでラッパーライブラリを読み、テストコードで動作確認する。
+6. 同じNimテストをNativeとWASI（Wasmer）の両方で実行する（SYW-TEST-002/003）。
+
+RustテストはRust固有の内部不変条件、FFI raw pointer安全性、codec/property/fuzz、feature/symbol closureなど、Nim公開APIから観測できない範囲を対象とする。Nim公開APIで観測できる機能の合否をRustテストだけで代替してはならない。逆に、Nimから観測できない安全性の検証をNimテストへ置き換えて削除してはならない。
 
 ## 5. Nim側ラッパー設計
 
@@ -99,11 +110,73 @@ Nim公開APIは、`ptr uint8`や`csize_t`を直接使う低水準procと、`stri
 
 [SYW-API-002][MUST][manual] 新しく導入する公開APIは、既存の旧APIをただ呼び出す薄いラッパーにしてはならない。必要な入力検証、変換、FFI呼び出し、エラー処理は新API側で完結させ、互換APIを残す場合は互換用途に限定して別扱いにする。
 
-## 6. 検証
+## 6. 検証方針
 
-[SYW-TEST-001][MUST][manual] SHA-256実装は、少なくとも`SHA256("abc") = ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad`をNimからFFI経由で呼び出して確認する。
+検証の正規面はNim公開APIである。NativeとWasmer上のWASIが同じNimテストを実行し、RustはNimから観測できない内部不変条件だけを検証する。JavaScript実行基盤はテスト実行経路に含めない。本節の方針は新ADRで正式化し、旧方針のADRは改変せずsuperseded/historicalとして扱う。
 
-空入力、NULL入力ポインタ、NULL出力ポインタ、異常な長さの扱いをテスト対象に含める。暗号化・認証付き暗号を追加する場合は、公式または標準的なテストベクトルで成功・失敗の両方を確認する。
+### 6.1 検証マトリクス
+
+| Scenario | 対象 | 検証内容 | 必須 |
+|---|---|---|---|
+| S1 Native functional | Linux x86_64 / macOS arm64 | Nim unittest、FFI、KAT、異常系、必要なRust内部テスト | MUST |
+| S2 WASI functional | wasm32-wasip1 + Wasmer | 同一Nimテストのcompile/link/run/assert | MUST |
+| S3 Bare Wasm build | wasm32-unknown-unknown | 方式別archive分割/manifest/consumer final link/Wasm検証（実行しない） | MUST |
+| Release contract | 配布対象 | tarball、checksum、manifest、隔離Nimble install、consumer、feature/symbol closure | MUST |
+| Bench/fuzz long-run | NativeまたはWASI | 手動タスク。日常gateではない | MAY |
+
+S3はBare Wasmの機能実行PASSを意味しない。S2はWASI Preview 1の実行結果であり、Browser、`wasm32-unknown-unknown`、ICPの実行保証ではない。Native/WASIの必須範囲を縮小する場合は、理由とサポート範囲の変更をADR・README・本ルールに明記する。
+
+### 6.2 [SYW-TEST-001] Nim公開APIによる機能検証
+
+[SYW-TEST-001][MUST][manual] 暗号・API機能の合否は、Nim公開APIからFFI経由で呼び出して判定する。SHA-256実装は、少なくとも`SHA256("abc") = ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad`をNimからFFI経由で呼び出して確認する。各方式は公式または標準的なテストベクトルで成功・失敗の両方を確認する。
+
+空入力、NULL入力ポインタ、NULL出力ポインタ、異常な長さの扱いをテスト対象に含める。暗号化・認証付き暗号を追加する場合は、暗号文・認証タグ・署名・proof・public inputの改ざん拒否、不正なcodec/長さ/descriptorの拒否もnegative testに含める。無効ポインタを試す場合も有効なテスト用バッファを使い、未定義動作を起こさない。
+
+### 6.3 [SYW-TEST-002] 共通Nimテストスイート
+
+[SYW-TEST-002][MUST][manual] NativeとWASIは同一のNimテストモジュール、fixture、期待値を共有する。targetごとに同等のassertionを別実装してはならない。native/WASIの共通inventoryを一箇所で定義し、`nimble test`の自動discoveryと明示runnerの実行対象が一致することを確認する。
+
+fixturesは既存の`tests/fixtures/`等を共用し、`staticRead`/compile-time embeddingまたは最小権限のpreopenで読み込む。作業ディレクトリの違いで結果が変わってはならない。WASIで実行不能な機能はcapability tableに対象外の理由と代替検証を明示する。既存supported機能の失敗をskipで回避してはならない。`std/unittest`のfailure/exception/assertionが最終exit codeに反映され、release構成でも`doAssert`/`check`が有効であることを確認する。0 tests / 0 suitesは失敗として扱う。
+
+### 6.4 [SYW-TEST-003] WASI実行（Wasmer）
+
+[SYW-TEST-003][MUST][config] WASIの実行ランナーはWasmerとし、CIではバージョンを固定する。Node WASIは使用しない。Rustは`wasm32-wasip1`向け方式別archiveをbuild/split/manifest検証して正規vendor treeへ同期し、Nim C backendをWASI SDKのclang/sysrootへ接続してテスト用`.wasm`を生成する。実行はWasmerのWASI command `_start`に対して行い、SHA-256 KATが実際に実行され、終了statusが0であること、意図的に失敗させたcheckがnonzeroになることを確認する。
+
+Wasm importsは実際に対応するhost importのみに制限し、未解決シンボルを無条件に許容しない。WASI実行の成功をBrowser、`wasm32-unknown-unknown`、ICPの実行保証として扱ってはならない。
+
+### 6.5 [SYW-TEST-004] Bare Wasm build/link検証
+
+[SYW-TEST-004][MUST][manual] `wasm32-unknown-unknown`は、Rustの方式別archive build/split/validateに加え、Nimのconsumer/link probeから公開APIを実際に参照してfinal `.wasm`を生成するところまでを検証する。NimのcompileOnly、C/object/staticlibの生成のみ、importだけしてDCEで全FFI symbolが落ちた空モジュールをPASSにしてはならない。公開export/entrypointから各対象APIの代表的なFFI rootへ到達できること、適用される全archive/feature profileのリンク、exports/imports、verify-only profileへのprover symbol混入がないことを固定ツールで検査する。
+
+host/libc/entropy等のexternal importが必要な場合は対象ごとのallowlistを作り、想定外の未解決シンボル・WASI import・JS importを検出する。全undefined symbolを許容するflagに依存しない。生成物をBrowser/Node/PocketICで実行せず、S3をbuild compatibilityのみとして報告する。
+
+### 6.6 [SYW-TEST-005] JavaScriptテスト基盤の禁止
+
+[SYW-TEST-005][MUST NOT][grep] Node.js、npm/npx、Playwright、Chromium、Node WASI、JS/TSテスト、wasm-bindgen CLI、PocketIC実行を、PR・release・手動workflow・Nimble task・shellのテスト実行経路に含めてはならない。別workflowへJSテストを退避して継続することも禁止する。削除はT01のcoverage mappingと代替検証（S1/S2/S3）の確立後に行い、未分類・未移植の安全性検証を残したまま旧gateを削除しない。
+
+JS adapterが純粋なテスト専用品であることを確認できた場合は削除できる。外部consumer向けのRust feature、example、公開adapter、依存crateは利用実態と契約を確認して別途判断し、テスト廃止と混同して無断削除しない。保持する場合は実行テスト基盤から完全に分離し、目的と非テスト経路を一覧化する。`git grep`等でworkflow/task/scriptの全実行経路にJSテスト依存が残っていないことを監査する。
+
+### 6.7 [SYW-TEST-006] Rust内部検証の維持
+
+[SYW-TEST-006][MUST][manual] Rust固有の内部不変条件、FFI raw pointer安全性、FFI境界を越えるpanicの不在、secret zeroization、cache/handle lifecycle、codec/property/fuzz、malformed/truncated serialization、feature closure、archive/symbol closure、乱数supply failureのfail-closedは、Nim公開APIから観測できない範囲でRustテストまたはbuild-time gateとして維持する。Nimが同等以上を検証している場合は参照を記録し、重複追加しない。Nimから観測できるlifecycle/エラー契約はNim側でも確認する。
+
+### 6.8 [SYW-TEST-007] fail closed契約
+
+[SYW-TEST-007][MUST][manual] 次はすべて非zero終了として扱う。Wasmer/WASI SDK/rust target等のrunner・toolchain欠落、archive/fixture/report欠落、suite inventoryの空・必須ケース未実行、staleまたはwrong target/profileのarchive、checksum mismatch、FFI symbol欠落・final Wasm link failure、想定外host import、verify-only profileへのprover symbol混入、Wasmer trap/nonzero/timeout、乱数supply failure。乱数失敗時に決定論seedへfallbackしてはならない。
+
+`|| true`、`set +e`による握り潰し、未インストールを成功扱いする分岐、任意runtimeへのfallback、旧JSON report形式だけを再現して実行したことにする手法を禁止する。新しいrunnerは、正常なSHA-256 KATの実実行PASSと、故意のcheck/doAssert failure・trap・timeoutがnonzeroになることをcontract testで確認する。
+
+### 6.9 [SYW-TEST-008] coverage mappingとサポート契約
+
+[SYW-TEST-008][MUST][manual] 現行workflows、Nimble tasks、`test.sh`、`ci/`、`web/`、`examples/`、package manifest、JS/TSファイル、ADR/READMEを棚卸しし、`docs/engineering/test-migration.md`（仮名）に旧ファイル・ケースID、検証内容、対象API/feature、現行runtime、移行先Nim/Rust/build、fixture、受入条件、廃止理由（環境固有のみ）、検証証跡を記録する。公開APIで検証可能なケースはNimへ、内部状態は必要最小限のRustへ、feature/ABI/archive契約はbuild-time gateへ移す。
+
+profileごとのNative/WASI/Bare対応表を維持し、既存非対応のものをsupportedにしない。archive分割、manifest schema/target、checksum、section GC、隔離consumer等の既存契約を黙って緩和してはならない。README等の"Browser/Node/ICP verified"は現在の継続保証と誤認させず、WASI実行・Bare build-only・未対応を区別する。既存のexperimental/NOT PRODUCTION/audit未承認の注意を維持する。
+
+### 6.10 [SYW-TEST-009] 実行入口とCI
+
+[SYW-TEST-009][MUST][config] 開発者向けの検証入口は`nimble test -y`、`nimble testWasi`、`nimble buildWasm`とする。`nimble test`は準備済みnative archiveに対する既存単体テストの入口とし、CIでは`ci/test_native.sh`が必要なarchive buildとprofile別検証を行う。`nimble testWasi`/`buildWasm`は`ci/`の正規scriptを呼び、ローカルとCIで実装を共有する。Nimble task内から同名taskを再帰呼出ししない。
+
+CIはS1 native、S2 WASI、S3 Bare Wasmを中心に構成し、archive/feature/security契約を適切なjobへ統合する。required checkは安定した名称と集約fail-closed判定を持たせる。releaseも同一のbuild/test helperと配布archiveを使い、tag/release前にS1/S2/S3とパッケージ契約を確認する。benchmark/fuzz等の非日常タスクはNative/WASIのみで維持してよいが、既存必須のregressionやrelease検証を任意化しない。
 
 ## 7. 参考資料
 
