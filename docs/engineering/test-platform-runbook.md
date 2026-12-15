@@ -639,3 +639,12 @@ bash ci/test_bare_archive_coverage.sh
   この環境では未実施（R09 の blocker）。
 - 詳細は [`test-platform-completion-design.md`](test-platform-completion-design.md) と
   branch rule を参照する。
+
+
+### CI 集約（#128 T08 / R10、2026-12-16 追補）
+
+- PR と release は `bash ci/test_wasi_profiles.sh`（全 S2 suite と proof interop）および `bash ci/build_bare_wasm_profiles.sh`（全 S3 profile の build/link/report/coverage、実行なし）を共用する。個別 profile のデバッグ入口は従来どおり。
+- Docker PR job は image build/start、Native SHA-256 KAT、WASI SHA-256 KAT smoke、always cleanup に限定する。全 S1/S2/S3 と fail-closed は専用 job で維持する。
+- PR の isolated release consumer job で生成した Linux/native と両 wasm の standard bundle をそのまま実 staging 検査する（3 target 必須）。release Linux job は同一 workspace の S1/S2/S3 生成済み standard dist bundle を `ci/test_release_consumer.sh --no-prepare-archives` で再利用し、target/profile/version/policy/checksum validation と隔離インストールを継続する。単独実行時は従来どおり source build。別 run・外部 release/cache からの流用や欠落時の fallback は禁止。
+- fail-closed contract の正常ランナー検査は専用 SHA-256 smoke とし、正式な共通 algorithm/root suite は S2 で必須実行する。異常系は維持する。
+- `python3 ci/test_ci_consolidation.py` は toolchain 不要の静的配線検証。最終的な CI 集約は R10（ブランチルール）に従い、実機検証を完了してから旧 job の撤去と required check 移行を行う。

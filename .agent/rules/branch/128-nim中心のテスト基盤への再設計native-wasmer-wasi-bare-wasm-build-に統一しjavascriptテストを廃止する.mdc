@@ -453,6 +453,34 @@ WASI PoC や必須 feature の実行がブロックされる場合、合理的�
 - Run `49670045864` の S2 WASI / S3 Bare Wasm は success。leanPQ job `153007873976` は Nim コンパイル時に `posix.exitnow(code)` の引数 `int` と宣言 `cint` の型不一致で失敗（leanSPHINCS 11 cases PASS）。
 - `tests/algorithm/test_lean_xmss.nim` の両 fork worker の終了コード変数を `cint` と明示し、POSIX `_exit` の親 summary 回避、fork 失敗検出、全 13 cases と厳格 validator を維持。静的に両箇所の型と呼び出しを照合した。ローカル Nim コンパイラがないためコンパイル・実行の再検証は未実施。修正後 HEAD の CI が成功するまで R09 を完了扱いしない。
 
+## 8.2 R10 — CI 実行重複の削減・scenario 集約（T08 再オープン、2026-12-16）
+
+### 目的・現状
+
+Issue #128 は JS 廃止だけでなく重複する機能検証・build を削減する。main と HEAD eb7d310b87c97441211836f0c1baefe7ad23dbe2 の通常 PR はともに matrix 展開 17 jobs（手動 benchmark を除外）、test.yml は 1298→1385 行。Run 49670045864 では S2/S3 成功。既存 R01〜R08 の実測は歴史として保持するが、T08/R09/最終監査を完了として扱わない。設計目標は通常 PR の 6 logical jobs（S1 Linux、S1 macOS、S2 WASI、S3 Bare、Contract、Docker smoke）。必要な profile 並列化は可、6 は性能/管理上の目標であり検証削除・必須 gate 緩和の根拠としない。
+
+### 固定設計・禁止事項
+
+- S1/S2/S3 を機能実行／build の単一責任に分離。Nim 公開 API の同一 assertion は Native と WASI で共有し各対象 profile で一度だけ実行する。S3 は一切 Wasm 実行しない。Rust 内部不変条件、raw FFI、codec/property、prover/verify-only closure、proof 相互運用、C header、isolated install、staging、公開 consumer/legacy 契約を独立の意味のある検証として保全する。JS runtime 再導入禁止。
+- 生成物は同じ source revision・target・profile・features/default flag・toolchain・lockfile の正規 bundle を再利用する。異なる profile/feature の混同、stale dist/vendor/cache fallback、集約 staticlib の配布、検証の skip/PASS、失敗握り潰しは禁止。各 manifest/target/profile/version/checksum/owner/symbol/policy 検査は維持する。CI 間受け渡しには source SHA と build identity を記録し、必須 artifact 欠落/改ざんを fail closed にする。単独 local runner は source build が既定。
+- workflow の安定した required check 名と branch protection/ruleset を調査する。管理者の許可なしに保護解除・required check 削除・release/tag 操作はしない。旧 check の廃止は対応表、実 CI 証跡、保護設定の移行確認後。
+
+### 作業タスク（すべて未完了、部分実装は明記）
+
+- [ ] R10.1 baseline/coverage ledger: 現在の各 job→step→script→Cargo build/test→Nim entrypoint→profile/target/case ID/unique contract/artifact の表を作成。main と同条件で job 数、runner-minutes、wall clock、Cargo build invocation/実コンパイル数、suite/case 重複を記録。Actions の日時データが取得不能なら未測定と明記する。
+- [ ] R10.2 Docker: フル S1/S2/S3、fail-closed、staging 再実行を除去。image build/start、Native SHA256 FFI KAT、WASI SHA256 smoke と cleanup のみを必須とする。3 target の実 staging は既に standard bundle を生成する consumer job に移動し、REQUIRE_REAL=1 を維持。**コード編集済み・Docker/CI 未検証**。
+- [ ] R10.3 共通 CI runner: PR/release の S2・S3 profile コマンド列を `ci/test_wasi_profiles.sh` / `ci/build_bare_wasm_profiles.sh` に集約。全 10 S2 steps / 24 S3 steps（PR の default report 再検証を release でも保全）を同じ順番で実行し、artifact と release 条件を維持。fail-closed の正例は小さい Wasmer KAT に置換、全正式 suite は S2 に残す。**コード編集済み・CI 未検証**。
+- [ ] R10.4 S1/Contract 集約: leanPQ(Native-only)、Zakura、Halo2、Poseidon、Plonky3 legacy/application、Bulletproofs、BLS verifier/prover の独立 job を inventory に従い S1 profile runner と Contract へ段階移行。独自 Rust safety tests、external AIR fixtures/consumer、Bash 3.2、C header、verify-only、PoC regression、native fixture smoke の各 assertion を分類して移動。旧 wasm build-only は S3 へ移し、同じ feature/target で代替済みと証明できた場合のみ撤去。単なる job の連結でなく重複 Cargo build を削減する。各旧 gate と新 gate の対応、negative tests、artifact/check 名を記録してから削除。既存の時間上限内に収まらなければ profile matrix で並列化する。
+- [ ] R10.5 profile 差分実行: release standard で共通 240 Native/240 WASI ケースを検証。BN254 field-only/legacy の共通 `test_algorithm.nim` 全再実行は、変更される API/feature、linker/ABI/分離契約の網羅を確認後に delta suite へ。共有テストの source は再実装しない。tests/inventory、validator ENTRY_SPECS、audit、capability/support/migration 表、native root discovery と正負テストを同時更新。従来の required case が target/profile 内で消失する場合は代替証跡を明示し、必須の cross-profile contract は残す。
+- [ ] R10.6 build reuse: release Linux の同一 job 内の S1/S2/S3 standard dist を isolated consumer に再利用（`--no-prepare-archives`、明示指定時のみ、全 3 target/version/policy/checksum 再検証）。**この部分はコード編集済み・実機未検証**。次に S2 内の interop と機能 suite の Zakura/BLS/Bulletproofs/Plonky3 等の同一 target/profile の二重 split/build/fixture 生成を一元化し、source revision と feature identity を記録した prepared-bundle contract、欠落・stale・wrong-profile の負例を追加する。PR の isolated consumer と scenario 間でも安全な artifact reuse を検討。release の最終 tarball と検証した archive が同一であることを hash で確認する。
+- [ ] R10.7 Contract 最終整理: feature/FFI/ABI/unused-code elimination/verify-only/fail-closed/isolated consumer/package staging は必須。合成 staging regression は OS 差異を考慮して必要回数に、実 staging は各配布 target に対して一度。benchmark/計測と短い必須 regression を分離（任意化の前に意味を確認）。
+- [ ] R10.8 実機・静的監査: `python3 ci/test_ci_consolidation.py`、`python3 ci/check_toolchain.py`、`bash -n`、actionlint、inventory/audit/negative contracts、S1 Linux/macOS、S2 全 profile と interop、S3 全 coverage、Docker smoke、release consumer/staging を新 HEAD で確認。旧→新 coverage ledger に未分類/欠落 0、CI 実測の重複 build/実行削減、required checks 連携、runbook/ADR/README の同期を証明し R09 を再評価。
+
+### この環境での実装と停止条件
+
+- GitHub API で workflow、共通 script、consumer reuse、runner smoke、静的回帰テスト、runbook を編集。静的コマンド照合で S2 の PR/release 10 steps 完全一致、S3 の共通 23 steps と PR 専用 default report 1 step を確認。release で追加検証する default report は安全側の統一。旧 job ID はまだ維持する。Docker の full rerun 除去後も S1/S2/S3/Contract と real staging は必須。
+- Docker/Nim/Rust/Wasmer/actionlint は利用不能。GitHub Actions 実測・実機テストは未実施。R10.4〜R10.7 の残作業は安全性と coverage を検証可能な環境で続行する。静的配線検査の成功と統合テスト成功を区別する。R10 の全チェックは未完了のままとし、旧 CI が緑でも #128 完了としない。
+
 ## 9. 参考資料
 
 - [現行 test workflow](https://github.com/dumblepy/nim-rustcrypto/blob/main/.github/workflows/test.yml)

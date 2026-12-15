@@ -79,6 +79,9 @@ if [[ "${CONTRACT_PREPARE_WASI:-0}" == "1" ]]; then
   wasi_args=()
 fi
 
+expect_pass "CI scenario consolidation and coverage wiring" \
+  python3 "$repo_root/ci/test_ci_consolidation.py"
+
 expect_pass "checked-in case inventory and missing/skip/duplicate contract" \
   python3 "$repo_root/ci/test_validate_test_cases.py"
 
@@ -120,10 +123,11 @@ fi
 echo "PASS fail-closed: opt-in Bulletproofs test rejects missing define at compile time"
 
 # --- S2 WASI runner contract -------------------------------------------------
-expect_pass "real Wasmer shared Nim suite" \
-  bash "$repo_root/ci/test_wasi.sh" "${wasi_args[@]}"
-expect_pass "real Wasmer root Nim suite" \
-  bash "$repo_root/ci/test_wasi.sh" --suite roots --no-prepare-archives
+# Functional algorithm/root inventory is mandatory in S2, not duplicated here.
+# The positive runner contract still compiles/links/executes actual SHA-256 KATs
+# and requires a nonempty, zero-failure summary.
+expect_pass "real Wasmer SHA-256 runner smoke" \
+  bash "$repo_root/ci/test_wasi.sh" --suite smoke "${wasi_args[@]}"
 expect_pass "intentional Nim assertion failure exits nonzero under Wasmer" \
   bash "$repo_root/ci/test_wasi.sh" --suite failure --no-prepare-archives
 

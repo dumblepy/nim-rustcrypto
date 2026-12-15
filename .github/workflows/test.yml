@@ -149,50 +149,8 @@ jobs:
           echo "WASMER=$RUNNER_TEMP/wasmer/bin/wasmer" >> "$GITHUB_ENV"
           "$RUNNER_TEMP/wasmer/bin/wasmer" --version
 
-      - name: Validate and run shared Nim suite on Wasmer (algorithm)
-        run: bash ci/test_wasi.sh --suite algorithm
-
-      - name: Validate and run root module suite on Wasmer (roots)
-        run: bash ci/test_wasi.sh --suite roots --no-prepare-archives
-
-      - name: Run opt-in BN254 field-only WASI suite
-        run: >-
-          bash ci/test_wasi.sh --source tests/wasi/bn254_field_suite.nim
-          --features full,bn254-field-only --profile-label field-only
-          --policy field-only --nim-define rustcryptoBn254FieldOnly
-
-      - name: Run opt-in Groth16/BLS12-381 verifier WASI suite
-        run: >-
-          bash ci/test_wasi.sh --source tests/wasi/groth16_bls12381_suite.nim
-          --features full,groth16-bls12381 --profile-label bls-verifier
-          --policy any
-
-      - name: Run opt-in BN254 legacy WASI suite
-        run: >-
-          bash ci/test_wasi.sh --source tests/wasi/bn254_legacy_suite.nim
-          --features full,bn254-legacy --profile-label legacy
-          --policy legacy --nim-define rustcryptoBn254Legacy
-
-      - name: Run opt-in Zakura WASI suite
-        run: >-
-          bash ci/test_wasi.sh --source tests/wasi/zakura_suite.nim
-          --features full,zakura --profile-label zakura
-          --policy any --nim-define rustcryptoZakura
-
-      - name: Run opt-in Groth16/BLS12-381 prover WASI suite
-        run: >-
-          bash ci/test_wasi.sh --source tests/wasi/groth16_bls12381_prover_suite.nim
-          --features full,groth16-bls12381-prover --profile-label bls-prover
-          --policy any --timeout 600
-
-      - name: Run Native/WASI proof interop exchange (all implemented profiles)
-        run: bash ci/test_proof_interop.sh --profile all
-
-      - name: Run opt-in Plonky3 application WASI gate
-        run: bash ci/test_plonky3_app_wasi.sh
-
-      - name: Run opt-in Bulletproofs R1CS WASI gate
-        run: bash ci/test_bulletproofs_wasi.sh
+      - name: Run S2 WASI functional profiles and proof interop
+        run: bash ci/test_wasi_profiles.sh
 
       - name: Run proof interop runner contract checks
         run: bash ci/test_proof_interop_contract.sh
@@ -265,220 +223,8 @@ jobs:
           restore-keys: |
             cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-s3-bare-wasm-target-wasm32-unknown-unknown-profile-release-plonky3-app-plonky3-app-verify-only-bulletproofs-r1cs-legacy-field-only-bls-verifier-zakura-features-standard-plonky3-app-bulletproofs-r1cs-poc-bn254-legacy-bn254-field-only-groth16-bls12381-zakura-lock-
 
-      - name: Build wasm32-unknown-unknown per-algorithm archives
-        run: bash ci/build_test_archives.sh --target wasm32-unknown-unknown --profile release --policy standard
-
-      - name: Run S3 Bare Wasm gate (ci/build_wasm.sh)
-        run: bash ci/build_wasm.sh --out-dir build/wasm/wasm32-unknown-unknown/release
-
-      - name: Verify Wasm imports, exports and report
-        run: |
-          set -euo pipefail
-          python3 ci/wasm/verify_report.py \
-            build/wasm/wasm32-unknown-unknown/release/report.json \
-            --target wasm32-unknown-unknown --profile release \
-            --export nim_probe_sha256 --export nim_probe_ed25519 --export nim_probe_bls \
-            --require-symbol rustcrypto_sha256 \
-            --require-symbol rustcrypto_ed25519_public_key_from_secret_key \
-            --require-symbol rustcrypto_ed25519_sign \
-            --require-symbol rustcrypto_ed25519_verify \
-            --require-symbol rustcrypto_bls12_381_g1_generator
-
-      - name: Build Plonky3 application bundles (prover + verify-only)
-        run: |
-          set -euo pipefail
-          bash ci/build_plonky3_application_bundle.sh wasm32-unknown-unknown prover
-          bash ci/build_plonky3_application_bundle.sh wasm32-unknown-unknown verify-only
-
-      - name: Run S3 Plonky3 application prover link gate
-        run: >-
-          bash ci/build_wasm.sh --profile plonky3-app
-          --out-dir build/wasm/wasm32-unknown-unknown/plonky3-app
-          --probe ci/wasm/plonky3_app_probe.nim --export nim_probe_plonky3_app
-          --require-archive-id plonky3_app --require-archive-id common
-          --require-symbol rustcrypto_plonky3_app_profile_id
-          --require-symbol rustcrypto_plonky3_app_profile_revision
-          --require-symbol rustcrypto_plonky3_app_header_len
-          --require-symbol rustcrypto_plonky3_app_digest_len
-          --require-symbol rustcrypto_plonky3_app_max_proof_len
-
-      - name: Verify Plonky3 application prover S3 report
-        run: >-
-          python3 ci/wasm/verify_report.py
-          build/wasm/wasm32-unknown-unknown/plonky3-app/report.json
-          --target wasm32-unknown-unknown --profile plonky3-app
-          --export nim_probe_plonky3_app
-          --require-symbol rustcrypto_plonky3_app_profile_id
-          --require-symbol rustcrypto_plonky3_app_profile_revision
-          --require-symbol rustcrypto_plonky3_app_header_len
-          --require-symbol rustcrypto_plonky3_app_digest_len
-          --require-symbol rustcrypto_plonky3_app_max_proof_len
-
-      - name: Run S3 Plonky3 application verify-only link gate
-        run: >-
-          bash ci/build_wasm.sh --profile plonky3-app-verify-only
-          --out-dir build/wasm/wasm32-unknown-unknown/plonky3-app-verify-only
-          --probe ci/wasm/plonky3_app_probe.nim --export nim_probe_plonky3_app
-          --require-archive-id plonky3_app --require-archive-id common
-          --require-symbol rustcrypto_plonky3_app_profile_id
-          --require-symbol rustcrypto_plonky3_app_profile_revision
-          --require-symbol rustcrypto_plonky3_app_header_len
-          --require-symbol rustcrypto_plonky3_app_digest_len
-          --require-symbol rustcrypto_plonky3_app_max_proof_len
-
-      - name: Verify Plonky3 application verify-only S3 report
-        run: >-
-          python3 ci/wasm/verify_report.py
-          build/wasm/wasm32-unknown-unknown/plonky3-app-verify-only/report.json
-          --target wasm32-unknown-unknown --profile plonky3-app-verify-only
-          --export nim_probe_plonky3_app
-          --require-symbol rustcrypto_plonky3_app_profile_id
-          --require-symbol rustcrypto_plonky3_app_profile_revision
-          --require-symbol rustcrypto_plonky3_app_header_len
-          --require-symbol rustcrypto_plonky3_app_digest_len
-          --require-symbol rustcrypto_plonky3_app_max_proof_len
-
-      - name: Build Bulletproofs R1CS wasm32-unknown-unknown bundle
-        run: >-
-          bash ci/build_test_archives.sh --target wasm32-unknown-unknown
-          --features full,bulletproofs-r1cs-poc --profile-label bulletproofs_r1cs
-          --policy any
-
-      - name: Run S3 Bulletproofs R1CS link gate
-        run: >-
-          bash ci/build_wasm.sh --profile bulletproofs_r1cs
-          --out-dir build/wasm/wasm32-unknown-unknown/bulletproofs_r1cs
-          --probe ci/wasm/bulletproofs_probe.nim
-          --nim-define rustcryptoBulletproofsR1csPoc
-          --export nim_probe_bulletproofs
-          --require-archive-id bulletproofs_r1cs --require-archive-id common
-          --require-symbol rustcrypto_bulletproofs_r1cs_validate
-
-      - name: Verify Bulletproofs R1CS S3 report
-        run: >-
-          python3 ci/wasm/verify_report.py
-          build/wasm/wasm32-unknown-unknown/bulletproofs_r1cs/report.json
-          --target wasm32-unknown-unknown --profile bulletproofs_r1cs
-          --export nim_probe_bulletproofs
-          --require-symbol rustcrypto_bulletproofs_r1cs_validate
-
-      - name: Build BN254 legacy wasm32-unknown-unknown bundle
-        run: >-
-          bash ci/build_test_archives.sh --target wasm32-unknown-unknown
-          --features full,bn254-legacy --profile-label legacy --policy legacy
-
-      - name: Run S3 BN254 legacy link gate
-        run: >-
-          bash ci/build_wasm.sh --profile legacy
-          --out-dir build/wasm/wasm32-unknown-unknown/legacy
-          --probe ci/wasm/bn254_legacy_probe.nim
-          --nim-define rustcryptoBn254Legacy
-          --export nim_probe_bn254_legacy
-          --require-archive-id bn254 --require-archive-id bn254_field
-          --require-archive-id common
-          --require-symbol rustcrypto_bn254_g1_validate
-
-      - name: Verify BN254 legacy S3 report
-        run: >-
-          python3 ci/wasm/verify_report.py
-          build/wasm/wasm32-unknown-unknown/legacy/report.json
-          --target wasm32-unknown-unknown --profile legacy
-          --export nim_probe_bn254_legacy
-          --require-symbol rustcrypto_bn254_g1_validate
-
-      - name: Build BN254 field-only wasm32-unknown-unknown bundle
-        run: >-
-          bash ci/build_test_archives.sh --target wasm32-unknown-unknown
-          --features full,bn254-field-only --profile-label field-only
-          --policy field-only
-
-      - name: Run S3 BN254 field-only link gate
-        run: >-
-          bash ci/build_wasm.sh --profile field-only
-          --out-dir build/wasm/wasm32-unknown-unknown/bn254-field-only
-          --probe ci/wasm/bn254_field_probe.nim
-          --nim-define rustcryptoBn254FieldOnly
-          --export nim_probe_bn254_field
-          --require-archive-id bn254_field --require-archive-id common
-          --require-symbol rustcrypto_bn254_field_fr_validate
-          --require-symbol rustcrypto_bn254_field_codec_version
-
-      - name: Verify BN254 field-only S3 report
-        run: >-
-          python3 ci/wasm/verify_report.py
-          build/wasm/wasm32-unknown-unknown/bn254-field-only/report.json
-          --target wasm32-unknown-unknown --profile field-only
-          --export nim_probe_bn254_field
-          --require-symbol rustcrypto_bn254_field_fr_validate
-          --require-symbol rustcrypto_bn254_field_codec_version
-
-      - name: Build Groth16/BLS12-381 verifier wasm32-unknown-unknown bundle
-        run: >-
-          bash ci/build_test_archives.sh --target wasm32-unknown-unknown
-          --features full,groth16-bls12381 --profile-label bls-verifier
-          --policy any
-
-      - name: Run S3 Groth16/BLS12-381 verifier link gate
-        run: >-
-          bash ci/build_wasm.sh --profile bls-verifier
-          --out-dir build/wasm/wasm32-unknown-unknown/bls-verifier
-          --probe ci/wasm/groth16_bls12381_verifier_probe.nim
-          --export nim_probe_groth16_bls12381_verifier
-          --require-archive-id groth16_bls12381 --require-archive-id common
-          --require-symbol rustcrypto_groth16_bls12381_verify
-          --require-symbol rustcrypto_groth16_bls12381_vk_validate
-          --require-symbol rustcrypto_groth16_bls12381_proof_validate
-          --require-symbol rustcrypto_groth16_bls12381_vk_digest
-          --require-symbol rustcrypto_groth16_bls12381_codec_version
-          --forbid-symbol-file ci/wasm/verify_only_forbidden_symbols.txt
-
-      - name: Verify Groth16/BLS12-381 verifier S3 report
-        run: >-
-          python3 ci/wasm/verify_report.py
-          build/wasm/wasm32-unknown-unknown/bls-verifier/report.json
-          --target wasm32-unknown-unknown --profile bls-verifier
-          --export nim_probe_groth16_bls12381_verifier
-          --require-symbol rustcrypto_groth16_bls12381_verify
-          --require-symbol rustcrypto_groth16_bls12381_vk_validate
-          --require-symbol rustcrypto_groth16_bls12381_proof_validate
-          --require-symbol rustcrypto_groth16_bls12381_vk_digest
-          --require-symbol rustcrypto_groth16_bls12381_codec_version
-
-      - name: Build Zakura wasm32-unknown-unknown bundle
-        run: >-
-          bash ci/build_test_archives.sh --target wasm32-unknown-unknown
-          --features full,zakura --profile-label zakura --policy any
-
-      - name: Run S3 Zakura link gate
-        run: >-
-          bash ci/build_wasm.sh --profile zakura
-          --out-dir build/wasm/wasm32-unknown-unknown/zakura
-          --probe ci/wasm/zakura_probe.nim --export nim_probe_zakura
-          --require-archive-id zakura --require-archive-id common
-          --require-symbol rustcrypto_zakura_profile_info
-          --require-symbol rustcrypto_zakura_circuit_info
-          --require-symbol rustcrypto_zakura_digest_len
-          --require-symbol rustcrypto_zakura_cubic_output
-          --require-symbol rustcrypto_zakura_poseidon_preimage_digest
-          --require-symbol rustcrypto_zakura_u64_to_field
-          --require-symbol rustcrypto_zakura_field_to_u64
-
-      - name: Verify Zakura S3 report
-        run: >-
-          python3 ci/wasm/verify_report.py
-          build/wasm/wasm32-unknown-unknown/zakura/report.json
-          --target wasm32-unknown-unknown --profile zakura
-          --export nim_probe_zakura
-          --require-symbol rustcrypto_zakura_profile_info
-          --require-symbol rustcrypto_zakura_circuit_info
-          --require-symbol rustcrypto_zakura_digest_len
-          --require-symbol rustcrypto_zakura_cubic_output
-          --require-symbol rustcrypto_zakura_poseidon_preimage_digest
-          --require-symbol rustcrypto_zakura_u64_to_field
-          --require-symbol rustcrypto_zakura_field_to_u64
-
-      - name: Run Bare archive coverage for all applicable profiles
-        run: bash ci/test_bare_archive_coverage.sh
+      - name: Run S3 Bare Wasm build/link and archive coverage profiles
+        run: bash ci/build_bare_wasm_profiles.sh
 
       - name: Upload Bare Wasm report
         if: always()
@@ -551,13 +297,6 @@ jobs:
       - name: Run BN254 legacy/field-only opt-in bundle gate
         run: ./ci/test_bn254_legacy_optin.sh
 
-      - name: Run release archive staging gate (standard policy)
-        env:
-          RUSTCRYPTO_STAGE_REAL_TARGETS: linux-x86_64
-          RUSTCRYPTO_STAGE_REQUIRE_REAL: "1"
-          RUSTCRYPTO_STAGE_POLICY: standard
-        run: ./ci/test_release_archive_staging.sh
-
   # Isolated Nimble install and consumer contract against the standard bundles
   # for all three targets.
   release-consumer:
@@ -599,6 +338,14 @@ jobs:
 
       - name: Run isolated release consumer contract
         run: bash ci/test_release_consumer.sh
+
+      # Reuse the three fresh standard bundles produced by the consumer gate.
+      - name: Run release archive staging gate (all Linux bundles)
+        env:
+          RUSTCRYPTO_STAGE_REAL_TARGETS: linux-x86_64 wasm32-unknown-unknown wasm32-wasip1
+          RUSTCRYPTO_STAGE_REQUIRE_REAL: "1"
+          RUSTCRYPTO_STAGE_POLICY: standard
+        run: bash ci/test_release_archive_staging.sh
 
   # Opt-in leanEthereum post-quantum surface (Native-only).
   lean-pq:
@@ -1257,7 +1004,7 @@ jobs:
             ${{ runner.temp }}/bench-branch85/ipa-bench.json
             ${{ runner.temp }}/bench-branch85/rss.txt
 
-  # Linux x86_64 上の開発用 Docker イメージで S1/S2/S3 と fail-closed 契約を実行する。
+  # Docker 固有の build/start/toolchain/FFI smoke のみ。全 suite は S1/S2/S3 が担当。
   linux-x86_64-docker-compose:
     name: Linux x86_64 (Docker)
     runs-on: ubuntu-26.04
@@ -1273,40 +1020,21 @@ jobs:
       - name: Start app service
         run: docker compose up -d app
 
-      - name: Run S1 Native gate (test.sh -> ci/test_native.sh)
-        run: docker compose exec -T app bash -lc 'cd /application && ./test.sh'
+      - name: Run Docker native FFI smoke (SHA-256 KAT)
+        run: |
+          docker compose exec -T app bash -lc '
+            set -euo pipefail
+            cd /application
+            bash ci/build_test_archives.sh --target linux-x86_64 --profile release --policy standard
+            nim r --hints:off --warnings:off --path:src ci/rustcrypto_exec_smoke.nim
+          '
 
-      - name: Run S2 WASI gate (nimble testWasi)
+      - name: Run Docker WASI toolchain and Wasmer smoke (SHA-256 KATs)
         run: |
           docker compose exec -T \
             -e WASI_SDK_PATH=/opt/wasi-sdk \
             -e WASMER=/opt/wasmer/bin/wasmer \
-            app bash -lc 'cd /application && nimble testWasi'
-
-      - name: Prepare wasm32-unknown-unknown archives
-        run: |
-          docker compose exec -T app bash -lc \
-            'cd /application && bash ci/build_test_archives.sh --target wasm32-unknown-unknown --profile release --policy standard'
-
-      - name: Run S3 Bare Wasm gate (nimble buildWasm)
-        run: docker compose exec -T app bash -lc 'cd /application && nimble buildWasm'
-
-      - name: Run fail-closed contract tests
-        run: |
-          docker compose exec -T \
-            -e WASI_SDK_PATH=/opt/wasi-sdk \
-            -e WASMER=/opt/wasmer/bin/wasmer \
-            app bash -lc 'cd /application && bash ci/test_fail_closed_contract.sh'
-
-      # test.sh はコンテナ内で dist/ を生成するため、staging も同じコンテナ内で
-      # 実行し、root 所有の bind mount に対するホスト側の権限差を避ける。
-      - name: Run release archive staging gate (all Linux bundles)
-        run: |
-          docker compose exec -T \
-            -e RUSTCRYPTO_STAGE_REAL_TARGETS="linux-x86_64 wasm32-unknown-unknown wasm32-wasip1" \
-            -e RUSTCRYPTO_STAGE_REQUIRE_REAL=1 \
-            -e RUSTCRYPTO_STAGE_POLICY=standard \
-            app bash -lc 'bash /application/ci/test_release_archive_staging.sh'
+            app bash -lc 'cd /application && bash ci/test_wasi.sh --suite smoke'
 
       - name: Stop compose services
         if: always()
