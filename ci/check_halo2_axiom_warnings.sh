@@ -7,20 +7,21 @@
 #
 # Stage C note: `halo2-axiom` is only an optional bn254-legacy dependency of
 # rustcrypto-ffi, so the default/full build no longer contains the package.
-# Build the vendored copy directly from its own manifest instead of relying on
-# the default full dependency graph.
+# Select the legacy profile explicitly through the facade manifest. This
+# preserves the target-specific getrandom/js feature for bare wasm and the
+# native multicore configuration without changing default/full.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$repo_root/rustcrypto-ffi/third_party/halo2-axiom-0.5.3"
+cd "$repo_root/rustcrypto-ffi"
 
 echo "==> halo2-axiom native (dev)"
-cargo rustc --locked --lib -- -D warnings
+cargo rustc --locked --no-default-features --features rustcrypto-ffi/bn254-legacy -p halo2-axiom --lib -- -D warnings
 
 echo "==> halo2-axiom wasm32-unknown-unknown (release)"
-cargo rustc --locked --release --lib --target wasm32-unknown-unknown -- -D warnings
+cargo rustc --locked --no-default-features --features rustcrypto-ffi/bn254-legacy -p halo2-axiom --release --lib --target wasm32-unknown-unknown -- -D warnings
 
 echo "==> halo2-axiom wasm32-wasip1 (release)"
-cargo rustc --locked --release --lib --target wasm32-wasip1 -- -D warnings
+cargo rustc --locked --no-default-features --features rustcrypto-ffi/bn254-legacy -p halo2-axiom --release --lib --target wasm32-wasip1 -- -D warnings
 
 echo "halo2-axiom builds without warnings"
