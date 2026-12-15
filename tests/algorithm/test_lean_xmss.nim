@@ -306,7 +306,7 @@ suite "leanXMSS cross-process reservation":
       for _ in 0 ..< 4:
         let pid = fork()
         if pid == 0:
-          var code = 0
+          var code: cint = 0
           try:
             let store = openStateStore(root)
             var childKey = LeanXmss.privateKeyFromSeed(seed, store)
@@ -341,7 +341,7 @@ suite "leanXMSS cross-process reservation":
       for index in 0 ..< ChildCount:
         let pid = fork()
         if pid == 0:
-          var code = 0
+          var code: cint = 0
           try:
             let store = openStateStore(root)
             var childKey = LeanXmss.privateKeyFromSeed(seed, store)

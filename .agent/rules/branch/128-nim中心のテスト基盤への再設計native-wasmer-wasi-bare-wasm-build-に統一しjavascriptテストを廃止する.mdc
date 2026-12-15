@@ -447,6 +447,12 @@ WASI PoC や必須 feature の実行がブロックされる場合、合理的�
 - leanXMSS の fork worker は POSIX `_exit` (`posix.exitnow`) を使用し親の exit hook/summary を実行しない。fork 失敗も明示的に test failure とし、既存の並行予約・署名 assertion と 13 ケース inventory は維持。macOS Bash 3.2 対応として空の `extra_configs` は nounset-safe に展開（複数 config と空白含む path を維持）。
 - 最新 HEAD の実 Actions、Rust/Nim/Wasmer 実行、macOS Bash 3.2 実機検証は未確認。R09 と最終監査は未完了、保護設定・release/tag は変更しない。
 
+
+### 2026-12-16 R09: leanXMSS worker の C ABI 型修正
+
+- Run `49670045864` の S2 WASI / S3 Bare Wasm は success。leanPQ job `153007873976` は Nim コンパイル時に `posix.exitnow(code)` の引数 `int` と宣言 `cint` の型不一致で失敗（leanSPHINCS 11 cases PASS）。
+- `tests/algorithm/test_lean_xmss.nim` の両 fork worker の終了コード変数を `cint` と明示し、POSIX `_exit` の親 summary 回避、fork 失敗検出、全 13 cases と厳格 validator を維持。静的に両箇所の型と呼び出しを照合した。ローカル Nim コンパイラがないためコンパイル・実行の再検証は未実施。修正後 HEAD の CI が成功するまで R09 を完了扱いしない。
+
 ## 9. 参考資料
 
 - [現行 test workflow](https://github.com/dumblepy/nim-rustcrypto/blob/main/.github/workflows/test.yml)
