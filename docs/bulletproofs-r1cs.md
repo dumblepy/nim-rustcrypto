@@ -308,26 +308,37 @@ function amountBytes(value) {
 
 ## ビルドと測定
 
-| 対象 | CI / サポート範囲 |
-| --- | --- |
-| Linux x86_64 | Rust、C ABI、Nim |
-| macOS arm64 | 既存ライブラリの CI。本 profile 未検証 |
-| wasm32-unknown-unknown | Node 24 と Chromium の module Worker。Web Crypto が利用できる secure context が必要 |
-| wasm32-wasip1 | Node 24 の WASI Preview 1 で Rust Verifier を起動 |
-| ICP canister | 未達（PocketIC / 実 canister の RNG・命令数・memory 未測定） |
+> **Historical / superseded（ADR-0126）:** 以下の Node/Chromium/Web Crypto/WASI
+> 実行経路、`wasm-bindgen`/Playwright/npm 手順、旧測定値は記録時点の証跡であり、
+> 現在のテスト実行経路・継続保証ではない。測定値は履歴として保持する。現在の
+> 検証は Native Nim tests、Wasmer/WASI（この profile は capability table 上
+> Not verified）、Bare Wasm build/link validation only（未検証）である。Wasmer/WASI は
+> Browser / Web Crypto / ICP host API の実行を保証しない。手順は
+> [test-platform-runbook.md](engineering/test-platform-runbook.md)、対応は
+> [wasi-capability-table.md](engineering/wasi-capability-table.md) を参照する。
 
-テストには Rust stable、Clang の wasm32 対応版、Nim 2.2、Node 24、Python 3、
-wasm-bindgen-cli 0.2.129、既存 Web テストと同じ Playwright/Chromium が必要。
-`web/groth16-prover` で `npm ci` と `npx playwright install chromium` を実行し、
-リポジトリルートから `./ci/test_bulletproofs_r1cs.sh` を実行する。任意の第一引数は
-成果物の出力先。WASM、生成された証明、測定 JSON/CSV、peak RSS、測定環境を出力する。
+| 対象 | 現行サポート範囲 | 旧テスト基盤の記録（historical） |
+| --- | --- | --- |
+| Linux x86_64 | Rust、C ABI、Nim（Native） | 同左 |
+| macOS arm64 | 既存ライブラリの CI。本 profile 未検証 | 同左 |
+| wasm32-unknown-unknown | S3 build/link validation のみ（本 profile は未検証） | Node 24 と Chromium の module Worker（Web Crypto secure context 必要） |
+| wasm32-wasip1 | Not verified（capability table 参照） | Node 24 の WASI Preview 1 で Rust Verifier を起動 |
+| ICP canister | 対象外（実行保証しない） | 未達（PocketIC / 実 canister の RNG・命令数・memory 未測定） |
+
+現在のテスト入口は `nimble test -y` / `ci/test_native.sh`、WASI は
+`ci/test_wasi.sh`、Bare Wasm は `ci/build_wasm.sh` である。旧手順では Rust stable、
+Clang の wasm32 対応版、Nim 2.2、Node 24、Python 3、wasm-bindgen-cli 0.2.129、
+Playwright/Chromium が必要で、`web/groth16-prover` で `npm ci` と
+`npx playwright install chromium` を実行し、`./ci/test_bulletproofs_r1cs.sh` を
+実行した。旧 script は成果物の出力先を第一引数に取り、WASM、生成された証明、測定
+JSON/CSV、peak RSS、測定環境を出力した。これらは現在の正規入口ではない。
 Cargo は `--locked` を使用し、試験用 Cargo target ディレクトリを分離する。Nim は
 `-d:rustcryptoBulletproofsR1csPoc -d:rustCryptoProfile=bulletproofs_r1cs`
 で同じ実験ビルド（`dist/<target>/bulletproofs_r1cs/` の方式別 bundle）を選ぶ。
 旧 `-d:rustCryptoBulletproofsArchive` は移行エラーになる。
 
-各ケースは warmup 1 回と測定 10 回の平均。生成器構築・proof エンコード/デコードを
-含む。generator_bytes は圧縮表現に換算したサイズ。payload_bytes は proof envelope
+以下の測定は旧テスト基盤時点の historical な記録である。各ケースは warmup 1 回と
+測定 10 回の平均。生成器構築・proof エンコード/デコードを
 と別送の公開入力を合わせたバイト数。アプリ文脈はホスト側で別途指定するため含めない。
 peak RSS は全ケースを回す native プロセスの値。WASM の測定は乗算ケースのスモーク
 試験で、linear memory・バイナリサイズ・SHA-256 を記録する。WASI 命令数は Node の

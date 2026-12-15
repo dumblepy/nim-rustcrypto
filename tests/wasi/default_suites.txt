@@ -1,0 +1,36 @@
+# Suites required from the default Native test run (`nimble test -y`).
+# WASI executes the same suite modules; capabilities that are explicitly
+# unsupported/partial on WASI are listed in docs/engineering/wasi-capability-table.md
+# and in tests/wasi/inventory.nim.
+aes-gcm
+aes-gcm-siv
+argon2
+bcrypt
+blake2
+chacha20poly1305
+ed25519
+hkdf
+hmac
+p256
+bls12-381
+field profile codec
+plonky2 goldilocks
+p384
+password-hash
+pbkdf2
+pem-rfc7468
+pkcs8
+rsa
+schnorr
+scrypt
+secp256k1
+secp256k1 ecdsa der
+sha256
+sha3 and keccak
+x509
+RFC 9180 HPKE Base
+bitcoin
+ethereum
+jwt
+lightning
+shared test inventory

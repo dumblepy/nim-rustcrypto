@@ -1,5 +1,12 @@
 # Groth16 / BLS12-381 dependency / ABI / fixture inventory
 
+> **Historical / superseded（ADR-0126）:** 本書は旧テスト基盤・旧ランタイム時点の記録である。
+> 記載された Node / Node WASI / Chromium Worker / Playwright / wasm-bindgen /
+> PocketIC のコマンド・実行結果・測定値は歴史的証跡として保持し、現在のテスト実行経路や
+> 継続保証ではない。現在の手順は [test-platform-runbook.md](test-platform-runbook.md)、対応範囲は [wasi-capability-table](wasi-capability-table.md) を参照する。
+> Wasmer/WASI は Browser / Web Crypto / ICP host API / PocketIC の実行を保証しない。
+
+
 > **V2-CUTOVER 追記（2026-12-11）:** 本文は codec v1 / profile id 1 の履歴的な
 > inventory である。現在は [ADR-0118](../adr/ADR-0118-groth16-bls12381-v2-cutover.md)
 > により codec v2 / profile id 2（`RCG16B2P` / `RCG16B2V` / `RCG16B2K`、

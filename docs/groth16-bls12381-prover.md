@@ -163,9 +163,11 @@ revision 2 は hash capability を持つ。
 **実装状態（PRF）: IMPLEMENTED（experimental）。** opcode 9 と PRF gadget は
 Rust builder/parser/synthesis と canonical C ABI に統合済みで、T07/T08 PASS、
 T10 は単一 proof で estimated 21,808 / actual 21,212（core 実測）。Nim builder に
-`prf(domain, key, context)` がある。PRF T10 fixture は Node WASM / Chromium 158
-Worker / WASI / PocketIC でも PASS（Node prove 72,404 ms、PocketIC 326,844,556
-instructions、browser linear memory 89,325,568 B）。p50/p95 分布・mobile/desktop
+`prf(domain, key, context)` がある。PRF T10 fixture の Node WASM / Chromium 158
+Worker / WASI / PocketIC の PASS 記録（Node prove 72,404 ms、PocketIC 326,844,556
+instructions、browser linear memory 89,325,568 B）は **historical / superseded
+（ADR-0126）** であり、現在のテスト実行経路・継続保証ではない。Wasmer/WASI は
+Browser / Web Crypto / ICP host API の実行を保証しない。p50/p95 分布・mobile/desktop
 実機・mainnet ICP・第三者 KAT・外部監査は **NOT MEASURED / NONE**。単一 Fr 出力は
 約 `2^-127.5` で strict 128-bit ではない。HMAC-SHA-256 は比較 evidence のみで
 統合しない。32,768 constraints cap は不変。
@@ -354,9 +356,15 @@ cd /application
 nim c -r tests/algorithm/test_groth16_bls12381_prover.nim
 nim c -r tests/algorithm/test_groth16_bls12381.nim
 
-# wasm / WASI / ICP / browser の smoke（optional 依存が無い場合は NOT MEASURED）
+# Historical / superseded（ADR-0126）: 旧 gate は現在の wasm / WASI / ICP / browser
+# 実行保証ではない。現在の入口は test-platform-runbook.md を参照。
 bash ci/test_groth16_bls12381.sh
 ```
+
+> 現在のテスト基盤では Groth16/BLS12-381 verifier/prover は capability table 上
+> Native Supported、WASI/Bare は prover が Unsupported、verifier が Not verified
+> である（`docs/engineering/wasi-capability-table.md`）。Wasmer/WASI は Browser /
+> Web Crypto / ICP host API の実行を保証しない。
 
 現状（v2-only 統合の進捗）:
 

@@ -231,7 +231,10 @@ fail closed で拒否される（[ADR-0117](adr/ADR-0117-h3-hmac-constraint-cap.
   相互運用しない。既存 proof / VK / field を流用しない。
 - **verify-only packaging。** verifier-only bundle の archive / symbol closure
   は `ci/test_groth16_bls12381.sh` で検証済み（`_prove` / `_setup` と legacy
-  BN254 root の不在）。default `full` bundle は本 profile を含まない。
+  BN254 root の不在）。これは Native の archive/build 契約検証であり、WASI/Browser/
+  ICP 実行保証ではない。current WASI/Bare status は
+  [`docs/engineering/wasi-capability-table.md`](engineering/wasi-capability-table.md)
+  を参照する。default `full` bundle は本 profile を含まない。
 - **性能・監査の非主張。** 性能値は
   [benchmark doc](engineering/groth16-bls12381-benchmark.md) に記録した
   development measurement であり、production SLA ではない。独立監査は

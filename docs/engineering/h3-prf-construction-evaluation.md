@@ -1,5 +1,12 @@
 # H3: PRF / keyed construction evaluation（Branch 124）
 
+> **Historical / superseded（ADR-0126）:** 本書は旧テスト基盤・旧ランタイム時点の記録である。
+> 記載された Node / Node WASI / Chromium Worker / Playwright / wasm-bindgen /
+> PocketIC のコマンド・実行結果・測定値は歴史的証跡として保持し、現在のテスト実行経路や
+> 継続保証ではない。現在の手順は [test-platform-runbook.md](test-platform-runbook.md)、対応範囲は [wasi-capability-table](wasi-capability-table.md) を参照する。
+> Wasmer/WASI は Browser / Web Crypto / ICP host API / PocketIC の実行を保証しない。
+
+
 > **2026-12-11 現行方針:** [ADR-0117](../adr/ADR-0117-h3-hmac-constraint-cap.md) の C（field-native PRF）を選択済み。以下の比較は過去の評価 evidence として保存する。H1/H2 と H3 の field-native PRF（Poseidon keyed sponge, secret capacity）は v2 で実装済み。PRF 単体は 237 constraints、T07/T08 は PASS、T10 は estimated 21,808 / actual 21,212 で単一 proof PASS（core 実測）。HMAC PoC は比較 evidence のみで自動 fallback しない。32,768 cap は維持する。第三者 KAT・外部監査・Nim/WASM/Chromium/WASI/ICP の PRF cross-runtime は未了（Gate D / C5）。実資産利用不可。
 
 

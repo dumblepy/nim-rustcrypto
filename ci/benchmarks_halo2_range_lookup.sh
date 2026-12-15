@@ -11,20 +11,9 @@
 #   range-lookup-bench.stderr.txt       native human table / progress
 #   range-lookup-bench.time.txt         raw GNU time (or fallback) log
 #   rss.txt                             wall time and peak RSS summary
-#   range-lookup-bench-wasm.json        wasm32-wasip1 smoke stdout (optional)
-#   range-lookup-bench-wasm.stderr.txt  wasm human table / progress (optional)
-#   wasm-imports.json                   wasm import / memory / entropy audit
-#   wasm-environment.txt                wasm build size / SHA-256 / Node version
-#   run-wasi.mjs                        the Node WASI wrapper used for the smoke
 #
-# Native Linux release builds only for the full benchmark. The wasm32-wasip1
-# build is a reduced smoke subset (`u64` case only, no same-k duplicate) and is
-# executed through Node's WASI preview1 when Node is available. Set
-# HALO2_RANGE_LOOKUP_BENCH_SKIP_WASM=1 to skip it.
-#
-# This script does NOT run Browser or PocketIC and does NOT emit ICP
-# instructions/cycles. Native milliseconds and wasm milliseconds are not
-# converted into ICP numbers.
+# Native Linux release build only.  This script measures native wall time and
+# peak RSS.
 #
 # Peak RSS comes from /usr/bin/time -v when GNU time is installed. Otherwise
 # this script samples /proc/<pid>/status VmHWM from the outside and records that
@@ -59,7 +48,7 @@ native_bin="$target_dir/release/examples/$example"
     echo "target_dir: $target_dir"
     echo "artifact_dir: $artifact_dir"
     echo "example: $example"
-    echo "scope: native full benchmark; optional wasm32-wasip1 smoke; no ICP/Browser"
+    echo "scope: native full benchmark"
 } > "$artifact_dir/environment.txt"
 cat "$artifact_dir/environment.txt"
 
@@ -290,217 +279,11 @@ PY
 validate_report "$json" "native" "1"
 
 # ---------------------------------------------------------------------------
-# Optional wasm32-wasip1 smoke
-# ---------------------------------------------------------------------------
-wasm_json="$artifact_dir/range-lookup-bench-wasm.json"
-wasm_err="$artifact_dir/range-lookup-bench-wasm.stderr.txt"
-skip_wasm="${HALO2_RANGE_LOOKUP_BENCH_SKIP_WASM:-0}"
-wasm_status="skipped"
-
-if [ "$skip_wasm" = "1" ]; then
-    echo "wasm smoke skipped (HALO2_RANGE_LOOKUP_BENCH_SKIP_WASM=1)"
-elif ! command -v node >/dev/null 2>&1; then
-    echo "wasm smoke skipped (node not found)"
-elif ! command -v rustup >/dev/null 2>&1; then
-    echo "wasm smoke skipped (rustup not found)"
-else
-    if ! rustup target list --installed | grep -qx "wasm32-wasip1"; then
-        echo "installing wasm32-wasip1 target ..."
-        if ! rustup target add wasm32-wasip1; then
-            echo "wasm smoke skipped (could not install wasm32-wasip1)" >&2
-            wasm_status="skipped-target"
-        fi
-    fi
-fi
-
-if [ "$wasm_status" = "skipped" ] && [ "$skip_wasm" != "1" ] \
-    && command -v node >/dev/null 2>&1 && command -v rustup >/dev/null 2>&1 \
-    && rustup target list --installed | grep -qx "wasm32-wasip1"; then
-    echo "building wasm32-wasip1 release example ..."
-    wasm_build_log="$artifact_dir/wasm-build.txt"
-    if CARGO_TARGET_DIR="$target_dir" cargo build --locked --release \
-        --features full,bn254-legacy \
-        --manifest-path "$crate_dir/Cargo.toml" --example "$example" \
-        --target wasm32-wasip1 > "$wasm_build_log" 2>&1; then
-        wasm="$target_dir/wasm32-wasip1/release/examples/${example}.wasm"
-        if [ ! -s "$wasm" ]; then
-            echo "wasm build succeeded but $wasm is missing" >&2
-            exit 1
-        fi
-        wasm_size="$(stat -c%s "$wasm")"
-        wasm_sha256="$(sha256sum "$wasm" | awk '{print $1}')"
-
-        cat > "$artifact_dir/run-wasi.mjs" <<'NODE'
-import { closeSync, openSync, readFileSync, writeFileSync } from "node:fs";
-import { WASI } from "node:wasi";
-
-const [wasmPath, outPath, errPath, importsPath, wasmSizeArg, wasmSha256Arg] =
-  process.argv.slice(2);
-
-const bytes = readFileSync(wasmPath);
-const module = await WebAssembly.compile(bytes);
-const imports = WebAssembly.Module.imports(module);
-const failures = [];
-
-const allowedWasiFunctions = new Set([
-  "environ_get", "environ_sizes_get", "clock_res_get", "clock_time_get",
-  "fd_advise", "fd_allocate", "fd_close", "fd_datasync", "fd_fdstat_get",
-  "fd_fdstat_set_flags", "fd_fdstat_set_rights", "fd_filestat_get",
-  "fd_filestat_set_size", "fd_filestat_set_times", "fd_pread",
-  "fd_prestat_dir_name", "fd_prestat_get", "fd_pwrite", "fd_read",
-  "fd_readdir", "fd_renumber", "fd_seek", "fd_sync", "fd_tell", "fd_write",
-  "path_create_directory", "path_filestat_get", "path_filestat_set_times",
-  "path_link", "path_open", "path_readlink", "path_remove_directory",
-  "path_rename", "path_symlink", "path_unlink_file", "poll_oneoff",
-  "proc_exit", "proc_raise", "sched_yield", "random_get", "sock_accept",
-  "sock_recv", "sock_send", "sock_shutdown",
-]);
-
-for (const entry of imports) {
-  if (entry.kind !== "function") {
-    failures.push(`non-function wasm import: ${entry.kind} (${entry.module}.${entry.name})`);
-  } else if (entry.module !== "wasi_snapshot_preview1") {
-    failures.push(`disallowed wasm import module: ${entry.module}.${entry.name}`);
-  } else if (!allowedWasiFunctions.has(entry.name)) {
-    failures.push(`unknown WASI preview1 import: ${entry.module}.${entry.name}`);
-  }
-}
-
-function readUleb(buf, cursor) {
-  let value = 0;
-  let shift = 0;
-  for (;;) {
-    const byte = buf[cursor.offset++];
-    value |= (byte & 0x7f) << shift;
-    if ((byte & 0x80) === 0) return value;
-    shift += 7;
-  }
-}
-
-function scanSharedMemory(buf) {
-  const cursor = { offset: 8 };
-  let shared = false;
-  while (cursor.offset < buf.length) {
-    const id = buf[cursor.offset++];
-    const size = readUleb(buf, cursor);
-    const end = cursor.offset + size;
-    if (id === 5) {
-      const count = readUleb(buf, cursor);
-      for (let index = 0; index < count; index += 1) {
-        const flags = buf[cursor.offset++];
-        if ((flags & 0x02) !== 0) shared = true;
-        for (let flag = 0; flag < 2; flag += 1) {
-          if ((flags & (1 << flag)) !== 0) readUleb(buf, cursor);
-        }
-      }
-    }
-    cursor.offset = end;
-  }
-  return shared;
-}
-
-const sharedMemory = scanSharedMemory(bytes);
-if (sharedMemory) {
-  failures.push("wasm declares shared memory (atomics/threads are not allowed)");
-}
-if (!WebAssembly.Module.exports(module).some((entry) => entry.name === "_start")) {
-  failures.push("wasm module does not export _start (WASI command expected)");
-}
-
-const stdoutFd = openSync(outPath, "w");
-const stderrFd = openSync(errPath, "w");
-const wasi = new WASI({
-  version: "preview1",
-  args: ["halo2_range_lookup_bench"],
-  env: {},
-  returnOnExit: true,
-  stdout: stdoutFd,
-  stderr: stderrFd,
-});
-const importObject = wasi.getImportObject();
-let randomGetCalls = 0;
-const wasiImports = importObject.wasi_snapshot_preview1;
-if (wasiImports && typeof wasiImports.random_get === "function") {
-  const originalRandomGet = wasiImports.random_get;
-  wasiImports.random_get = (...args) => {
-    randomGetCalls += 1;
-    return originalRandomGet(...args);
-  };
-}
-
-let status = 1;
-const start = Date.now();
-try {
-  const instance = await WebAssembly.instantiate(module, importObject);
-  try {
-    status = wasi.start(instance);
-  } finally {
-    closeSync(stdoutFd);
-    closeSync(stderrFd);
-  }
-} catch (error) {
-  closeSync(stdoutFd);
-  closeSync(stderrFd);
-  failures.push(`wasm execution failed: ${error}`);
-}
-const wallMs = Date.now() - start;
-if (status !== 0) failures.push(`wasm module exited with status ${status}`);
-
-writeFileSync(
-  importsPath,
-  `${JSON.stringify(
-    {
-      wasm_bytes: Number(wasmSizeArg),
-      wasm_sha256: wasmSha256Arg,
-      import_count: imports.length,
-      imports,
-      shared_memory: sharedMemory,
-      random_get_calls: randomGetCalls,
-      has_js_or_bindgen_import: imports.some(
-        (entry) => entry.module === "env" || entry.module === "js",
-      ),
-      wall_ms: wallMs,
-      status,
-    },
-    null,
-    2,
-  )}\n`,
-);
-
-if (failures.length !== 0) {
-  console.error(failures.join("\n"));
-  process.exit(1);
-}
-NODE
-
-        echo "running wasm32-wasip1 smoke (Node WASI) ..."
-        wasm_timeout="${HALO2_RANGE_LOOKUP_BENCH_TIMEOUT_SECONDS:-900}"
-        timeout "$wasm_timeout" \
-            node "$artifact_dir/run-wasi.mjs" "$wasm" "$wasm_json" "$wasm_err" \
-            "$artifact_dir/wasm-imports.json" "$wasm_size" "$wasm_sha256"
-        wasm_status="measured"
-        python3 -m json.tool "$wasm_json" >/dev/null
-        validate_report "$wasm_json" "wasm32-wasip1" "0"
-        {
-            echo "date_utc: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            echo "node: $(node --version)"
-            echo "wasm_path: $wasm"
-            echo "wasm_bytes: $wasm_size"
-            echo "wasm_sha256: $wasm_sha256"
-        } > "$artifact_dir/wasm-environment.txt"
-    else
-        echo "wasm smoke skipped (build failed; see $wasm_build_log)" >&2
-        wasm_status="failed-build"
-    fi
-fi
-
-# ---------------------------------------------------------------------------
 # RSS / wall-time summary (never fabricated; wasm rows only when measured)
 # ---------------------------------------------------------------------------
 {
     echo "# branch 88 range-lookup benchmark wall time and peak RSS"
     echo "# generated by ci/benchmarks_halo2_range_lookup.sh"
-    echo "# no ICP instructions or cycles are measured here"
     if [ -n "$time_bin" ] && [ "$time_flag" = "-v" ]; then
         echo "# rss_source: /usr/bin/time -v"
     elif [ -n "$time_bin" ]; then
@@ -519,20 +302,8 @@ fi
     else
         grep -E "Elapsed|Maximum resident|rss_source" "$log" || true
     fi
-    if [ "$wasm_status" = "measured" ] && [ -f "$artifact_dir/wasm-imports.json" ]; then
-        echo
-        echo "[wasm32-wasip1]"
-        echo "wall_time_ms: $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["wall_ms"])' "$artifact_dir/wasm-imports.json")"
-        echo "imports: $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["import_count"])' "$artifact_dir/wasm-imports.json")"
-        echo "random_get_calls: $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["random_get_calls"])' "$artifact_dir/wasm-imports.json")"
-    else
-        echo
-        echo "[wasm32-wasip1]"
-        echo "status: $wasm_status"
-    fi
 } > "$artifact_dir/rss.txt"
 
 cat "$artifact_dir/rss.txt"
-echo "wasm status: $wasm_status"
 echo "artifacts:"
 ls -l "$artifact_dir"

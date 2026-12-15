@@ -13,7 +13,7 @@ Base mode は送信者の本人性を認証しない。リプレイ防止と復�
 | KDF | HKDF-SHA256, `0x0001` |
 | AEAD | ChaCha20-Poly1305, `0x0003` |
 | 公開鍵 / 秘密鍵 | 各32バイト、RFC 7748 の raw encoding |
-| 暗号文 | `enc[32] || ciphertext[plaintext.len] || tag[16]` |
+| 暗号文 | `enc[32] \|\| ciphertext[plaintext.len] \|\| tag[16]` |
 | オーバーヘッド | 48バイト |
 | 最大平文 | 16 MiB |
 | 最大 info / AAD | 各1 MiB |
@@ -96,18 +96,38 @@ seal/open/publicKey の入力と出力の重なりは許す。すべての非空
 `tests/fixtures/hpke/base.json` に該当レコードを保存している。含まれる秘密値は公開テストデータであり実運用に使わない。
 単発 API のため sequence number 1 以降のレコードは対象外。
 
+現在のテスト入口（[ADR-0126](adr/ADR-0126-nim-centered-test-platform.md)、
+[test-platform-runbook.md](engineering/test-platform-runbook.md)）:
+
 ```sh
+# Rust 内部テスト
 cd /application/rustcrypto-ffi
 cargo test --locked hpke --lib
+
+# 方式別 native archive を準備してから共有 Nim suite を実行
 cd /application
-nimble buildRustFfiLocal   # cargo build -> per-algorithm split -> vendor sync
-nim c -r tests/algorithm/test_hpke.nim
-bash ci/test_hpke_web.sh
+bash ci/build_test_archives.sh --target linux-x86_64 --profile release \
+  --profile-label release --policy standard
+nimble test -y
+bash ci/test_native.sh
+
+# WASI は固定 Wasmer 7.6.0 + WASI SDK 35 で実行（capability は wasi-capability-table 参照）
+bash ci/test_wasi.sh --suite smoke
 ```
 
-Browser テストは別実装 [hpke-js](https://github.com/dajiaji/hpke-js) と実際の Chromium / Manifest V3 extension worker を使用し、
-Nim/Rust → JS、JS → Nim/Rust、公式ベクトル、乱数による鍵生成、改ざん拒否を確認する。
-モバイルは Chromium の端末エミュレーションのみ。実機 iOS / Android / React Native は未検証。
-wasm32-unknown-unknown / wasm32-wasip1 は Rust のコンパイル確認を別途行う。
-ブラウザで Rust WASM 版を実行したとの主張はせず、今回のブラウザ実動作は JS 実装との相互運用を対象とする。
-wasip1 の乱数 API が実際の canister で使えるとは限らず、受信秘密鍵を持つ処理を canister に配置しない。
+WASI の HPKE は capability table 上 `Partial` である。`test_hpke.nim` は実行時
+`readFile` で `tests/fixtures/hpke/base.json` を読むため、共有 suite を Wasmer で
+実行する場合は fixture の最小権限 preopen（または将来の `staticRead` 化）が必要で、
+preopen なしでは `IOError` になる。Native/WASI は同じ Nim テスト・fixture・期待値を
+共有する。
+
+> **Historical / superseded:** 以前の `ci/test_hpke_web.sh` と、別実装
+> [hpke-js](https://github.com/dajiaji/hpke-js) を実際の Chromium / Manifest V3
+> extension worker で実行した Browser interop の記録は、記録時点の歴史的証跡であり
+> ADR-0126 により現在のテスト実行経路・継続保証としては superseded である。
+> 当時、Nim/Rust → JS、JS → Nim/Rust、公式ベクトル、乱数による鍵生成、改ざん拒否を
+> 確認し、モバイルは Chromium の端末エミュレーションのみで実機 iOS / Android /
+> React Native は未検証であった。ブラウザで Rust WASM 版を実行したとの主張はせず、
+> 当時のブラウザ実動作は JS 実装との相互運用を対象としていた。**Wasmer/WASI は
+> Browser や Web Crypto の実行を保証しない。** wasip1 の乱数 API が実際の canister で
+> 使えるとは限らず、受信秘密鍵を持つ処理を canister に配置しない。

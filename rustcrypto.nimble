@@ -78,11 +78,12 @@ task buildPlonky3ExampleBundle, "Build the example/consumer Plonky3 bundle via t
   exec "bash ci/build_plonky3_example_bundle.sh wasm32-unknown-unknown verify-only"
   exec "bash ci/build_plonky3_example_bundle.sh linux-x86_64 prover"
 
-task testPlonky3ApplicationWeb, "Run the strict Plonky3 external AIR Chromium Worker + Node + WASI gate":
-  exec "bash ci/test_plonky3_application_web.sh"
+task testWasi, "Compile/link the shared Nim tests for wasm32-wasip1 and run them with Wasmer":
+  exec "bash ci/test_wasi.sh --suite algorithm"
+  exec "bash ci/test_wasi.sh --suite roots --no-prepare-archives"
 
-task testPlonky3ApplicationIc, "Run the strict Plonky3 external AIR Rust/Nim PocketIC gate":
-  exec "bash ci/test_plonky3_application_ic.sh"
+task buildWasm, "Build and statically validate the Nim consumer final wasm32-unknown-unknown module":
+  exec "bash ci/build_wasm.sh"
 
 task testLean, "Build the opt-in leanSPHINCS/leanXMSS/leanVM archives and run the Nim tests":
   exec "bash ci/test_lean.sh"
@@ -93,17 +94,8 @@ task testZakura, "Build the opt-in Zakura/Pasta archive and run the Rust/Nim tes
 task testZakuraExternalCircuit, "Run the standalone Pasta external-circuit example":
   exec "cd examples/zakura-external-circuit && cargo test --locked"
 
-task testStrictGateContract, "Run the fail-closed contract test for the strict CI runtime gates":
-  exec "bash ci/test_strict_gate_contract.sh"
-
 task testFeatureContract, "Run the Cargo required-features / feature-closure contract (M02/M03 regression)":
   exec "bash ci/test_feature_contract.sh"
-
-task testZakuraExternalRuntime, "Run the strict P2 external-circuit runtime matrix (C ABI/Nim/Node/Chromium Worker/WASI/ICP)":
-  exec "bash ci/test_zakura_external_runtime.sh"
-
-task testZakuraExternalRuntimeDev, "Run the P2 external-circuit runtime matrix with optional local runtimes allowed":
-  exec "ZAKURA_EXTERNAL_ALLOW_OPTIONAL=1 bash ci/test_zakura_external_runtime.sh"
 
 task testZakuraIsolation, "Verify the minimal zakura-only archive is isolated from other ZK backends":
   exec "bash ci/test_zakura_isolation.sh"
@@ -118,9 +110,6 @@ task testZakuraWasmArchive, "Build and split the wasm32 zakura archive (compile/
 task testZakuraOrbits, "Run the Zakura tests with the experimental upstream orbit/MSM feature":
   exec "cd rustcrypto-ffi && cargo test --locked --release --no-default-features --features zakura-orbits-experimental --lib zakura::"
 
-task testZakuraWeb, "Build the wasm-bindgen adapter and run the Node/WASM smoke (not a Browser Worker test)":
-  exec "bash ci/test_zakura_web.sh"
-
 task testZakuraReleaseTarball, "Stage the built zakura bundle through the release tarball contract":
   exec "bash ci/test_zakura_release_tarball.sh"
 
@@ -129,9 +118,6 @@ task testZakuraConsumer, "Compile and run a standalone Zakura consumer against t
 
 task testZakuraCHeader, "Compile/link/run the C header smoke and compare it to the archive manifest":
   exec "bash ci/test_zakura_c_header.sh"
-
-task testZakuraBrowser, "Run the single-thread Browser Web Worker smoke (no MT/COOP/SharedArrayBuffer)":
-  exec "bash ci/test_zakura_browser.sh"
 
 task benchZakuraMatrix, "Run the cold/warm/k and params-cache matrix probe":
   exec "bash ci/bench_zakura_matrix.sh"
@@ -145,12 +131,6 @@ task testZakuraBento, "Run the Bento Pod layout/embedding PoC for Udon values":
 # `nimble buildRustFfiLocal` when needed.
 task testGroth16Bls12381, "Run the opt-in Groth16/BLS12-381 isolation and Rust/Nim test gate":
   exec "bash ci/test_groth16_bls12381.sh"
-
-task testGroth16Bls12381Web, "Run the strict Groth16/BLS12-381 Node/Chromium Worker/WASI/PocketIC gate":
-  exec "bash ci/test_groth16_bls12381_web.sh"
-
-task testGroth16Bls12381PrfWeb, "Run the strict H3 PRF/T10 Groth16/BLS12-381 web/WASI/ICP 3x3 matrix gate":
-  exec "bash ci/test_groth16_bls12381_prf_web.sh"
 
 task testGroth16Bls12381Fuzz, "Run the RCCIRB2/PRF deterministic fuzz and robustness gate":
   exec "bash ci/test_groth16_bls12381_fuzz.sh"
@@ -178,9 +158,6 @@ task benchP1P2Composites, "Run the P1/P2 native prove/verify benchmark":
 task benchP1P2PrfComposites, "Run the P1/P2 PRF composite benchmark (RUNS=20 WARMUP=2)":
   exec "cd examples/plonky3-external-air && RUNS=20 WARMUP=2 cargo run --locked --release --example bench_spend_u128_prf"
   exec "cd examples/zakura-external-circuit && RUNS=20 WARMUP=2 cargo run --locked --release --example bench_two_path_u128_prf"
-
-task benchBrowserPrepared, "Run the Browser/PK-cache decode benchmark (Node WASM, 20 samples)":
-  exec "cd web/groth16-bls12381-prover && node bench-decode.mjs --runs 20"
 
 task benchGroth16Bls12381NimHash, "Run the Nim BLS PRF and native Poseidon/Merkle32 microbench (20 samples)":
   exec "cd rustcrypto-ffi && RUNS=20 WARMUP=2 cargo run --locked --release --no-default-features --features groth16-bls12381-prover --example groth16_bls12381_hash_bench"

@@ -1,0 +1,372 @@
+# テストプラットフォーム runbook（Native / Wasmer WASI / Bare Wasm build）
+
+- 対象ブランチ: #128 Nim 中心のテスト基盤再設計
+- 根拠方針: [`docs/adr/ADR-0126-nim-centered-test-platform.md`](../adr/ADR-0126-nim-centered-test-platform.md)、
+  [`.agent/rules/project.mdc`](../../.agent/rules/project.mdc) 6 章
+- 正規テストソース: `tests/test_algorithm.nim`、`tests/algorithm/test_*.nim`、`tests/test_*.nim`
+- 共有 inventory: `tests/wasi/root_tests.txt`、`tests/wasi/default_suites.txt`、
+  `tests/wasi/inventory.nim`
+- 実測環境: Nim 2.2.12 / Rust・Cargo 1.99.1 / WASI SDK 35（clang `23.1.6-wasi-sdk`）/
+  Wasmer 7.6.0（2026-12-15）
+- 状態: 本書は T09 の文書化である。`nimble testWasi` / `nimble buildWasm` は
+  `rustcrypto.nimble` の正規 task として実装済みで、`ci/test_wasi.sh` /
+  `ci/build_wasm.sh` を呼ぶ。未完了項目は
+  [`test-migration.md`](test-migration.md) と
+  [`wasi-capability-table.md`](wasi-capability-table.md) を参照する。未実装・未検証の
+  gate を PASS 済みとして扱わない。
+
+## 1. 検証シナリオと非保証
+
+| Scenario | 対象 | 検証内容 | 実行 | 必須 |
+|---|---|---|---|---|
+| S1 Native functional | Linux x86_64 / macOS arm64 | Nim unittest、FFI、KAT、異常系、必要な Rust 内部テスト | 実行・assert | MUST |
+| S2 WASI functional | `wasm32-wasip1` + Wasmer | 同じ Nim テストの compile/link/run/assert | Wasmer で実行・assert | MUST |
+| S3 Bare Wasm build | `wasm32-unknown-unknown` | 方式別 archive 分割、manifest、Nim consumer final link、Wasm validation | **実行しない**（build/link 検証のみ） | MUST |
+| Release contract | 配布対象 | tarball、checksum、manifest、隔離 Nimble install、consumer、feature/symbol closure | build-time / consumer gate | MUST |
+| Bench/fuzz long-run | Native または WASI | 非日常の手動タスク | 手動 | MAY |
+
+S2 の成功は WASI Preview 1（`wasm32-wasip1`）の実行結果であり、Browser、
+Web Crypto、ICP host API、PocketIC canister、`wasm32-unknown-unknown` の実行を
+保証しない。S3 は build/link compatibility のみであり、Bare Wasm の機能実行
+PASS ではない。JavaScript/Node/npm/npx/Playwright/Chromium/Node WASI/
+wasm-bindgen CLI/PocketIC はテスト実行経路に含めない（SYW-TEST-005）。
+
+機能ごとの対応・非対応と代替検証は
+[`docs/engineering/wasi-capability-table.md`](wasi-capability-table.md) を参照する。
+既存の experimental / NOT PRODUCTION / 未監査の注意は維持される。
+
+## 2. 固定ツールチェーンとチェックサム
+
+ローカルと CI で同じ固定バージョンを使用する。バージョン更新は ADR 改訂または
+後続 ADR で行い、未固定の latest を使わない。
+
+| Tool | 固定バージョン | 備考 |
+|---|---|---|
+| Nim | 2.2.x（実測 2.2.12） | `ci/lib/wasi_toolchain.sh` は `Nim Compiler Version 2.2.` を要求 |
+| Rust / Cargo | 1.99.1（実測） | CI は固定 toolchain を使用。`rustc --version` / `cargo --version` で確認 |
+| Rust targets | `wasm32-wasip1`, `wasm32-unknown-unknown` | `rustup target add` |
+| WASI SDK | 35（実測 `35.0+m`、clang `23.1.6-wasi-sdk`） | `wasi-sdk-35.0-x86_64-linux.tar.gz`、SHA-256 固定 |
+| Wasmer | 7.6.0 | `wasmer-linux-amd64.tar.gz`、SHA-256 固定 |
+| その他 | Bash、Python 3、`sha256sum` または `shasum`、`timeout`、`clang` | S1/S2/S3 script が事前検査 |
+
+固定ダウンロードと SHA-256:
+
+| Asset | URL | SHA-256 |
+|---|---|---|
+| WASI SDK 35 | `https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-35/wasi-sdk-35.0-x86_64-linux.tar.gz` | `92848e3c1e3ba924d88489232ab916af7e7ff143ae9dd5f0e437ee0ba4e88d72` |
+| Wasmer 7.6.0 | `https://github.com/wasmerio/wasmer/releases/download/v7.6.0/wasmer-linux-amd64.tar.gz` | `82f7efcd2af16a79498d2edde4ea1b6588440c88e7ec82560feea92f6fd5c417` |
+
+`docker/app/develop.Dockerfile` と同じ SHA-256 である。
+
+## 3. インストールと再現手順
+
+Ubuntu の例:
+
+```bash
+# WASI SDK 35
+curl -fsSL -o /tmp/wasi-sdk.tar.gz \
+  https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-35/wasi-sdk-35.0-x86_64-linux.tar.gz
+echo "92848e3c1e3ba924d88489232ab916af7e7ff143ae9dd5f0e437ee0ba4e88d72  /tmp/wasi-sdk.tar.gz" \
+  | sha256sum -c -
+mkdir -p /opt/wasi-sdk
+tar -xzf /tmp/wasi-sdk.tar.gz -C /opt/wasi-sdk --strip-components=1
+export WASI_SDK_PATH=/opt/wasi-sdk
+/opt/wasi-sdk/bin/clang --version
+
+# Wasmer 7.6.0
+curl -fsSL -o /tmp/wasmer.tar.gz \
+  https://github.com/wasmerio/wasmer/releases/download/v7.6.0/wasmer-linux-amd64.tar.gz
+echo "82f7efcd2af16a79498d2edde4ea1b6588440c88e7ec82560feea92f6fd5c417  /tmp/wasmer.tar.gz" \
+  | sha256sum -c -
+mkdir -p /opt/wasmer
+tar -xzf /tmp/wasmer.tar.gz -C /opt/wasmer
+export WASMER_DIR=/opt/wasmer
+export PATH="$PATH:$WASMER_DIR/bin"
+
+# Rust targets
+rustup target add wasm32-wasip1 wasm32-unknown-unknown
+rustc --version
+cargo --version
+nim --version
+wasmer --version   # wasmer 7.6.0
+```
+
+macOS arm64 は既存の Native 対象を維持する。WASI/S3 の cross build を強制しない。
+Linux x86_64 を先行実装とする。
+
+## 4. ローカル実行と正規 script
+
+開発者向けの正規エントリポイントは次の 3 つである。CI とローカルで同じ `ci/`
+script を使う。
+
+| 入口 | 対応 script | 目的 |
+|---|---|---|
+| `nimble test -y` | CI は `ci/test_native.sh` | 準備済み native archive に対する既存 Nim 単体テスト（S1） |
+| `nimble testWasi` | `ci/test_wasi.sh` | Wasmer/WASI でのテスト実行（S2） |
+| `nimble buildWasm` | `ci/build_wasm.sh` | Bare Wasm の build/link validation（S3、実行しない） |
+
+### 4.1 方式別 archive の準備
+
+`ci/build_test_archives.sh` は Rust build → staging staticlib → 方式別 archive 分割 →
+manifest/checksum/root ownership 検証 → vendor/cache 同期を一元化する。集約
+`librust_crypto_ffi.a` は staging 入力に限定され、Nim へ渡されず配布もしない。
+
+```bash
+# 標準 native bundle
+bash ci/build_test_archives.sh \
+  --target linux-x86_64 --profile release \
+  --profile-label release --policy standard
+
+# WASI（wasm32-wasip1）
+bash ci/build_test_archives.sh \
+  --target wasm32-wasip1 --profile release \
+  --profile-label release --policy standard
+
+# Bare Wasm（wasm32-unknown-unknown）
+bash ci/build_test_archives.sh \
+  --target wasm32-unknown-unknown --profile release \
+  --profile-label release --policy standard
+```
+
+- 対応 `--target`: `linux-x86_64`、`macos-arm64`、`wasm32-unknown-unknown`、`wasm32-wasip1`。
+- 対応 `--profile`: `release`（既定）または `debug`。
+- `--profile-label` は manifest/vendor/cache の profile 名。opt-in の `--features` や
+  `--no-default-features` は必ず標準と異なる label を要求し、標準 bundle を上書きしない。
+- `--policy`: `standard`（既定）、`legacy`、`field-only`、`any`。
+- `--no-sync` は検証までで vendor/cache へ導入しない。`--allow-missing-roots` と
+  `--extra-config FILE` は限定用途。
+- 同一 workspace の build は lock で直列化される。並列 CI は別 workspace /
+  `CARGO_TARGET_DIR` を使う。`CARGO_TARGET_DIR` の相対パスは `rustcrypto-ffi/` 基準。
+
+### 4.2 Native（S1）
+
+```bash
+# 準備済み native archive に対する既存単体テスト
+nimble test -y
+
+# CI と同じ入口。必要なら native archive を source から build/validate する
+bash ci/test_native.sh
+
+# opt-in profile の例
+RUSTCRYPTO_TEST_PROFILE=field-only bash ci/test_native.sh
+RUSTCRYPTO_TEST_PROFILE=legacy bash ci/test_native.sh
+```
+
+`ci/test_native.sh` は `nim nimble python3`、`sha256sum`/`shasum`、bundle validator、
+共有 inventory の存在、対象 host（Linux x86_64 / macOS arm64）を検査する。
+`ci/build_test_archives.sh` があれば native vendor bundle を source から作り、
+なければ既存 vendor bundle を検証する（集約 `.a` への fallback はしない）。
+その後 manifest/checksum、Nim resolver の target/profile、link table、`nimble test -y`
+の実行ログ（root module と必須 suite の一致、非 0 tests/suites、`[FAILED]` 不在）を
+確認する。
+
+### 4.3 WASI（S2）
+
+`nimble testWasi` は `ci/test_wasi.sh` を呼ぶ正規入口である。共有 Nim suite は
+`tests/wasi/shared_suite.nim`（`tests/test_algorithm.nim` と summary formatter）と
+`tests/wasi/root_suite.nim`（bitcoin / ethereum / jwt / lightning）で構成され、
+Native と同じテストソース・fixture・期待値を実行する。
+
+```bash
+# 共有 Nim suite（既定。2026-12-15 実測: 220 tests / 28 suites PASS）
+bash ci/test_wasi.sh --suite algorithm
+
+# root Nim suite（実測: 20 tests PASS）
+bash ci/test_wasi.sh --suite roots --no-prepare-archives
+
+# opt-in profile（実測: BN254 legacy 312 / field-only 242 / BLS12-381 verifier 15 / Zakura 11 tests PASS）
+bash ci/test_wasi.sh --source tests/wasi/bn254_legacy_suite.nim \
+  --features full,bn254-legacy --profile-label legacy \
+  --policy legacy --nim-define rustcryptoBn254Legacy
+
+bash ci/test_wasi.sh --source tests/wasi/bn254_field_suite.nim \
+  --features full,bn254-field-only --profile-label field-only \
+  --policy field-only --nim-define rustcryptoBn254FieldOnly
+
+bash ci/test_wasi.sh --source tests/wasi/groth16_bls12381_suite.nim \
+  --features full,groth16-bls12381 --profile-label bls-verifier --policy any
+
+bash ci/test_wasi.sh --source tests/wasi/zakura_suite.nim \
+  --features full,zakura --profile-label zakura \
+  --policy any --nim-define rustcryptoZakura
+
+# 決定的 SHA-256 smoke
+bash ci/test_wasi.sh --suite smoke
+
+# T02 exec smoke（SHA-256("abc") KAT）
+bash ci/test_wasi.sh --suite exec-smoke
+
+# fail-closed 契約確認: 意図的失敗が Wasmer の非 0 exit になること
+bash ci/test_wasi.sh --suite failure
+
+# custom suite（WASI_TESTS_EXECUTED <n> と WASI_TESTS_FAILED <m> を 1 回ずつ出力）
+bash ci/test_wasi.sh --source relative/or/absolute/suite.nim
+```
+
+`ci/test_wasi.sh` は固定バージョンの `WASI_SDK_PATH` / `WASMER` / `NIM` を検証し、
+必要なら `ci/build_test_archives.sh` で `wasm32-wasip1` bundle を準備する。
+Nim 2.2 は `--os:wasi` を持たないため、`--os:linux --cpu:wasm32 --cc:clang`、
+WASI SDK の clang/sysroot、`--mm:arc --threads:off --exceptions:goto -d:useMalloc
+-d:noSignalHandler -d:rustcryptoWasi` と `--noMain` + WASI C entry shim で
+`.wasm` を生成する。`wasmer validate` / `wasmer inspect` で import allowlist
+（`wasi_snapshot_preview1` のみ）と `_start`、`llvm-nm` で `rustcrypto_sha256`
+定義と unresolved weak stub 不在を確認し、timeout 付きで Wasmer を実行する。
+suite 出力の `WASI_TESTS_EXECUTED` / `WASI_TESTS_FAILED` が欠落・重複・0 件・失敗
+なら非 0 終了する。代替 runtime や native への fallback はない。
+
+### 4.4 Bare Wasm build/link（S3）
+
+`nimble buildWasm` は `ci/build_wasm.sh` を呼ぶ正規入口である。これは build/link
+validation のみで、生成物を実行して PASS とはしない。
+
+```bash
+bash ci/build_wasm.sh
+# 明示指定の例
+bash ci/build_wasm.sh --target wasm32-unknown-unknown --profile release \
+  --out-dir build/wasm/wasm32-unknown-unknown/release
+```
+
+`ci/build_wasm.sh` は manifest resolver で `wasm32-unknown-unknown` bundle を解決し、
+集約 archive/legacy 名の混入を拒否し、manifest schema/target/profile/archive 名と
+checksum を検証する。Nim probe（`ci/wasm/probe.nim`）を compileOnly した後、
+`ci/wasm/link_probe.py` が rust-lld/wasm-ld で final `.wasm` を link する
+（`--no-entry`、明示 export、section GC）。`ci/wasm/validate_wasm.py` が imports
+allowlist、exports、必須 symbol closure、verify-only profile の prover symbol 不在を
+静的に検査する。出力は `probe.wasm` と `report.json`（default:
+`build/wasm/wasm32-unknown-unknown/<profile>/`）。Browser/Node/Wasmer/PocketIC では
+実行しない。
+
+## 5. optional profile と `-d:rustCryptoProfile`
+
+Nim の profile は `-d:rustCryptoProfile=<profile-label>` で manifest/vendor の
+profile を選ぶ。Native の `RUSTCRYPTO_TEST_PROFILE` は次のいずれか:
+
+| `RUSTCRYPTO_TEST_PROFILE` | profile label | Cargo features / 追加 define |
+|---|---|---|
+| `release`（既定）または `default` | `release` | 標準（`full`） |
+| `field-only` | `field-only` | `--features full,bn254-field-only`、`-d:rustcryptoBn254FieldOnly` |
+| `legacy` | `legacy` | `--no-default-features --features full,bn254-legacy`、`-d:rustcryptoBn254Legacy` |
+
+その他の opt-in profile（例: Groth16/BLS12-381 prover）は、標準 bundle を上書き
+しないよう固有の label を付けて build し、同じ label を Nim に渡す:
+
+```bash
+bash ci/build_test_archives.sh \
+  --target linux-x86_64 --profile release --profile-label blsprover \
+  --features full,groth16-bls12381-prover --policy standard
+nim c -r -d:rustCryptoProfile=blsprover tests/algorithm/test_groth16_bls12381_prover.nim
+```
+
+- `ci/build_test_archives.sh` は opt-in `--features`（`full` 以外）または
+  `--no-default-features` に `--profile` と異なる `--profile-label` を必須とする。
+- `ci/test_wasi.sh` の `--features` / `--profile-label` / `--policy` も同じ規則で、
+  opt-in `--features` に標準と異なる label を要求する。
+- `ci/build_wasm.sh` の `--profile` または `BUILD_WASM_PROFILE` に label を渡す。
+  label に `verify-only` / `verifyonly` を含む場合は prover symbol 不在検査を追加する。
+- 対象 profile ごとの Native/WASI/Bare 対応は
+  [`wasi-capability-table.md`](wasi-capability-table.md) と
+  [`test-migration.md`](test-migration.md) を参照し、未検証 profile を supported と
+  扱わない。
+
+## 6. fixture の扱い
+
+- Native/WASI は `tests/fixtures/` の同じ fixture と期待値を共有する。
+- compile-time embedding（`staticRead`）は Wasmer の preopen 不要。
+- 実行時 `readFile` を使うテスト（例: `tests/algorithm/test_hpke.nim` の
+  `tests/fixtures/hpke/base.json`）は、絶対 guest path に一致する最小権限の preopen
+  が必要である。`ci/test_wasi.sh` の `--source` に渡す suite は
+  `WASI_TESTS_EXECUTED <n>` / `WASI_TESTS_FAILED <m>` を 1 回ずつ出力する契約なので、
+  preopen 指定の例は次のとおり:
+
+  ```bash
+  WASI_PREOPEN=/application/tests/fixtures:/application/tests/fixtures \
+    bash ci/test_wasi.sh --suite smoke
+  WASI_PREOPEN=/application/tests/fixtures:/application/tests/fixtures \
+    bash ci/test_wasi.sh --source <summary を出力する suite.nim>
+  ```
+
+- `WASI_FIXTURE_ROOT`（既定 `tests/fixtures`）は compile 前に存在検査される。
+  `WASI_REQUIRED_FIXTURES` は fixture root 相対のカンマ区切りパスで、欠落・`..`・
+  絶対パスを fail closed に拒否する。
+- working directory の違いで結果が変わってはならない。fixture 欠落や I/O 失敗を
+  skip で成功扱いしない。
+
+## 7. failure diagnosis
+
+まず exit status と stderr を確認する。WASI の build/stdout/stderr/summary は
+`WASI_ARTIFACT_DIR` を設定すると保存される。
+
+```bash
+WASI_ARTIFACT_DIR=build/wasi-artifacts bash ci/test_wasi.sh --suite smoke
+```
+
+| 症状 / メッセージ | 確認点 |
+|---|---|
+| `required tool not found on PATH` | `nim`、`nimble`、`cargo`、`rustc`、`python3`、`timeout`、`sha256sum`/`shasum` |
+| `WASI SDK not found at WASI_SDK_PATH` / version mismatch | `WASI_SDK_PATH`、`VERSION`、`WASI_SDK_EXPECTED_VERSION` |
+| `Wasmer version mismatch` | `WASMER` の実体が `wasmer 7.6.0` か、`WASMER_EXPECTED_VERSION` |
+| `Nim version mismatch` | `NIM` が Nim `2.2.*` か、`NIM_EXPECTED_VERSION` |
+| `Rust target is not installed` | `rustup target add wasm32-wasip1 wasm32-unknown-unknown` |
+| archive bundle/manifest missing または resolver mismatch | `ci/build_test_archives.sh` で対象 target/profile-label を再生成し、Nim define/環境変数の label を一致させる |
+| `legacy aggregate archive is forbidden` | 集約 `librust_crypto_ffi.a` を削除し、方式別 bundle を使う |
+| checksum mismatch | bundle を再生成し、manifest と `.a` の不一致を残さない |
+| `undefined weak` / `_start` trap | WASI entry shim（`--noMain`）と WASI SDK clang/sysroot を確認 |
+| `unexpected host import` | import は `wasi_snapshot_preview1` のみ。JS import/未解決 symbol を許容しない |
+| `0 tests` / `0 suites` / summary 欠落 | suite が実際に inventory を実行し、WASI summary を 1 回だけ出力するか確認 |
+| `timed out` / trap / nonzero | timeout、stack size、失敗 assertion。`--suite failure` は意図的に非 0 になるのが正常 |
+| fixture missing / `IOError` | `WASI_FIXTURE_ROOT`、`WASI_REQUIRED_FIXTURES`、`WASI_PREOPEN`、`staticRead` 化 |
+| Bare Wasm の final link/validation 失敗 | `build/wasm/.../report.json`、manifest target/profile、required archive IDs、verify-only forbidden symbols、linker/llvm-nm |
+
+## 8. fail-closed 契約と環境変数
+
+次の事象はすべて非 0 終了として扱われる。`|| true`、`set +e` による握り潰し、
+未インストールを成功扱いする分岐、代替 runtime への fallback、未実行 suite の
+PASS、旧 JSON report 形式だけを再現した PASS は禁止する。
+
+- runner/toolchain/target 欠落・バージョン不一致
+- archive/manifest/fixture/report 欠落、stale または wrong target/profile の archive、
+  checksum mismatch、集約 `.a` の混入
+- 必須 symbol 欠落、final Wasm link 失敗、想定外 host import、
+  verify-only profile への prover symbol 混入
+- 0 tests/0 suites、suite inventory の空・必須ケース未実行、`[FAILED]`、
+  summary 欠落・重複、Wasmer trap/nonzero/timeout、乱数供給失敗
+- 意図的失敗 fixture（`--suite failure`）が exit 0 になる場合
+
+主な環境変数:
+
+| 変数 | 既定 | 意味 |
+|---|---|---|
+| `WASI_SDK_PATH` | `/opt/wasi-sdk` | WASI SDK 35 の配置。clang と `share/wasi-sysroot` を検査 |
+| `WASI_SDK_EXPECTED_VERSION` | `35` | WASI SDK `VERSION` の要求（`35` または `35.*`） |
+| `WASI_CLANG` / `WASI_SYSROOT` | 導出 | toolchain 検証で設定・export される |
+| `WASMER` | `wasmer`（PATH） | Wasmer 実行ファイルパス |
+| `WASMER_EXPECTED_VERSION` | `7.6.0` | `wasmer --version` の完全一致要求 |
+| `NIM` | `nim`（PATH） | Nim コンパイラ |
+| `NIM_EXPECTED_VERSION` | `2.2.` | `Nim Compiler Version 2.2.*` を要求 |
+| `RUSTCRYPTO_TEST_PROFILE` | `release` | `ci/test_native.sh` の profile（`release`/`default`/`field-only`/`legacy`） |
+| `WASI_FIXTURE_ROOT` | `tests/fixtures` | fixture root |
+| `WASI_REQUIRED_FIXTURES` | 未設定 | 必須 fixture のカンマ区切り相対パス |
+| `WASI_PREOPEN` | 未設定 | `host:guest` の Wasmer `--volume` 指定 |
+| `WASI_TIMEOUT` | `60` | Wasmer 実行 timeout 秒（CLI `--timeout` で上書き可） |
+| `WASI_STACK_SIZE` | `1048576` | Wasmer `--stack-size` バイト |
+| `WASI_PREPARE_ARCHIVES` | `1` | `0` または `--no-prepare-archives` で既存 bundle を検証のみ |
+| `WASI_ARTIFACT_DIR` | 未設定 | 設定時に wasm/log/summary を保存 |
+| `BUILD_WASM_TARGET` | `wasm32-unknown-unknown` | S3 の既定 target（他 target は拒否） |
+| `BUILD_WASM_PROFILE` | `release` | S3 の既定 profile label |
+| `BUILD_WASM_OUT_DIR` | `build/wasm/<target>/<profile>` | S3 出力先 |
+| `CARGO_TARGET_DIR` | `rustcrypto-ffi/target` | 相対パスは `rustcrypto-ffi/` 基準。並列用途は分離する |
+| `TMPDIR` | `/tmp/opencode`（script 既定） | 一時 work directory の親 |
+
+## 9. 非対応・サポート範囲の参照先
+
+- WASI/Native/Bare の capability と理由・代替検証:
+  [`wasi-capability-table.md`](wasi-capability-table.md)
+- 旧テストから新 gate への移行表と coverage mapping:
+  [`test-migration.md`](test-migration.md)
+- 生の棚卸し:
+  [`test-execution-inventory.md`](test-execution-inventory.md)
+- 決定と非保証:
+  [`ADR-0126`](../adr/ADR-0126-nim-centered-test-platform.md)
+
+Wasmer/WASI の成功を Browser、Web Crypto、ICP host API、PocketIC 実行の代替と
+して主張しない。S3 は build/link validation であり実行 PASS ではない。

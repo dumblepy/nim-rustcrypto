@@ -1,5 +1,12 @@
 # BN254 Stage C–D migration plan（#115 / #124）
 
+> **Historical / superseded（ADR-0126）:** 本書は旧テスト基盤・旧ランタイム時点の記録である。
+> 記載された Node / Node WASI / Chromium Worker / Playwright / wasm-bindgen /
+> PocketIC のコマンド・実行結果・測定値は歴史的証跡として保持し、現在のテスト実行経路や
+> 継続保証ではない。現在の手順は [test-platform-runbook.md](test-platform-runbook.md)、対応範囲は [wasi-capability-table](wasi-capability-table.md) を参照する。
+> Wasmer/WASI は Browser / Web Crypto / ICP host API / PocketIC の実行を保証しない。
+
+
 > **状態: Stage C は 0.4.0 の breaking release としてこのブランチで実装済み。Stage D は未完了（計画段階）。**
 > Stage A/B と fail-closed 回帰は main/current branch に統合済み（#124/#125/#126/#127）。
 > 0.4.0 では `default = ["full"]` を維持しつつ `full` から `bn254-legacy` と
@@ -534,7 +541,7 @@ target scope:
 
 | # | 検査 | コマンド / 方法 | 期待 |
 |---|---|---|---|
-| D-V1 | source 参照ゼロ | `grep -rE 'ark_bn254|crate::bn254|halo2curves::bn256|light_poseidon|genshi_core|snark_verifier|bn254_x5' rustcrypto-ffi/src` | 一致なし（field-only を残す場合は対象を明示） |
+| D-V1 | source 参照ゼロ | `grep -rE 'ark_bn254\|crate::bn254\|halo2curves::bn256\|light_poseidon\|genshi_core\|snark_verifier\|bn254_x5' rustcrypto-ffi/src` | 一致なし（field-only を残す場合は対象を明示） |
 | D-V2 | allowlist | `ci/bn254_legacy_files.txt` | 空、または削除済み。CI は新規参照で fail |
 | D-V3 | feature / deps | `cargo tree --locked -e normal` / `Cargo.toml` | `bn254-legacy` / BN254 依存なし |
 | D-V4 | symbol | `nm -g --defined-only` 全 archive | BN254 / legacy proof symbol なし |

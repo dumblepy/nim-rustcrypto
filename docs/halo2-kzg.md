@@ -167,26 +167,30 @@ previously panicked.
 
 The same fixture is exercised through the C ABI by
 `rustcrypto-ffi/examples/halo2_verify.rs` and
-`rustcrypto-ffi/examples/halo2_verify_web.rs`:
+`rustcrypto-ffi/examples/halo2_verify_web.rs`. The following Node WASI / Node
+`WebAssembly` execution rows are **historical, superseded by
+[ADR-0126](adr/ADR-0126-nim-centered-test-platform.md)**, not current test-platform
+guarantees:
 
-| Target | How it is executed | Result |
+| Target | Historical execution (superseded) | Historical result |
 |---|---|---|
 | Native Linux x86_64 | `cargo run --example halo2_verify` | positive + negative checks pass |
 | `wasm32-wasip1` | `wasm32-wasip1` example under Node 24 `node:wasi` | positive + negative checks pass |
 | `wasm32-unknown-unknown` | cdylib example instantiated by Node 24 `WebAssembly` | positive + negative checks pass |
 
-`ci/test_halo2_wasm.sh` builds both archives, checks the four Halo2 symbols with
-`llvm-nm`, and runs the native and both wasm smoke tests. The wasm runtimes above are
-the environments this repository actually executes; other wasm hosts are not claimed.
-GitHub Actions runs this script in the `ZKP Halo2 KZG / IPA (native + WASM)` job (with
-`environment.txt` / `symbols.txt` artifacts). `test.sh`, used by the Linux Docker and
-macOS jobs, runs the generic Rust/Nim suites (which include native Halo2 unit and
-integration tests) and builds both wasm archives, but does not repeat this dedicated
-C ABI example smoke.
+`ci/test_halo2_wasm.sh` was the historical gate that built both archives, checked the
+four Halo2 symbols with `llvm-nm`, and ran the native and both wasm smokes. It is not
+a current test entrypoint. Current verification uses Native Nim tests and
+Wasmer/WASI for supported profiles, plus Bare Wasm build/link validation only; see
+[`docs/engineering/wasi-capability-table.md`](engineering/wasi-capability-table.md).
+Halo2 KZG/BN254 is deprecated legacy opt-in and its WASI/Bare status is not verified
+there. Wasmer/WASI does not guarantee Browser, Web Crypto, or ICP host API execution.
+Historical GitHub Actions job and `environment.txt` / `symbols.txt` artifacts were
+specific to that old gate.
 
-Measured raw archive sizes in this build: Linux x86_64 49,496,168 bytes,
-`wasm32-unknown-unknown` 33,142,524 bytes, `wasm32-wasip1` 32,237,204 bytes. wasm
-verification timing and memory were not measured.
+Measured raw archive sizes in this build are historical: Linux x86_64 49,496,168
+bytes, `wasm32-unknown-unknown` 33,142,524 bytes, `wasm32-wasip1` 32,237,204 bytes.
+wasm verification timing and memory were not measured.
 
 ## Target support
 
@@ -194,8 +198,8 @@ verification timing and memory were not measured.
 |---|---|---|
 | Linux x86_64 | yes | yes (Nim + Rust tests) |
 | macOS arm64 | yes | yes (Nim + Rust tests) |
-| `wasm32-unknown-unknown` | yes | yes (fixture smoke in Node `WebAssembly`) |
-| `wasm32-wasip1` | yes | yes (fixture smoke in Node WASI) |
+| `wasm32-unknown-unknown` | yes | build/link only under current S3; historical Node `WebAssembly` smoke superseded |
+| `wasm32-wasip1` | yes | historical Node WASI smoke superseded; current WASI status see capability table (Not verified for this legacy profile) |
 
 Both wasm archives export the four `rustcrypto_halo2_kzg_bn254_*` symbols when built
 with the legacy opt-in feature (`full,bn254-legacy`). The Nim marker API

@@ -1,5 +1,12 @@
 # M05: ローカル回帰・T01–T14 matrix・性能 evidence 再利用判断
 
+> **Historical / superseded（ADR-0126）:** 本書は旧テスト基盤・旧ランタイム時点の記録である。
+> 記載された Node / Node WASI / Chromium Worker / Playwright / wasm-bindgen /
+> PocketIC のコマンド・実行結果・測定値は歴史的証跡として保持し、現在のテスト実行経路や
+> 継続保証ではない。現在の手順は [test-platform-runbook.md](test-platform-runbook.md)、対応範囲は [wasi-capability-table](wasi-capability-table.md) を参照する。
+> Wasmer/WASI は Browser / Web Crypto / ICP host API / PocketIC の実行を保証しない。
+
+
 状態: **ローカル実行完了（FAIL 0、承認済み例外と N/A を除く）。PR CI は M06 で別途必要。**
 本ドキュメントは M01–M04 の修正候補に対するローカル検証の証跡であり、
 PR #127 の GitHub Actions 結果、merge 承認、production/release 承認ではない。
@@ -269,7 +276,7 @@ P2 runtime（511 s、standalone strict）:
 | M02: Poseidon1 field-only | `poseidon1_smoke` の required-features は `bn254-field-only`。native/default/field-only WASI/plain wasm の全経路 PASS。default で feature 不足のまま拒否されることを feature contract が確認 |
 | M03: BLS hash bench | `groth16_bls12381_hash_bench` は `groth16-bls12381-prover`。default examples PASS、prover 明示で check/bench PASS、default では feature 不足で拒否 |
 | M04a: feature contract | full 20 / static 13 checks PASS。48 example が required-features を宣言。fixture 6 と実 manifest 変異の拒否を確認済み（M04 doc） |
-| M04b: workflow/CI 監査 | YAML parse OK。`continue-on-error` 0、`|| true` は探索/証跡用途のみ。KAT strict 化、Plonky3 skip guard、timeout の追加は M06 の実 CI で確認する |
+| M04b: workflow/CI 監査 | YAML parse OK。`continue-on-error` 0、`\|\| true` は探索/証跡用途のみ。KAT strict 化、Plonky3 skip guard、timeout の追加は M06 の実 CI で確認する |
 | M04c: mutation 再利用 | `src`/`tests`/feature closure は未変更（未コミット差分 0）。S10c の mutation 17 killed / survived 0 を同一性確認で再利用。M01–M04 は harness/CI/manifest 宣言のみ |
 
 ## 7. 性能・資源 evidence の再利用判断（M05e）

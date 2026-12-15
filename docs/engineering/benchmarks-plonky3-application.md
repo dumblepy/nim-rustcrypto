@@ -1,5 +1,12 @@
 # Plonky3 application AIR benchmarks（experimental）
 
+> **Historical / superseded（ADR-0126）:** 本書は旧テスト基盤・旧ランタイム時点の記録である。
+> 記載された Node / Node WASI / Chromium Worker / Playwright / wasm-bindgen /
+> PocketIC のコマンド・実行結果・測定値は歴史的証跡として保持し、現在のテスト実行経路や
+> 継続保証ではない。現在の手順は [test-platform-runbook.md](test-platform-runbook.md)、対応範囲は [wasi-capability-table](wasi-capability-table.md) を参照する。
+> Wasmer/WASI は Browser / Web Crypto / ICP host API / PocketIC の実行を保証しない。
+
+
 > 本表は **synthetic な外部 AIR fixture** の測定であり、Wallet 実 6 AIR の
 > 性能・費用ではない。profile は experimental / production blocked のまま。
 > 数値は 1 環境・1 run の中央値であり、採否の最終判定ではない。

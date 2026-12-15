@@ -7,6 +7,14 @@
 - 現行 application profile: `0x50330003` / `1`（外部 AIR 用）
 - 状態: **experimental / 未監査 / mainnet 資産用途で default enable しない**
 
+> **テスト基盤の注記（ADR-0126）:** 本書の wasm-bindgen / Node / Chromium Worker /
+> Playwright / PocketIC 実行手順と記録は、記録時点の歴史的証跡であり、現在のテスト
+> 実行経路・継続保証としては superseded である。現在の検証は Native Nim tests、
+> Wasmer/WASI（対応範囲は capability table）、Bare Wasm build/link validation only
+> で行う。Wasmer/WASI は Browser / Web Crypto / ICP host API の実行を保証しない。
+> 現在の手順は [test-platform-runbook.md](engineering/test-platform-runbook.md)、
+> 対応は [wasi-capability-table.md](engineering/wasi-capability-table.md) を参照する。
+
 Plonky3 0.8.0 の `p3-uni-stark` と `p3-fri::HidingFriPcs` を使う透明 STARK。
 Trusted setup、SRS、秘密 PK は不要。既存の Groth16 / PLONK / Halo2 /
 Plonky2 / Poseidon / Bulletproofs とは別 profile・別 namespace で、
@@ -466,24 +474,30 @@ raw link だけを使う freestanding consumer は
 `examples/plonky3-nim-ic-verifier/canister.nim` を参照する。通常のアプリコード
 では generic adapter を使い、`--passL` や raw archive path を書かない。
 
-### 8.3 Browser / ICP の入口
+### 8.3 Browser / ICP の入口（historical / superseded）
 
-| 用途 | 入口 |
+> 以下の表は旧テスト基盤の歴史的入口であり、現在のテスト実行経路ではない。
+> T07/T08 で JS/ICP 実行経路は撤去予定/撤去対象であり、現在の入口は
+> `nimble test -y` / `nimble testWasi` / `nimble buildWasm`（各 `ci/` script）である。
+> 現在の検証は Native Nim tests、Wasmer/WASI（capability table 参照）、Bare Wasm
+> build/link validation only。
+
+| 用途 | 旧入口（historical） |
 |---|---|
 | wasm-bindgen adapter | `examples/plonky3-external-air-wasm/src/lib.rs`（`inspect`/`limits`/`prove`/`verify`/`sponge`/`merkle`） |
 | fresh consumer wasm adapter | `examples/plonky3-fresh-consumer-wasm/src/lib.rs`（`inspect`/`limits`/`prove`/`verify`） |
 | Worker client | `web/plonky3-external-air/client.mjs`、`worker.mjs` |
-| 実 Chromium smoke | `bash ci/test_plonky3_application_web.sh <dir>`（Playwright） |
-| fresh consumer real WASM | `bash ci/test_plonky3_fresh_consumer_web.sh <dir>`（headless Chromium） |
+| 実 Chromium smoke | `bash ci/test_plonky3_application_web.sh <dir>`（Playwright、historical） |
+| fresh consumer real WASM | `bash ci/test_plonky3_fresh_consumer_web.sh <dir>`（headless Chromium、historical） |
 | Rust verify-only canister | `examples/plonky3-external-air-ic-verifier/canister.rs` |
 | Nim verify-only canister | `examples/plonky3-nim-ic-verifier/canister.nim` |
-| PocketIC smoke | `bash ci/test_plonky3_application_ic.sh <dir>`、`web/plonky3-ic/smoke.cjs` |
-| 一括 regression | `bash ci/test_plonky3_application.sh <dir>` |
+| PocketIC smoke | `bash ci/test_plonky3_application_ic.sh <dir>`、`web/plonky3-ic/smoke.cjs`（historical） |
+| 一括 regression | `bash ci/test_plonky3_application.sh <dir>`（historical） |
 
-Worker は witness を transfer で受け取り、prove 後に JS 側を 0 で埋める。
+当時 Worker は witness を transfer で受け取り、prove 後に JS 側を 0 で埋めた。
 `inspect` の manifest は利用側で SHA-256 を承認値に固定する。Browser で生成した
 proof は native verifier（`examples/plonky3-external-air-wasm/examples/verify.rs`）
-でも確認する。
+でも確認した。これらは現在の実行保証ではない。
 
 ### 8.4 本番利用の禁止
 
@@ -596,9 +610,11 @@ Branch 103 は後方互換性を設計制約にしない。
   上流ネイティブ permutation が一致し、symbolic constraint 368、degree 7、
   width 372 を確認している。最終時点で Plonky3 lib は 146 passed、
   verify-only は 112 passed、default full（非Plonky3回帰）は 314 passed である。
-- `ci/test_plonky3.sh` と `ci/test_plonky3_application.sh` は PASS し、
+- 以下の結果は Branch 103 時点の historical な記録である:
+  `ci/test_plonky3.sh` と `ci/test_plonky3_application.sh` は PASS し、
   実 Chromium Worker と PocketIC verify-only（`status=0`）、fresh consumer、
-  bundle tamper を含む。WASM は 2.703 MiB（4 MiB budget 内）である。
+  bundle tamper を含んだ。WASM は 2.703 MiB（4 MiB budget 内）であった。現在の
+  テスト基盤ではこれらの JS/ICP 実行を継続保証しない（ADR-0126）。
 - 変更前 artifact が残っていないため WASM サイズの厳密 A/B は未実施である。
   独立監査、full-ZK、総合 128-bit union bound、Wallet 実台帳 E2E も未実施で
   あり、実行していない検証を成功扱いしない。
@@ -619,10 +635,11 @@ Branch 103 は後方互換性を設計制約にしない。
   の標準成果物ではない。生成は `ci/build_plonky3_example_bundle.sh` を使う。
 - 新しい AIR の追加・変更は、library のソース変更、固定 ID 追加、Nim の
   case 分岐追加、example bundle の再配布を要求しない。
-- 独立 consumer（別 AIR ID / revision / schema）は native / Nim verify-only に
-  加え、`ci/test_plonky3_fresh_consumer_web.sh` の headless Chromium で real WASM
-  prove/verify を実行する。`ci/test_plonky3_external_git_consumer.sh <full-sha>`
-  は公開 Git commit からの再現性を検査する。
+- 独立 consumer（別 AIR ID / revision / schema）は native / Nim verify-only を
+  維持する。旧記録の `ci/test_plonky3_fresh_consumer_web.sh`（headless Chromium で
+  real WASM prove/verify）は historical / superseded であり、現在のテスト経路
+  ではない。`ci/test_plonky3_external_git_consumer.sh <full-sha>` は公開 Git commit
+  からの再現性を検査する。
 - `ci/test_plonky3_framework_boundary.sh` は library package、feature graph、
   non-test source、標準 archive、release manifest、Nim install tree / clean
   Nimble install inventory を fail-closed で監査する。旧 Nim API の module /

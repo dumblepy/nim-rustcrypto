@@ -24,7 +24,7 @@ use core::ffi::c_int;
 use core::mem::MaybeUninit;
 use hkdf::Hkdf;
 use sha2::Sha256;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 use rand_core::{OsRng, RngCore};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
@@ -426,12 +426,12 @@ pub extern "C" fn rustcrypto_bls12_381_scalar_random(output: *mut u8, output_len
 }
 
 fn scalar_random_impl(output: *mut u8, output_len: usize) -> c_int {
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
     {
         let _ = (output, output_len);
         return RUSTCRYPTO_ERR_RANDOM_FAILED;
     }
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
     {
         let out = match aead_common::output_buffer(output, output_len, BLS12_381_SCALAR_LEN) {
             Ok(o) => o,
@@ -1190,12 +1190,12 @@ pub extern "C" fn rustcrypto_bls12_381_signature_private_key_from_seed(
 #[unsafe(no_mangle)]
 pub extern "C" fn rustcrypto_bls12_381_signature_private_key_generate(output: *mut u8, output_len: usize) -> c_int {
     catch_unwind(AssertUnwindSafe(|| {
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
         {
             let _ = (output, output_len);
             return RUSTCRYPTO_ERR_RANDOM_FAILED;
         }
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
         {
             let mut ikm = [0u8; 32];
             if OsRng.try_fill_bytes(&mut ikm).is_err() {

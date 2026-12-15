@@ -1,5 +1,12 @@
 # PR #127 merge 検証（2026-12-14）
 
+> **Historical / superseded（ADR-0126）:** 本書は旧テスト基盤・旧ランタイム時点の記録である。
+> 記載された Node / Node WASI / Chromium Worker / Playwright / wasm-bindgen /
+> PocketIC のコマンド・実行結果・測定値は歴史的証跡として保持し、現在のテスト実行経路や
+> 継続保証ではない。現在の手順は [test-platform-runbook.md](test-platform-runbook.md)、対応範囲は [wasi-capability-table](wasi-capability-table.md) を参照する。
+> Wasmer/WASI は Browser / Web Crypto / ICP host API / PocketIC の実行を保証しない。
+
+
 状態: **LOCAL FIXES READY / NOT MERGE READY（PR CI 再実行待ち）**。  
 基準 branch HEAD `69f0dcde14628046e3f0da2ff9fa62cc5eac58e0`、main
 `0e21e66035b5c6fce11642516c94cf9d56a77ef8`。作業 HEAD は

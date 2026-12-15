@@ -24,10 +24,10 @@
 #   bash ci/test_feature_contract.sh --self-test   # fixture self-test only
 #   bash ci/test_feature_contract.sh --manifest PATH [--static-only]
 #
-# `--static-only` is what ci/test_strict_gate_contract.sh calls: that contract
-# job intentionally has no Rust toolchain, and the fixture self-test still
-# proves the checker rejects a missing/wrong `required-features` declaration.
-# The static mode never substitutes for the real `cargo check` matrix.
+# `--static-only` can be used by lightweight contract jobs that only need the
+# manifest check; the fixture self-test still proves the checker rejects a
+# missing/wrong `required-features` declaration. The static mode never
+# substitutes for the real `cargo check` matrix.
 #
 # Exit status: 0 = all checks passed, 1 = a check failed, 2 = usage/tooling
 # error.  Output is explicit PASS/FAIL per check, and the script aborts on any

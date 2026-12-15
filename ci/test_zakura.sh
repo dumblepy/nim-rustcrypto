@@ -64,10 +64,9 @@ run_external_zakura_tests() {
   external_log=""
 }
 
-# TEST ONLY seam: `ci/test_strict_gate_contract.sh` exercises the exact
-# cargo|tee|parser wiring above without rebuilding the whole Zakura stack.
-# CI and the normal gates never set it; the production path below always runs
-# every step.
+# Historical test seam retained for manual validation of the cargo|tee|parser
+# wiring above. No workflow or current gate sets it; the production path below
+# always runs every step.
 if [[ "${ZAKURA_EXTERNAL_GUARD_CONTRACT_ONLY:-0}" == "1" ]]; then
   echo "==> [contract only] external Zakura circuit guard"
   run_external_zakura_tests

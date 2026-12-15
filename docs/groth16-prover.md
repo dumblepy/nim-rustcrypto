@@ -18,9 +18,19 @@
 
 # Groth16/BN254 proof 生成
 
+> **Historical / superseded（ADR-0126）:** 以下の Browser/Node/Chromium/WASI/
+> PocketIC 実行手順と `ci/test_groth16_web.sh` は記録時点の旧テスト基盤のものであり、
+> 現在のテスト実行経路・継続保証ではない。JS テスト基盤は廃止され、現在の検証は
+> Native Nim tests、Wasmer/WASI（対応範囲は capability table）、Bare Wasm
+> build/link validation only で行う。Wasmer/WASI は Browser / Web Crypto / ICP
+> host API の実行を保証しない。詳細は
+> [ADR-0126](adr/ADR-0126-nim-centered-test-platform.md) と
+> [test-platform-runbook.md](engineering/test-platform-runbook.md) を参照する。
+
 Nim native: `rustcrypto/algorithm/groth16_prover`。
 Rust: `rust_crypto_ffi::groth16_prover`。
-Browser/Node: `web/groth16-prover` の WebAssembly bridge。
+Browser/Node の `web/groth16-prover` WebAssembly bridge は旧テスト/サンプル経路の
+記録であり、現在のテスト保証ではない。
 
 0.4.0 以降、直接 import には `-d:rustcryptoBn254Legacy` と legacy asset
 （`nimble fetchRustFfiBn254Legacy`）が必要である。
@@ -59,9 +69,14 @@ Nim は不正 witness、回路不一致、非正規 field、乱数失敗を `Val
 C ABI の引数と callback は `ffi.nim`、フォーマットと信頼境界は
 [ADR 70](adr/0070-groth16-prover.md) に定義している。
 
-## ブラウザ・Node・WASI・ICP の実行
+## ブラウザ・Node・WASI・ICP の実行（historical / superseded）
 
-必要なもの: Rust と wasm32-unknown-unknown/wasm32-wasip1 target、wasm 対応 clang、
+> この節は旧テスト基盤の歴史的記録である。現在のテスト手順として再利用しない。
+> 現在の Native 検証は `nimble test -y` / `ci/test_native.sh`、WASI は `ci/test_wasi.sh`
+> （capability table 上この legacy prover は WASI/Bare 非対応）、Bare Wasm は
+> `ci/build_wasm.sh` の build/link 検証のみである。
+
+必要なもの（当時）: Rust と wasm32-unknown-unknown/wasm32-wasip1 target、wasm 対応 clang、
 Node 22 以上、wasm-bindgen-cli **0.2.129**、Playwright の Chromium 実行依存。
 `cargo install --locked wasm-bindgen-cli --version 0.2.129` で CLI を入れる。
 

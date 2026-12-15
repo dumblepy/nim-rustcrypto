@@ -18,6 +18,15 @@
 > [migration guide](migration-bn254-field-profiles.md)、
 > [ADR-0114](adr/ADR-0114-migration-priority.md) を参照する。
 
+> **テスト基盤の注記（ADR-0126）:** 本書の Node WASI / Node `WebAssembly` /
+> wasm-bindgen / Chromium Worker / Playwright / PocketIC の実行手順・結果・測定値は、
+> 記録時点の歴史的証跡であり、現在のテスト実行経路・継続保証としては superseded
+> である。JS テスト基盤は廃止され、現在の検証は Native Nim tests、Wasmer/WASI
+> （対応範囲は capability table）、Bare Wasm build/link validation only で行う。
+> Wasmer/WASI は Browser / Web Crypto / ICP host API の実行を保証しない。現在の
+> 手順は [test-platform-runbook.md](engineering/test-platform-runbook.md)、対応は
+> [wasi-capability-table.md](engineering/wasi-capability-table.md) を参照する。
+
 Module: `rustcrypto/algorithm/halo2_ipa`（marker type `Halo2IpaBn254`）
 
 Rust core:
@@ -69,7 +78,7 @@ gnark PLONK は異なる形式として拒否する。
 | アプリ定義回路をコンパイル時に登録 | `halo2_ipa_registry` の `ApprovedCircuit` / `CircuitProfile`、export macro |
 | 公開 params artifact の生成・検証付きロード | `halo2-ipa-params-artifact*` feature、`halo2_ipa_params` |
 | verify-only 配布（prover / keygen を除外） | feature `halo2-ipa-verify-only` |
-| native / `wasm32-wasip1` / `wasm32-unknown-unknown` / Browser Worker / ICP canister | Rust / Nim / wasm / PocketIC で実行済み |
+| native / `wasm32-wasip1` / `wasm32-unknown-unknown` / Browser Worker / ICP canister | 旧記録: Rust / Nim / wasm / PocketIC で実行済み（historical / superseded by ADR-0126。現在の実行保証ではない） |
 
 できないこと・提供しないもの:
 
@@ -1502,14 +1511,16 @@ canonical fixture を再生成した時点の値。VK/PK/instances/witness の�
 
 以下は legacy opt-in 構成（`full,bn254-legacy` または同等の明示 feature）での記録で
 ある。0.4.0 以降、標準 default bundle に `halo2_ipa` archive は含まれない。
-ICP verify-only canister も同じく legacy opt-in 構成の対象である。
+ICP verify-only canister も同じく legacy opt-in 構成の対象である。wasm の Execute
+列は historical な旧記録であり、現在の capability table 上この profile の
+WASI/Bare は Not verified である。
 
 | Target | Build | Execute |
 |---|---|---|
 | Linux x86_64 | yes | yes（Nim + Rust tests） |
 | macOS arm64 | yes | yes（Nim + Rust tests） |
-| `wasm32-unknown-unknown` | yes | yes（C ABI fixture smoke / Browser Worker） |
-| `wasm32-wasip1` | yes | yes（Node WASI smoke） |
+| `wasm32-unknown-unknown` | yes | 旧記録: C ABI fixture smoke / Browser Worker（historical / superseded） |
+| `wasm32-wasip1` | yes | 旧記録: Node WASI smoke（historical / superseded） |
 
 - `halo2-axiom 0.5.3` は vendored し、wasm で atomics を要求する `multicore`
   を default feature から外している。native では target-specific dependency で
@@ -1595,6 +1606,11 @@ ICP verify-only canister も同じく legacy opt-in 構成の対象である。
 
 ## 再現コマンド
 
+> **Historical / superseded（ADR-0126）:** 下記の `wasm / browser / ICP` コマンドは
+> 旧テスト基盤のもの、または既に廃止済みの JS/ICP 経路を含む。現在のテスト入口は
+> [test-platform-runbook.md](engineering/test-platform-runbook.md) を参照する。
+> Native の Rust/Nim テストと旧測定の再現という意味でのみ保持する。
+
 ```bash
 # Rust unit / integration
 cd /application/rustcrypto-ffi
@@ -1620,7 +1636,7 @@ cargo run --locked --release --example poseidon2_halo2_ipa
 cargo run --locked --release --example poseidon2_packed_ipa
 cargo run --locked --release --example halo2_ipa_msm_wasm
 
-# wasm / browser / ICP
+# wasm / browser / ICP（historical / superseded。現在のテスト入口ではない）
 cd /application
 bash ci/test_halo2_ipa_wasm.sh /tmp/opencode/halo2-ipa-wasm
 bash ci/test_poseidon2_halo2_wasm.sh /tmp/opencode/poseidon2-halo2-wasm

@@ -3,6 +3,15 @@
 > **2026-12-11 policy:** [ADR-0115](adr/ADR-0115-bls12381-hash-profile-review.md) authorizes #124 experimental implementation: audited relevant version/scope > widely used and maintained > technically suitable upstream/standard implementation. Unsupported refers to current runtime, not a development stop. Missing evidence remains open; production is not approved. Older blocked statements below describe previous status.
 
 
+> **テスト基盤の履歴注記（ADR-0126 / 2026-12-15）:** 本書の Node / Node WASI /
+> Chromium Worker / Playwright / wasm-bindgen / PocketIC の実行結果・テスト手順・
+> 対応表は、記録時点の歴史的証跡であり、現在のテスト実行経路・継続保証としては
+> superseded である。現在の検証は Native Nim tests、Wasmer/WASI（対応範囲は
+> capability table）、Bare Wasm build/link validation only で行う。Wasmer/WASI は
+> Browser / Web Crypto / ICP host API の実行を保証しない。現在の手順は
+> [test-platform-runbook.md](engineering/test-platform-runbook.md)、対応は
+> [wasi-capability-table.md](engineering/wasi-capability-table.md) を参照する。
+
 This repository adds independent proof-verification backends. They do not share
 proof formats. The versions below are pinned in `rustcrypto-ffi/Cargo.lock`.
 The `zakura` namespace is opt-in (`--features zakura`) and is not part of the
@@ -104,10 +113,12 @@ Halo2 IPA/BN254）は標準 bundle に含まれず、明示 opt-in（`full,bn254
 | Halo2 KZG/BN254 (legacy opt-in) | build + test | build + test | build + test (Node `WebAssembly`) | build + test (Node WASI) |
 | Groth16/BLS12-381 (optional) | NOT MEASURED | NOT MEASURED | NOT MEASURED | NOT MEASURED |
 
-"build" means the Rust staticlib compiles. For Halo2, the committed v1 fixture is also
-verified through the C ABI on both wasm targets (`ci/test_halo2_wasm.sh`). Other wasm
-runtimes and wasm performance were not measured; do not extend the claim beyond the
-executed hosts listed in `docs/halo2-kzg.md`.
+"build" means the Rust staticlib compiles. For Halo2, the committed v1 fixture was also
+historically verified through the C ABI with Node `WebAssembly` / Node WASI
+(`ci/test_halo2_wasm.sh`) before ADR-0126; that script and those runtime claims are
+superseded and not current test-platform guarantees. Current WASI/Bare status is in
+`docs/engineering/wasi-capability-table.md`; Wasmer/WASI does not guarantee Browser,
+Web Crypto, or ICP host API execution.
 
 ## Per-algorithm archive ownership (Branch 97)
 
@@ -371,8 +382,10 @@ development container (2026-11-27):
   cache, different `k`/`circuit_id` regenerate, and a changed statement never
   reuses an old proof.
 - `nimble test -y`: includes the 16 Nim tests for IPA.
-- `ci/test_halo2_ipa_wasm.sh`: native, `wasm32-wasip1`, and
-  `wasm32-unknown-unknown` verify the committed fixture. The unknown-target
+- 旧 `ci/test_halo2_ipa_wasm.sh`（historical / superseded by ADR-0126）: native,
+  `wasm32-wasip1`, and `wasm32-unknown-unknown` を Node WASI / Node `WebAssembly` で
+  verify した記録。current WASI/Bare status は capability table で Not verified。
+  The unknown-target
   module has host imports from unrelated code paths, so the smoke replaces every
   function import with a throwing stub; verification still succeeds, confirming
   that it does not call `getrandom`/OS RNG. The verify path uses
@@ -418,16 +431,18 @@ S-box `x^5`, `R_F = 8`, `R_P = 56`. Verified in the development container
   production path.
 - `nimble test -y`: includes the Poseidon2 Nim tests and the unchanged
   Poseidon1 regression suite.
-- `ci/test_poseidon2_wasm.sh`: native, `wasm32-wasip1`, and
-  `wasm32-unknown-unknown` execute the KATs; the unknown-target cdylib has
-  **zero imports** (no RNG/host services).
+- 旧 `ci/test_poseidon2_wasm.sh`（historical / superseded by ADR-0126）: native,
+  `wasm32-wasip1`, and `wasm32-unknown-unknown` で KAT を Node WASI / Node
+  `WebAssembly` 実行した記録。当時 unknown-target cdylib は **zero imports**
+  （no RNG/host services）であった。current WASI/Bare status は capability table で
+  Not verified。
 
 The framing is the Noir/Barretenberg sponge, not the psonet framing; the source
 comment and tests are explicit about this distinction.
 
-### Branch 85 target status
+### Branch 85 target status（historical / superseded by ADR-0126）
 
-| Item | Native | `wasm32-unknown-unknown` | `wasm32-wasip1` | Nim | Status |
+| Item | Native | `wasm32-unknown-unknown` | `wasm32-wasip1` | Nim | Status（当時） |
 |---|---|---|---|---|---|
 | Poseidon2 / BN254 | Rust KAT + Nim tests pass | Runtime smoke pass (0 imports) | Runtime smoke pass | Yes | Implemented |
 | Poseidon2 Halo2 gate | MockProver KATs + IPA example pass | Not executed | Runtime prove/verify pass (Node WASI) | Yes (`0x100+n` 0..=12; 3-input is arity 3) | Implemented |
@@ -439,16 +454,17 @@ comment and tests are explicit about this distinction.
 | Poseidon2 IPA ICP verify | PocketIC update call (arity 3 VK pinned) | verify-only canister, `ic0`-only imports, cold/warm | — | No | Implemented (not mainnet) |
 | Poseidon2 ICP hash | PocketIC update call | canister, `ic0`-only imports | — | No | Implemented (not mainnet) |
 
-The table is a status record. A successful compile alone is not treated as
-success; the wasm entries are actual Node/WASI/Chromium executions and the ICP
-entries are PocketIC update calls. Measurement references and circuit details are
+The table is a historical status record. A successful compile alone is not treated as
+success; the wasm/ICP/browser entries were historical Node/WASI/Chromium/PocketIC
+executions and are not current test-platform guarantees (ADR-0126). Measurement
+references and circuit details are
 in `docs/halo2-ipa.md`; native Poseidon2 API/KAT details are in
 `docs/poseidon2-bn254.md`. Mainnet cycle quotes and a production `dfx`
 deployment are not included.
 
-### Bulletproofs R1CS (single profile)
+### Bulletproofs R1CS (single profile)（historical runtime記録 / ADR-0126）
 
-| Item | Native | `wasm32-unknown-unknown` | `wasm32-wasip1` | Nim | Status |
+| Item | Native | `wasm32-unknown-unknown` | `wasm32-wasip1` | Nim | Status（当時） |
 |---|---|---|---|---|---|
 | Single Bulletproofs R1CS profile | Rust + Nim tests | Node/Worker smoke | Node WASI verify | Yes | Implemented (experimental) |
 | u128 composite / 4 range + bounded sum + 32-level synthetic path | Rust + Nim tests | Node/Worker smoke | Node WASI verify | Yes | Implemented (experimental) |

@@ -1,0 +1,12 @@
+# Prover C ABI roots forbidden in verify-only Bare Wasm profiles.
+#
+# Applied to the resolved manifest symbol table AND to the final Wasm local
+# symbols/exports when the requested profile name contains `verify-only` or
+# `verifyonly`.  Generic BN254 prover roots are intentionally not listed here
+# because existing application verify-only bundles may retain unrelated
+# library roots; the profile-specific prover families are listed explicitly.
+^rustcrypto_plonky3_app_prove$
+^rustcrypto_plonky3_prove$
+^rustcrypto_fresh_air_prove$
+^rustcrypto_groth16_bls12381_(prepared_)?prove$
+^rustcrypto_zakura_.*prove

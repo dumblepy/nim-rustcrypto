@@ -100,7 +100,6 @@ name = "rust_crypto_ffi"
 crate-type = ["staticlib", "rlib"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-bcrypt = { version = "0.19.1", optional = true }
 # Feature unification: native halo2-axiom enables `maybe-rayon/threads`, and
 # zakura-halo2-proofs' serial path does not compile when maybe-rayon is in
 # parallel mode.  Select its `multicore` feature only on native targets; wasm
@@ -123,12 +122,16 @@ lean_vm = { git = "https://github.com/leanEthereum/leanVM.git", rev = "22bd46aea
 # uses getrandom 0.3; keep it aliased because `full` still depends on 0.2/0.4.
 getrandom03 = { version = "0.3", package = "getrandom", optional = true }
 
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-getrandom = { version = "0.2", features = ["js"], optional = true }
+[target.'cfg(not(all(target_arch = "wasm32", target_os = "unknown")))'.dependencies]
+bcrypt = { version = "0.19.1", optional = true }
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom = { version = "0.2", features = ["js"], optional = true }
 getrandom04 = { version = "0.4", package = "getrandom", features = ["wasm_js"] }
 wasm-bindgen = { version = "=0.2.129", optional = true }
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "wasi"))'.dependencies]
+getrandom = { version = "0.2", optional = true }
 
 [dev-dependencies]
 ark-relations = "0.5"

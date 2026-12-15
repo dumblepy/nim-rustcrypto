@@ -1,5 +1,12 @@
 # T01: 同一 KAT の Rust native / Rust R1CS / Nim / WASM 直接比較
 
+> **Historical / superseded（ADR-0126）:** 本書は旧テスト基盤・旧ランタイム時点の記録である。
+> 記載された Node / Node WASI / Chromium Worker / Playwright / wasm-bindgen /
+> PocketIC のコマンド・実行結果・測定値は歴史的証跡として保持し、現在のテスト実行経路や
+> 継続保証ではない。現在の手順は [test-platform-runbook.md](test-platform-runbook.md)、対応範囲は [wasi-capability-table](wasi-capability-table.md) を参照する。
+> Wasmer/WASI は Browser / Web Crypto / ICP host API / PocketIC の実行を保証しない。
+
+
 状態: **experimental evidence**。R07 の作業成果物であり、profile の承認、第三者 KAT、
 外部監査、production 利用を意味しない。Gate D は未了のままである。
 

@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Poseidon2/BN254 wasm build, symbol, link, and runtime smoke checks.
+# Poseidon2/BN254 wasm archive build, symbol, and native smoke checks.
 #
 # Builds both wasm static archives, checks the two Poseidon2 C ABI symbols with
-# llvm-nm, and executes the permutation/hash KATs through the same C ABI in
-# Node's WASI (wasm32-wasip1) and in a plain WebAssembly instance
-# (wasm32-unknown-unknown). Also runs the native smoke for comparison.
+# llvm-nm, and runs the native smoke.  Runtime execution of the wasm artifacts
+# belongs to the shared Nim WASI suite.
 #
 # Usage: bash ci/test_poseidon2_wasm.sh [artifact-dir]
 set -euo pipefail
@@ -93,41 +92,13 @@ done
 echo "==> Native smoke"
 cargo run --locked --release --features bn254-field-only --example poseidon2_smoke
 
-echo "==> wasm smoke (wasm32-wasip1 via Node WASI)"
-cargo build --locked --release --features bn254-field-only --example poseidon2_smoke --target wasm32-wasip1
-node "$repo_root/ci/poseidon2_wasm_smoke.mjs" \
-  "$CARGO_TARGET_DIR/wasm32-wasip1/release/examples/poseidon2_smoke.wasm"
-
-echo "==> wasm smoke (wasm32-unknown-unknown cdylib via WebAssembly)"
-# Cargo.toml is owned by another task and has no `[[example]]` entry for this
-# cdylib, so the example is compiled directly and linked against the Cargo
-# staging staticlib (the per-algorithm split is audited separately above).
-# Declaring the C ABI in the example (instead of linking the whole crate as an
-# rlib) keeps the module to the Poseidon2 code path and gives it zero host
-# imports.
-web_wasm="$artifacts/poseidon2_web.wasm"
-rustc --edition 2024 --crate-type cdylib \
-  --target wasm32-unknown-unknown \
-  -C opt-level=3 -C strip=symbols \
-  -L "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release" \
-  -l static=rust_crypto_ffi \
-  examples/poseidon2_web.rs \
-  -o "$web_wasm"
-node "$repo_root/ci/poseidon2_wasm_smoke.mjs" "$web_wasm"
-
 {
   uname -sm
   rustc --version
-  node --version
   "$llvm_nm" --version | head -n 1
   for archive in "${archives[@]}"; do
     printf '%s %s bytes\n' "$archive" "$(stat -c%s "$archive")"
   done
-  for wasm in \
-    "$CARGO_TARGET_DIR/wasm32-wasip1/release/examples/poseidon2_smoke.wasm" \
-    "$web_wasm"; do
-    printf '%s %s bytes\n' "$wasm" "$(stat -c%s "$wasm")"
-  done
 } | tee "$artifacts/environment.txt"
 
-echo "Poseidon2 wasm checks passed"
+echo "Poseidon2 archive/native checks passed"

@@ -5,3 +5,4 @@
 vendor/
 .diff
 tmp.md
+build

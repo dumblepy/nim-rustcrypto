@@ -1,4 +1,4 @@
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 use crate::RUSTCRYPTO_ERR_RANDOM_FAILED;
 use crate::{
     RUSTCRYPTO_ERR_DECRYPTION_FAILED, RUSTCRYPTO_ERR_INVALID_LENGTH,
@@ -7,7 +7,7 @@ use crate::{
     RUSTCRYPTO_ERR_VERIFICATION_FAILED, RUSTCRYPTO_OK, aead_common,
 };
 use core::ffi::c_int;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 use rsa::pss::SigningKey as PssSigningKey;
 use rsa::{
     PrivateKey, PublicKey,
@@ -106,13 +106,13 @@ fn digest_message(message: *const u8, message_len: usize) -> Result<[u8; 32], c_
 }
 
 fn derive_pss_signature(private_key: &PrivateKey, digest: &[u8]) -> Result<PssSignature, c_int> {
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
     {
         let _ = (private_key, digest);
         return Err(crate::RUSTCRYPTO_ERR_RANDOM_FAILED);
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
     {
         let signing_key = PssSigningKey::<Sha256>::new(private_key.clone());
         signing_key
@@ -423,13 +423,13 @@ pub(crate) fn rsa_oaep_sha256_encrypt_impl(
         Err(err) => return err,
     };
 
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
     {
         let _ = (plaintext, public_key, label, output_len);
         return RUSTCRYPTO_ERR_RANDOM_FAILED;
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
     {
         let encrypting = match label {
             Some(label) => EncryptingKey::<Sha256>::new_with_label(
@@ -531,13 +531,13 @@ pub(crate) fn rsa_pkcs1v15_encrypt_impl(
         Ok(public_key) => public_key,
         Err(err) => return err,
     };
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
     {
         let _ = (plaintext, public_key, output_len);
         return RUSTCRYPTO_ERR_RANDOM_FAILED;
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
     {
         let ciphertext = match public_key.pkcs1v15_encrypt(plaintext) {
             Ok(ciphertext) => ciphertext,

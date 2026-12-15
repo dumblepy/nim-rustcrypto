@@ -24,9 +24,9 @@ mod aes_gcm;
 mod aes_gcm_siv;
 #[cfg(feature = "full")]
 mod argon2;
-#[cfg(all(feature = "full", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "full", not(all(target_arch = "wasm32", target_os = "unknown"))))]
 mod bcrypt;
-#[cfg(all(feature = "full", target_arch = "wasm32"))]
+#[cfg(all(feature = "full", target_arch = "wasm32", target_os = "unknown"))]
 mod bcrypt_wasm;
 #[cfg(feature = "full")]
 mod bls;
@@ -144,7 +144,7 @@ pub mod lean_xmss;
 #[cfg(all(feature = "lean-vm", not(target_arch = "wasm32")))]
 pub mod lean_vm;
 
-#[cfg(all(feature = "full", target_arch = "wasm32"))]
+#[cfg(all(feature = "full", target_arch = "wasm32", target_os = "unknown"))]
 #[allow(unused_imports)]
 pub(crate) use bcrypt_wasm as bcrypt;
 

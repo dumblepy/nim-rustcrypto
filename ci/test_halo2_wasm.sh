@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Halo2 KZG/BN254 wasm build, symbol, link, and runtime smoke checks.
+# Halo2 KZG/BN254 wasm archive build, symbol, and native fixture smoke checks.
 #
 # Builds both wasm static archives, checks the four Halo2 C ABI symbols with
-# llvm-nm, and executes the committed v1 fixture through the same C ABI in
-# Node's WASI (wasm32-wasip1) and in a plain WebAssembly instance
-# (wasm32-unknown-unknown). Also runs the native fixture smoke for comparison.
+# llvm-nm, and runs the native fixture smoke.  Runtime execution of the wasm
+# artifacts belongs to the shared Nim WASI suite, not this script.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -95,29 +94,13 @@ done
 echo "==> Native fixture smoke"
 cargo run --locked --release "${legacy_features[@]}" --example halo2_verify
 
-echo "==> wasm fixture smoke (wasm32-wasip1 via Node WASI)"
-cargo build --locked --release "${legacy_features[@]}" --example halo2_verify --target wasm32-wasip1
-node "$repo_root/ci/halo2_wasm_smoke.mjs" \
-  "$CARGO_TARGET_DIR/wasm32-wasip1/release/examples/halo2_verify.wasm"
-
-echo "==> wasm fixture smoke (wasm32-unknown-unknown via WebAssembly)"
-cargo build --locked --release "${legacy_features[@]}" --example halo2_verify_web --target wasm32-unknown-unknown
-node "$repo_root/ci/halo2_wasm_smoke.mjs" \
-  "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/examples/halo2_verify_web.wasm"
-
 {
   uname -sm
   rustc --version
-  node --version
   "$llvm_nm" --version | head -n 1
   for archive in "${archives[@]}"; do
     printf '%s %s bytes\n' "$archive" "$(stat -c%s "$archive")"
   done
-  for wasm in \
-    "$CARGO_TARGET_DIR/wasm32-wasip1/release/examples/halo2_verify.wasm" \
-    "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/examples/halo2_verify_web.wasm"; do
-    printf '%s %s bytes\n' "$(basename "$wasm")" "$(stat -c%s "$wasm")"
-  done
 } | tee "$artifacts/environment.txt"
 
-echo "Halo2 wasm checks passed"
+echo "Halo2 wasm archive checks passed"

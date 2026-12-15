@@ -59,13 +59,18 @@ envelope path: only the canonical magic is accepted.
 ## Target support
 
 Linux x86_64, macOS arm64, `wasm32-unknown-unknown`, and `wasm32-wasip1` ship Rust FFI
-static archives. The **legacy opt-in** Halo2 KZG/BN254 verifier is available on both
-wasm targets when built with `full,bn254-legacy` and fetched/linked with the legacy
-opt-in asset/define: the committed v1 fixture is verified through the C ABI under Node
-`WebAssembly` (`wasm32-unknown-unknown`) and Node WASI (`wasm32-wasip1`), while native
-targets keep the parallel verification path. Since 0.4.0 `halo2_kzg` is not in the
-standard bundle. See [Halo2 KZG docs](docs/halo2-kzg.md) for the exact tested
-runtimes, the vendored `halo2-axiom` feature patch, and security notes.
+static archives. Current test/CI coverage is Native Nim tests, Wasmer/WASI execution
+for supported tests, and Bare Wasm build/link validation only (see
+[Test platform and support contract](#test-platform-and-support-contract)).
+The **legacy opt-in** Halo2 KZG/BN254 verifier is available on both wasm targets when
+built with `full,bn254-legacy` and fetched/linked with the legacy opt-in asset/define.
+Since 0.4.0 `halo2_kzg` is not in the standard bundle. Older Node `WebAssembly` /
+Node WASI C ABI fixture measurements are **historical, superseded by
+[ADR-0126](docs/adr/ADR-0126-nim-centered-test-platform.md)** and are not a current
+test-platform guarantee; current capability status is recorded in
+[`docs/engineering/wasi-capability-table.md`](docs/engineering/wasi-capability-table.md).
+See [Halo2 KZG docs](docs/halo2-kzg.md) for the vendored `halo2-axiom` feature patch
+and security notes.
 
 The **Plonky3** profile is an optional Cargo feature (`plonky3`, or
 `plonky3-verify-only`). The normal `plonky3` feature provides only the generic
@@ -81,9 +86,11 @@ consumer. The obsolete Nim application compatibility API
 source-breaking removal; there are no known external users and no compatibility
 alias is provided. Fixed example raw declarations, the archive link and provider
 hooks now live under `examples/plonky3-external-air/nim/`. Its library builds on
-native, `wasm32-unknown-unknown` and `wasm32-wasip1`; the fresh consumer has a
-real headless-Chromium WASM gate. It is experimental and not enabled for
-mainnet asset custody. See
+native, `wasm32-unknown-unknown` and `wasm32-wasip1`. The old headless-Chromium /
+PocketIC gates are **historical and superseded by
+[ADR-0126](docs/adr/ADR-0126-nim-centered-test-platform.md)**; current tests use
+the Nim-centered platform and Bare Wasm is build/link validation only. It is
+experimental and not enabled for mainnet asset custody. See
 [Plonky3 docs](docs/plonky3.md), [ADR-0091](docs/adr/ADR-0091-plonky3.md),
 [ADR-0108](docs/adr/ADR-0108-plonky3-air-framework-boundary.md), and
 [ADR-0109](docs/adr/ADR-0109-plonky3-air-framework-ownership.md).
@@ -99,18 +106,23 @@ x86_64 and macOS arm64 are the initial targets; wasm is not claimed. See
 [ADR-0106](docs/adr/0106-lean-pq-signatures.md).
 
 The **Halo2 IPA/BN254** profile (no trusted setup) and **Poseidon2/BN254** are
-**deprecated legacy opt-in** since 0.4.0 and are **not in the standard bundle**; the
-existing wasm verification records below apply only to explicit legacy/field-only
-opt-in builds (`full,bn254-legacy` / `bn254-field-only` + fetch task/define). Their
-wasm smokes execute the committed KATs/fixture under Node. The Poseidon2 cdylib has
-zero host imports; the IPA verifier is executed with every imported host function
-replaced by a throwing stub, proving the verify path does not request RNG or OS
-services. Browser Web Worker proving (cubic id 1 and Poseidon2 arity 3 id `0x103`),
-verify-only ICP canisters with an IPA params cache (PocketIC-measured, including VK
-pinning but not in-canister proving), a registered Poseidon2 hash circuit (arity
-`0..=12`, ids `0x100 + n`), and a Poseidon2 Halo2 custom-gate `wasm32-wasip1`
-prove/verify run are included. These are legacy historical-compatibility paths, not
-new-asset recommendations; old proofs/roots/PK/VK/SRS must not be reused or cast.
+**deprecated legacy opt-in** since 0.4.0 and are **not in the standard bundle**;
+the existing wasm verification records below apply only to explicit legacy/field-only
+opt-in builds (`full,bn254-legacy` / `bn254-field-only` + fetch task/define) and are
+**historical measurements superseded by
+[ADR-0126](docs/adr/ADR-0126-nim-centered-test-platform.md)**. Those records
+include Node `WebAssembly` / Node WASI smokes, Browser Web Worker proving (cubic
+id 1 and Poseidon2 arity 3 id `0x103`), verify-only ICP canisters with an IPA params
+cache (PocketIC-measured, including VK pinning but not in-canister proving), a
+registered Poseidon2 hash circuit (arity `0..=12`, ids `0x100 + n`), and a Poseidon2
+Halo2 custom-gate `wasm32-wasip1` prove/verify run. They are **not** current test
+instructions or continuing Browser/Web Crypto/ICP execution guarantees. Current
+guarantees are Native Nim tests, Wasmer/WASI for supported tests, and Bare Wasm
+build/link validation only; Wasmer/WASI does not guarantee Browser, Web Crypto, or
+ICP host API execution. The historical Poseidon2 cdylib zero host-import check and
+throwing-stub IPA verifier check are retained as legacy evidence only. These are
+legacy historical-compatibility paths, not new-asset recommendations; old
+proofs/roots/PK/VK/SRS must not be reused or cast.
 
 > **Single canonical format.** All Halo2 IPA circuits (cubic id `1`, Poseidon2
 > `0x100 + arity`, and external circuits `>= 0x10000`) use the same envelopes:
@@ -163,7 +175,8 @@ silent or implicit BN254→BLS12-381 migration, and old proofs/keys/SRS must not
 reused, converted, or cast. The v2 prover includes the Poseidon / Merkle32
 gadgets plus an experimental Poseidon keyed-sponge PRF (opcode 9, 237 constraints;
 T10 estimated 21,808 / actual 21,212 in one proof; Node WASM / Chromium Worker /
-WASI / PocketIC measured) implemented per
+WASI / PocketIC measurements are historical, superseded by ADR-0126 and not current
+test guarantees) implemented per
 [ADR-0119](docs/adr/ADR-0119-h3-poseidon-keyed-sponge-prf.md)
 ([ADR-0117](docs/adr/ADR-0117-h3-hmac-constraint-cap.md)).
 The profile is un-audited and not production-approved. See
@@ -281,7 +294,7 @@ per-protocol guides. Per-primitive and per-protocol guides (English):
 - [PLONK / BN254 verifier (genshi-core profile)](docs/plonk-bn254.md)（deprecated legacy opt-in）
 - [Plonky2 / Goldilocks / FRI verifier](docs/plonky2.md)
 - [Halo2 KZG / BN254 verifier (PSE/Axiom SHPLONK profile)](docs/halo2-kzg.md)（deprecated legacy opt-in）
-- [Halo2 IPA / BN254 (transparent, no trusted setup; circuits, Poseidon gates, wasm/Browser/ICP, params, benchmarks)](docs/halo2-ipa.md)（deprecated legacy opt-in）
+- [Halo2 IPA / BN254 (transparent, no trusted setup; circuits, Poseidon gates, params, benchmarks; historical wasm/Browser/ICP records)](docs/halo2-ipa.md)（deprecated legacy opt-in）
 - [Zakura / Pasta transparent ZKP namespace (opt-in; Vesta IPA, Poseidon preimage, u64/u128 range, value conservation, depth-32/arbitrary-depth Merkle, conditional/equality, note commitment/nullifier, compile-time external circuits; experimental; preferred Pasta migration path)](docs/zakura.md) — [ADR-0105](docs/adr/ADR-0105-zakura.md), [native benchmark](docs/engineering/zakura-performance.md), [Udon PoC](docs/engineering/zakura-udon-poc.md), [Sinsemilla evaluation](docs/engineering/zakura-sinsemilla-evaluation.md)
 - [Plonky3 generic AIR framework / application profile / independent fixed v1 legacy package (experimental; Goldilocks, Poseidon2, Merkle/u128 AIRs, native benchmarks, real WASM gate; preferred Goldilocks migration path)](docs/plonky3.md) — [ADR-0108](docs/adr/ADR-0108-plonky3-air-framework-boundary.md), [ADR-0109](docs/adr/ADR-0109-plonky3-air-framework-ownership.md)
 - [ZKP verifier dependencies, licenses, and target matrix](docs/zkp-dependencies.md)
@@ -300,7 +313,27 @@ per-protocol guides. Per-primitive and per-protocol guides (English):
 
 ## Development
 
-Build and test Rust from `rustcrypto-ffi`, Nim from the repository root (see project rules for exact commands). On GitHub, CI exercises the Nim test suite with the prebuilt per-algorithm archive bundle workflow.
+Build and test Rust from `rustcrypto-ffi`, Nim from the repository root (see project rules for exact commands). The Nim-centered test platform is defined by
+[ADR-0126](docs/adr/ADR-0126-nim-centered-test-platform.md); see the
+[test platform runbook](docs/engineering/test-platform-runbook.md) for pinned
+toolchain versions, install/reproduce steps, profile selection, fixtures, failure
+diagnosis, and environment variables.
+
+### Test platform and support contract
+
+| Scenario | Entrypoint | Scope |
+|---|---|---|
+| S1 Native | `nimble test -y` (prepared native archives); CI runs `ci/test_native.sh` | Same Nim tests on Linux x86_64 / macOS arm64 |
+| S2 WASI | `nimble testWasi` (canonical entrypoint; calls `ci/test_wasi.sh`) | Shared Nim tests compiled to `wasm32-wasip1` and executed by Wasmer 7.6.0 |
+| S3 Bare Wasm | `nimble buildWasm` (canonical entrypoint; calls `ci/build_wasm.sh`) | `wasm32-unknown-unknown` build/link validation **only**, not execution PASS |
+| Archive build | `ci/build_test_archives.sh --target ... --profile ... --profile-label ...` | Per-target/per-profile archives, split/validate/vendor sync |
+
+- WASI uses the pinned **Wasmer 7.6.0** runner and **WASI SDK 35**; Node WASI is not used.
+- `ci/build_test_archives.sh` builds/splits/validates/syncs per-algorithm archives for each target. The aggregate `librust_crypto_ffi.a` is staging input only and is never linked or distributed.
+- Missing runner/toolchain/target/archive/fixture, 0 tests/suites, skips, timeouts, checksum mismatch, and unexpected imports fail closed.
+- **This platform does not guarantee Browser, Web Crypto, ICP host API, or PocketIC canister execution.** Wasmer/WASI success is not a substitute for those; Bare Wasm is build/link only. See the
+  [WASI capability table](docs/engineering/wasi-capability-table.md) for per-profile support and non-support.
+- Existing experimental / NOT PRODUCTION / un-audited warnings remain in force.
 
 ## License
 

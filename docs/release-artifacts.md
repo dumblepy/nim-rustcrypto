@@ -14,6 +14,16 @@ legacy であり、production 承認・独立監査完了・Stage D 完了では
 設計と実測の背景は
 [ADR 0097](adr/ADR-0097-per-algorithm-ffi-archives.md) を参照する。
 
+> **テスト基盤の注記（ADR-0126）:** 本書のうち旧 JS/Browser/PocketIC の smoke
+> script を実行する手順（例: `ci/test_plonky3_fresh_consumer_web.sh`、
+> `ci/test_*_wasm.sh` による Node 実行）は historical / superseded であり、現在の
+> 正規テスト入口ではない。現在のテストは
+> [test-platform-runbook.md](engineering/test-platform-runbook.md) の
+> `nimble test -y` / `nimble testWasi`（`ci/test_wasi.sh`）/
+> `nimble buildWasm`（`ci/build_wasm.sh`）と `ci/build_test_archives.sh` を使う。
+> release consumer/archive 契約の script は引き続き契約検証として扱うが、WASI の
+> 成功を Browser / Web Crypto / ICP host API の保証として主張しない。
+
 ## 1. 対象成果物とレイアウト
 
 配布物は単一の `librust_crypto_ffi.a` ではなく、方式ごとの
@@ -265,9 +275,9 @@ Branch 123 の field-only 分離で追加された archive の実測サイズ（
 | `librust_crypto_ffi_bn254.a` | 12,998 | 0.01 | G1/G2 curve validation（`bn254_field` に依存） |
 | `librust_crypto_ffi_poseidon.a` | 32,900 | 0.03 | Poseidon1/BN254（`bn254_field` に依存） |
 | `librust_crypto_ffi_poseidon2.a` | 44,084 | 0.04 | Poseidon2/BN254（`bn254_field` に依存） |
-| `librust_crypto_ffi_halo2_ipa.a` | 122,304 | 0.12 |
-| `librust_crypto_ffi_common.a` | 48,956,680 | 46.69 |
-| **合計** | **53,657,416** | **51.17** |
+| `librust_crypto_ffi_halo2_ipa.a` | 122,304 | 0.12 | legacy Halo2 IPA/BN254（`bn254_legacy` に依存） |
+| `librust_crypto_ffi_common.a` | 48,956,680 | 46.69 | 共通 runtime |
+| **合計** | **53,657,416** | **51.17** | — |
 
 - `manifest.json` は約 85 KB（この測定時は 85,617 B）。
 - 旧集約 archive は 59,214,994 B であった。合計値の差は主に object の重複排除と
@@ -572,7 +582,7 @@ PLONKY3_RELEASE_DIST=rustcrypto-ffi/dist \
 # 公開済み commit を Git 依存として解決する out-of-tree consumer
 bash ci/test_plonky3_external_git_consumer.sh <full-sha> <out-git>
 
-# fresh AIR の real WASM と verify-only artifact
+# fresh AIR の real WASM と verify-only artifact（historical / superseded by ADR-0126）
 bash ci/test_plonky3_fresh_consumer_web.sh <out-wasm>
 ```
 
@@ -633,9 +643,10 @@ verify-only を同じリンクに混在させない。0.4.0 では `halo2_ipa` �
   しない。
 - 実測した consumer 実行は native Linux x86_64 のみである。
   `wasm32-unknown-unknown` / `wasm32-wasip1` は archive と manifest の生成、
-  checksum、resolver の解決までを確認する。wasm 実行そのものは各 wasm smoke
-  （`ci/test_*_wasm.sh`）の責務である。macOS arm64 は macOS ホストでの生成・
-  consumer 検証が別途必要である。
+  checksum、resolver の解決までを確認する。wasm の実行検証は旧 `ci/test_*_wasm.sh`
+  （historical / superseded by ADR-0126）の記録に留まり、現在のプラットフォームでは
+  WASI は `ci/test_wasi.sh`、Bare Wasm は `ci/build_wasm.sh` の build/link 検証のみ
+  である。macOS arm64 は macOS ホストでの生成・consumer 検証が別途必要である。
 - 現在の成果物は未公開・未コミットであり、本ドキュメント記載の SHA-256 は
   上記実行環境での記録である。将来のリリースでは version と SHA-256 を必ず
   再取得して固定すること。

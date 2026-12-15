@@ -1,0 +1,582 @@
+# テスト移行表（T01 coverage mapping）
+
+- 対象ブランチ: #128 Nim 中心のテスト基盤再設計（Native + Wasmer/WASI + Bare Wasm build）
+- 根拠方針: `.agent/rules/project.mdc` 6 章、`docs/adr/ADR-0126-nim-centered-test-platform.md`
+- 生の棚卸し: `docs/engineering/test-execution-inventory.md`
+- 状態（T01時点の棚卸し）: **T01 は棚卸しと移行先の定義のみ**。本書の§3〜§12は
+  T01 作成時点のスナップショットである。以下の実装後ステータス追記を優先する。
+- 実装後ステータス追記（2026-12-15、T02〜T09 実装後）:
+  - S1 Native: `ci/test_native.sh` で release 240 tests / field-only 262 tests PASS。
+  - S2 WASI: `nimble testWasi` で共有 suite `algorithm` 220 tests / 28 suites PASS、
+    root suite `roots` 20 tests PASS（Wasmer 7.6.0 + WASI SDK 35）。bcrypt / RSA
+    randomized / BLS random-scalar / HPKE / JWT の WASI 実装と fixture の
+    `staticRead` 化を完了。
+  - S3 Bare Wasm: `ci/build_wasm.sh` で Nim consumer final link（SHA-256 / Ed25519 /
+    BLS）と静的検証 PASS（145,382 bytes、imports 0、verify-only 検査対応）。
+  - fail-closed contract: `ci/test_fail_closed_contract.sh` 全17項目 PASS。
+  - JS/ICP 撤去: T07 で Node/npm/Playwright/Chromium/wasm-bindgen/Node WASI/
+    PocketIC の実行経路と test-only web harness を削除。詳細と保持ファイルは
+    [`js-test-removal-report.md`](js-test-removal-report.md)。
+  - 未検証・残件: BN254 legacy（312 tests）、BN254 field-only（242 tests）、
+    Groth16/BLS12-381 verifier（15 tests）、Zakura（11 tests）は WASI 実測 PASS。
+    Plonky3 application、Groth16/BLS prover、Bulletproofs の WASI/Bare gate は
+    未実施で、[`wasi-capability-table.md`](wasi-capability-table.md) に Not
+    verified / Unsupported として明記。GitHub Actions の実行と branch
+    protection の required check 更新はこの環境では未実施（権限・実行環境の制約）。
+
+## 1. 棚卸しサマリ
+
+| 対象 | 件数 | 備考 |
+|---|---|---|
+| workflow | 2 ファイル / 20 job | `test.yml` 18 + `release.yml` 2 |
+| Nimble task | 41 | `test*`/`bench*` 33 + build/fetch 8 |
+| `ci/test_*.sh` | 53（T01開始時点）/ 54（現在） | うち JS/ICP 実行を含むもの 28、含まないもの 26。並行追加 `ci/test_wasi.sh` を含む |
+| `ci/bench*.sh` | 8 | 3 本が Node/ICP を含む |
+| `ci/*.mjs` / `ci/*.cjs` | 6 | すべてテスト用 Node WASI / WebAssembly ラッパー |
+| `web/` JS 実行ファイル | 48 | 5 `package.json`、3 `package-lock.json` |
+| `examples/` JS | 2 | Node WASI 実行と PocketIC smoke |
+| `rustcrypto-ffi/tools/*.cjs` | 1 | snarkjs 形式の test vector 変換のみ |
+| `tests/test_*.nim` | 58 | Native 既存テストスイート |
+| `rustcrypto-ffi/tests/*.rs` | 18 | Rust 内部/FFI/codec 検証 |
+| `examples/*/tests/*.rs` | 27 | 外部 AIR / external circuit / PoC 検証 |
+| `tests/fixtures/` | 14 | 既存 fixture を Native/WASI で共用予定 |
+| テスト関連参照を含む docs | 126（T01 追加前） | T09 で同期対象 |
+
+未定義・未整備: `nimble testWasi` と `nimble buildWasm` は task 未定義、
+`tests/algorithm/test_plonky3.nim` は不在、`docs/engineering/wasi-capability-table.md`
+は未作成。`ci/test_*.sh` の 6 本が workflow / nimble / `test.sh` / 他 script から
+未参照（詳細は棚卸し文書 §8）。
+
+## 2. Profile 別 現行/移行先 対応表
+
+| Scenario | 対象 | 現行の主な経路 | 移行後の扱い |
+|---|---|---|---|
+| S1 Native functional | Linux x86_64 / macOS arm64 | `test.sh`, `nimble test -y`, Rust `cargo test`, 多数の `ci/test_*.sh` | Nim unittest を正規面に維持。Rust 内部不変条件のみ Rust に残す |
+| S2 WASI functional | wasm32-wasip1 + Wasmer | 現状なし（Node WASI と素の WebAssembly 実行で代替中） | T02/T05 で Wasmer runner を新設。S1 と同じ Nim テスト/fixture/期待値を実行 |
+| S3 Bare Wasm build | wasm32-unknown-unknown | 現状は Node/WebAssembly 実行や cdylib smoke が混在 | T06 で Nim consumer の final link と静的 Wasm 検証のみ。実行 PASS とはしない |
+| Release contract | linux-x86_64, macos-arm64, wasm32-* | `release.yml`, `ci/test_release_consumer.sh`, staging/validate scripts | T03/T08 で同一 helper を共有し維持。JS 実行経路は撤去 |
+| Browser / Node / PocketIC | Chromium, Node, ICP canister | JS adapter, `web/`, Node WASI, PocketIC | 本ライブラリの品質保証から外す。旧 gate は代替確立後 T07 で撤去 |
+| Bench / fuzz long-run | Native または WASI | `ci/bench*.sh`, Rust fuzz, nimble bench tasks | 非日常 gate として Native（必要なら WASI）のみ。JS/ICP bench は撤去 |
+
+## 3. Workflow job 分類（全 20 job）
+
+| 旧ファイル・ケースID / job・task名 | 検証内容 | 対象API/feature | 現行runtime | 移行先 | fixture | 受入条件 | 廃止理由（環境固有のみ） | 証跡/status |
+|---|---|---|---|---|---|---|---|---|
+| `.github/workflows/test.yml` `archive-split-native` | native archive生成/分割/manifest、未使用symbol除去、field-only分離、C header、feature contract、BN254 opt-in、staging | 標準24方式、BN254 opt-in、feature closure | Rust native + build script + Nim consumer | build-time gate（維持、T03/T08で共通化） | 一時bundle、`docs/field-profiles.h`、合成tarball | 全scriptが非0で成功、manifest/checksum/root所有検証 | なし（維持） | 既存で同等以上（build-time gate、T01未実行） |
+| `.github/workflows/test.yml` `lean-pq` | `ci/test_lean.sh`: lean archive build、Rust lib test、Nim lean統合とumbrella | leanSPHINCS/XMSS/VM | Rust native + Nim native | Nim native（Native-only capability明示）、Rust内部 | inlineベクタ、生成状態 | Rust/Nim test成功、WASI非対応をcapability tableに明記 | なし（Native-only維持） | 既存で同等以上（Native既存、WASI非対応明記はT04） |
+| `.github/workflows/test.yml` `zakura` | `ci/test_zakura.sh` 経由でRust unit、codec props、application、external circuit、Nim統合、P2 runtime matrix、archive isolation/verify-only/consumer/tarball/wasm build | Zakura/Pasta、external circuit | Rust/Nim native + Node/Chromium + Node WASI + PocketIC | Nim native/WASI、Rust内部、build-time gate | inline KAT、`tests/fixtures/halo2_ipa_external_chain.hex`、外部回路fixture生成 | Native/WASI同一assertion、改ざん拒否、archive/verify-only閉包、旧JS/ICP撤去後も同等以上 | Node WASI/Chromium Worker/wasm-bindgen/PocketIC実行環境固有 | 未移行（Native一部既存、WASI/代替未実装） |
+| `.github/workflows/test.yml` `ci-strict-gate-contract` | strict gateのPASS判定ブロック、stub cargo失敗/timeout伝播、parser回帰、feature static契約 | CI fail-closed契約 | Shell + Node heredoc + stub | build-time/CI contract test（T05/T06/T08の新gate向け） | 合成report/log、stub | 正常系実Wasmer KAT、故意failure/trap/timeout/missingが非0 | Node/旧JS gate report形式依存 | 未移行（代替未実装） |
+| `.github/workflows/test.yml` `zkp-halo2` | `test_halo2_wasm.sh`, `test_halo2_ipa_wasm.sh`: archive分割/symbol、native/WASI(wasm32-wasip1)/unknown-unknown実行smoke | Halo2 KZG/BN254、Halo2 IPA/BN254 | Rust native + Node WASI + JS WebAssembly | Nim native/WASI（既存Nim検証を共有）、Rust内部、Bare build gate | `tests/fixtures/halo2_kzg_bn254_v1.hex`, `halo2_kzg_bn254_multi_v1.hex`, `halo2_ipa_bn254.hex`, `halo2_ipa_poseidon2*.hex` | 同一fixture検証と改ざん拒否がNative/WASIでPASS、Bareはfinal link/検証のみ | Node WASI/JS WebAssembly実行基盤固有、unknown-unknown実行保証は非目標 | 既存で同等以上（Nim native既存、WASI/Bare未移行） |
+| `.github/workflows/test.yml` `zkp-poseidon2` | `test_poseidon2_wasm.sh`, `test_poseidon1_wasm.sh`, `test_poseidon2_halo2_wasm.sh`: KAT、symbol、native/Node WASI/WebAssembly、Halo2 gate prove/verify負例 | Poseidon1/2 BN254、Poseidon2 Halo2 gate | Rust native + Node WASI + JS WebAssembly | Nim native/WASI、Rust内部、build gate | inline KAT、固定digest | 同一KAT/負例をNative/WASIでPASS、gateはprove/verify/負例維持 | Node WASI/JS WebAssembly実行基盤固有 | 既存で同等以上（Poseidon2 Nim native既存、WASI未移行） |
+| `.github/workflows/test.yml` `zkp-plonky3` | boundary audit/compat、removed API、external Git consumer、`test_plonky3.sh`（Rust legacy tests、native/wasm archive、Node WASI、Node wasm-bindgen smoke、Nim legacy wrapper）、manual bench | Plonky3 fixed v1 legacy package、AIR framework境界 | Rust/Nim native + Node WASI + wasm-bindgen Node | Nim native/WASI、Rust内部、build-time boundary gate、Bare build | `tests/fixtures/plonky3_v1.hex`、legacy package生成fixture | Native/WASI同一Nim検証、boundary/verify-only閉包、JS smoke非依存 | Node WASI/wasm-bindgen/Node adapter実行環境固有 | 既存で同等以上（Nim/Rust/boundary一部既存、JS/WASI未移行） |
+| `.github/workflows/test.yml` `zkp-plonky3-application` | `test_plonky3_application.sh`: Rust PRF/KAT、external AIR tests、prover/verify-only bundle、Nim wrapper/typed/P1 smoke/provider/verify-only/coexistence、removed API、Worker/Chromium + Node/WASI、minimal deps、PocketIC、fresh consumer、tamper、fresh AIR WASM | Plonky3 application AIR 3/4/6/8/9、fresh AIR、PRF | Rust/Nim native + Node/Chromium + Node WASI + PocketIC | Nim native/WASI、Rust内部、build-time gate | tests fixture + `examples/plonky3-external-air`/`fresh-consumer` 生成fixture | 全AIRの検証と改ざん/不正入力拒否がNative/WASIで維持、tamper/consumer契約維持、必須runtime skipなし | Chromium/Node/PocketIC/wasm-bindgen実行環境固有 | 未移行（Native一部既存、JS/ICP代替未実装） |
+| `.github/workflows/test.yml` `zkp-plonky3-application-ic` | 7 AIRのRust/Nim verify-only canisterをPocketICで実行、負例、measurements | Plonky3 application verify-only canister | Rust/Nim canister + PocketIC + Node driver | Nim native/WASI（検証機能）、build-time gate（canister build/linkを必要に応じ維持） | `examples/plonky3-external-air` fixture生成 | 全AIR検証と負例拒否をNative/WASIで確認、ICP実行保証は主張しない | PocketIC/ICP host実行環境固有 | 未移行（代替gate未実装） |
+| `.github/workflows/test.yml` `zkp-bulletproofs` | `test_bulletproofs_r1cs.sh`: Rust lib/integration、独立evaluator照合、負例、wasm32-wasip1 Node WASI、wasm-bindgen Worker/Node smoke、Nim FFI smoke、archive | Bulletproofs R1CS | Rust/Nim native + Node WASI + Node/Chromium | Nim native/WASI、Rust内部、build gate | `rustcrypto-ffi/examples/support/bulletproofs_fixture.rs` | 同一proof/負例をNative/WASIで検証、archive/manifest検証 | Node WASI/Chromium/wasm-bindgen実行環境固有 | 既存で同等以上（Nim `test_bulletproofs_r1cs.nim` native既存、WASI未移行） |
+| `.github/workflows/test.yml` `zkp-groth16` | `test_groth16_web.sh`: BN254 setup、Node WASI verifier、wasm-bindgen prover、Chromium/Node smoke、PocketIC canister | Groth16/BN254 legacy opt-in | Rust native + Node/Chromium + Node WASI + PocketIC | Nim native/WASI、Rust内部、build gate（consumer/archive） | `tests/fixtures/groth16_bn254_v1.hex`、生成setup | 既存proof検証・改ざん/不正入力拒否をNative/WASIで維持 | Node/Chromium/PocketIC/wasm-bindgen実行環境固有 | 既存で同等以上（Nim verifier native既存、JS/ICP未移行） |
+| `.github/workflows/test.yml` `zkp-groth16-bls12381` | RUN_PROFILE_TESTS付きmigration priority（3 suite非0 passed要求）、hash PoC、HMAC PoC、`test_groth16_bls12381.sh`（dependency隔離、archive/manifest、wasm check、Rust test、Nim verifier/prover test） | Groth16/BLS12-381 verifier/prover v2、H0d/H3 PoC、ADR-0114 | Rust native + Nim native + cargo check（wasm target） | Rust内部、Nim native（WASIはcapability table）、build-time gate | `tests/fixtures/groth16_bls12381_v1.hex`、`rccirb1_legacy.hex`、`snarkjs_v1.hex`、生成fixture | verifier/prover/負例維持、dependency/archive/symbol閉包、wasm compile | なし（既存テスト/契約維持） | 既存で同等以上（Native既存、WASI未検証） |
+| `.github/workflows/test.yml` `zkp-groth16-bls12381-web` | `test_groth16_bls12381_web.sh`, `test_groth16_bls12381_prf_web.sh`: Node WASM prover、WASI verifier、Chromium Worker、PocketIC、T01 KAT、改ざん/不正入力拒否、3x3 cross-runtime matrix | Groth16/BLS12-381 browser/WASI/ICP、H3 PRF/T10 | Node/Chromium + Node WASI + PocketIC | Nim native/WASI（Native↔WASI相互検証）、Rust内部、build gate | BLS fixtures + T10/PRF生成fixture | Native/WASI相互検証、改ざん/不正公開入力/KAT拒否、deterministic codec同一期待値 | Chromium/Node/PocketIC実行環境固有 | 未移行（Nim native一部既存、相互検証未実装） |
+| `.github/workflows/test.yml` `zkp-halo2-ipa-web` | `test_halo2_ipa_web.sh`: cubic/Poseidon2 circuitをbrowser module Workerでprepare/prove/verify、負例 | Halo2 IPA/BN254 browser prover | Node/Chromium + wasm-bindgen | Nim native/WASI（`test_halo2_ipa.nim`拡張）、Rust内部 | `halo2_ipa_bn254.hex`, `halo2_ipa_poseidon2.hex` | prepare/prove/verify/負例/改ざん拒否をNative/WASIでPASS | Chromium Worker/wasm-bindgen実行環境固有、Worker計測は保証外 | 既存で同等以上（Nim native既存、WASI未移行） |
+| `.github/workflows/test.yml` `zkp-halo2-axiom-lint` | `check_halo2_axiom_warnings.sh`: native/wasm32-unknown-unknown/wasm32-wasip1で`-D warnings` | vendored halo2-axiom | Rust build-time | build-time gate（維持） | なし | 全targetでwarningゼロ、非0失敗 | なし（維持） | 既存で同等以上（build-time gate） |
+| `.github/workflows/test.yml` `zkp-benchmarks` | workflow_dispatch限定で`benchmarks_branch85.sh`: Poseidon1/2、Halo2 IPA native bench、RSS | ベンチ対象API | Rust native | Native bench（手動、非日常gate） | 生成JSON | 手動実行のみ、PR gateにしない | なし（非日常bench維持） | 既存で同等以上（手動維持） |
+| `.github/workflows/test.yml` `linux-x86_64-docker-compose` | Docker内`test.sh`（Rust test、native/wasm archive、vendor同期、`nimble test -y`、exec smoke）とstaging | Linux x86_64標準bundle、Nimテスト | Docker + Rust/Nim native + build（WASI実行なし） | S1/S2/S3共通helperへ再構成（T03/T05/T08） | 生成archive、bundle | Rust/Nimテスト成功、staging契約成功、Wasmer WASIを追加検証 | なし（基盤移行） | 既存で同等以上（既存範囲、WASI未搭載） |
+| `.github/workflows/test.yml` `macos-arm64-smoke` | `test.sh`（macOS native）、system Bash 3.2 boundary compat、macos-arm64 staging | macOS arm64 native、release境界 | Rust/Nim native + Bash | 維持（Native macOS + build gate） | 生成archive、staging | macOS native test/staging成功、Bash 3.2互換維持 | なし（維持） | 既存で同等以上（macOS wasmは対象外） |
+| `.github/workflows/release.yml` `build-release-asset-linux` | Rust test、boundary/removed API/external Git、fresh AIR Chromium、legacy Plonky3、3 target archive build、opt-in banners、validate/stage、archive split、vendor同期、`nimble test`、隔離Nimble consumer、release upload | release bundle全契約、consumer | Rust/Nim native + Node/Chromium + Node WASI + wasm-bindgen（JS gateを含む） | build/test helper（T03/T05/T06/T08）へ統合。release契約は維持 | 配布tarball/manifest/checksum、consumer生成 | S1/S2/S3とパッケージ契約成功後にrelease、JS実行なし、consumerがpassLなしでlink | Node/Playwright/wasm-bindgen/Node WASI実行基部固有 | 未移行（JS release gate撤去とhelper統合が未実施） |
+| `.github/workflows/release.yml` `build-release-macos-arm64` | Rust test、macOS archive build/validate/verify、boundary/removed API、vendor同期、`nimble test`、隔離consumer、BN254 opt-in tarball、release upload | macOS arm64 release契約 | Rust/Nim native + build | 維持（T08でhelper共有、JS非依存） | 配布tarball/manifest/checksum、consumer生成 | macOS release契約・consumer・opt-in bundle成功 | なし（維持） | 既存で同等以上（T08 helper統合対象） |
+
+## 4. Nimble task 分類（全 41）
+
+| 旧ファイル・ケースID / job・task名 | 検証内容 | 対象API/feature | 現行runtime | 移行先 | fixture | 受入条件 | 廃止理由（環境固有のみ） | 証跡/status |
+|---|---|---|---|---|---|---|---|---|
+| `fetchRustFfi` | GitHub Releaseから標準bundle取得 | 配布bundle | network/install | build/install helper（維持、T03でsource buildと区別） | release asset | 正しいtarget/manifestを取得 | なし（維持） | 既存で同等以上（install経路） |
+| `fetchRustFfiZakura` | opt-in Zakura bundle取得 | Zakura opt-in | network/install | build/install helper（維持） | release asset | checksum/manifest一致 | なし（維持） | 既存で同等以上 |
+| `fetchRustFfiBn254Legacy` | opt-in BN254 legacy bundle取得 | BN254 legacy | network/install | build/install helper（維持） | release asset | checksum/manifest一致 | なし（維持） | 既存で同等以上 |
+| `fetchRustFfiBn254FieldOnly` | opt-in BN254 field-only bundle取得 | BN254 field-only | network/install | build/install helper（維持） | release asset | checksum/manifest一致 | なし（維持） | 既存で同等以上 |
+| `buildRustFfiArchives` | 構築済みstaticlibを方式別archiveへ分割 | archive split | build | build-time helper（T03） | Cargo staging staticlib | manifest/root/checksum検証 | なし（維持） | 既存で同等以上 |
+| `buildRustFfiLocal` | 3 target Rust build、split、vendor同期 | 標準bundle build | build | build helper（T03、T08でCIと共有） | source lockfile | 3 target生成・同期成功 | なし（維持） | 既存で同等以上 |
+| `buildPlonky3ExampleBundle` | example/consumer Plonky3 bundle build | Plonky3 example | build | build helper（維持、T06/T08で参照） | example source | verify-only/prover bundle生成、root所有検証 | なし（維持） | 既存で同等以上 |
+| `buildRustFfiGroth16Bls12381` | BLS prover bundle build/sync | Groth16/BLS opt-in | build | build helper（維持、T03でprofile管理） | Cargo lockfile | native/wasm bundle生成・sync | なし（維持） | 既存で同等以上 |
+| `testPlonky3ApplicationWeb` | Chromium Worker + Node + WASI strict gate | Plonky3 application | Node/Chromium/Node WASI | Nim native/WASI + build gate | `tests/fixtures/plonky3_v1.hex`ほか生成fixture | 全AIR検証/負例をNative/WASIで維持 | Browser/Node WASI実行環境固有 | 未移行 |
+| `testPlonky3ApplicationIc` | Rust/Nim PocketIC canister gate | Plonky3 application verify-only | PocketIC/ICP | Nim native/WASI + build-time link gate | external AIR fixture | 検証/負例維持、ICP実行は必須外 | PocketIC/ICP host固有 | 未移行 |
+| `testLean` | lean archive build + Rust/Nim lean tests | leanSPHINCS/XMSS/VM | Rust/Nim native | Nim native（Native-only明示）、Rust内部 | inline/生成状態 | Rust/Nim test成功、WASI非対応明記 | なし（Native-only維持） | 既存で同等以上 |
+| `testZakura` | Zakura Rust/Nim test、external runtime、archive/consumer系 | Zakura | Rust/Nim native + JS/Node WASI/PocketIC | Nim native/WASI + Rust内部 + build gate | zakura fixture生成 | Native/WASI検証・改ざん拒否・archive閉包、JS/ICP非依存 | JS/Node WASI/PocketIC実行環境固有 | 未移行（一部既存） |
+| `testZakuraExternalCircuit` | external circuit example Rust tests | external circuit API | Rust native | Rust統合テスト（維持、Nim/WASI相当をT04で検討） | 生成PRF fixture | example cargo test成功 | なし（維持） | 既存で同等以上 |
+| `testStrictGateContract` | strict gate validator/子プロセス失敗契約 | CI contract | Shell + Node | 新fail-closed contract（T05/T06/T08） | 合成report/stub | 実Wasmer KATと故意failure/timeout非0 | JS/Node report前提固有 | 未移行 |
+| `testFeatureContract` | required-featuresとcargo checkマトリクス | Cargo feature closure | Rust build-time | build-time gate（維持） | Cargo.toml/metadata | 正負のcargo check期待どおり | なし（維持） | 既存で同等以上 |
+| `testZakuraExternalRuntime` | P2 external circuitのC ABI/Nim/Node/Chromium/WASI/ICP matrix | P2 external circuit | Rust/Nim native + JS/Node WASI/PocketIC | Nim native/WASI + build gate | external circuit proof/instances | Native/WASI検証と改ざん拒否、skipなし | Browser/Node WASI/PocketIC実行環境固有 | 未移行 |
+| `testZakuraExternalRuntimeDev` | 上記を局所optional許容で実行 | P2 external circuit | 同上 | 新gateへ統合（optional skip廃止） | 同上 | 新gateではmissingを非0 | 開発用optional実行モード固有 | 未移行（統合時に廃止） |
+| `testZakuraIsolation` | minimal,zakura archive分離と外国symbol不在 | Zakura archive isolation | Rust build | build-time gate（維持） | 一時bundle | 他方式archive/symbol不在 | なし（維持） | 既存で同等以上 |
+| `testZakuraVerifyOnly` | verify-only archiveにprover内部symbol不在 | Zakura verify-only | Rust build | build-time gate（維持） | 一時bundle | prover symbol不在、root契約一致 | なし（維持） | 既存で同等以上 |
+| `testZakuraWasmArchive` | unknown-unknown/wasip1でZakura archive build/split | Zakura wasm archive | Rust build | build-time gate（S3、維持） | Cargo staging | 両targetでmanifest/root検証 | なし（build-only維持） | 既存で同等以上 |
+| `testZakuraOrbits` | experimental orbit/MSM featureのRust lib test | Zakura orbits experimental | Rust native | Rust内部（維持） | inline | cargo test成功 | なし（維持） | 既存で同等以上 |
+| `testZakuraWeb` | wasm-bindgen Node adapterでprepare/prove/verify | Zakura browser/Node adapter | JS Node + wasm-bindgen | Nim native/WASIへ機能移行 | 生成fixture | 同一prepare/prove/verify/負例 | Node/wasm-bindgen adapter実行環境固有 | 未移行（Nim native既存） |
+| `testZakuraReleaseTarball` | Zakura bundleのrelease tarball契約 | release archive | build | build-time gate（維持） | 一時tarball | listing/checksum/manifest検証 | なし（維持） | 既存で同等以上 |
+| `testZakuraConsumer` | 外部Nim consumerがmanifest resolverでlink/実行 | consumer link | Nim native | Nim native consumer（維持、WASI/BareはT04/T06） | consumer生成 | 手動passLなしでlink、負例拒否 | なし（維持） | 既存で同等以上 |
+| `testZakuraCHeader` | docs/zakura.hのC compile/link/runとmanifest一致 | C ABI/header | C + native | build-time/C ABI gate（維持） | `docs/zakura.h`、manifest | header/manifest一致、smoke成功 | なし（維持） | 既存で同等以上 |
+| `testZakuraBrowser` | Chromium single-thread Worker smoke | Zakura browser Worker | Node/Chromium + wasm-bindgen | Nim native/WASI（機能）、Worker保証は対象外 | 生成fixture | 同一機能/負例がNative/WASIでPASS | Chromium Worker実行環境固有 | 未移行 |
+| `benchZakuraMatrix` | Zakura cold/warm/k/params matrix計測 | Zakura性能 | Rust native | Native bench（手動、非gate） | inline | 手動計測のみ | なし（MC/性能計測） | 既存で同等以上 |
+| `testZakuraBento` | Bento Pod layout/embedding PoC | Zakura PoC | Rust native | Rust PoC（維持、非gate） | inline | example実行成功 | なし（PoC維持） | 既存で同等以上 |
+| `testGroth16Bls12381` | profile隔離、archive/feature/symbol、Rust/Nim verifier/prover | Groth16/BLS12-381 | Rust/Nim native + cargo check wasm | Rust内部 + Nim native/WASI capability + build gate | BLS fixtures | 隔離/閉包/verifier/prover/負例維持 | なし（維持） | 既存で同等以上（WASI未検証） |
+| `testGroth16Bls12381Web` | Node/Chromium/WASI/PocketIC + T01 KAT + tamper | Groth16/BLS browser/ICP | Node/Chromium/Node WASI/PocketIC | Nim native/WASI（KAT/tamper）、Rust内部 | BLS fixture + 生成witness/PK | Native/WASI検証と拒否、JS/ICP非依存 | Browser/Node WASI/PocketIC実行環境固有 | 未移行 |
+| `testGroth16Bls12381PrfWeb` | H3 PRF/T10 3x3 cross-runtime matrix | Groth16/BLS PRF/T10 | Node/Chromium/Node WASI/PocketIC | Nim native/WASI相互検証 + Rust内部 | T10/PRF生成fixture | Native↔WASI相互検証、改ざん/不正入力拒否 | Browser/Node WASI/PocketIC実行環境固有 | 未移行 |
+| `testGroth16Bls12381Fuzz` | RCCIRB2/PRF決定論fuzzとresource cap | codec/parser/FFI内部 | Rust native | Rust内部（維持） | 固定seed/生成corpus | no panic、非canonical/malformed拒否 | なし（維持） | 既存で同等以上 |
+| `benchGroth16Bls12381Opt` | PK cache/parallel MSM native bench | BLS prover性能 | Rust native | Native bench（手動） | 生成fixture | 手動計測のみ | なし（維持） | 既存で同等以上 |
+| `benchGroth16Bls12381PkDecode` | PK decode native bench | BLS prover性能 | Rust native | Native bench（手動） | 生成fixture | 手動計測のみ | なし（維持） | 既存で同等以上 |
+| `testBls12381HashPoc` | H0d Neptune/Filecoin Poseidon R1CS bridge PoC | H0d PoC | Rust native | Rust内部/PoC（維持） | 固定ベクタ | cargo test成功 | なし（維持） | 既存で同等以上 |
+| `testHmacSha256Poc` | H3 HMAC-SHA-256 native/R1CS PoC | H3 PoC | Rust native | Rust内部/PoC（維持） | RFC4231等 | cargo test成功 | なし（維持） | 既存で同等以上 |
+| `benchP1P2Composites` | P1/P2 native prove/verify bench | P1/P2 composites | Rust native | Native bench（手動） | 生成fixture | 手動計測のみ | なし（維持） | 既存で同等以上 |
+| `benchP1P2PrfComposites` | P1/P2 PRF composite bench | P1/P2 PRF | Rust native | Native bench（手動） | 生成fixture | 手動計測のみ | なし（維持） | 既存で同等以上 |
+| `benchBrowserPrepared` | `web/groth16-bls12381-prover/bench-decode.mjs` Node/WASM計測 | browser prover PK cache | Node + wasm-bindgen | Native Nim/Rust benchへ置換、Browser計測は廃止 | 生成PK | 新benchはNativeのみ、Browser性能主張なし | Node/WebAssembly/browser固有 | 未移行（代替bench未定義） |
+| `benchGroth16Bls12381NimHash` | BLS PRF Rust例 + Nim microbench | BLS PRF性能 | Rust native + Nim native | Native bench（手動） | 生成fixture | 手動計測のみ | なし（維持） | 既存で同等以上 |
+| `testMigrationPriority` | ADR-0114静的検査、cargo tree/check、Nim positive/negative、staging、任意profile KAT | 移行優先順位/BN254境界 | Rust/Nim native + build | build-time gate + Rust/Nim（維持） | 合成bundle、Cargo metadata | 静的契約とKAT（RUN_PROFILE_TESTS=1）成功 | なし（維持） | 既存で同等以上 |
+
+## 5. JS / web / ICP 実行入口の分類（全 57 JS ファイル）
+
+表の「移行先」は T04-T07 の目標。既存の同等 Nim テストがある場合も、JS 固有の
+実行保証（Browser Worker、Web Crypto、PocketIC host API）は代替したと主張しない。
+
+### 5.1 全 JS ファイルの個別分類（57）
+
+| JS ファイル | 分類 | 扱い / 移行先 |
+|---|---|---|
+| `ci/halo2_ipa_wasm_smoke.mjs` | テスト専用（Node WASI/WebAssembly） | Nim WASI / Bare build gate |
+| `ci/halo2_wasm_smoke.mjs` | テスト専用（Node WASI/WebAssembly） | Nim WASI / Bare build gate |
+| `ci/plonky3_wasi_smoke.mjs` | テスト専用（Node WASI） | Nim WASI |
+| `ci/plonky3_web_smoke.cjs` | テスト専用（Node wasm-bindgen） | Bare build + Nim |
+| `ci/poseidon2_halo2_wasm_smoke.mjs` | テスト専用（Node WASI） | Nim WASI / Rust内部 |
+| `ci/poseidon2_wasm_smoke.mjs` | テスト専用（Node WASI/WebAssembly） | Nim WASI / Bare build gate |
+| `examples/zakura-external-circuit-ic-verifier-prf/smoke.cjs` | テスト専用（PocketIC） | ICP実行廃止、canister link gate必要時のみ |
+| `examples/zakura-external-circuit-wasi/run.mjs` | テスト専用runner（Node WASI） | Wasmer/T05 または Nim WASI |
+| `rustcrypto-ffi/tools/groth16_bls12381_snarkjs_convert.cjs` | テスト/fixture生成専用（Node tool） | Rust/Nim生成へ移行または手順分離 |
+| `web/bulletproofs-r1cs/smoke.mjs` | テスト専用（Node WASI/Chromium） | Nim WASI |
+| `web/bulletproofs-r1cs/worker.mjs` | テスト専用（Worker） | Nim WASI |
+| `web/groth16-bls12381-prover/bench-decode.mjs` | テスト/計測専用（Node） | Native benchへ置換 |
+| `web/groth16-bls12381-prover/bench-ic.cjs` | テスト/計測専用（PocketIC） | ICP計測廃止 |
+| `web/groth16-bls12381-prover/bench-worker.mjs` | テスト/計測専用（Chromium Worker） | Browser計測廃止 |
+| `web/groth16-bls12381-prover/ic-matrix.cjs` | テスト専用（PocketIC matrix） | Native/WASI相互検証へ |
+| `web/groth16-bls12381-prover/ic-smoke.cjs` | テスト専用（PocketIC） | ICP実行廃止 |
+| `web/groth16-bls12381-prover/node-prove.cjs` | テスト専用（Node WASM prover） | Nim/Rust native/WASI |
+| `web/groth16-bls12381-prover/node-smoke.cjs` | テスト専用（Node WASM smoke） | Nim/Rust native/WASI |
+| `web/groth16-bls12381-prover/page.mjs` | テスト専用（Browser page harness） | Browser廃止 |
+| `web/groth16-bls12381-prover/pkg/groth16_bls12381_browser.js` | wasm-bindgen生成物 | T07で実行経路から除去 |
+| `web/groth16-bls12381-prover/smoke.mjs` | テスト専用（Chromium Worker） | Browser廃止 |
+| `web/groth16-bls12381-prover/stress-cache.mjs` | テスト/計測専用（Browser） | Browser廃止 |
+| `web/groth16-bls12381-prover/worker.mjs` | テスト専用（Browser Worker） | Browser廃止 |
+| `web/groth16-prover/ic-smoke.cjs` | テスト専用（PocketIC） | ICP実行廃止 |
+| `web/groth16-prover/node-prove.cjs` | テスト専用（Node WASM prover） | Nim/Rust native/WASI |
+| `web/groth16-prover/pkg/groth16_browser.js` | wasm-bindgen生成物 | T07で実行経路から除去 |
+| `web/groth16-prover/smoke.cjs` | テスト専用（Node/Chromium/PocketIC） | Browser/ICP廃止 |
+| `web/halo2-ipa-external-circuit/page.mjs` | テスト専用（Browser page harness） | Browser廃止 |
+| `web/halo2-ipa-external-circuit/pkg/halo2_ipa_external_circuit_wasm.js` | wasm-bindgen生成物 | T07で実行経路から除去 |
+| `web/halo2-ipa-external-circuit/smoke.mjs` | テスト専用（Chromium Worker） | Browser廃止 |
+| `web/halo2-ipa-external-circuit/worker.mjs` | テスト専用（Browser Worker） | Browser廃止 |
+| `web/halo2-ipa-prover/page.mjs` | テスト専用（Browser page harness） | Browser廃止 |
+| `web/halo2-ipa-prover/pkg/halo2_ipa_prover.js` | wasm-bindgen生成物 | T07で実行経路から除去 |
+| `web/halo2-ipa-prover/smoke.mjs` | テスト専用（Chromium Worker） | Browser廃止 |
+| `web/halo2-ipa-prover/worker.mjs` | テスト専用（Browser Worker） | Browser廃止 |
+| `web/hpke-interop/browser.js` | テスト専用（独立hpke-js実装） | Nim/WASI vector検証へ |
+| `web/hpke-interop/smoke.cjs` | テスト専用（Chromium/Node interop） | Nim/WASI vector検証へ |
+| `web/ic-branch85/extract-fixture.cjs` | テスト専用（ICP fixture抽出） | fixture生成をRust/Nimへ、ICP廃止 |
+| `web/ic-branch85/ic-smoke.cjs` | テスト専用（PocketIC） | ICP実行廃止 |
+| `web/ic-branch88-composite/ic-smoke.cjs` | テスト専用（PocketIC） | ICP実行廃止 |
+| `web/ic-external-circuit/extract-fixture.cjs` | テスト専用（ICP fixture抽出） | fixture生成をRust/Nimへ、ICP廃止 |
+| `web/ic-external-circuit/ic-smoke.cjs` | テスト専用（PocketIC） | ICP実行廃止 |
+| `web/plonky3-external-air/client.mjs` | 外部consumer向けsample/API例 | テスト経路から分離しT07で保持判断 |
+| `web/plonky3-external-air/entropy-failure-worker.mjs` | テスト専用（Web Crypto失敗注入） | Rust/Nim test-only注入へ |
+| `web/plonky3-external-air/smoke.mjs` | テスト専用（Chromium/Node） | Nim native/WASIへ |
+| `web/plonky3-external-air/worker.mjs` | 外部consumer向けsample兼テスト（Worker） | 分離保持をT07で判断 |
+| `web/plonky3-fresh-consumer/smoke.mjs` | テスト専用（Chromium） | Nim native/WASIへ |
+| `web/plonky3-ic/smoke.cjs` | テスト専用（PocketIC） | ICP実行廃止 |
+| `web/zakura-external-circuit/client.mjs` | 外部consumer向けsample/adapter候補（テスト兼用） | T07で利用実態確認、保持時は分離 |
+| `web/zakura-external-circuit/entropy-failure-worker.mjs` | テスト専用（Web Crypto失敗注入） | Rust/Nim test-only注入へ |
+| `web/zakura-external-circuit/ic-smoke.cjs` | テスト専用（PocketIC） | ICP実行廃止 |
+| `web/zakura-external-circuit/pkg/zakura_external_circuit_wasm.js` | wasm-bindgen生成物 | T07で実行経路から除去 |
+| `web/zakura-external-circuit/smoke.mjs` | テスト専用（Node/Chromium） | Nim native/WASIへ |
+| `web/zakura-external-circuit/worker.mjs` | 外部consumer向けsample/adapter候補（テスト兼用） | T07で利用実態確認、保持時は分離 |
+| `web/zakura-prover/page.mjs` | テスト専用（Browser page harness） | Browser廃止 |
+| `web/zakura-prover/smoke.mjs` | テスト専用（Chromium Worker） | Browser廃止 |
+| `web/zakura-prover/worker.mjs` | テスト専用（Browser Worker） | Browser廃止 |
+
+### 5.2 JS / web / ICP 実行入口のグループ分類
+
+| 旧ファイル・ケースID / job・task名 | 検証内容 | 対象API/feature | 現行runtime | 移行先 | fixture | 受入条件 | 廃止理由（環境固有のみ） | 証跡/status |
+|---|---|---|---|---|---|---|---|---|
+| `ci/halo2_ipa_wasm_smoke.mjs`, `ci/halo2_wasm_smoke.mjs` | Node WASI / 素のWebAssemblyでHalo2 fixture smoke | Halo2 IPA/KZG | Node WASI / JS | Nim WASI（S2）、Bare build（S3、実行しない） | `tests/fixtures/halo2_*.hex` | 同一fixtureがNim WASIでPASS、Bareはlink検証 | Node WASI/JS実行基盤固有 | 未移行 |
+| `ci/poseidon2_wasm_smoke.mjs`, `ci/poseidon2_halo2_wasm_smoke.mjs` | Node WASI / 素のWebAssemblyでPoseidon KAT・gate証明/負例 | Poseidon1/2 | Node WASI / JS | Nim WASI（S2）、Rust内部 | inline KAT/固定digest | Nim WASIでKAT/負例PASS | Node WASI/JS実行基盤固有 | 未移行 |
+| `ci/plonky3_wasi_smoke.mjs`, `ci/plonky3_web_smoke.cjs` | Plonky3 verifierをNode WASI/Node WebAssemblyで実行 | Plonky3 fixed v1 | Node WASI/JS | Nim WASI、Rust内部、Bare build | `plonky3_v1.hex` | 同一fixture検証がNim WASIでPASS | Node WASI/wasm-bindgen Node固有 | 未移行 |
+| `web/groth16-bls12381-prover/smoke.mjs`, `page.mjs`, `worker.mjs`, `node-smoke.cjs`, `node-prove.cjs` | Node/Chromium Workerでprove/prepare/prove2/verify、負例、T01 KAT | Groth16/BLS browser prover | Node/Chromium/wasm-bindgen | Nim native/WASI（KAT/検証）、Rust内部 | BLS fixture + 生成PK/witness | Native/WASI相互検証と改ざん拒否 | Chromium/Node/Web Crypto実行環境固有 | 未移行 |
+| `web/groth16-bls12381-prover/ic-smoke.cjs`, `ic-matrix.cjs`, `bench-ic.cjs` | PocketIC canister verify、3x3 matrix、ICP冷/暖計測 | Groth16/BLS ICP | PocketIC/Node | ICP実行は必須保証外。canister build/linkは必要ならbuild gate | 生成proof/public | 新gateはNative/WASI検証、ICPは非主張 | PocketIC/ICP host固有 | 未移行（ICP対象外化） |
+| `web/groth16-bls12381-prover/bench-decode.mjs`, `bench-worker.mjs`, `stress-cache.mjs` | Browser/Node PK cache・decode計測/負荷 | browser prover cache | Node/Chromium/wasm-bindgen | Native Nim/Rust bench（手動） | 生成PK | Native benchのみ、Browser性能主張なし | Browser/Node性能計測環境固有 | 未移行 |
+| `web/groth16-bls12381-prover/pkg/groth16_bls12381_browser.js` | 生成wasm-bindgen JS glue | browser adapter | JS generated | JSテスト撤去に伴い生成物は実行経路から除去（adapter本体の保持はT07判断） | wasm出力 | テスト経路から参照なし | wasm-bindgen生成物固有 | 未移行 |
+| `web/groth16-prover/smoke.cjs`, `node-prove.cjs`, `ic-smoke.cjs`, `pkg/groth16_browser.js` | BN254 browser prover Node/Chromium/WASI/ICP smoke | Groth16/BN254 | Node/Chromium/Node WASI/PocketIC | Nim native/WASI、Rust内部、build gate（ICP実行は対象外） | `groth16_bn254_v1.hex` + 生成setup | Native/WASI検証維持、JS/ICP非依存 | Browser/PocketIC/wasm-bindgen固有 | 未移行 |
+| `web/halo2-ipa-prover/smoke.mjs`, `page.mjs`, `worker.mjs`, `pkg/halo2_ipa_prover.js` | 2 circuitをWorkerでprove/verify、負例 | Halo2 IPA/BN254 | Node/Chromium/wasm-bindgen | Nim native/WASI（`test_halo2_ipa.nim`拡張） | halo2_ipa fixtures | 同一circuitのprove/verify/負例PASS | Chromium/wasm-bindgen固有 | 未移行 |
+| `web/halo2-ipa-external-circuit/smoke.mjs`, `page.mjs`, `worker.mjs`, `pkg/halo2_ipa_external_circuit_wasm.js` | ChainCircuitをWorkerでprove/verify、Node相互検証 | external Halo2 IPA circuit | Node/Chromium/wasm-bindgen | Nim native/WASI、Rust外部回路tests | `halo2_ipa_external_chain.hex` | Native/WASI検証と改ざん拒否 | Chromium/wasm-bindgen固有 | 未移行 |
+| `web/bulletproofs-r1cs/smoke.mjs`, `worker.mjs` | Node WASI interop + Worker prove/verify + 負例 | Bulletproofs R1CS | Node WASI/Chromium | Nim native/WASI、Rust内部 | 生成fixture | 同一proof/負例PASS | Node WASI/Chromium固有 | 未移行 |
+| `web/hpke-interop/browser.js`, `smoke.cjs` | hpke-js独立実装とのRFC9180 interop、Chromium/Node | HPKE | Node/Chromium/esbuild | Nim native/WASI（`tests/algorithm/test_hpke.nim` + `tests/hpke_interop.nim`）、Rust内部 | `tests/fixtures/hpke/base.json` | 標準ベクタ/改ざん拒否をNim/WASIでPASS | Browser/Node interop環境固有 | 未移行（Nimベクタ既存） |
+| `web/plonky3-external-air/smoke.mjs`, `entropy-failure-worker.mjs`, `worker.mjs`, `client.mjs` | 外部AIRをWorker/Nodeで検証、Web Crypto失敗、キャンセル、metrics | Plonky3 external AIR | Node/Chromium/Web Crypto | Nim native/WASI（検証/負例）、Rust内部、RNG fail-closedはRust/Nim注入試験 | 生成Deposit/Spend fixture | Native/WASI検証、RNG失敗fail-closed、キャンセル相当のlifecycle検証 | Chromium/Web Crypto/Worker固有 | 未移行 |
+| `web/plonky3-fresh-consumer/smoke.mjs` | fresh AIRをChromiumでprove/verify、改ざん/不正入力/entropy失敗 | fresh AIR consumer | Node/Chromium/wasm-bindgen | Nim native/WASI、Rust内部 | 生成fresh proof/public | Native/WASI検証と拒否、entropy fail-closed | Chromium/wasm-bindgen固有 | 未移行 |
+| `web/plonky3-ic/smoke.cjs` | Rust/Nim canisterをPocketICで全AIR検証/負例 | Plonky3 application canister | PocketIC/Node | Nim native/WASI + build-time link gate | 生成AIR fixture | 検証/負例維持、ICP実行は非主張 | PocketIC/ICP host固有 | 未移行 |
+| `web/zakura-external-circuit/smoke.mjs`, `worker.mjs`, `client.mjs`, `entropy-failure-worker.mjs`, `pkg/zakura_external_circuit_wasm.js` | Node/Chromium WorkerでP2 external circuit prove/verify、entropy失敗、改ざん拒否 | Zakura P2 external circuit | Node/Chromium/Web Crypto/wasm-bindgen | Nim native/WASI、Rust内部 | external circuit fixture | Native/WASI検証、改ざん拒否、RNG fail-closed | Chromium/Web Crypto/wasm-bindgen固有 | 未移行 |
+| `web/zakura-external-circuit/ic-smoke.cjs`, `web/ic-external-circuit/extract-fixture.cjs`, `ic-smoke.cjs` | external circuit canisterをPocketICで検証 | external Halo2 IPA canister | PocketIC/Node | build/link gate（必要なら）、ICP実行は対象外 | fixture抽出 | 新gateはNative/WASI検証 | PocketIC/ICP host固有 | 未移行 |
+| `web/ic-branch85/extract-fixture.cjs`, `ic-smoke.cjs`, `web/ic-branch88-composite/ic-smoke.cjs` | branch85/88 canisterをPocketICで検証・計測 | Halo2 IPA / composite canister | PocketIC/Node | Native/WASI検証 + 必要ならcanister link gate、ICP実行は対象外 | 抽出fixture/生成fixture | 同一circuit検証/負例/改ざん拒否 | PocketIC/ICP host固有 | 未移行 |
+| `web/zakura-prover/smoke.mjs`, `page.mjs`, `worker.mjs` | cubic等をWorkerでprepare/prove/verify、負例/改ざん拒否 | Zakura namespace | Node/Chromium/wasm-bindgen | Nim native/WASI（`test_zakura.nim`） | inline/生成fixture | 同一circuit検証/負例PASS | Chromium/wasm-bindgen固有 | 未移行 |
+| `examples/zakura-external-circuit-wasi/run.mjs` | Node WASIでexternal circuit WASI binaryを実行 | external circuit WASI verify | Node WASI | Wasmer runner（T05）で同等実行、またはNim WASIへ統合 | proof/instances fixtures | Wasmerでverify/改ざん拒否PASS | Node WASI実行基盤固有 | 未移行 |
+| `examples/zakura-external-circuit-ic-verifier-prf/smoke.cjs` | PRF unit canisterのPocketIC smoke | Zakura PRF canister | PocketIC/Node | build/link gateが必要なら維持、ICP実行は対象外 | PRF proof/instances | 新gateはNative/WASI検証 | PocketIC/ICP host固有 | 未移行 |
+| `rustcrypto-ffi/tools/groth16_bls12381_snarkjs_convert.cjs` | snarkjs JSONをhex test vectorへ変換 | external test vector生成 | Node tool（実行testではない） | Rust/Nim fixture生成へ移行または外部手順として分離 | snarkjs vector | ベクタ再生成手順をT09で文書化、テスト実行経路から除外 | Node/snarkjs外部ツール固有 | 未移行（テスト実行経路外） |
+| `web/*/package.json` 5件と `web/*/package-lock.json` 3件 | Playwright, PocketIC, hpke-js, esbuild依存定義 | JS test依存 | npm | T07でテスト用manifest/lockを撤去（外部sample保持時は分離） | lockfile | テスト経路からnpm依存ゼロ | Node/npm実行環境固有 | 未移行 |
+
+## 6. `ci/test_*.sh` と `ci/bench*.sh` のケース対応（全 62 script）
+
+| 旧ファイル・ケースID / job・task名 | 検証内容 | 対象API/feature | 現行runtime | 移行先 | fixture | 受入条件 | 廃止理由（環境固有のみ） | 証跡/status |
+|---|---|---|---|---|---|---|---|---|
+| `ci/test_archive_split.sh` | 3 Nim consumerのlinkとnmで未使用symbol不在、manifest検証 | 標準archive分離 | Rust/Nim native | build-time gate（維持） | 生成archive | 未使用root不在、重複/未解決なし | なし | 既存で同等以上 |
+| `ci/test_bn254_legacy_optin.sh` | legacy/field-only opt-in bundle、policy、Nim consumer、legacy KAT | BN254 opt-in | Rust/Nim native + build | build-time gate + Nim native（維持） | `tests/fixtures/groth16_bn254_v1.hex`等 | opt-in定義でのみlink/KAT成功、標準隔離 | なし | 既存で同等以上 |
+| `ci/test_bulletproofs_r1cs.sh` | Rust test、WASI/Node/Worker smoke、Nim FFI、archive | Bulletproofs R1CS | Rust/Nim native + Node WASI/Chromium | Nim native/WASI + Rust + build gate | 生成fixture | Native/WASI同一proof/負例PASS | Node WASI/Chromium/wasm-bindgen固有 | 未移行 |
+| `ci/test_feature_contract.sh` | required-features/feature closureの静的+`cargo check` | Cargo feature | Rust build-time | build-time gate（維持） | Cargo metadata/Toml | 全check期待どおり | なし | 既存で同等以上 |
+| `ci/test_field_profiles.sh` | field-only bundle/manifest、symbol分離、Nim test、consumer | field profile/BN254 field | Rust/Nim native + build | build-time gate + Nim native（維持） | 生成bundle | 禁止archive/root不在、field-only test成功 | なし | 既存で同等以上 |
+| `ci/test_field_profiles_c_header.sh` | `docs/field-profiles.h`でC compile/link/run、symbol closure | field profile C ABI | C + native | build-time/C ABI gate（維持） | 生成bundle | header/manifest一致、smoke成功 | なし | 既存で同等以上 |
+| `ci/test_groth16_bls12381.sh` | profile隔離、archive/feature/symbol、wasm check、Rust/Nim test | Groth16/BLS12-381 | Rust/Nim native + cargo check | Rust内部 + Nim native/WASI + build gate | BLS fixtures | 隔離/closures/verifier/prover/負例成功 | なし（維持） | 既存で同等以上（WASI未検証） |
+| `ci/test_groth16_bls12381_fuzz.sh` | RCCIRB2/PRF決定論fuzz/robustness | parser/codec/FFI内部 | Rust native | Rust内部（維持） | 固定seed/corpus | no panic、境界/負例拒否 | なし | 既存で同等以上 |
+| `ci/test_groth16_bls12381_prf_web.sh` | Node/Chromium/WASI/PocketIC 3x3 cross-runtime matrix、T10 KAT/負例 | Groth16/BLS PRF | Node/Chromium/Node WASI/PocketIC | Nim native/WASI相互検証 + Rust内部 | T10/PRF生成fixture | Native↔WASI相互検証、改ざん/不正入力拒否、matrix相当 | Browser/Node WASI/PocketIC固有 | 未移行 |
+| `ci/test_groth16_bls12381_web.sh` | Node WASM/WASI/Worker/PocketIC smoke、T01 KAT、tamper | Groth16/BLS browser/ICP | Node/Chromium/Node WASI/PocketIC | Nim native/WASI、Rust内部 | BLS fixture + 生成鍵 | KAT/tamper/wrong inputをNative/WASIでPASS | Browser/Node WASI/PocketIC固有 | 未移行 |
+| `ci/test_groth16_web.sh` | BN254 setup、Node WASI、wasm-bindgen prover、Worker、PocketIC | Groth16/BN254 | Node/Chromium/Node WASI/PocketIC | Nim native/WASI、Rust内部 | `groth16_bn254_v1.hex` + 生成 | 検証/負例をNative/WASIで維持 | Browser/Node WASI/PocketIC固有 | 未移行 |
+| `ci/test_halo2_ipa_codec_robustness.sh` | codec fuzz/DoS/panic耐性、verify-only pass | Halo2 IPA codec/FFI | Rust native | Rust内部（維持） | 生成mutation | no panic、文書化されたstatus | なし | 既存で同等以上 |
+| `ci/test_halo2_ipa_external_ic.sh` | external ChainCircuit canisterをPocketICで検証 | external circuit canister | PocketIC/Node（未接続gate） | build/link gate（必要時）、ICP実行は対象外 | fixture抽出 | Native/WASI検証、ICP非主張 | PocketIC/ICP host固有 | 未移行 |
+| `ci/test_halo2_ipa_external_wasm.sh` | external ChainCircuitをWorker/Nodeでprove/verify | external circuit browser | Node/Chromium/wasm-bindgen（未接続gate） | Nim native/WASI、Rust外部回路tests | `halo2_ipa_external_chain.hex` | Native/WASI検証/改ざん拒否 | Chromium/wasm-bindgen固有 | 未移行 |
+| `ci/test_halo2_ipa_msm_wasm.sh` | final-MSM/BN254 arithmetic native/Node WASI、import検査、entropy未使用確認 | Halo2 IPA MSM | Rust native + Node WASI | Nim WASI（S2）、Rust内部、Bare build | 生成/既存fixture | 同一検証をNim WASIでPASS、import allowlist検証 | Node WASI実行基盤固有 | 未移行 |
+| `ci/test_halo2_ipa_wasm.sh` | archive/symbol、native/Node WASI/WebAssembly fixture smoke | Halo2 IPA/BN254 | Rust native + Node WASI/JS | Nim native/WASI + Bare build | halo2_ipa fixtures | 同一fixture/負例PASS、Bare link検証 | Node WASI/JS実行基盤固有 | 未移行 |
+| `ci/test_halo2_ipa_web.sh` | 2 circuit Worker prove/verify、負例 | Halo2 IPA browser | Node/Chromium/wasm-bindgen（未接続gate） | Nim native/WASI | halo2_ipa fixtures | prepare/prove/verify/負例PASS | Chromium/wasm-bindgen固有 | 未移行 |
+| `ci/test_halo2_lookup_probe.sh` | lookup argument native/Node WASI、positive/negative report、import検査 | Halo2 lookup probe | Rust native + Node WASI | Rust内部（native）またはNim WASI検証、Bare build | 生成/固定probe | 正負結果一致、想定外importなし | Node WASI実行基盤固有 | 未移行 |
+| `ci/test_halo2_wasm.sh` | archive/symbol、native/Node WASI/WebAssembly fixture smoke | Halo2 KZG/BN254 | Rust native + Node WASI/JS | Nim native/WASI + Bare build | halo2_kzg fixtures | 同一fixture/負例PASS、Bare link検証 | Node WASI/JS実行基盤固有 | 未移行 |
+| `ci/test_hpke_web.sh` | HPKE interop vectorをNim/Chromium(Node)で検証 | HPKE RFC9180 | Rust/Nim native + Node/Chromium（未接続gate） | Nim native/WASI、Rust内部 | `tests/fixtures/hpke/base.json` | vector/負例をNim/WASIでPASS | Browser/Node interop環境固有 | 未移行 |
+| `ci/test_ic_branch85.sh` | branch85 canisterをPocketICで検証 | Halo2 IPA/composite canister | PocketIC/Node（未接続gate） | Native/WASI検証 + 必要ならcanister link gate | 抽出fixture | 検証/負例/改ざん拒否 | PocketIC/ICP host固有 | 未移行 |
+| `ci/test_ic_branch88_composite.sh` | composite canisterをPocketICで検証 | composite circuits canister | PocketIC/Node（未接続gate） | Native/WASI検証 + 必要ならcanister link gate | 生成fixture | 全circuit検証/負例/改ざん拒否 | PocketIC/ICP host固有 | 未移行 |
+| `ci/test_lean.sh` | lean archive build、Rust lib test、Nim lean test/umbrella | leanSPHINCS/XMSS/VM | Rust/Nim native | Nim native（Native-only）、Rust内部 | inline/生成状態 | Rust/Nim test成功、WASI非対応明記 | なし | 既存で同等以上 |
+| `ci/test_migration_priority.sh` | ADR-0114契約、cargo tree/check、Nim正負、staging、profile KAT | 移行優先順位/BN254境界 | Rust/Nim native + build | build-time gate + Rust/Nim（維持） | 合成bundle/metadata | 契約+KAT成功、skip時は明示 | なし | 既存で同等以上 |
+| `ci/test_plonky3.sh` | legacy package Rust test、archive、Node WASI、Node wasm-bindgen smoke、Nim wrapper、任意bench | Plonky3 fixed v1 | Rust/Nim native + Node WASI/JS | Nim native/WASI + Rust内部 + build gate | `plonky3_v1.hex`等 | Native/WASI検証、JS非依存 | Node WASI/wasm-bindgen固有 | 未移行（一部既存） |
+| `ci/test_plonky3_application.sh` | 親gate: boundary/Rust/Nim/bundles/removed API/JS/ICP/fresh consumer/tamper | Plonky3 application | Rust/Nim native + Node/Chromium/Node WASI/PocketIC | Nim native/WASI + Rust + build gate | 生成AIR fixture | 親gateのS1/S2/S3再構成、skipなし | Chromium/Node/PocketIC/wasm-bindgen固有 | 未移行 |
+| `ci/test_plonky3_application_ic.sh` | 7 AIR canister PocketIC検証/負例/measurements | Plonky3 application verify-only | Rust/Nim canister + PocketIC | Nim native/WASI + build/link gate | 生成AIR fixture | 検証/負例維持、ICP非主張 | PocketIC/ICP host固有 | 未移行 |
+| `ci/test_plonky3_application_web.sh` | Chromium Worker + Node/WASM + wasm32-wasip1 verifier | Plonky3 application | Node/Chromium/wasm-bindgen/Node WASI | Nim native/WASI + Rust | 生成AIR fixture | 全AIR検証/負例維持 | Chromium/Node/wasm-bindgen固有 | 未移行 |
+| `ci/test_plonky3_bundle_tamper.sh` | archive 1 byte改ざんでNim resolver fail-closed、復元で成功 | manifest/checksum resolver | Nim compile + build | build-time/Nim gate（維持） | 生成bundle | tamper時compile失敗、復元成功 | なし | 既存で同等以上 |
+| `ci/test_plonky3_external_git_consumer.sh` | 公開Git SHAの外部consumerでRust/Nim/fresh AIR検証 | release/external consumer契約 | Rust/Nim + network + build | release consumer gate（T08、Network要否は別途） | 外部consumer source | 指定SHAでconsumer契約成功 | なし（外部consumer契約として維持検討） | 既存で同等以上 |
+| `ci/test_plonky3_framework_boundary.sh` | package/dependency/source/archive/release/dist/Nim inventory境界監査 | Plonky3 framework境界 | Shell + Python + Rust metadata | build-time gate（維持） | allowlist、生成bundle | 違反0、source不変 | なし | 既存で同等以上 |
+| `ci/test_plonky3_framework_boundary_compat.sh` | boundary auditをBash 3.2/現行Bashで正負fixture検証 | boundary audit harness | Bash + Python | build-time gate（維持） | 合成fixture | 全case期待どおり、Bash3.2互換 | なし | 既存で同等以上 |
+| `ci/test_plonky3_fresh_air_consumer.sh` | fresh consumerのRust prover/verify-only、wasm check、bundle、Nim link/verify/負例 | fresh AIR consumer | Rust/Nim + build | Rust/Nim native（維持）、WASI/BareはT04/T06 | 生成fresh fixture | consumer独立、負例/改ざん拒否、passLなし | なし | 既存で同等以上 |
+| `ci/test_plonky3_fresh_consumer.sh` | 外部置きconsumerのprove/verify/tamper/descriptor/sponge/SHA256 | application bundle consumer | Nim native + Rust + build | Nim native consumer（維持） | 生成Deposit/Spend fixture | consumer独立、passLなし、tamper拒否 | なし | 既存で同等以上 |
+| `ci/test_plonky3_fresh_consumer_web.sh` | fresh AIRをChromiumでprove/verify、Native/Nim検証、negative/entropy failure | fresh AIR browser | Node/Chromium/wasm-bindgen | Nim native/WASI、Rust内部 | 生成fresh fixture | 検証/負例/entropy fail-closed維持 | Chromium/wasm-bindgen固有 | 未移行 |
+| `ci/test_plonky3_minimal_deps.sh` | minimal dependency graph/size、Node export/API smoke | Plonky3 minimal | Rust build + Node/wasm-bindgen | build-time dependency/size gate（維持）+ Nim/WASI API検証 | Cargo tree、wasm size | graph/size契約、API export検証 | Node/wasm-bindgen固有 | 未移行（build部分は既存） |
+| `ci/test_plonky3_removed_nim_api.sh` | removed module/typeのcompile-negative、provider/verify-only isolation | Nim API境界 | Nim compile-only/check | build-time/Nim compile gate（維持） | 合成bundle | 削除API不在、正負compile期待どおり | なし | 既存で同等以上 |
+| `ci/test_poseidon1_wasm.sh` | Poseidon1 KAT native/Node WASI/WebAssembly | Poseidon1/BN254 | Rust native + Node WASI/JS | Nim native/WASI | inline KAT | 同一KAT/負例PASS | Node WASI/JS固有 | 未移行 |
+| `ci/test_poseidon2_halo2_wasm.sh` | gate/IPA prove/verify native/Node WASI、負例digest/proof | Poseidon2 Halo2 gate | Rust native + Node WASI | Nim native/WASI、Rust内部 | 固定digest | prove/verify/負例PASS | Node WASI固有 | 未移行 |
+| `ci/test_poseidon2_wasm.sh` | archive/symbol/native/Node WASI/WebAssembly KAT | Poseidon2/BN254 | Rust native + Node WASI/JS | Nim native/WASI + build gate | inline KAT | KAT/negative/負例PASS | Node WASI/JS固有 | 未移行 |
+| `ci/test_release_archive_staging.sh` | staging/listing/manifest/checksum/symlink/duplicate/extra/policyの正負 | release archive契約 | Shell + Python + tar | build-time release gate（維持、T08共通化） | 合成bundle/tarball | 全正負case期待どおり | なし | 既存で同等以上 |
+| `ci/test_release_consumer.sh` | 隔離Nimble install、3 target bundle、consumer build/run、legacy import拒否 | release consumer契約 | Rust/Nim + build（未接続だがREADME記載） | release consumer gate（T08、必須gateへ統合） | 生成bundle/consumer | passLなしlink、標準manifest隔離、legacy拒否 | なし | 既存で同等以上 |
+| `ci/test_strict_gate_contract.sh` | strict gate validator、子失敗/timeout、parser、static契約 | CI fail-closed契約 | Shell + Node heredoc + stub | 新fail-closed contract（T05/T06/T08） | 合成report/log、stub cargo | 実Wasmer正常系+故意failure/trap/timeout/missing非0 | Node/旧JS gate report形式固有 | 未移行 |
+| `ci/test_zakura.sh` | Zakura Rust/Nim test、external circuit、P2 runtime、umbrella | Zakura/Pasta | Rust/Nim native + Node/Chromium/Node WASI/PocketIC | Nim native/WASI + Rust + build gate | Zakura fixture/生成 | Native/WASI検証/改ざん拒否、JS/ICP非依存 | Browser/Node WASI/PocketIC固有 | 未移行（一部既存） |
+| `ci/test_zakura_browser.sh` | cubicをChromium Workerでprepare/prove/verify、負例 | Zakura browser | Node/Chromium/wasm-bindgen | Nim native/WASI | inline/生成fixture | 機能/負例PASS、Worker保証は対象外 | Chromium/wasm-bindgen固有 | 未移行 |
+| `ci/test_zakura_c_header.sh` | docs/zakura.h compile/link/runとmanifest一致 | Zakura C ABI | C + native | build-time/C ABI gate（維持） | `docs/zakura.h` | header/manifest一致、smoke成功 | なし | 既存で同等以上 |
+| `ci/test_zakura_consumer.sh` | 外部Nim consumerのprepare/prove/verify/負例 | Zakura consumer | Nim native | Nim native consumer（維持） | 生成fixture | passLなしlink、負例拒否 | なし | 既存で同等以上 |
+| `ci/test_zakura_external_runtime.sh` | C ABI/Nim/Node/Chromium/WASI/ICP P2 matrix | Zakura external circuit | Rust/Nim native + JS/Node WASI/PocketIC | Nim native/WASI + build/link gate | external circuit fixtures | Native/WASI検証/改ざん拒否、skipなし | Browser/Node WASI/PocketIC固有 | 未移行 |
+| `ci/test_zakura_isolation.sh` | minimal,zakura archive/manifest/symbol isolation | Zakura isolation | Rust build | build-time gate（維持） | 一時bundle | 他方式のarchive/symbol不在 | なし | 既存で同等以上 |
+| `ci/test_zakura_release_tarball.sh` | Zakura bundleのrelease tarball staging/listing | Zakura release契約 | build | build-time gate（維持） | 一時tarball | manifest/checksum/archive包含検証 | なし | 既存で同等以上 |
+| `ci/test_zakura_verifyonly.sh` | verify-only capability unit、archive/manifest/symbol閉包 | Zakura verify-only | Rust build | build-time gate（維持） | 一時bundle | prover内部symbol不在、root契約一致 | なし | 既存で同等以上 |
+| `ci/test_zakura_wasm_archive.sh` | unknown-unknown/wasip1でarchive build/split | Zakura wasm archive | Rust build | build-time gate（S3、維持） | Cargo staging | 両targetでmanifest/root検証 | なし（build-only維持） | 既存で同等以上 |
+| `ci/test_zakura_web.sh` | wasm-bindgen Node adapterでprepare/prove/verify/verifyPinned | Zakura Node adapter | Node + wasm-bindgen | Nim native/WASI | 生成fixture | 同一検証/負例PASS | Node/wasm-bindgen adapter固有 | 未移行 |
+| `ci/bench_groth16_bls12381.sh` | BLS native setup/prove/verify bench | BLS prover性能 | Rust native | Native bench（手動、維持） | 固定seed fixture | 手動計測のみ | なし | 既存で同等以上 |
+| `ci/bench_groth16_bls12381_targets.sh` | Node/Chromium/PocketIC含むBLS性能計測 | BLS browser/ICP性能 | Node/Chromium/Node WASI/PocketIC | Native Nim/Rust bench（手動）へ縮小、Browser/ICP計測廃止 | 生成鍵/fixture | Nativeのみ計測、Browser/ICP数値主張なし | Browser/Node WASI/PocketIC固有 | 未移行 |
+| `ci/bench_zakura.sh` | Zakura native prepare/prove/verify計測 | Zakura性能 | Rust native | Native bench（手動、維持） | inline | 手動計測のみ | なし | 既存で同等以上 |
+| `ci/bench_zakura_matrix.sh` | Zakura cold/warm/k/params matrix計測 | Zakura性能 | Rust native | Native bench（手動、維持） | inline | 手動計測のみ | なし | 既存で同等以上 |
+| `ci/benchmarks_branch85.sh` | Poseidon1/2、Halo2 IPA native bench/RSS | ZKP性能 | Rust native | Native bench（手動、維持） | inline | 手動計測のみ | なし | 既存で同等以上 |
+| `ci/benchmarks_branch88.sh` | Halo2 IPA scaling/composite/Poseidon比較 native bench | ZKP性能 | Rust native | Native bench（手動、維持） | inline | 手動計測のみ | なし | 既存で同等以上 |
+| `ci/benchmarks_halo2_range_lookup.sh` | RangeLookup vs bit-decomposition native bench + 任意Node WASI smoke | Range lookup性能 | Rust native + 任意Node WASI | Native bench（手動）+ Nim WASI必要時 | 生成probe | 手動計測、Node依存除去 | Node WASI計測経路固有 | 未移行（native部分既存） |
+| `ci/benchmarks_halo2_range_lookup_sweep.sh` | RangeLookup sweep native bench + 任意Node WASI smoke | Range lookup性能 | Rust native + 任意Node WASI | Native bench（手動）+ Nim WASI必要時 | 生成probe | 手動計測、Node依存除去 | Node WASI計測経路固有 | 未移行（native部分既存） |
+| `ci/test_wasi.sh` | Wasmer 7.6.0 + WASI SDK 35のWASI runner（T01作業中に並行T05実装が未コミット追加） | SHA-256 smoke / exec-smoke / 故意failure / 任意Nim suite | 新規: Native Nim compile + Wasmer WASI | Nim WASI（S2、T05/T08で正式統合） | `ci/wasi/sha256_smoke.nim`, `ci/rustcrypto_exec_smoke.nim`, `ci/wasi_smoke_fail.nim`, `tests/fixtures/` | 正常KAT PASS、故意failure/trap/timeout/missingが非0、0 tests失敗 | なし（新規runner維持） | T01未検証（並行追加ファイル、実行evidenceなし） |
+
+## 7. Nim テストスイートのマッピング（`tests/` 全 58 ファイル）
+
+既存 Nim テストは Native の正規面として維持し、T04 で同じファイル/suite/fixture を
+WASI inventory に含める。profile 条件付き import（`tests/test_algorithm.nim`）は
+capability table と明示 runner の対象一致を T04 で確認する。
+
+対象ファイル（全 58、suite 名は `docs/engineering/test-execution-inventory.md` §5.1 と下表）:
+`tests/algorithm/test_aesgcm.nim`, `tests/algorithm/test_aesgcmsiv.nim`,
+`tests/algorithm/test_argon2.nim`, `tests/algorithm/test_bcrypt.nim`,
+`tests/algorithm/test_blake2.nim`, `tests/algorithm/test_bls.nim`,
+`tests/algorithm/test_bn254.nim`, `tests/algorithm/test_bn254_field.nim`,
+`tests/algorithm/test_chacha20poly1305.nim`, `tests/algorithm/test_ed25519.nim`,
+`tests/algorithm/test_field_profile.nim`, `tests/algorithm/test_groth16.nim`,
+`tests/algorithm/test_groth16_bls12381.nim`,
+`tests/algorithm/test_groth16_bls12381_prover.nim`,
+`tests/algorithm/test_groth16_prover.nim`, `tests/algorithm/test_halo2.nim`,
+`tests/algorithm/test_halo2_ipa.nim`, `tests/algorithm/test_halo2_ipa_umbrella.nim`,
+`tests/algorithm/test_halo2_multi.nim`, `tests/algorithm/test_halo2_umbrella.nim`,
+`tests/algorithm/test_hkdf.nim`, `tests/algorithm/test_hmac.nim`,
+`tests/algorithm/test_hpke.nim`, `tests/algorithm/test_lean_sphincs.nim`,
+`tests/algorithm/test_lean_vm.nim`, `tests/algorithm/test_lean_xmss.nim`,
+`tests/algorithm/test_p256.nim`, `tests/algorithm/test_p384.nim`,
+`tests/algorithm/test_passwordhash.nim`, `tests/algorithm/test_pbkdf2.nim`,
+`tests/algorithm/test_pem.nim`, `tests/algorithm/test_pkcs8.nim`,
+`tests/algorithm/test_plonk.nim`, `tests/algorithm/test_plonky2.nim`,
+`tests/algorithm/test_plonky3_app.nim`,
+`tests/algorithm/test_plonky3_app_coexistence.nim`,
+`tests/algorithm/test_plonky3_app_provider.nim`,
+`tests/algorithm/test_plonky3_app_typed.nim`,
+`tests/algorithm/test_plonky3_app_verify_only.nim`,
+`tests/algorithm/test_poseidon.nim`, `tests/algorithm/test_poseidon2.nim`,
+`tests/algorithm/test_poseidon2_umbrella.nim`, `tests/algorithm/test_rsa.nim`,
+`tests/algorithm/test_schnorr.nim`, `tests/algorithm/test_scrypt.nim`,
+`tests/algorithm/test_secp256k1.nim`,
+`tests/algorithm/test_secp256k1_ecdsa_der.nim`,
+`tests/algorithm/test_sha256.nim`, `tests/algorithm/test_sha3.nim`,
+`tests/algorithm/test_x509.nim`, `tests/algorithm/test_zakura.nim`,
+`tests/algorithm/test_zkp_scheme_separation.nim`,
+`tests/hpke_interop.nim`, `tests/test_algorithm.nim`,
+`tests/test_bitcoin.nim`, `tests/test_bulletproofs_r1cs.nim`,
+`tests/test_ethereum.nim`, `tests/test_jwt.nim`, `tests/test_lightning.nim`
+
+| 旧ファイル・ケースID / job・task名 | 検証内容 | 対象API/feature | 現行runtime | 移行先 | fixture | 受入条件 | 廃止理由（環境固有のみ） | 証跡/status |
+|---|---|---|---|---|---|---|---|---|
+| `tests/algorithm/test_sha256.nim` (`sha256`), `test_sha3.nim` (`sha3 and keccak`), `test_blake2.nim` (`blake2`) | KAT、empty/boundary、NULL pointer、短buffer拒否、署名連携 | SHA-256/SHA3/Keccak/BLAKE2 | Native (Nim) | Nim native（維持）+ Nim WASI（T04/T05） | inline RFC/NISTベクタ | 同一assertionと負例がNative/WASIでexit 0、0 test不可 | なし（維持） | 既存で同等以上（Native既存、WASI未検証） |
+| `test_hmac.nim` (`hmac`), `test_hkdf.nim` (`hkdf`), `test_pbkdf2.nim` (`pbkdf2`), `test_scrypt.nim` (`scrypt`), `test_argon2.nim` (`argon2`), `test_passwordhash.nim` (`password-hash`), `test_bcrypt.nim` (`bcrypt`) | RFC/PHC/KAT、NULL/空入力、短buffer、malformed拒否 | MAC/KDF/password hashing | Native (Nim) | Nim native + Nim WASI | inline RFC/PHCベクタ | 正例/異常系をNative/WASIでPASS | なし | 既存で同等以上（Native既存、WASI未検証） |
+| `test_aesgcm.nim` (`aes-gcm`), `test_aesgcmsiv.nim` (`aes-gcm-siv`), `test_chacha20poly1305.nim` (`chacha20poly1305`), `test_hpke.nim` (`RFC 9180 HPKE Base`), `tests/hpke_interop.nim` | AEAD NIST/RFC KAT、tamper tag拒否、HPKE vector/roundtrip/entropy/secret clear、interop | AEAD/HPKE | Native (Nim) | Nim native + Nim WASI | inline RFC/NISTベクタ、`tests/fixtures/hpke/base.json` | 暗号文/tag/AAD/wrong recipient拒否、HPKE KATを両targetでPASS | なし | 既存で同等以上（Native既存、WASI未検証） |
+| `test_secp256k1.nim` (`secp256k1`), `test_secp256k1_ecdsa_der.nim` (`secp256k1 ecdsa der`), `test_schnorr.nim` (`schnorr`), `test_ed25519.nim` (`ed25519`), `test_p256.nim` (`p256`), `test_p384.nim` (`p384`), `test_rsa.nim` (`rsa`), `test_x509.nim` (`x509`), `test_pem.nim` (`pem-rfc7468`), `test_pkcs8.nim` (`pkcs8`), `test_bls.nim` (`bls12-381`) | 鍵導出/署名/検証KAT、DER/PEM/PKCS#8/X.509 roundtrip、tamper/malformed/length拒否 | 楕円曲線署名、RSA、X.509、鍵エンコーディング、BLS | Native (Nim) | Nim native + Nim WASI | inline RFC/NISTベクタ、Rust fixture鍵 | 正例/tamper/不正入力拒否をNative/WASIでPASS | なし | 既存で同等以上（Native既存、WASI未検証） |
+| `test_bitcoin.nim` (`bitcoin`), `test_ethereum.nim` (`ethereum`), `test_jwt.nim` (`jwt`), `test_lightning.nim` (`lightning`) | メッセージハッシュ、署名/検証、marker API roundtrip | 高レベルプロトコルAPI | Native (Nim) | Nim native + Nim WASI | inline vector | 正例/tamper/roundtripをNative/WASIでPASS | なし | 既存で同等以上（Native既存、WASI未検証） |
+| `test_field_profile.nim` (`field profile codec`), `test_bn254_field.nim` (`bn254 field-only`), `test_bn254.nim` (`bn254`) | canonical長さ/boundary、profile分離、hex、G1/G2 validation、unknown profile拒否 | field_profile、BN254 field/curve（opt-in） | Native (Nim) | Nim native + Nim WASI（capabilityに従う） | inlineベクタ | profile分離と非canonical拒否を両targetでPASS | なし | 既存で同等以上（Native既存、WASI未検証） |
+| `test_groth16.nim` (`groth16 bn254`), `test_groth16_prover.nim` (`Groth16 prover`), `test_plonk.nim` (`plonk bn254`), `test_halo2.nim` (`halo2 kzg bn254`), `test_halo2_multi.nim`, `test_halo2_umbrella.nim`, `test_halo2_ipa.nim`, `test_halo2_ipa_umbrella.nim`, `test_zkp_scheme_separation.nim` | fixture検証、proof/VK/public input/tag/compact magic改ざん拒否、prover roundtrip/lifecycle、scheme分離 | BN254 legacy ZKP（opt-in） | Native (Nim) | Nim native + Nim WASI（capabilityに従う）+ Rust内部 | `tests/fixtures/*_bn254*.hex`、`halo2_*`, `plonk_bn254_v1.hex` | 既存の正例/負例/分離契約を維持 | なし | 既存で同等以上（Native既存、WASI未検証） |
+| `test_poseidon.nim` (`poseidon bn254`), `test_poseidon2.nim` (`poseidon2 bn254`), `test_poseidon2_umbrella.nim` | KAT、arity/length/order分離、非canonical拒否、umbrella export | Poseidon1/2（legacy field-only） | Native (Nim) | Nim native + Nim WASI | inline KAT | KATと負例を両targetでPASS | なし | 既存で同等以上（Native既存、WASI未検証） |
+| `test_plonky2.nim` (`plonky2 goldilocks`) | fixture検証、mismatch/modified/truncated拒否 | Plonky2/Goldilocks | Native (Nim) | Nim native + Nim WASI | `tests/fixtures/plonky2_v1.hex` | 正例/負例を両targetでPASS | なし | 既存で同等以上（Native既存、WASI未検証） |
+| `test_plonky3_app.nim`, `test_plonky3_app_coexistence.nim`, `test_plonky3_app_provider.nim`, `test_plonky3_app_typed.nim`, `test_plonky3_app_verify_only.nim` | AIR identity/descriptor/envelope、negatives、PRF/digest、provider coexistence、verify-only capability | Plonky3 application/framework | Native (Nim) | Nim native + Nim WASI（capability表で非対応明示可）、Rust内部 | `tests/fixtures/plonky3_v1.hex`、example生成fixture | 正例/負例/capability契約を維持 | なし | 既存で同等以上（Native既存、WASI未検証） |
+| `test_groth16_bls12381.nim`, `test_groth16_bls12381_prover.nim` | verifier/prover KAT、Poseidon/Merkle/PRF、改ざん/非canonical/resource cap、prepared key lifecycle、clearWitness | Groth16/BLS12-381 v2 | Native (Nim) | Nim native + Nim WASI（capability表） + Rust内部 | `tests/fixtures/groth16_bls12381_*.hex` | KAT/負例/lifecycle/zeroization相当を維持 | なし | 既存で同等以上（Native既存、WASI未検証） |
+| `test_zakura.nim` (`Zakura`) | profile/circuit shape、cubic/Poseidon/range/Merkle/note roundtrip、tamper、released handle、invalid k | Zakura/Pasta | Native (Nim) | Nim native + Nim WASI、Rust内部 | inline/生成fixture | roundtrip/負例/handle lifecycleを両targetでPASS | なし | 既存で同等以上（Native既存、WASI未検証） |
+| `test_bulletproofs_r1cs.nim` (`Bulletproofs R1CS inspect`, `Bulletproofs R1CS proof envelopes`) | metadata/旧形式拒否、proof envelope、range128、tamper/context/public/proof拒否、witness長 | Bulletproofs R1CS | Native (Nim) | Nim native + Nim WASI、Rust内部 | `rustcrypto-ffi/examples/support/bulletproofs_fixture.rs` | 正例/負例を両targetでPASS | なし | 既存で同等以上（Native既存、WASI未検証） |
+| `test_lean_sphincs.nim`, `test_lean_xmss.nim`, `test_lean_vm.nim` | KAT、署名/検証、tamper、durable state/crash/cross-process、rollback limitation、recursive aggregation | leanSPHINCS/XMSS/VM（opt-in） | Native (Nim) | Nim native（Native-onlyをcapability表に明記）、Rust内部 | inline/生成状態 | Native test維持、WASI非対応理由と代替を明記 | なし | 既存で同等以上（Native既存、WASI非対応扱い） |
+| `tests/test_algorithm.nim`, `tests/config.nims`, `tests/utils.nim`, `tests/algorithm/utils.nim` | 条件付きsuite import集約、path設定、ヘルパー | テストinventory基盤 | Native (Nim) | 共通inventory（T04）+ WASI runner明示対象 | なし | auto discoveryと明示runnerの対象一致、0 test失敗 | なし | 既存（Native集約、WASI共通化未実装） |
+
+## 8. Rust 内部検証と examples のマッピング
+
+Nim 公開 API から観測できない内部不変条件、FFI raw pointer 安全性、panic境界、
+secret zeroization、cache/handle lifecycle、codec/property/fuzz、feature/symbol閉包は
+Rust または build-time gate に残す。Nim が同等以上を検証する場合は重複追加しない。
+
+Rust テスト対象（全 18）:
+`rustcrypto-ffi/tests/bulletproofs_r1cs.rs`,
+`rustcrypto-ffi/tests/field_profile_boundaries.rs`,
+`rustcrypto-ffi/tests/groth16_bls12381_ffi.rs`,
+`rustcrypto-ffi/tests/groth16_bls12381_fuzz.rs`,
+`rustcrypto-ffi/tests/groth16_bls12381_hash.rs`,
+`rustcrypto-ffi/tests/groth16_bls12381_pk_decode_negative.rs`,
+`rustcrypto-ffi/tests/groth16_bls12381_prepared_memory.rs`,
+`rustcrypto-ffi/tests/groth16_bls12381_prepared_stress.rs`,
+`rustcrypto-ffi/tests/groth16_bls12381_prover.rs`,
+`rustcrypto-ffi/tests/groth16_bls12381_reject.rs`,
+`rustcrypto-ffi/tests/groth16_prover.rs`,
+`rustcrypto-ffi/tests/halo2_ipa_codec_robustness.rs`,
+`rustcrypto-ffi/tests/halo2_multi_fixture.rs`,
+`rustcrypto-ffi/tests/halo2_robustness.rs`,
+`rustcrypto-ffi/tests/plonky3_prf.rs`,
+`rustcrypto-ffi/tests/plonky3_prf_independent_kat.rs`,
+`rustcrypto-ffi/tests/zakura_application.rs`,
+`rustcrypto-ffi/tests/zakura_codec_props.rs`
+
+examples テスト対象（全 27）:
+`examples/bls12381-hash-poc/tests/bridge_lifecycle.rs`,
+`examples/bls12381-hash-poc/tests/neptune_poc.rs`,
+`examples/bls12381-hash-poc/tests/reference_kat.rs`,
+`examples/halo2-ipa-external-circuit/tests/adapter.rs`,
+`examples/hmac-sha256-poc/tests/native_kat.rs`,
+`examples/hmac-sha256-poc/tests/r1cs_prf.rs`,
+`examples/plonky3-external-air/tests/cubic_air.rs`,
+`examples/plonky3-external-air/tests/descriptor_provenance.rs`,
+`examples/plonky3-external-air/tests/hash_bearing_composite.rs`,
+`examples/plonky3-external-air/tests/prf.rs`,
+`examples/plonky3-external-air/tests/prf_unit_real.rs`,
+`examples/plonky3-external-air/tests/spend_u128.rs`,
+`examples/plonky3-external-air/tests/spend_u128_prf.rs`,
+`examples/plonky3-external-air/tests/spend_u128_prf_ffi.rs`,
+`examples/plonky3-external-air/tests/spend_u128_prf_matrix.rs`,
+`examples/plonky3-fresh-consumer/tests/descriptor_contract.rs`,
+`examples/plonky3-fresh-consumer/tests/ffi_contract.rs`,
+`examples/plonky3-fresh-consumer/tests/prover_contract.rs`,
+`examples/plonky3-fresh-consumer/tests/verify_only.rs`,
+`examples/zakura-external-circuit/tests/external_circuit.rs`,
+`examples/zakura-external-circuit/tests/ffi.rs`,
+`examples/zakura-external-circuit/tests/prf.rs`,
+`examples/zakura-external-circuit/tests/prf_independent_kat.rs`,
+`examples/zakura-external-circuit/tests/prf_real.rs`,
+`examples/zakura-external-circuit/tests/two_path_u128.rs`,
+`examples/zakura-external-circuit/tests/two_path_u128_prf.rs`,
+`examples/zakura-external-circuit/tests/two_path_u128_prf_matrix.rs`
+
+| 旧ファイル・ケースID / job・task名 | 検証内容 | 対象API/feature | 現行runtime | 移行先 | fixture | 受入条件 | 廃止理由（環境固有のみ） | 証跡/status |
+|---|---|---|---|---|---|---|---|---|
+| `rustcrypto-ffi/tests/field_profile_boundaries.rs` | canonical長さ/boundary、null/unknown profile、独立reference照合、panic耐性 | field_profile FFI | Rust native | Rust（維持） | 生成/固定ベクタ | 全positive/negative/no-panic | なし | 既存で同等以上（Rust内部） |
+| `rustcrypto-ffi/tests/bulletproofs_r1cs.rs` | 全fixture proof/statement binding、独立evaluator、range/sum/swap負例、parser/envelope | Bulletproofs FFI/codec | Rust native | Rust（維持） | 生成fixture | 正例/負例/parser拒否 | なし | 既存で同等以上（Rust内部） |
+| `rustcrypto-ffi/tests/groth16_prover.rs` | Poseidon arity、setup/prove/負例、null entropy/output、callback失敗、Merkle32 | Groth16/BN254 prover FFI | Rust native | Rust（維持） | 生成回路/固定ベクタ | 正例/負例/no-panic/no-output破壊 | なし | 既存で同等以上（Rust内部） |
+| `rustcrypto-ffi/tests/groth16_bls12381_ffi.rs`, `..._prover.rs`, `..._reject.rs`, `..._hash.rs` | C ABI setup/prove/verify、PRF/entropy callback失敗、tamper/不正key/circuit、Poseidon/Merkle gadget、v1削除拒否 | Groth16/BLS internal/FFI | Rust native | Rust（維持） | 生成/固定ベクタ | 正例/負例/fail-closed | なし | 既存で同等以上（Rust内部） |
+| `rustcrypto-ffi/tests/groth16_bls12381_fuzz.rs` | random/boundary入力、PRF mutation、resource cap、parser耐性 | parser/codec/FFI | Rust native | Rust（維持） | 固定seed/corpus | no panic、非canonical/不正拒否 | なし | 既存で同等以上（Rust内部） |
+| `rustcrypto-ffi/tests/groth16_bls12381_pk_decode_negative.rs`, `..._prepared_memory.rs`, `..._prepared_stress.rs` | PK decode負例、prepared handle cap/メモリ会計/release/clear/race、leakなし、in-flight保持 | prepared key C ABI/lifecycle | Rust native | Rust（維持） | 生成PK/fixture | handle/memory戻り、leakなし、負例拒否 | なし | 既存で同等以上（Rust内部） |
+| `rustcrypto-ffi/tests/halo2_robustness.rs`, `halo2_multi_fixture.rs`, `halo2_ipa_codec_robustness.rs` | null/length/truncated/trailing、非canonical、mutation fuzz、magic/circuit id、multi fixture、verify-only | Halo2/FFI/codec | Rust native | Rust（維持） | halo2 fixtures/生成mutation | no panic、status/負例契約 | なし | 既存で同等以上（Rust内部） |
+| `rustcrypto-ffi/tests/plonky3_prf.rs`, `plonky3_prf_independent_kat.rs` | PRF KAT/独立reference、AIR負例、canonical transport、constraint count、key policy | Plonky3 PRF内部 | Rust native | Rust（維持） | 固定/独立KAT | 独立reference一致、mutation拒否 | なし | 既存で同等以上（Rust内部） |
+| `rustcrypto-ffi/tests/zakura_codec_props.rs`, `zakura_application.rs` | codec property/random/truncated/境界、deposit/spend/withdraw fixture | Zakura codec/application | Rust native | Rust（維持） | 生成fixture | no panic、正例/負例 | なし | 既存で同等以上（Rust内部） |
+| `rustcrypto-ffi/src` の `#[cfg(test)]` 72ファイル（`aead_common.rs`〜`zakura/registry.rs`、棚卸し文書§6.2に全件） | module単位のKAT/境界/内部API/panic/FFI/codec/feature/zeroization等の内部検証 | Rust内部不変条件 | Rust native（必要時`cargo test --lib`） | Rust（維持。Nim観測可能なものはNim参照を記録し重複最小化） | inline/固定ベクタ | 内部不変条件の維持、Nim非観測範囲を削除しない | なし | 既存で同等以上（Rust内部） |
+| `examples/bls12381-hash-poc/tests/*`, `examples/hmac-sha256-poc/tests/*` | H0d Neptune/Filecoin Poseidon bridge/lifecycle/independent KAT、H3 HMAC native/R1CS | PoC/Hash gadget | Rust native | Rust（維持、PoC/非日常） | 固定ベクタ | 正例/負例/reference一致 | なし | 既存で同等以上（Rust内部） |
+| `examples/plonky3-external-air/tests/*` | cubic/descriptor/PRF/spend_u128/PRF matrix/FFI、negatives | 外部AIR example | Rust native | Rust（例示consumer）+ Nim対応テスト | 生成fixture | 正例/負例/独立検証 | なし | 既存で同等以上 |
+| `examples/plonky3-fresh-consumer/tests/*` | descriptor/ffi/prover/verify-only契約 | fresh AIR consumer | Rust native | Rust（consumer例）+ Nim consumer | 生成fixture | prover/verify-only分離、負例 | なし | 既存で同等以上 |
+| `examples/plonky3-legacy-air` inline tests | legacy codec/constraint/e2e/refactor/fuzz | legacy AIR package | Rust native | Rust（legacy regression維持） | fixture/生成 | 既存Nim legacy regressionと整合 | なし | 既存で同等以上 |
+| `examples/zakura-external-circuit/tests/*` | external circuit/FFI/PRF/independent KAT/two-path/matrix | external circuit example | Rust native | Rust（consumer例） | 生成fixture | 正例/負例/独立KAT | なし | 既存で同等以上 |
+| `examples/halo2-ipa-external-circuit/tests/adapter.rs` | external ChainCircuit adapter | external circuit example | Rust native（concurrent WorkerはJS側） | Rust（native検証維持）+ Nim/WASI（T04） | `halo2_ipa_external_chain.hex` | adapter検証/負例 | なし | 既存で同等以上 |
+| `examples/plonky3-nim-ic-verifier/`, `examples/lean-pq/lean_pq.nim` | Nim→freestanding C→Wasm link参考、lean外部consumer参考 | T06/外部consumer参考 | Nim/C/build | T06参考として維持（非JS） | example source | final link/symbol検証の参考に利用 | なし | 既存（参考実装） |
+
+## 9. 明示的な非カバーと保存必須契約
+
+### 9.1 新方針でカバーしない（保証を主張しない）
+
+- Browser Web Worker、`SharedArrayBuffer`、COOP/COEP、マルチスレッドprover、
+  モバイルSafari/Android、Chrome以外のブラウザ実行保証。
+- Web Crypto `getRandomValues` のブラウザ実装差、JS/WASM境界の所有権・
+  メモリ計測・Worker `inWorker` 観測。
+- PocketIC/ICP host API、canister instruction/cycle、ICP mainnet、canister実行保証。
+  既存 ICP integration を必須の公開契約と判断する場合は非JSの別 Issue で扱う。
+- `wasm32-unknown-unknown` の機能実行PASS（S3はbuild/link/validationのみ）。
+  Browser/Node/unknown-unknown runtimeの代替としてWasmer/WASIを主張しない。
+- Linux/macOS以外のnative、macOSでのwasm cross-build必須化。
+- snarkjs/circom の外部ベクタ再生成をテスト必須手順にすること（T09で手順を分離）。
+
+### 9.2 保存必須（移行中・移行後に欠落を許さない）
+
+- **KAT/正例**: SHA-256("abc")、RFC/NIST/HPKE vector、BLS/Groth16/Zakura/Plonky3/PRF
+  独立KAT、Nim/WASI同一期待値。証跡: `tests/algorithm/test_*.nim`,
+  `rustcrypto-ffi/tests/*kat*.rs`, `tests/fixtures/*`。
+- **Security/negative tests**: 空/境界長、NULL/invalid pointer、有効バッファでの拒否、
+  tamper proof/tag/signature/public input/witness/VK/PK/descriptor/codec拒否、
+  malformed/truncated/non-canonical拒否。証跡: 各Nim suiteのnegative test、
+  `*_reject.rs`, `*_fuzz.rs`, `halo2_*_robustness.rs`, `zakura_codec_props.rs`。
+  T07で旧gateを消す前に、対応するNative/WASI/Nim検証またはRust保持の対応表を閉じる。
+- **Feature/symbol closure**: verify-onlyにprover symbol/依存を混入させない、
+  archive分離/未使用symbol不在、root ownership、framework boundary、
+  minimal dependency境界。証跡: `ci/test_archive_split.sh`,
+  `test_feature_contract.sh`, `test_field_profiles*.sh`, `test_zakura_isolation.sh`,
+  `test_zakura_verifyonly.sh`, `test_plonky3_framework_boundary.sh`,
+  `test_plonky3_removed_nim_api.sh`, `test_plonky3_fresh_air_consumer.sh`。
+- **Archive/manifest/checksum**: `librust_crypto_ffi_<id>.a` と
+  `librust_crypto_ffi_common.a`、schema/target/profile、checksum、旧集約`.a`不在、
+  stagingのfail-closed検査。証跡: `ci/validate_rustcrypto_ffi_bundle.sh`,
+  `ci/check_release_archive_listing.sh`, `ci/test_release_archive_staging.sh`,
+  `ci/test_plonky3_bundle_tamper.sh`, `rustcrypto-ffi/tools/build_archives.py`。
+- **Release consumer**: 隔離Nimble install、passLなしresolve/link、標準bundleの
+  BN254隔離、legacy opt-in分離、両OS/両wasm targetの配布物。証跡:
+  `ci/test_release_consumer.sh`, `ci/test_zakura_consumer.sh`,
+  `ci/test_zakura_release_tarball.sh`, `release.yml`, `docs/release-artifacts.md`。
+- **Tamper rejection**: 暗号文/tag/署名/proof/public input/VK/PK/descriptor改ざん拒否、
+  checksum tamperでのcompile失敗。Rust/Nimの既存negativeを維持し、
+  JS adapterのみにあった負例もNim/Rustへ列挙して移植する。
+- **RNG fail-closed**: entropy callback/供給失敗で決定論seedへfallbackしない、
+  outputを壊さない、handle/memory leakなし。証跡:
+  `rustcrypto-ffi/tests/groth16_bls12381_ffi.rs` のentropy callback失敗、
+  `groth16_prover.rs` のnull/callback失敗、`groth16_bls12381_prepared_stress.rs`、
+  `web/plonky3-external-air/entropy-failure-worker.mjs` と
+  `web/zakura-external-circuit/entropy-failure-worker.mjs` の相当ケースをNim/Rust
+  test-only注入へ移す（Browser実行自体は廃止）。
+- **Zeroization/secret handling**: `clearWitness`, `clearSecretKey`,
+  prepared key `clearPrepared`/release、HPKE secret clear、PRF/Nim witness clear、
+  secret非ログ。証跡: `tests/algorithm/test_hpke.nim`,
+  `test_groth16_bls12381_prover.nim`, `test_zakura.nim`,
+  `docs/engineering/prf-secret-handling.md`, 各Rust内部テスト。
+- **Lifecycle**: prepared handleのcap(8)/memory cap/release/clear/use-after-release拒否、
+  in-flight保持、rolling state/XMSS durable state/crash/exhaustion、cache cold/warm、
+  並行prepare/prove/release。証跡: `test_groth16_bls12381_prover.nim`,
+  `test_lean_xmss.nim`, `test_zakura.nim`, `groth16_bls12381_prepared_*.rs`。
+- **FFI/ABI/panic境界**: C ABI型、panic漏出なし、raw pointer/length契約、
+  malformed serialization、fuzz。証跡: `rustcrypto-ffi/tests/*`, src unit tests。
+- **Fail-closed runner契約**: runner/toolchain/target/archive/fixture/report欠落、
+  0 tests、skip、timeoutを成功扱いしない。実WasmerのSHA-256 KAT正常PASSと
+  故意failure/trap/timeoutが非0になるcontract testをT05/T06/T08で必須化。
+
+## 10. 移行依存関係
+
+要求された依存関係を明示する。
+
+```text
+T01 (棚卸し/coverage mapping) ──> T07 (JSテスト基盤撤去)
+T01 ──> T02/T03/T04/T05/T06/T08/T09 の入力
+T02 (WASI最小PoC: 実Wasmer SHA-256 + failure propagation)
+T03 (build/profile管理: target/feature切替、archive検証、vendor同期)
+T02 + T03 ──> T04 (共通Nimスイート/inventory/fixture/capability)
+T02 + T03 ──> T05 (Wasmer runner + fail-closed contract)
+T02 + T03 ──> T06 (Bare Wasm build/link gate)
+T02 + T03 ──> T08 (CI/Nimble/release再構成)
+T02 + T03 ──> T09 (文書・サポート表・runbook)
+T04 + T05 + T06 ──> T07 (代替検証確立後にのみ旧JS/ICP gateを削除)
+T04 + T05 + T06 ──> T08 の必須gate確定
+T07 + T08 ──> T09 の最終文書同期/最終監査
+```
+
+| 依存元 | 依存先 | 内容 | 現時点の状態 |
+|---|---|---|---|
+| T01 | T07 | coverage mapping完成と未分類/未移植ゼロの確認が旧gate削除の前提 | 本書で棚卸し完了（棚卸しのみ、移行は未実施） |
+| T01 | T02-T06, T08, T09 | 旧テスト/実行経路の全件一覧とfixture/受入条件の基準 | 本書と `test-execution-inventory.md` を作成 |
+| T02 | T04/T05 | 実Wasmerで動く最小構成（Nim flags/WASI SDK/toolchain固定/SHA-256 KAT/故意failure非0）が共通Nim suiteとrunnerの前提 | 未完了（branch rule上もT02未検証、Docker初回検証のみ） |
+| T03 | T04/T05/T06/T08/T09 | target/profile別archive build/split/validate/vendor同期と汚染防止が全S1/S2/S3/releaseの基盤 | T01時点で未検証（並行T03実装の`ci/build_test_archives.sh`が未コミットで存在したが、T01では内容確認・実行をしていない。branch rule上の完了記録なし） |
+| T04 | T05/T06/T07/T08 | 共通Nim suite/inventory/fixture/capability/RNG注入/proof相互検証 | 未完了（既存Nim native suiteはあるがWASI inventory未整備） |
+| T05 | T06/T07/T08 | Wasmer runnerとfail-closed contract（0 tests/skip/timeout/trap/欠落） | T01時点で未検証（並行T05実装の`ci/test_wasi.sh`が未コミットで存在したが、T01では内容確認・実行をしていない。branch rule上の完了記録なし） |
+| T06 | T07/T08 | Bare Wasm final link/wasm検証/import allowlist/verify-only symbol closure | T01時点で未検証（並行T06実装の`ci/build_wasm.sh`と`ci/wasm/`が未コミットで存在したが、T01では内容確認・実行をしていない。branch rule上の完了記録なし） |
+| T07 | T08/T09 | JS/Node/npm/Playwright/wasm-bindgen/Node WASI/PocketIC実行経路の撤去（保持する外部consumer sourceは分離） | 未完了（代替確立前のため旧gateを維持） |
+| T08 | T09 | `nimble test`/`testWasi`/`buildWasm`、CI/release、共通helper、必須check名 | 未完了（`testWasi`/`buildWasm` task未定義） |
+| T02/T03 | T09 | 固定toolchain/WASI flags/fixture/サポート表/runbookの実測値 | 未完了（T09のADR/README同期は未実施） |
+
+## 11. 残存 JS / ICP 実行経路（テスト専用か外部consumer例か）
+
+T07 で撤去・分離するまで残存する全 JS/ICP 実行経路の分類。この一覧は
+`docs/engineering/test-execution-inventory.md` §7 の全 57 JS ファイルと
+ICP driver を網羅する。
+
+| 経路 | ファイル/コマンド | 分類 | 扱い |
+|---|---|---|---|
+| Node WASI Halo2 smoke | `ci/halo2_wasm_smoke.mjs`, `ci/halo2_ipa_wasm_smoke.mjs` | テスト専用 | T05 Wasmer runnerへ置換後に削除 |
+| Node WASI Poseidon smoke | `ci/poseidon2_wasm_smoke.mjs`, `ci/poseidon2_halo2_wasm_smoke.mjs` | テスト専用 | 同上 |
+| Node WASI Plonky3 smoke | `ci/plonky3_wasi_smoke.mjs` | テスト専用 | 同上 |
+| Node wasm-bindgen Plonky3 smoke | `ci/plonky3_web_smoke.cjs` | テスト専用 | Bare build + Nimへ移行後削除 |
+| Node WASI embedded scripts | `ci/test_halo2_lookup_probe.sh`, `ci/test_halo2_ipa_msm_wasm.sh`, `ci/benchmarks_halo2_range_lookup.sh`, `ci/benchmarks_halo2_range_lookup_sweep.sh` 内のNodeコード | テスト/計測専用 | Wasmer/Nativeへ置換または計測から除外 |
+| Node JSON fixture harness | `ci/test_strict_gate_contract.sh` 内のNode heredoc | テスト専用（旧gate contract） | 新fail-closed contractへ置換後削除 |
+| Node/WASM embedded smoke | `ci/test_zakura_web.sh` 内の一時CJS、`ci/test_plonky3_minimal_deps.sh` 内の一時CJS | テスト専用 | 機能をNimへ、依存/size監査からNodeを除去 |
+| Browser/Node prover harness | `web/groth16-bls12381-prover/{smoke.mjs,page.mjs,worker.mjs,node-smoke.cjs,node-prove.cjs,bench-decode.mjs,bench-worker.mjs,stress-cache.mjs}` | テスト/計測専用 | Browser/Node実行保証廃止、Nim/Rustへ移行後削除 |
+| Browser/Node BN254 prover harness | `web/groth16-prover/{smoke.cjs,node-prove.cjs,pkg/groth16_browser.js}` | テスト専用（pkgは生成物） | T07で削除。src/Cargo adapterは利用実態確認 |
+| Browser Halo2 harness | `web/halo2-ipa-prover/{smoke.mjs,page.mjs,worker.mjs,pkg/*}`, `web/halo2-ipa-external-circuit/{smoke.mjs,page.mjs,worker.mjs,pkg/*}` | テスト専用（pkgは生成物） | Nim WASIへ移行後削除 |
+| Browser/Node Bulletproofs harness | `web/bulletproofs-r1cs/{smoke.mjs,worker.mjs}` | テスト専用 | Nim WASIへ移行後削除 |
+| Browser HPKE interop harness | `web/hpke-interop/{smoke.cjs,browser.js}` + package manifests | テスト専用（hpke-jsはテスト独立実装） | Nim/WASI vector検証へ移行後削除 |
+| Browser Zakura harness | `web/zakura-prover/{smoke.mjs,page.mjs,worker.mjs}` | テスト専用 | Nim WASIへ移行後削除 |
+| Browser Plonky3 application harness | `web/plonky3-external-air/{smoke.mjs,entropy-failure-worker.mjs}` | テスト専用 | Nim/Rustへ移行後削除 |
+| Plonky3 external AIR client/worker | `web/plonky3-external-air/{client.mjs,worker.mjs}` | 外部consumer向けsample/API例（`README.md`掲載） | テスト廃止と混同せず分離保持をT07で判断（テスト実行経路から外す） |
+| Fresh consumer browser harness | `web/plonky3-fresh-consumer/smoke.mjs` | テスト専用 | T07で削除 |
+| Zakura external circuit client/worker | `web/zakura-external-circuit/{client.mjs,worker.mjs,pkg/zakura_external_circuit_wasm.js}` | sample/生成adapter（テスト兼用、外部consumer例の可能性あり） | T07で利用実態確認し、保持時はテスト経路から分離 |
+| Zakura external circuit test harness | `web/zakura-external-circuit/{smoke.mjs,entropy-failure-worker.mjs,ic-smoke.cjs}` | テスト専用（Browser/Node WASI/ICP） | T07で削除 |
+| PocketIC Halo2/BN254 drivers | `web/ic-branch85/{extract-fixture.cjs,ic-smoke.cjs}`, `web/ic-branch88-composite/ic-smoke.cjs`, `web/ic-external-circuit/{extract-fixture.cjs,ic-smoke.cjs}` | テスト専用（ICP） | ICP実行保証を外しT07で削除。必要ならcanister build/linkのみ残す |
+| PocketIC Groth16/BLS drivers | `web/groth16-bls12381-prover/{ic-smoke.cjs,ic-matrix.cjs,bench-ic.cjs}`, `web/groth16-prover/ic-smoke.cjs` | テスト/計測専用（ICP） | 同上 |
+| PocketIC Plonky3 driver | `web/plonky3-ic/smoke.cjs` | テスト専用（ICP） | 同上 |
+| PocketIC Zakura PRF driver | `examples/zakura-external-circuit-ic-verifier-prf/smoke.cjs` | テスト専用（ICP） | 同上 |
+| External circuit WASI Node runner | `examples/zakura-external-circuit-wasi/run.mjs` | テスト専用runner（external exampleの実行補助） | T05 Wasmer runnerまたはNim WASIへ置換。example本体はexternal consumer例として確認 |
+| snarkjs vector converter | `rustcrypto-ffi/tools/groth16_bls12381_snarkjs_convert.cjs` | テスト/fixture生成専用（実行testではない） | T07/T09でRust/Nim生成または手動手順へ分離 |
+| package manifests | `web/groth16-bls12381-prover/package.json`, `web/groth16-prover/package.json`, `web/halo2-ipa-external-circuit/package.json`, `web/halo2-ipa-prover/package.json`, `web/hpke-interop/package.json` + 3 `package-lock.json` | テスト専用依存定義 | T07で削除（外部sample保持時は依存を完全分離） |
+| CI JS/ICP workflow setup | `.github/workflows/test.yml` / `release.yml` の Node, npm ci, Playwright, wasm-bindgen install steps | テスト専用CI | T07/T08で撤去 |
+| ICP canister examples | `examples/{groth16-ic-verifier,groth16-bls12381-ic-verifier,halo2-ipa-ic-verifier,halo2-ipa-composite-ic-verifier,halo2-ipa-poseidon2-ic-verifier,halo2-ipa-external-circuit-ic-verifier,plonky3-external-air-ic-verifier,poseidon2-ic-hash,zakura-external-circuit-ic-verifier,zakura-external-circuit-ic-verifier-prf}` | 外部consumer向けICP example（Rust canister） | テスト実行経路から分離。無断削除せずT07で保持判断。ICP runtime matrixは導入しない |
+| 非JS ICP link参考 | `examples/plonky3-nim-ic-verifier/{canister.nim,link.py}`, `examples/zakura-external-circuit-wasm/`, `examples/halo2-ipa-external-circuit-wasm/`, `examples/plonky3-external-air-wasm/`, `examples/plonky3-fresh-consumer-wasm/` | 外部consumer参考/ build対象（JS実行なし） | T06のfinal link参考として維持（PocketIC実行なし） |
+
+## 12. 既知のギャップと T01 完了条件の確認
+
+- T01 の成果物は本表と `test-execution-inventory.md` の棚卸しのみ。旧 gate・
+  旧 task・JS/web ファイル・CI workflow は一切変更していない。
+- T01 開始時点で未実装だった代替: `ci/test_wasi.sh`、`ci/build_test_archives.sh`、
+  `ci/build_wasm.sh`、`nimble testWasi`、`nimble buildWasm`、WASI capability table、
+  新 fail-closed contract test。T01 作業中に並行タスクが `ci/test_wasi.sh`,
+  `ci/build_test_archives.sh`, `ci/build_wasm.sh`, `ci/lib/`, `ci/wasi/`, `ci/wasm/`
+  を未コミットで追加したが、T01 ではこれらを検証・実行しておらず、
+  Nimble task と WASI capability table は未確認のままである。
+- 未接続の旧 JS/ICP gate 6 本（`test_halo2_ipa_external_ic.sh`,
+  `test_halo2_ipa_external_wasm.sh`, `test_hpke_web.sh`,
+  `test_ic_branch85.sh`, `test_ic_branch88_composite.sh`,
+  `test_release_consumer.sh`）を棚卸しに含めた。JS/ICP 実行の 5 本は T07 の
+  撤去対象、`test_release_consumer.sh` は T08 で必須 release gate へ接続する。
+- `tests/algorithm/test_plonky3.nim` 不在と `docs/engineering/wasi-capability-table.md`
+  不在を記録した。前者は `examples/plonky3-legacy-air/nim/test_plonky3.nim` で
+  暫定カバーされており、T04 で正規配置と inventory を確定する。
+- 証跡/status は「既存コードの分類」であり、T01 での実行結果ではない。
+  T02-T09 の実測結果が出るまで「移行済み」と表示しない。

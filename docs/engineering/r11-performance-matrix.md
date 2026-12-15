@@ -1,5 +1,12 @@
 # R11 performance matrix — BLS12-381 Groth16 / P1 / P2 / Browser / WASI / ICP
 
+> **Historical / superseded（ADR-0126）:** 本書は旧テスト基盤・旧ランタイム時点の記録である。
+> 記載された Node / Node WASI / Chromium Worker / Playwright / wasm-bindgen /
+> PocketIC のコマンド・実行結果・測定値は歴史的証跡として保持し、現在のテスト実行経路や
+> 継続保証ではない。現在の手順は [test-platform-runbook.md](test-platform-runbook.md)、対応範囲は [wasi-capability-table](wasi-capability-table.md) を参照する。
+> Wasmer/WASI は Browser / Web Crypto / ICP host API / PocketIC の実行を保証しない。
+
+
 状態: **experimental performance evidence（R11a–R11b）**。production の性能・
 安全性承認ではなく、独立監査は **NONE**。単一 host・単一 working tree の記録で
 あり、他 machine / target / circuit へ一般化しない。未達・未測定を達成として

@@ -2,6 +2,11 @@ import std/posix
 
 import ./ffi/types
 
+when defined(wasm32) and defined(rustcryptoWasi):
+  type WasiErrno = uint16
+  proc wasiRandomGet(buf: ptr uint8, bufLen: csize_t): WasiErrno {.
+    importc: "__wasi_random_get", header: "<wasi/wasip1.h>".}
+
 proc bytesPtr*(data: string): ptr uint8 =
   ## Convert a string to a byte pointer. Returns `nil` for an empty string.
   if data.len == 0:
@@ -17,23 +22,29 @@ proc bytesPtr*(data: openArray[byte]): ptr uint8 =
     cast[ptr uint8](unsafeAddr data[0])
 
 proc urandomBytes*[N: static[int]](): array[N, byte] =
-  ## Read exactly `N` bytes from `/dev/urandom`.
-  let fd = open("/dev/urandom", O_RDONLY)
-  if fd < 0:
-    raise newException(OSError, "failed to open /dev/urandom: " & $strerror(errno))
-  defer:
-    discard close(fd)
+  ## Read exactly `N` bytes from the target OS/WASI CSPRNG.
+  when defined(wasm32) and defined(rustcryptoWasi):
+    when N > 0:
+      let rc = wasiRandomGet(addr result[0], csize_t(N))
+      if rc != WasiErrno(0):
+        raise newException(OSError, "WASI random_get failed with errno " & $rc)
+  else:
+    let fd = open("/dev/urandom", O_RDONLY)
+    if fd < 0:
+      raise newException(OSError, "failed to open /dev/urandom: " & $strerror(errno))
+    defer:
+      discard close(fd)
 
-  var offset = 0
-  while offset < N:
-    let bytesRead = read(fd, addr result[offset], N - offset)
-    if bytesRead < 0:
-      if errno == EINTR:
-        continue
-      raise newException(OSError, "failed to read /dev/urandom: " & $strerror(errno))
-    if bytesRead == 0:
-      raise newException(OSError, "unexpected EOF while reading /dev/urandom")
-    offset += bytesRead
+    var offset = 0
+    while offset < N:
+      let bytesRead = read(fd, addr result[offset], N - offset)
+      if bytesRead < 0:
+        if errno == EINTR:
+          continue
+        raise newException(OSError, "failed to read /dev/urandom: " & $strerror(errno))
+      if bytesRead == 0:
+        raise newException(OSError, "unexpected EOF while reading /dev/urandom")
+      offset += bytesRead
 
 proc digestToHex*[T](_: typedesc[T], digest: openArray[byte]): string =
   ## Convert a byte slice to a hexadecimal string.

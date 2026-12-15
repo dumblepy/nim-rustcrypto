@@ -283,15 +283,26 @@ gadget とネイティブの一致を `cargo test --lib poseidon2` で確認す�
   panic は別問題）。
 - 固定幅・固定長の小さな処理であり、Verify-only canister での利用を想定して
   入力個数と長さを事前に制限する。
-- `ci/test_poseidon2_wasm.sh` で `wasm32-wasip1`（WASI command）と
-  `wasm32-unknown-unknown`（cdylib）の KAT を実行済み。後者は import 0 件で
-  実行でき、RNG・ホストサービスを要求しないことを確認している。
-- Poseidon2 の **Halo2 回路** は `wasm32-wasip1` で keygen/prove/verify を
-  実行済みで、browser Worker（arity 3、circuit id `0x103`）でも prove/verify を
-  実行している。ICP canister は verify のみ（arity 3 の VK を pin）で、
-  canister 内 proving は未試行。artifact は cubic と同じ canonical envelope
+> **Historical / superseded（ADR-0126）:** 下記の Node WASI / Node `WebAssembly` /
+> browser Worker / PocketIC 実行記録は記録時点の証跡であり、現在のテスト実行経路・
+> 継続保証ではない。現在の Poseidon2/BN254 は deprecated legacy opt-in（field-only
+> または BN254 legacy opt-in）であり、Native は既存 test で検証、WASI/Bare は
+> capability table 上 Not verified である。Wasmer/WASI は Browser / Web Crypto /
+> ICP host API の実行を保証しない。手順は
+> [test-platform-runbook.md](engineering/test-platform-runbook.md)、対応は
+> [wasi-capability-table.md](engineering/wasi-capability-table.md) を参照する。
+
+- 旧 `ci/test_poseidon2_wasm.sh` では `wasm32-wasip1`（WASI command）と
+  `wasm32-unknown-unknown`（cdylib）の KAT を Node WASI / Node `WebAssembly` で
+  実行し、後者は import 0 件で RNG・ホストサービスを要求しないことを確認した。
+  これは historical な記録であり、現在の test entrypoint ではない。
+- Poseidon2 の **Halo2 回路** では、旧記録として `wasm32-wasip1` で
+  keygen/prove/verify、browser Worker（arity 3、circuit id `0x103`）で prove/verify、
+  ICP canister は verify のみ（arity 3 の VK を pin）を実行した。canister 内 proving
+  は未試行。artifact は cubic と同じ canonical envelope
   （VK `RCH2IPVK` / PK `RCH2IPPK` / proof `RCH2IPPF` / instances `RCH2IPIN`）を
-  使う。詳細は [`halo2-ipa.md`](halo2-ipa.md) を参照。
+  使う。詳細は [`halo2-ipa.md`](halo2-ipa.md) を参照。これら Browser/Node/ICP の
+  実行結果は現在のプラットフォーム保証ではない。
 
 ## セキュリティ上の注意
 

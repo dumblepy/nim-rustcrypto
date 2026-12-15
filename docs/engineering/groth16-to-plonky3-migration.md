@@ -1,5 +1,12 @@
 # Groth16/R1CS から Plonky3 external AIR への statement 移行ガイド
 
+> **Historical / superseded（ADR-0126）:** 本書は旧テスト基盤・旧ランタイム時点の記録である。
+> 記載された Node / Node WASI / Chromium Worker / Playwright / wasm-bindgen /
+> PocketIC のコマンド・実行結果・測定値は歴史的証跡として保持し、現在のテスト実行経路や
+> 継続保証ではない。現在の手順は [test-platform-runbook.md](test-platform-runbook.md)、対応範囲は [wasi-capability-table](wasi-capability-table.md) を参照する。
+> Wasmer/WASI は Browser / Web Crypto / ICP host API / PocketIC の実行を保証しない。
+
+
 > **2026-12-11 規範的追補:** H-FRI は [ADR-0115](../adr/ADR-0115-bls12381-hash-profile-review.md) に従い P1 Goldilocks の単一 u128 2-in/2-out + 2 Merkle32 shared-root AIR、P2 Pasta の同等 compile-time external circuit を実装する。既存の個別試験で完了としない。PRF は標準 keyed construction を独立実装し H-FRI を止めない。以下は旧実装実績。新 descriptor/profile、全制約・負例・target 検証を追加する。
 
 

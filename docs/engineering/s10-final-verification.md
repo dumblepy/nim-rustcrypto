@@ -1,5 +1,12 @@
 # S10b: 最終候補の検証と PR 準備（#124）
 
+> **Historical / superseded（ADR-0126）:** 本書は旧テスト基盤・旧ランタイム時点の記録である。
+> 記載された Node / Node WASI / Chromium Worker / Playwright / wasm-bindgen /
+> PocketIC のコマンド・実行結果・測定値は歴史的証跡として保持し、現在のテスト実行経路や
+> 継続保証ではない。現在の手順は [test-platform-runbook.md](test-platform-runbook.md)、対応範囲は [wasi-capability-table](wasi-capability-table.md) を参照する。
+> Wasmer/WASI は Browser / Web Crypto / ICP host API / PocketIC の実行を保証しない。
+
+
 状態: **NOT PR READY（2026-12-14 方針更新）**。最新の判定は §15 を参照。以下の §1–14 は実行時の履歴であり、当時の SKIP/BLOCKED/PASS を保存する。external-git consumer 最終 SHA は現在の PR 必須範囲外（N/A）。P2 composite ICP は ADR-0125 に従い分離済み。
 
 - 検証開始: 2026-12-12T19:58Z / 最終 gate 終了: 2026-12-12T22:46Z

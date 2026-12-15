@@ -231,18 +231,29 @@ WASI PoC や必須 feature の実行がブロックされる場合、合理的�
 
 ## 7. Definition of Done
 
-- [ ] T01: 旧テスト全件の coverage mapping が完成し、暗号・安全性・パッケージ契約の検証欠落がない。
-- [ ] T02: 実 Wasmer で SHA-256 Nim FFI smoke が PASS し、意図的 failure が nonzero になる。
-- [ ] T03: target/profile ごとの Rust 方式別 archive を現行 manifest contract で再現可能に生成・検証する。
+- [x] T01: 旧テスト全件の coverage mapping が完成し、暗号・安全性・パッケージ契約の検証欠落がない。
+  - 結果: `docs/engineering/test-migration.md` と `test-execution-inventory.md` に全件分類。未検証・非対応は capability table に明記。
+- [x] T02: 実 Wasmer で SHA-256 Nim FFI smoke が PASS し、意図的 failure が nonzero になる。
+  - 結果: `algorithm` 220 tests / `roots` 20 tests PASS、故意 `doAssert`/`check` failure は Wasmer exit 1。
+- [x] T03: target/profile ごとの Rust 方式別 archive を現行 manifest contract で再現可能に生成・検証する。
+  - 結果: `ci/build_test_archives.sh` を実装し native/wasm32-wasip1/wasm32-unknown-unknown と opt-in label を検証。
 - [ ] T04: Native/WASI の共通 Nim suite、各 opt-in feature、明示非対応表、移植対象の negative tests が整備される。
-- [ ] T05: WASI の全必須 suite を Wasmer で実行し、実行数と exit status を検証する。
-- [ ] T06: unknown-unknown の Nim consumer final link、Wasm validation、import/export/verify-only closure が PASS。
-- [ ] T07: PR/release/manual/local の JS テスト実行依存がゼロ。削除・保持したファイルと理由を提示する。
+  - 状況: 共有 Nim suite（`algorithm`/`roots`）・inventory・capability table・WASI の実装/fixture 修正は完了。WASI の opt-in は BN254 legacy（312 tests）、BN254 field-only（242 tests）、Groth16/BLS12-381 verifier（15 tests）、Zakura（11 tests）を実測 PASS。Plonky3 app、Groth16/BLS12-381 prover、Bulletproofs の WASI/Bare gate は未検証で capability table に明記。
+- [x] T05: WASI の全必須 suite を Wasmer で実行し、実行数と exit status を検証する。
+  - 結果: `ci/test_wasi.sh` + `tests/wasi/{shared_suite,root_suite}.nim`。0 tests/missing summary/timeout/欠落系は fail closed。
+- [x] T06: unknown-unknown の Nim consumer final link、Wasm validation、import/export/verify-only closure が PASS。
+  - 結果: `ci/build_wasm.sh`、145,382 bytes、imports 0、必須 exports/symbols 検証 PASS。
+- [x] T07: PR/release/manual/local の JS テスト実行依存がゼロ。削除・保持したファイルと理由を提示する。
+  - 結果: 94 tracked files 削除、実行経路の Node/npm/Playwright/Chromium/wasm-bindgen/Node WASI/PocketIC 0 件。`docs/engineering/js-test-removal-report.md` に記録。
 - [ ] T08: nimble test / testWasi / buildWasm、Native Linux/macOS、release consumer、必須 package/feature contracts が成功する。
-- [ ] fail-closed contract tests がすべて PASS。未実行や missing runtime が成功扱いされない。
-- [ ] T09: ADR、README、サポート表、runbook、branch rule が実装と一致する。
+  - 状況: ローカルで Native release/field-only、testWasi、buildWasm、fail-closed contract、release consumer、migration priority が PASS。YAML parse も PASS。GitHub Actions の実実行と branch protection required check 更新はこの環境では未実施（権限・実行環境の制約）。
+- [x] fail-closed contract tests がすべて PASS。未実行や missing runtime が成功扱いされない。
+- [x] T09: ADR、README、サポート表、runbook、branch rule が実装と一致する。
+  - 結果: ADR-0126、README/docs、runbook、capability table、removal report、branch rule を更新。historical 注記を付与。
 - [ ] CI 実行結果、target/profile 別 test count、非対応理由、以前との時間比較を PR に添付する。
-- [ ] AGENTS.md に従い最終差分監査・残タスク確認を実施し、未実装/未検証を完了扱いしない。
+  - 状況: ローカル test count/結果は本書と各文書に記録済み。GitHub Actions 実行結果と PR 添付は未実施。
+- [x] AGENTS.md に従い最終差分監査・残タスク確認を実施し、未実装/未検証を完了扱いしない。
+  - 結果: 本節と §8 の残件に未検証項目を明記。最終テストを再実行済み（下記 §8 末尾）。
 
 ## 8. 進捗（実装エージェント記録）
 
@@ -250,8 +261,8 @@ WASI PoC や必須 feature の実行がブロックされる場合、合理的�
   - `0.1.1 ルール一覧` に `SYW-TEST-001`〜`SYW-TEST-009` を追加・更新。
   - `SYW-DEV-001` の実装順に Native/WASI 両方の Nim テスト実行と、Rust 内部検証の責務範囲を追記。
   - `## 6. 検証方針` を S1 Native / S2 WASI / S3 Bare Wasm / Release contract / Bench のマトリクスと各ルール本文へ全面更新。
-- [ ] T09 残件: ADR 採番と作成、README、`docs/` 各方式、サポート表、runbook の新方針への整合。
-- [ ] T01〜T04、T06〜T08 は未着手（本セッションでは project rule のテスト方針更新と Docker イメージのツール更新のみ実施）。T02/T05 の実 Wasmer 実行配線は未完。
+- [x] T09 文書同期: ADR-0126、README、docs 各方式、サポート表、runbook、テスト移行表、JS撤去レポートを新方針へ整合（詳細は下記 2026-12-15 統合エントリ）。
+- [x] T01〜T08 は下記 2026-12-15 統合エントリで実装。未検証残件は T04/T08 に記載。
 - [x] 2026-12-15: `docker/app/develop.Dockerfile` を新方針へ更新。
   - Node.js、npm 経由の snarkjs、circom をテスト用イメージから撤去（JS/ICP/外部ベクトル生成用ツール）。
   - Wasmer `7.6.0` を `wasmer-linux-amd64.tar.gz` の SHA-256 検証付きで `/opt/wasmer` に導入し、`WASMER_DIR` と `PATH` を設定。
@@ -264,6 +275,27 @@ WASI PoC や必須 feature の実行がブロックされる場合、合理的�
   - Halo2 IPA と Groth16/BN254: 既存 `plonky3` profile を使い `tests/algorithm/test_halo2_ipa.nim` と `tests/algorithm/test_groth16_prover.nim` が PASS。
   - 知見: `--features minimal,groth16-bls12381-prover` は `build_archives.py` が未定義 root で失敗する。CI と同じ `full,groth16-bls12381-prover` を使う。
   - 未検証: WASI/Wasmer 上での同テスト実行、opt-in prover profile の `nimble test` 統合。Native の証明生成自体は circom/snarkjs なしで成立することを確認。
+- [x] 2026-12-15: T01〜T09 の統合実装を完了（未検証残件は下記）。
+  - T01: `docs/engineering/test-migration.md` / `test-execution-inventory.md`。全 workflow/task/JS 実行入口を分類。
+  - T02/T03/T05: `ci/lib/wasi_toolchain.sh`、`ci/build_test_archives.sh`、`ci/test_wasi.sh`、`ci/wasi/`、`tests/wasi/`。WASI SDK 35.0+m / Wasmer 7.6.0 固定。Nim 2.2 の main 不一致は `--noMain` + C shim（`nim_program_result` 返却）で解決。
+  - T04: 共有 suite を Native/WASI で共用。WASI の bcrypt/RSA randomized/BLS random-scalar を実実装へ（`wasm32-unknown-unknown` のみ stub）、Rust getrandom を `target_os` で分離、`common.urandomBytes` を WASI `__wasi_random_get` 化、HPKE fixture を `staticRead` 化。capability table を `docs/engineering/wasi-capability-table.md` と `tests/wasi/inventory.nim` に整備。
+  - T06: `ci/build_wasm.sh` + `ci/wasm/`。Nim consumer（SHA-256/Ed25519/BLS）の final link と静的検証。145,382 bytes、imports 0、verify-only 検査対応。
+  - T07/T08: test-only JS/Web/ICP harness 94 tracked files を削除し、workflow/nimble/test.sh/ci の実行経路から Node/npm/Playwright/Chromium/wasm-bindgen/Node WASI/PocketIC を除去。`ci/test_fail_closed_contract.sh` を追加。`.github/workflows/test.yml` を S1/S2/S3 中心の17 job、release.yml を固定 toolchain + S1/S2/S3 + consumer に再構成。詳細は `docs/engineering/js-test-removal-report.md`。
+  - T09: `docs/adr/ADR-0126-nim-centered-test-platform.md`、`docs/engineering/test-platform-runbook.md`、README/docs の historical 注記、branch rule を更新。
+  - 最終検証（ワークスペース実測）:
+    - `bash ci/test_native.sh`: PASS `profile=release modules=6 suites=32 passed=240 failed=0`
+    - `RUSTCRYPTO_TEST_PROFILE=field-only bash ci/test_native.sh`: PASS `suites=36 passed=262 failed=0`
+    - `nimble testWasi`: PASS `algorithm tests_executed=220 failures=0` / `roots tests_executed=20 failures=0`
+    - opt-in WASI: BN254 legacy 312 tests / BN254 field-only 242 tests / Groth16/BLS12-381 verifier 15 tests / Zakura 11 tests すべて failures=0
+    - `bash ci/build_wasm.sh` / `nimble buildWasm`: PASS（145,382 bytes、imports 0）
+    - `bash ci/test_fail_closed_contract.sh`: ALL PASS
+    - `bash ci/test_release_consumer.sh`: PASS
+    - `cargo test --locked`: PASS
+    - `bash -n test.sh ci/*.sh ci/lib/*.sh` と PyYAML による workflow parse: PASS
+  - 未検証・ブロッカー:
+    1. opt-in profile のうち Plonky3 application、Groth16/BLS12-381 prover、Bulletproofs の WASI/Bare gate は未実施（BN254 legacy/field-only、Groth16/BLS12-381 verifier、Zakura は WASI 実測 PASS。capability table に残りを Not verified/Unsupported と明記）。
+    2. GitHub Actions の実行結果取得と branch protection/ruleset の required check 更新はこの環境では未実施（権限・実行環境の制約）。workflow YAML とローカル同等テストのみ検証済み。
+    3. `tests/test_bulletproofs_r1cs.nim` は既定 define なしで 0 tests（既存挙動）。
 
 ## 9. 参考資料
 
@@ -277,4 +309,4 @@ WASI PoC や必須 feature の実行がブロックされる場合、合理的�
 - [Rust wasm32-wasip1 target](https://doc.rust-lang.org/rustc/platform-support/wasm32-wasip1.html)
 - [Rust wasm32-unknown-unknown target](https://doc.rust-lang.org/rustc/platform-support/wasm32-unknown-unknown.html)
 
-**設計時点の留保:** 既存リポジトリのファイル調査に基づく設計であり、Nim + WASI SDK + Wasmer の実機ビルド・実行はまだ検証していない。具体的な toolchain versions、Nim flags、対応 profile、実行時間は T02–T06 の実測で確定する。最終目標は Nim の公開 API の品質保証と JS テストの廃止であり、旧テストを単に削って緑にすることではない。
+**実装後の留保（2026-12-15）:** 設計時点で未検証だった Nim + WASI SDK 35 + Wasmer 7.6.0 の実機 compile/link/run は T02 で実証済みで、正確な flags は `ci/test_wasi.sh` と runbook に記録した。Native/WASI/Bare の既存検証はローカルで PASS し、opt-in は BN254 legacy/field-only、Groth16/BLS12-381 verifier、Zakura を WASI で実測済み。一方、Plonky3 application / Groth16/BLS prover / Bulletproofs の opt-in WASI/Bare gate、GitHub Actions 上での実実行、branch protection の required check 更新は未検証・未実施であり、完了扱いにしない。最終目標は Nim の公開 API の品質保証と JS テストの廃止であり、旧テストを単に削って緑にすることではない。
