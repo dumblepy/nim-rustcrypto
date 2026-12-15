@@ -238,11 +238,11 @@ WASI PoC や必須 feature の実行がブロックされる場合、合理的�
 - [x] T03: target/profile ごとの Rust 方式別 archive を現行 manifest contract で再現可能に生成・検証する。
   - 結果: `ci/build_test_archives.sh` を実装し native/wasm32-wasip1/wasm32-unknown-unknown と opt-in label を検証。
 - [ ] T04: Native/WASI の共通 Nim suite、各 opt-in feature、明示非対応表、移植対象の negative tests が整備される。
-  - 状況: 共有 Nim suite（`algorithm`/`roots`）・inventory・capability table・WASI の実装/fixture 修正は完了。WASI の opt-in は BN254 legacy（312 tests）、BN254 field-only（242 tests）、Groth16/BLS12-381 verifier（15 tests）、Zakura（11 tests）を実測 PASS。Plonky3 app、Groth16/BLS12-381 prover、Bulletproofs の WASI/Bare gate は未検証で capability table に明記。
+  - 状況: 共有 Nim suite（`algorithm`/`roots`）・inventory・capability table・WASI の実装/fixture 修正は完了。WASI の opt-in は BN254 legacy（312 tests）、BN254 field-only（242 tests）、Groth16/BLS12-381 verifier（15 tests）、Groth16/BLS12-381 prover（21 tests）、Zakura（11 tests）、Bulletproofs R1CS（12 tests）、Plonky3 application（`plonky3_app_suite` 26 / typed 13 / provider 9 / coexistence 3 / verify_only 2 / `air_prf_smoke` 3 tests）を実測 PASS。Bare は default（SHA-256/Ed25519/BLS、145,382 bytes、imports 0）に加え、Plonky3 application prover/verify-only（final link PASS、imports 0、必須 symbols 5、verify-only prover symbol 0）と Bulletproofs R1CS（final link PASS、imports 0、`rustcrypto_bulletproofs_r1cs_validate`）を検証。残件: Bare の BN254 legacy/field-only、Groth16/BLS12-381 verifier、Zakura は未検証、Groth16/BLS12-381 prover の Bare は CSPRNG 不在で Unsupported。`tests/test_bulletproofs_r1cs.nim` は既定 define なしで 0 tests（既存挙動）。GitHub Actions 実行と branch protection 更新は未実施。
 - [x] T05: WASI の全必須 suite を Wasmer で実行し、実行数と exit status を検証する。
   - 結果: `ci/test_wasi.sh` + `tests/wasi/{shared_suite,root_suite}.nim`。0 tests/missing summary/timeout/欠落系は fail closed。
 - [x] T06: unknown-unknown の Nim consumer final link、Wasm validation、import/export/verify-only closure が PASS。
-  - 結果: `ci/build_wasm.sh`、145,382 bytes、imports 0、必須 exports/symbols 検証 PASS。
+  - 結果: `ci/build_wasm.sh`、145,382 bytes、imports 0、必須 exports/symbols 検証 PASS。追加で `--probe`/`--nim-define`/`--nim-path`/`--export`/`--require-archive-id`/`--require-symbol` と `ci/wasm/verify_report.py`、Plonky3 application / Bulletproofs R1CS の probe を実装し、両 profile の final link / imports 0 / symbol closure PASS（Bare は実行しない）。
 - [x] T07: PR/release/manual/local の JS テスト実行依存がゼロ。削除・保持したファイルと理由を提示する。
   - 結果: 94 tracked files 削除、実行経路の Node/npm/Playwright/Chromium/wasm-bindgen/Node WASI/PocketIC 0 件。`docs/engineering/js-test-removal-report.md` に記録。
 - [ ] T08: nimble test / testWasi / buildWasm、Native Linux/macOS、release consumer、必須 package/feature contracts が成功する。
@@ -274,7 +274,7 @@ WASI PoC や必須 feature の実行がブロックされる場合、合理的�
   - Groth16/BLS12-381 正規 prover: `cargo build --locked --release --lib --features full,groth16-bls12381-prover` → `build_archives.py --output dist/linux-x86_64/blsprover` → `nim c -r -d:rustCryptoProfile=blsprover tests/algorithm/test_groth16_bls12381_prover.nim`。canonical verifier 経由の setup/prove/verify、Poseidon/Merkle32/PRF、prepared key を含む 17 + 4 tests が PASS。
   - Halo2 IPA と Groth16/BN254: 既存 `plonky3` profile を使い `tests/algorithm/test_halo2_ipa.nim` と `tests/algorithm/test_groth16_prover.nim` が PASS。
   - 知見: `--features minimal,groth16-bls12381-prover` は `build_archives.py` が未定義 root で失敗する。CI と同じ `full,groth16-bls12381-prover` を使う。
-  - 未検証: WASI/Wasmer 上での同テスト実行、opt-in prover profile の `nimble test` 統合。Native の証明生成自体は circom/snarkjs なしで成立することを確認。
+  - 当時未検証: WASI/Wasmer 上での同テスト実行、opt-in prover profile の `nimble test` 統合。Native の証明生成自体は circom/snarkjs なしで成立することを確認（WASI 実行は下記 2026-12-15 追加検証エントリで 21 tests PASS）。
 - [x] 2026-12-15: T01〜T09 の統合実装を完了（未検証残件は下記）。
   - T01: `docs/engineering/test-migration.md` / `test-execution-inventory.md`。全 workflow/task/JS 実行入口を分類。
   - T02/T03/T05: `ci/lib/wasi_toolchain.sh`、`ci/build_test_archives.sh`、`ci/test_wasi.sh`、`ci/wasi/`、`tests/wasi/`。WASI SDK 35.0+m / Wasmer 7.6.0 固定。Nim 2.2 の main 不一致は `--noMain` + C shim（`nim_program_result` 返却）で解決。
@@ -292,10 +292,19 @@ WASI PoC や必須 feature の実行がブロックされる場合、合理的�
     - `bash ci/test_release_consumer.sh`: PASS
     - `cargo test --locked`: PASS
     - `bash -n test.sh ci/*.sh ci/lib/*.sh` と PyYAML による workflow parse: PASS
-  - 未検証・ブロッカー:
-    1. opt-in profile のうち Plonky3 application、Groth16/BLS12-381 prover、Bulletproofs の WASI/Bare gate は未実施（BN254 legacy/field-only、Groth16/BLS12-381 verifier、Zakura は WASI 実測 PASS。capability table に残りを Not verified/Unsupported と明記）。
+  - 未検証・ブロッカー（この統合実装時点）:
+    1. 当時、opt-in profile のうち Plonky3 application、Groth16/BLS12-381 prover、Bulletproofs の WASI/Bare gate は未実施だった（下記 2026-12-15 追加検証エントリで WASI 3 件と Bare の Plonky3 application / Bulletproofs を検証済み。残件は Bare の BN254 legacy/field-only、Groth16/BLS12-381 verifier、Zakura）。
     2. GitHub Actions の実行結果取得と branch protection/ruleset の required check 更新はこの環境では未実施（権限・実行環境の制約）。workflow YAML とローカル同等テストのみ検証済み。
     3. `tests/test_bulletproofs_r1cs.nim` は既定 define なしで 0 tests（既存挙動）。
+- [x] 2026-12-15: T04 の残っていた WASI/Bare gate を追加検証（Plonky3 application、Groth16/BLS12-381 prover、Bulletproofs R1CS）。
+  - Plonky3 application WASI: `bash ci/test_plonky3_app_wasi.sh` が fixtures を生成し、wasm32-wasip1 の prover/verify-only bundle を構築して、typed/provider/coexistence/verify-only suite と実 AIR 6/8/9 prove/verify smoke を Wasmer で実行。実測は `plonky3_app_suite` 26 / typed 13 / provider 9 / coexistence 3 / verify_only 2 / `air_prf_smoke` 3 tests すべて PASS。
+  - Groth16/BLS12-381 prover WASI: `bash ci/test_wasi.sh --source tests/wasi/groth16_bls12381_prover_suite.nim --features full,groth16-bls12381-prover --profile-label bls-prover --policy any` が 21 tests PASS。`hostRandom` は native で `std/sysrand`、wasm32-wasip1 で `common.urandomBytes` 経由の `__wasi_random_get`、wasm32-unknown-unknown では fail closed（`RustCryptoErrRandomFailed`）。umbrella は native または `defined(rustcryptoWasi)` で prover を許可。
+  - Bulletproofs R1CS WASI: `bash ci/test_bulletproofs_wasi.sh` が Rust example で fixtures を生成し、書込み可能 preopen と guest パス引数付きで `tests/wasi/bulletproofs_suite.nim` を実行。12 tests PASS。
+  - Bare Wasm: `ci/build_wasm.sh` に `--probe`/`--nim-define`/`--nim-path`/`--export`/`--require-archive-id`/`--require-symbol` を追加し、`ci/wasm/verify_report.py`、`ci/wasm/plonky3_app_probe.nim`、`ci/wasm/bulletproofs_probe.nim` を実装。Plonky3 application prover/verify-only は final link PASS、imports 0、必須 symbol 5（`profile_id`/`profile_revision`/`header_len`/`digest_len`/`max_proof_len`）、verify-only の prover symbol 0。Bulletproofs R1CS は final link PASS、imports 0、`rustcrypto_bulletproofs_r1cs_validate` 到達。
+  - `ci/test_wasi.sh` に `--env`/`--app-arg`/`--require-symbol` と resolver ベースの manifest 解決（dist bundle でも動作し vendor 限定ではない）を追加。既定 suite は引き続き `algorithm`/`roots`。既存実測は algorithm 220 / roots 20 / legacy 312 / field-only 242 / bls-verifier 15 / bls-prover 21 / zakura 11 tests。
+  - `.github/workflows/test.yml` と `release.yml` の S2/S3 に新 gate を配線し、YAML parse はローカルで PASS。GitHub Actions 上の実実行と branch protection の required check 更新は環境制約により未実施。
+  - `tests/wasi/inventory.nim` と `tests/wasi/test_inventory.nim` を上記 status に整合。
+  - 残件: Bare の BN254 legacy/field-only、Groth16/BLS12-381 verifier、Zakura は未検証。`tests/test_bulletproofs_r1cs.nim` は既定 define なしで 0 tests（既存挙動）。GitHub Actions 実行と branch protection 更新は未実施。
 
 ## 9. 参考資料
 
@@ -309,4 +318,4 @@ WASI PoC や必須 feature の実行がブロックされる場合、合理的�
 - [Rust wasm32-wasip1 target](https://doc.rust-lang.org/rustc/platform-support/wasm32-wasip1.html)
 - [Rust wasm32-unknown-unknown target](https://doc.rust-lang.org/rustc/platform-support/wasm32-unknown-unknown.html)
 
-**実装後の留保（2026-12-15）:** 設計時点で未検証だった Nim + WASI SDK 35 + Wasmer 7.6.0 の実機 compile/link/run は T02 で実証済みで、正確な flags は `ci/test_wasi.sh` と runbook に記録した。Native/WASI/Bare の既存検証はローカルで PASS し、opt-in は BN254 legacy/field-only、Groth16/BLS12-381 verifier、Zakura を WASI で実測済み。一方、Plonky3 application / Groth16/BLS prover / Bulletproofs の opt-in WASI/Bare gate、GitHub Actions 上での実実行、branch protection の required check 更新は未検証・未実施であり、完了扱いにしない。最終目標は Nim の公開 API の品質保証と JS テストの廃止であり、旧テストを単に削って緑にすることではない。
+**実装後の留保（2026-12-15 更新）:** 設計時点で未検証だった Nim + WASI SDK 35 + Wasmer 7.6.0 の実機 compile/link/run は T02 で実証済みで、正確な flags は `ci/test_wasi.sh` と runbook に記録した。Native/WASI/Bare の既存検証はローカルで PASS し、opt-in は BN254 legacy（312 tests）/field-only（242 tests）、Groth16/BLS12-381 verifier（15 tests）/prover（21 tests）、Zakura（11 tests）、Bulletproofs R1CS（12 tests）、Plonky3 application（`plonky3_app_suite` 26 / typed 13 / provider 9 / coexistence 3 / verify_only 2 / `air_prf_smoke` 3 tests）を WASI で実測済み。Bare は default（SHA-256/Ed25519/BLS）に加え、Plonky3 application prover/verify-only と Bulletproofs R1CS の final link / 静的検証を PASS。一方、Bare の BN254 legacy/field-only、Groth16/BLS12-381 verifier、Zakura は未検証、Groth16/BLS12-381 prover の Bare は CSPRNG 不在により Unsupported。GitHub Actions 上での実実行、branch protection の required check 更新、`tests/test_bulletproofs_r1cs.nim` の既定 define なし 0 tests 解消は未実施・未解決であり、完了扱いにしない。最終目標は Nim の公開 API の品質保証と JS テストの廃止であり、旧テストを単に削って緑にすることではない。

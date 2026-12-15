@@ -23,7 +23,10 @@ cd "$repo_root"
 usage() {
   cat >&2 <<'EOF'
 usage: bash ci/build_wasm.sh [--target wasm32-unknown-unknown] [--profile PROFILE]
-                             [--out-dir DIR] [target] [profile]
+                             [--out-dir DIR] [--probe FILE] [--nim-define NAME]
+                             [--nim-path DIR] [--export NAME]
+                             [--require-archive-id ID] [--require-symbol NAME]
+                             [target] [profile]
 EOF
 }
 
@@ -39,6 +42,12 @@ target_from_option=0
 profile_from_option=0
 out_from_option=0
 positionals=()
+probe_override=""
+nim_defines=()
+nim_paths=()
+exports=()
+required_archives=()
+required_symbols=()
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -77,6 +86,60 @@ while [[ $# -gt 0 ]]; do
     --out-dir=*)
       out_dir="${1#*=}"
       out_from_option=1
+      shift
+      ;;
+    --probe)
+      [[ $# -ge 2 ]] || { usage; exit 2; }
+      probe_override="$2"
+      shift 2
+      ;;
+    --probe=*)
+      probe_override="${1#*=}"
+      shift
+      ;;
+    --nim-define)
+      [[ $# -ge 2 ]] || { usage; exit 2; }
+      nim_defines+=("$2")
+      shift 2
+      ;;
+    --nim-define=*)
+      nim_defines+=("${1#*=}")
+      shift
+      ;;
+    --nim-path)
+      [[ $# -ge 2 ]] || { usage; exit 2; }
+      nim_paths+=("$2")
+      shift 2
+      ;;
+    --nim-path=*)
+      nim_paths+=("${1#*=}")
+      shift
+      ;;
+    --export)
+      [[ $# -ge 2 ]] || { usage; exit 2; }
+      exports+=("$2")
+      shift 2
+      ;;
+    --export=*)
+      exports+=("${1#*=}")
+      shift
+      ;;
+    --require-archive-id)
+      [[ $# -ge 2 ]] || { usage; exit 2; }
+      required_archives+=("$2")
+      shift 2
+      ;;
+    --require-archive-id=*)
+      required_archives+=("${1#*=}")
+      shift
+      ;;
+    --require-symbol)
+      [[ $# -ge 2 ]] || { usage; exit 2; }
+      required_symbols+=("$2")
+      shift 2
+      ;;
+    --require-symbol=*)
+      required_symbols+=("${1#*=}")
       shift
       ;;
     --)
@@ -317,44 +380,80 @@ if ! bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
   fail "per-algorithm bundle validation failed: $bundle_dir"
 fi
 
+if [[ ${#exports[@]} -eq 0 ]]; then
+  exports=(nim_probe_sha256 nim_probe_ed25519 nim_probe_bls)
+fi
+if [[ ${#required_archives[@]} -eq 0 ]]; then
+  required_archives=(sha256 ed25519 bls common)
+fi
+if [[ ${#required_symbols[@]} -eq 0 ]]; then
+  required_symbols=(
+    rustcrypto_sha256
+    rustcrypto_ed25519_public_key_from_secret_key
+    rustcrypto_ed25519_sign
+    rustcrypto_ed25519_verify
+    rustcrypto_bls12_381_g1_generator
+  )
+fi
+for name in "${exports[@]}" "${required_archives[@]}" "${required_symbols[@]}"; do
+  if ! [[ "$name" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]]; then
+    fail "invalid symbol/archive identifier: $name"
+  fi
+done
+
 nimcache="$work_dir/nimcache"
 mkdir -p "$nimcache"
 include_dir="$repo_root/ci/wasm/freestanding_include"
-probe_source="$repo_root/ci/wasm/probe.nim"
+probe_source="${probe_override:-$repo_root/ci/wasm/probe.nim}"
 [[ -f "$probe_source" ]] || fail "Nim probe source is missing: $probe_source"
 [[ -d "$include_dir" ]] || fail "freestanding include directory is missing: $include_dir"
 
-if ! nim c --compileOnly --os:linux --cpu:wasm32 --cc:clang \
-  --mm:none --threads:off --noMain:on --panics:on -d:danger \
-  -d:rustCryptoProfile="$profile" \
-  --path:"$repo_root/src" --nimcache:"$nimcache" \
-  --passC:"--target=$target" --passC:"-ffreestanding" \
-  --passC:"-fno-builtin" --passC:"-I$include_dir" \
-  "$probe_source"; then
+nim_compile_args=(
+  c --compileOnly --os:linux --cpu:wasm32 --cc:clang
+  --mm:none --threads:off --noMain:on --panics:on -d:danger
+  "-d:rustCryptoProfile=$profile"
+  "--path:$repo_root/src"
+  "--nimcache:$nimcache"
+  "--passC:--target=$target" --passC:"-ffreestanding"
+  --passC:"-fno-builtin" "--passC:-I$include_dir"
+)
+for path_entry in "${nim_paths[@]}"; do
+  nim_compile_args+=("--path:$path_entry")
+done
+for define_name in "${nim_defines[@]}"; do
+  if ! [[ "$define_name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+    fail "invalid --nim-define name: $define_name"
+  fi
+  nim_compile_args+=("-d:$define_name")
+done
+nim_compile_args+=("$probe_source")
+if ! nim "${nim_compile_args[@]}"; then
   fail "Nim compileOnly failed for probe (profile=$profile)"
 fi
-nim_json="$nimcache/probe.json"
+probe_basename="$(basename "$probe_source" .nim)"
+nim_json="$nimcache/$probe_basename.json"
 [[ -s "$nim_json" ]] || fail "Nim compile record is missing: $nim_json"
 
 probe_wasm="$work_dir/probe.wasm"
 link_json="$work_dir/link.json"
-if ! python3 "$repo_root/ci/wasm/link_probe.py" \
-  --nimcache-json "$nim_json" \
-  --bundle-dir "$bundle_dir" \
-  --target "$target" \
-  --clang "$clang_tool" \
-  --linker "$linker" \
-  --include-dir "$include_dir" \
-  --support-source "$repo_root/ci/wasm/freestanding_support.c" \
-  --out-wasm "$probe_wasm" \
-  --link-json "$link_json" \
-  --export nim_probe_sha256 \
-  --export nim_probe_ed25519 \
-  --export nim_probe_bls \
-  --require-archive-id sha256 \
-  --require-archive-id ed25519 \
-  --require-archive-id bls \
-  --require-archive-id common; then
+link_args=(
+  --nimcache-json "$nim_json"
+  --bundle-dir "$bundle_dir"
+  --target "$target"
+  --clang "$clang_tool"
+  --linker "$linker"
+  --include-dir "$include_dir"
+  --support-source "$repo_root/ci/wasm/freestanding_support.c"
+  --out-wasm "$probe_wasm"
+  --link-json "$link_json"
+)
+for export_name in "${exports[@]}"; do
+  link_args+=(--export "$export_name")
+done
+for archive_id in "${required_archives[@]}"; do
+  link_args+=(--require-archive-id "$archive_id")
+done
+if ! python3 "$repo_root/ci/wasm/link_probe.py" "${link_args[@]}"; then
   fail "final wasm link failed"
 fi
 [[ -s "$probe_wasm" ]] || fail "final wasm was not produced: $probe_wasm"
@@ -367,16 +466,14 @@ validate_args=(
   --nm "$nm_tool"
   --manifest "$manifest_path"
   --require-export memory
-  --require-func-export nim_probe_sha256
-  --require-func-export nim_probe_ed25519
-  --require-func-export nim_probe_bls
-  --require-symbol rustcrypto_sha256
-  --require-symbol rustcrypto_ed25519_public_key_from_secret_key
-  --require-symbol rustcrypto_ed25519_sign
-  --require-symbol rustcrypto_ed25519_verify
-  --require-symbol rustcrypto_bls12_381_g1_generator
   --json-out "$validation_json"
 )
+for export_name in "${exports[@]}"; do
+  validate_args+=(--require-func-export "$export_name")
+done
+for symbol_name in "${required_symbols[@]}"; do
+  validate_args+=(--require-symbol "$symbol_name")
+done
 profile_lc="$(printf '%s' "$profile" | tr '[:upper:]' '[:lower:]')"
 if [[ "$profile_lc" == *verify-only* || "$profile_lc" == *verifyonly* ]]; then
   validate_args+=(--forbid-symbol-file "$repo_root/ci/wasm/verify_only_forbidden_symbols.txt")

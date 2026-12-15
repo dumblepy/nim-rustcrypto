@@ -28,6 +28,8 @@ proc urandomBytes*[N: static[int]](): array[N, byte] =
       let rc = wasiRandomGet(addr result[0], csize_t(N))
       if rc != WasiErrno(0):
         raise newException(OSError, "WASI random_get failed with errno " & $rc)
+  elif defined(wasm32):
+    raise newException(OSError, "no OS/WASI CSPRNG on wasm32-unknown-unknown")
   else:
     let fd = open("/dev/urandom", O_RDONLY)
     if fd < 0:

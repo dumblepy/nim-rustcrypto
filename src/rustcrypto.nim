@@ -99,6 +99,7 @@ when defined(rustcryptoZakura):
 when defined(rustcryptoGroth16Bls12381):
   import ./rustcrypto/algorithm/groth16_bls12381
   export groth16_bls12381
-  when defined(rustcryptoGroth16Bls12381Prover) and not defined(wasm32):
+  when defined(rustcryptoGroth16Bls12381Prover) and
+      (not defined(wasm32) or defined(rustcryptoWasi)):
     import ./rustcrypto/algorithm/groth16_bls12381_prover
     export groth16_bls12381_prover

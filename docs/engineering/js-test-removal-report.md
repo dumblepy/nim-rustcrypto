@@ -120,8 +120,12 @@ package.json・package-lock.json、wasm-bindgen 生成 JS glue、fixture 抽出�
 | `ci/bench_groth16_bls12381_targets.sh` | native bench tasks `benchGroth16Bls12381Opt`・`benchGroth16Bls12381PkDecode`・`benchGroth16Bls12381NimHash`、`ci/bench_groth16_bls12381.sh`、`ci/benchmarks_branch85.sh` |
 
 注意: Browser Worker、Web Crypto、Node WASI、PocketIC の旧実行保証は Nim/WASI/Bare の
-実行で「代替した」とは主張しない。WASI で未検証の opt-in profile は
-`docs/engineering/wasi-capability-table.md` に従い未検証のまま明記する。
+実行で「代替した」とは主張しない。2026-12-15 追記時点の opt-in profile は
+`docs/engineering/wasi-capability-table.md` を参照。Plonky3 application（WASI 26/13/9/3/2/3
+tests PASS、Bare prover/verify-only final link PASS）、Groth16/BLS12-381 prover
+（WASI 21 tests PASS、Bare Unsupported）、Bulletproofs R1CS（WASI 12 tests PASS、
+Bare final link PASS）を検証済み。BN254 legacy/field-only、Groth16/BLS12-381 verifier、
+Zakura は WASI PASS だが Bare gate 未検証のまま明記する。
 
 ## 3. 保持したファイルと理由
 
@@ -302,6 +306,10 @@ contract test を同一 job 内で直列化する本 workflow 構成を使う必
   Zakura、Groth16/BLS12381、release consumer 等）の完全実行は本タスクの検証時間では
   実施していない。構文チェック（`bash -n`）のみ実施。特に `ci/test_release_consumer.sh`
   は CI/release に接続したが、このレポート作成時点ではローカル未実行。
+  （2026-12-15 追記: その後の追加検証で Plonky3 application / Groth16/BLS12-381 prover /
+  Bulletproofs R1CS の WASI gate、Plonky3 application / Bulletproofs の Bare gate、
+  `ci/test_release_consumer.sh` 等を確認済み。最新状況は branch rule と
+  `docs/engineering/wasi-capability-table.md` を参照。）
 
 ## 8. 残件・ブロッカー
 
@@ -312,11 +320,15 @@ contract test を同一 job 内で直列化する本 workflow 構成を使う必
    リポジトリ管理者権限がないため branch protection/ruleset の確認・更新はできていない。
    移行前に旧 required check を新 check 名へ更新する必要がある（未更新の場合 PR が
    pending のままになる）。
-2. **opt-in profile の WASI/Bare 未検証**:
-   `docs/engineering/wasi-capability-table.md` の通り、BN254 legacy/field-only、
-   Plonky3 application、Groth16/BLS12-381 verifier、Zakura、Bulletproofs の
-   profile 別 WASI/Bare gate は未検証。旧 JS/ICP gate 削除により、これらについて
-   Browser/Node WASI/PocketIC 実行保証は主張しない。Native Nim/Rust/build gate は維持。
+2. **opt-in profile の WASI/Bare 状況**:
+   `docs/engineering/wasi-capability-table.md` の通り、Plonky3 application
+   （WASI 26/13/9/3/2/3 tests PASS、Bare prover/verify-only final link PASS）、
+   Groth16/BLS12-381 prover（WASI 21 tests PASS、Bare は CSPRNG 不在で Unsupported）、
+   Bulletproofs R1CS（WASI 12 tests PASS、Bare final link PASS）は検証済み。
+   BN254 legacy/field-only、Groth16/BLS12-381 verifier、Zakura は WASI PASS だが
+   Bare gate 未検証。`tests/test_bulletproofs_r1cs.nim` は既定 define なしで 0 tests
+   （既存挙動）。旧 JS/ICP gate 削除により、Browser/Node WASI/PocketIC 実行保証は
+   主張しない。Native Nim/Rust/build gate は維持。
 3. **GitHub Actions 未実行**: workflow の実環境動作（WASI SDK / Wasmer の
    checksum 付き download、runner 上での `clang`/LLVM、macOS `test.sh` ->
    `ci/test_native.sh`、release upload）は未確認。

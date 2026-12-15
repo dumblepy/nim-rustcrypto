@@ -185,12 +185,102 @@ jobs:
           --features full,zakura --profile-label zakura
           --policy any --nim-define rustcryptoZakura
 
+      - name: Run S2 WASI opt-in Groth16/BLS12-381 prover suite
+        run: >-
+          bash ci/test_wasi.sh --source tests/wasi/groth16_bls12381_prover_suite.nim
+          --features full,groth16-bls12381-prover --profile-label bls-prover
+          --policy any --timeout 600
+
+      - name: Run S2 WASI opt-in Plonky3 application gate
+        run: bash ci/test_plonky3_app_wasi.sh
+
+      - name: Run S2 WASI opt-in Bulletproofs R1CS gate
+        run: bash ci/test_bulletproofs_wasi.sh
+
       # S3 Bare Wasm build/link gate (build compatibility only, not executed).
       - name: Build wasm32-unknown-unknown per-algorithm archives
         run: bash ci/build_test_archives.sh --target wasm32-unknown-unknown --profile release --policy standard
 
       - name: Run S3 Bare Wasm gate (ci/build_wasm.sh)
         run: bash ci/build_wasm.sh --out-dir build/wasm/wasm32-unknown-unknown/release
+
+      - name: Build Plonky3 application bundles (prover + verify-only)
+        run: |
+          set -euo pipefail
+          bash ci/build_plonky3_application_bundle.sh wasm32-unknown-unknown prover
+          bash ci/build_plonky3_application_bundle.sh wasm32-unknown-unknown verify-only
+
+      - name: Run S3 Plonky3 application prover link gate
+        run: >-
+          bash ci/build_wasm.sh --profile plonky3-app
+          --out-dir build/wasm/wasm32-unknown-unknown/plonky3-app
+          --probe ci/wasm/plonky3_app_probe.nim --export nim_probe_plonky3_app
+          --require-archive-id plonky3_app --require-archive-id common
+          --require-symbol rustcrypto_plonky3_app_profile_id
+          --require-symbol rustcrypto_plonky3_app_profile_revision
+          --require-symbol rustcrypto_plonky3_app_header_len
+          --require-symbol rustcrypto_plonky3_app_digest_len
+          --require-symbol rustcrypto_plonky3_app_max_proof_len
+
+      - name: Verify Plonky3 application prover S3 report
+        run: >-
+          python3 ci/wasm/verify_report.py
+          build/wasm/wasm32-unknown-unknown/plonky3-app/report.json
+          --target wasm32-unknown-unknown --profile plonky3-app
+          --export nim_probe_plonky3_app
+          --require-symbol rustcrypto_plonky3_app_profile_id
+          --require-symbol rustcrypto_plonky3_app_profile_revision
+          --require-symbol rustcrypto_plonky3_app_header_len
+          --require-symbol rustcrypto_plonky3_app_digest_len
+          --require-symbol rustcrypto_plonky3_app_max_proof_len
+
+      - name: Run S3 Plonky3 application verify-only link gate
+        run: >-
+          bash ci/build_wasm.sh --profile plonky3-app-verify-only
+          --out-dir build/wasm/wasm32-unknown-unknown/plonky3-app-verify-only
+          --probe ci/wasm/plonky3_app_probe.nim --export nim_probe_plonky3_app
+          --require-archive-id plonky3_app --require-archive-id common
+          --require-symbol rustcrypto_plonky3_app_profile_id
+          --require-symbol rustcrypto_plonky3_app_profile_revision
+          --require-symbol rustcrypto_plonky3_app_header_len
+          --require-symbol rustcrypto_plonky3_app_digest_len
+          --require-symbol rustcrypto_plonky3_app_max_proof_len
+
+      - name: Verify Plonky3 application verify-only S3 report
+        run: >-
+          python3 ci/wasm/verify_report.py
+          build/wasm/wasm32-unknown-unknown/plonky3-app-verify-only/report.json
+          --target wasm32-unknown-unknown --profile plonky3-app-verify-only
+          --export nim_probe_plonky3_app
+          --require-symbol rustcrypto_plonky3_app_profile_id
+          --require-symbol rustcrypto_plonky3_app_profile_revision
+          --require-symbol rustcrypto_plonky3_app_header_len
+          --require-symbol rustcrypto_plonky3_app_digest_len
+          --require-symbol rustcrypto_plonky3_app_max_proof_len
+
+      - name: Build Bulletproofs R1CS wasm32-unknown-unknown bundle
+        run: >-
+          bash ci/build_test_archives.sh --target wasm32-unknown-unknown
+          --features full,bulletproofs-r1cs-poc --profile-label bulletproofs_r1cs
+          --policy any
+
+      - name: Run S3 Bulletproofs R1CS link gate
+        run: >-
+          bash ci/build_wasm.sh --profile bulletproofs_r1cs
+          --out-dir build/wasm/wasm32-unknown-unknown/bulletproofs_r1cs
+          --probe ci/wasm/bulletproofs_probe.nim
+          --nim-define rustcryptoBulletproofsR1csPoc
+          --export nim_probe_bulletproofs
+          --require-archive-id bulletproofs_r1cs --require-archive-id common
+          --require-symbol rustcrypto_bulletproofs_r1cs_validate
+
+      - name: Verify Bulletproofs R1CS S3 report
+        run: >-
+          python3 ci/wasm/verify_report.py
+          build/wasm/wasm32-unknown-unknown/bulletproofs_r1cs/report.json
+          --target wasm32-unknown-unknown --profile bulletproofs_r1cs
+          --export nim_probe_bulletproofs
+          --require-symbol rustcrypto_bulletproofs_r1cs_validate
 
       - name: Run fail-closed contract tests
         run: bash ci/test_fail_closed_contract.sh
@@ -440,9 +530,7 @@ jobs:
         with:
           name: release-bare-wasm-report
           if-no-files-found: ignore
-          path: |
-            build/wasm/wasm32-unknown-unknown/release/report.json
-            build/wasm/wasm32-unknown-unknown/release/probe.wasm
+          path: build/wasm/wasm32-unknown-unknown/**
 
       # 失敗時にも release 前 boundary audit のレポート/ログを取得できるようにする。
       - name: Upload Plonky3 boundary logs (release, linux, always)

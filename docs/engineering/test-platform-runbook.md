@@ -174,7 +174,8 @@ bash ci/test_wasi.sh --suite algorithm
 # root Nim suite（実測: 20 tests PASS）
 bash ci/test_wasi.sh --suite roots --no-prepare-archives
 
-# opt-in profile（実測: BN254 legacy 312 / field-only 242 / BLS12-381 verifier 15 / Zakura 11 tests PASS）
+# opt-in profile（実測: BN254 legacy 312 / field-only 242 / BLS12-381 verifier 15 /
+#   BLS12-381 prover 21 / Zakura 11 / Bulletproofs R1CS 12 tests PASS）
 bash ci/test_wasi.sh --source tests/wasi/bn254_legacy_suite.nim \
   --features full,bn254-legacy --profile-label legacy \
   --policy legacy --nim-define rustcryptoBn254Legacy
@@ -186,9 +187,22 @@ bash ci/test_wasi.sh --source tests/wasi/bn254_field_suite.nim \
 bash ci/test_wasi.sh --source tests/wasi/groth16_bls12381_suite.nim \
   --features full,groth16-bls12381 --profile-label bls-verifier --policy any
 
+bash ci/test_wasi.sh --source tests/wasi/groth16_bls12381_prover_suite.nim \
+  --features full,groth16-bls12381-prover --profile-label bls-prover \
+  --policy any --timeout 600
+
 bash ci/test_wasi.sh --source tests/wasi/zakura_suite.nim \
   --features full,zakura --profile-label zakura \
   --policy any --nim-define rustcryptoZakura
+
+# Plonky3 application（fixtures 生成 + prover/verify-only bundle + 全 suite + 実 prove/verify。
+#   実測: plonky3_app_suite 26 / typed 13 / provider 9 / coexistence 3 / verify_only 2 /
+#   air_prf_smoke 3 tests PASS）
+bash ci/test_plonky3_app_wasi.sh
+
+# Bulletproofs R1CS（Rust example の fixture 生成 + 書込み可能 preopen + guest パス引数。
+#   実測: 12 tests PASS）
+bash ci/test_bulletproofs_wasi.sh
 
 # 決定的 SHA-256 smoke
 bash ci/test_wasi.sh --suite smoke
@@ -205,6 +219,9 @@ bash ci/test_wasi.sh --source relative/or/absolute/suite.nim
 
 `ci/test_wasi.sh` は固定バージョンの `WASI_SDK_PATH` / `WASMER` / `NIM` を検証し、
 必要なら `ci/build_test_archives.sh` で `wasm32-wasip1` bundle を準備する。
+`--nim-define`、`--require-symbol`、`--env KEY=VALUE`、`--app-arg VALUE`、
+`WASI_PREOPEN=host:guest` を追加で渡せる。既定 suite は `algorithm`/`roots`。
+profile bundle は resolver ベースの manifest 解決で dist bundle も扱える（vendor 限定ではない）。
 Nim 2.2 は `--os:wasi` を持たないため、`--os:linux --cpu:wasm32 --cc:clang`、
 WASI SDK の clang/sysroot、`--mm:arc --threads:off --exceptions:goto -d:useMalloc
 -d:noSignalHandler -d:rustcryptoWasi` と `--noMain` + WASI C entry shim で
@@ -224,17 +241,89 @@ bash ci/build_wasm.sh
 # 明示指定の例
 bash ci/build_wasm.sh --target wasm32-unknown-unknown --profile release \
   --out-dir build/wasm/wasm32-unknown-unknown/release
+
+# profile 別 probe の例（Plonky3 application prover / verify-only）
+bash ci/build_plonky3_application_bundle.sh wasm32-unknown-unknown prover
+bash ci/build_plonky3_application_bundle.sh wasm32-unknown-unknown verify-only
+bash ci/build_wasm.sh --profile plonky3-app \
+  --out-dir build/wasm/wasm32-unknown-unknown/plonky3-app \
+  --probe ci/wasm/plonky3_app_probe.nim --export nim_probe_plonky3_app \
+  --require-archive-id plonky3_app --require-archive-id common \
+  --require-symbol rustcrypto_plonky3_app_profile_id \
+  --require-symbol rustcrypto_plonky3_app_profile_revision \
+  --require-symbol rustcrypto_plonky3_app_header_len \
+  --require-symbol rustcrypto_plonky3_app_digest_len \
+  --require-symbol rustcrypto_plonky3_app_max_proof_len
+python3 ci/wasm/verify_report.py \
+  build/wasm/wasm32-unknown-unknown/plonky3-app/report.json \
+  --target wasm32-unknown-unknown --profile plonky3-app \
+  --export nim_probe_plonky3_app \
+  --require-symbol rustcrypto_plonky3_app_profile_id \
+  --require-symbol rustcrypto_plonky3_app_profile_revision \
+  --require-symbol rustcrypto_plonky3_app_header_len \
+  --require-symbol rustcrypto_plonky3_app_digest_len \
+  --require-symbol rustcrypto_plonky3_app_max_proof_len
+
+bash ci/build_wasm.sh --profile plonky3-app-verify-only \
+  --out-dir build/wasm/wasm32-unknown-unknown/plonky3-app-verify-only \
+  --probe ci/wasm/plonky3_app_probe.nim --export nim_probe_plonky3_app \
+  --require-archive-id plonky3_app --require-archive-id common \
+  --require-symbol rustcrypto_plonky3_app_profile_id \
+  --require-symbol rustcrypto_plonky3_app_profile_revision \
+  --require-symbol rustcrypto_plonky3_app_header_len \
+  --require-symbol rustcrypto_plonky3_app_digest_len \
+  --require-symbol rustcrypto_plonky3_app_max_proof_len
+python3 ci/wasm/verify_report.py \
+  build/wasm/wasm32-unknown-unknown/plonky3-app-verify-only/report.json \
+  --target wasm32-unknown-unknown --profile plonky3-app-verify-only \
+  --export nim_probe_plonky3_app \
+  --require-symbol rustcrypto_plonky3_app_profile_id \
+  --require-symbol rustcrypto_plonky3_app_profile_revision \
+  --require-symbol rustcrypto_plonky3_app_header_len \
+  --require-symbol rustcrypto_plonky3_app_digest_len \
+  --require-symbol rustcrypto_plonky3_app_max_proof_len
+
+# Bulletproofs R1CS final link gate
+bash ci/build_test_archives.sh --target wasm32-unknown-unknown \
+  --features full,bulletproofs-r1cs-poc --profile-label bulletproofs_r1cs --policy any
+bash ci/build_wasm.sh --profile bulletproofs_r1cs \
+  --out-dir build/wasm/wasm32-unknown-unknown/bulletproofs_r1cs \
+  --probe ci/wasm/bulletproofs_probe.nim \
+  --nim-define rustcryptoBulletproofsR1csPoc \
+  --export nim_probe_bulletproofs \
+  --require-archive-id bulletproofs_r1cs --require-archive-id common \
+  --require-symbol rustcrypto_bulletproofs_r1cs_validate
+python3 ci/wasm/verify_report.py \
+  build/wasm/wasm32-unknown-unknown/bulletproofs_r1cs/report.json \
+  --target wasm32-unknown-unknown --profile bulletproofs_r1cs \
+  --export nim_probe_bulletproofs \
+  --require-symbol rustcrypto_bulletproofs_r1cs_validate
 ```
 
 `ci/build_wasm.sh` は manifest resolver で `wasm32-unknown-unknown` bundle を解決し、
 集約 archive/legacy 名の混入を拒否し、manifest schema/target/profile/archive 名と
-checksum を検証する。Nim probe（`ci/wasm/probe.nim`）を compileOnly した後、
-`ci/wasm/link_probe.py` が rust-lld/wasm-ld で final `.wasm` を link する
+checksum を検証する。`--probe`、`--nim-define`、`--nim-path`、`--export`、
+`--require-archive-id`、`--require-symbol` で probe / compile define / export /
+必須 archive / symbol closure を指定できる。Nim probe（既定 `ci/wasm/probe.nim`）を
+compileOnly した後、`ci/wasm/link_probe.py` が rust-lld/wasm-ld で final `.wasm` を link する
 （`--no-entry`、明示 export、section GC）。`ci/wasm/validate_wasm.py` が imports
 allowlist、exports、必須 symbol closure、verify-only profile の prover symbol 不在を
 静的に検査する。出力は `probe.wasm` と `report.json`（default:
-`build/wasm/wasm32-unknown-unknown/<profile>/`）。Browser/Node/Wasmer/PocketIC では
+`build/wasm/wasm32-unknown-unknown/<profile>/`）。`ci/wasm/verify_report.py` で
+report の status/imports/exports/symbols を追検証できる。Browser/Node/Wasmer/PocketIC では
 実行しない。
+
+実測済み Bare profile gate は default（SHA-256/Ed25519/BLS）、Plonky3 application
+prover/verify-only（`ci/wasm/plonky3_app_probe.nim`、imports 0、必須 symbols 5、
+verify-only prover symbol 0）、Bulletproofs R1CS（`ci/wasm/bulletproofs_probe.nim`、
+imports 0、`rustcrypto_bulletproofs_r1cs_validate`）。BN254 legacy/field-only、
+Groth16/BLS12-381 verifier、Zakura の Bare gate は未検証。
+
+Groth16/BLS12-381 prover は Native と WASI で利用できる。`hostRandom` は native で
+`std/sysrand`、wasm32-wasip1 で `common.urandomBytes` 経由の `__wasi_random_get` を
+使用し、`wasm32-unknown-unknown` には OS/WASI の CSPRNG がなく fail closed するため、
+Bare は Unsupported と明記し実行保証を主張しない。umbrella は native または
+`defined(rustcryptoWasi)` で prover を許可する。
 
 ## 5. optional profile と `-d:rustCryptoProfile`
 
@@ -272,17 +361,24 @@ nim c -r -d:rustCryptoProfile=blsprover tests/algorithm/test_groth16_bls12381_pr
 
 - Native/WASI は `tests/fixtures/` の同じ fixture と期待値を共有する。
 - compile-time embedding（`staticRead`）は Wasmer の preopen 不要。
-- 実行時 `readFile` を使うテスト（例: `tests/algorithm/test_hpke.nim` の
-  `tests/fixtures/hpke/base.json`）は、絶対 guest path に一致する最小権限の preopen
-  が必要である。`ci/test_wasi.sh` の `--source` に渡す suite は
+- 実行時 `readFile` を使うテストは、絶対 guest path に一致する最小権限の preopen
+  が必要である。共有 suite と `tests/algorithm/test_hpke.nim` は `staticRead` で
+  fixture を埋め込むため preopen 不要。runtime I/O の例は Bulletproofs R1CS
+  （`ci/test_bulletproofs_wasi.sh` が書込み可能 preopen と `--app-arg /wasi/bulletproofs`
+  を設定）と Plonky3 application（`ci/test_plonky3_app_wasi.sh` が preopen と
+  `--env PLONKY3_APP_FIXTURES=/wasi/plonky3` / `PLONKY3_APP_WITNESSES=/wasi/plonky3`
+  を設定）。`ci/test_wasi.sh` の `--source` に渡す suite は
   `WASI_TESTS_EXECUTED <n>` / `WASI_TESTS_FAILED <m>` を 1 回ずつ出力する契約なので、
   preopen 指定の例は次のとおり:
 
   ```bash
   WASI_PREOPEN=/application/tests/fixtures:/application/tests/fixtures \
     bash ci/test_wasi.sh --suite smoke
-  WASI_PREOPEN=/application/tests/fixtures:/application/tests/fixtures \
-    bash ci/test_wasi.sh --source <summary を出力する suite.nim>
+  WASI_PREOPEN=/path/to/fixtures:/wasi/bulletproofs \
+    bash ci/test_wasi.sh --source tests/wasi/bulletproofs_suite.nim \
+    --features full,bulletproofs-r1cs-poc --profile-label bulletproofs_r1cs \
+    --policy any --nim-define rustcryptoBulletproofsR1csPoc \
+    --app-arg /wasi/bulletproofs --timeout 300
   ```
 
 - `WASI_FIXTURE_ROOT`（既定 `tests/fixtures`）は compile 前に存在検査される。

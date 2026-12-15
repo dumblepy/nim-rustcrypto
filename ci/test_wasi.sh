@@ -24,6 +24,9 @@
 #   --profile-label LABEL  archive profile label (default: PROFILE)
 #   --policy POLICY        archive bundle validation policy (default: standard)
 #   --nim-define NAME      extra `-d:NAME` passed to the Nim compile (repeatable)
+#   --require-symbol NAME  required defined WASM symbol (repeatable; default: rustcrypto_sha256)
+#   --env KEY=VALUE        environment variable passed to Wasmer (repeatable)
+#   --app-arg VALUE        command-line argument passed to the WASM module (repeatable)
 #   --timeout SECONDS      Wasmer run timeout (default: 60)
 #   --no-prepare-archives  use the already-synced vendor bundle after full
 #                          manifest/checksum/resolver validation
@@ -54,6 +57,9 @@ features=""
 profile_label=""
 policy="standard"
 nim_defines=()
+required_symbols=()
+wasi_envs=()
+app_args=()
 timeout_seconds="${WASI_TIMEOUT:-60}"
 prepare_archives="${WASI_PREPARE_ARCHIVES:-1}"
 stack_size="${WASI_STACK_SIZE:-1048576}"
@@ -62,7 +68,8 @@ usage() {
   cat >&2 <<'USAGE'
 usage: bash ci/test_wasi.sh [--suite algorithm|roots|smoke|exec-smoke|failure] [--source PATH]
        [--profile release|debug] [--features LIST] [--profile-label LABEL]
-       [--policy any|standard|legacy|field-only] [--nim-define NAME] [--timeout SECONDS]
+       [--policy any|standard|legacy|field-only] [--nim-define NAME]
+       [--require-symbol NAME] [--env KEY=VALUE] [--app-arg VALUE] [--timeout SECONDS]
        [--no-prepare-archives]
 USAGE
 }
@@ -97,6 +104,21 @@ while [[ $# -gt 0 ]]; do
       nim_defines+=("$2"); shift 2 ;;
     --nim-define=*)
       nim_defines+=("${1#*=}"); shift ;;
+    --require-symbol)
+      [[ $# -ge 2 ]] || { usage; fail "--require-symbol requires a value"; }
+      required_symbols+=("$2"); shift 2 ;;
+    --require-symbol=*)
+      required_symbols+=("${1#*=}"); shift ;;
+    --env)
+      [[ $# -ge 2 ]] || { usage; fail "--env requires KEY=VALUE"; }
+      wasi_envs+=("$2"); shift 2 ;;
+    --env=*)
+      wasi_envs+=("${1#*=}"); shift ;;
+    --app-arg)
+      [[ $# -ge 2 ]] || { usage; fail "--app-arg requires a value"; }
+      app_args+=("$2"); shift 2 ;;
+    --app-arg=*)
+      app_args+=("${1#*=}"); shift ;;
     --timeout)
       [[ $# -ge 2 ]] || { usage; fail "--timeout requires a value"; }
       timeout_seconds="$2"; shift 2 ;;
@@ -207,13 +229,21 @@ if [[ "$prepare_archives" -eq 1 ]]; then
   fi
 fi
 
-bundle_dir="$repo_root/src/rustcrypto/vendor/rustcrypto-ffi/wasm32-wasip1/$profile_label"
-manifest_path="$bundle_dir/manifest.json"
-if [[ ! -d "$bundle_dir" ]]; then
-  fail "wasm32-wasip1 archive bundle is missing: $bundle_dir"
+echo "==> validating manifest-aware Nim resolver target"
+resolved_manifest="$(
+  cd "$repo_root"
+  "$NIM_BIN" r --hints:off --warnings:off \
+    src/rustcrypto/tools/resolve_rustcrypto_ffi.nim \
+    --manifest-path --profile="$profile_label" wasm32-wasip1
+)"
+resolved_manifest="$(printf '%s' "$resolved_manifest" | tr -d "'" | tr -d '\r' | sed 's/[[:space:]]*$//')"
+if [[ -z "$resolved_manifest" || ! -f "$resolved_manifest" ]]; then
+  fail "Nim resolver could not find a wasm32-wasip1 manifest for profile '$profile_label'"
 fi
-if [[ ! -f "$manifest_path" ]]; then
-  fail "wasm32-wasip1 archive manifest is missing: $manifest_path"
+bundle_dir="$(cd "$(dirname "$resolved_manifest")" && pwd -P)"
+manifest_path="$bundle_dir/manifest.json"
+if [[ "$(basename "$resolved_manifest")" != "manifest.json" ]]; then
+  fail "Nim resolver selected an unexpected manifest: $resolved_manifest"
 fi
 if [[ -e "$bundle_dir/librust_crypto_ffi.a" ]]; then
   fail "legacy aggregate archive must not be used for WASI builds: $bundle_dir/librust_crypto_ffi.a"
@@ -223,19 +253,6 @@ echo "==> validating wasm32-wasip1 manifest and checksums"
 if ! bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
     "$bundle_dir" wasm32-wasip1 "$cargo_version" "$profile_label" "$policy"; then
   fail "wasm32-wasip1 manifest validation failed"
-fi
-
-echo "==> validating manifest-aware Nim resolver target"
-resolved_manifest="$(
-  cd "$repo_root"
-  "$NIM_BIN" r --hints:off --warnings:off \
-    src/rustcrypto/tools/resolve_rustcrypto_ffi.nim \
-    --manifest-path --profile="$profile_label" wasm32-wasip1
-)"
-resolved_manifest="$(printf '%s' "$resolved_manifest" | tr -d "'" | tr -d '\r' | sed 's/[[:space:]]*$//')"
-expected_manifest="$(cd "$bundle_dir" && pwd -P)/manifest.json"
-if [[ "$resolved_manifest" != "$expected_manifest" ]]; then
-  fail "Nim resolver selected unexpected manifest: '$resolved_manifest' (expected '$expected_manifest')"
 fi
 
 link_table="$(
@@ -249,10 +266,10 @@ if [[ -z "$sha256_link_line" ]]; then
   fail "Nim resolver link table has no sha256 entry for wasm32-wasip1/$profile_label"
 fi
 case "$sha256_link_line" in
-  *"$repo_root/src/rustcrypto/vendor/rustcrypto-ffi/wasm32-wasip1/$profile_label/librust_crypto_ffi_sha256.a"*)
+  *"$bundle_dir/librust_crypto_ffi_sha256.a"*)
     ;;
   *)
-    fail "sha256 link args do not use the wasm32-wasip1 vendor archive: $sha256_link_line"
+    fail "sha256 link args do not use the resolved wasm32-wasip1 archive: $sha256_link_line"
     ;;
 esac
 case "$sha256_link_line" in
@@ -385,9 +402,17 @@ nm_output="$("$llvm_nm" "$wasm_path")"
 if grep -Fq 'undefined_weak:' <<<"$nm_output"; then
   fail "wasm contains an unresolved weak symbol stub (likely C ABI/main mismatch)"
 fi
-if ! grep -Eq '(^|[[:space:]])[tT] rustcrypto_sha256$' <<<"$nm_output"; then
-  fail "wasm does not define rustcrypto_sha256; FFI archive was not linked"
+if [[ ${#required_symbols[@]} -eq 0 ]]; then
+  required_symbols=(rustcrypto_sha256)
 fi
+for required_symbol in "${required_symbols[@]}"; do
+  if ! [[ "$required_symbol" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+    fail "invalid required symbol name: $required_symbol"
+  fi
+  if ! grep -Eq "(^|[[:space:]])[tT] ${required_symbol}\$" <<<"$nm_output"; then
+    fail "wasm does not define ${required_symbol}; FFI archive was not linked"
+  fi
+done
 
 stdout_log="$work_root/stdout.log"
 stderr_log="$work_root/stderr.log"
@@ -400,7 +425,16 @@ run_args=(
 if [[ -n "$preopen_volume" ]]; then
   run_args+=("$preopen_volume")
 fi
+for entry in "${wasi_envs[@]}"; do
+  if [[ "$entry" != *=* ]]; then
+    fail "--env value must be KEY=VALUE: $entry"
+  fi
+  run_args+=(--env "$entry")
+done
 run_args+=("$wasm_path")
+if [[ ${#app_args[@]} -gt 0 ]]; then
+  run_args+=("${app_args[@]}")
+fi
 
 echo "==> running Wasmer (timeout ${timeout_seconds}s)"
 if timeout --kill-after=5 "${timeout_seconds}s" \
@@ -488,7 +522,11 @@ echo "result: source=$suite_source wasm=$wasm_size bytes profile=$profile_label 
 
 if [[ -n "${WASI_ARTIFACT_DIR:-}" ]]; then
   mkdir -p "$WASI_ARTIFACT_DIR"
-  safe_name="$(printf '%s' "$suite" | tr -c 'A-Za-z0-9._-' '_')"
+  artifact_suite="$suite"
+  if [[ "$suite" == "custom" ]]; then
+    artifact_suite="custom_$(basename "$suite_source" .nim)"
+  fi
+  safe_name="$(printf '%s' "$artifact_suite" | tr -c 'A-Za-z0-9._-' '_')"
   cp "$wasm_path" "$WASI_ARTIFACT_DIR/$safe_name.wasm"
   cp "$stdout_log" "$WASI_ARTIFACT_DIR/$safe_name.stdout.log"
   cp "$stderr_log" "$WASI_ARTIFACT_DIR/$safe_name.stderr.log"

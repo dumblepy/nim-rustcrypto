@@ -308,12 +308,16 @@ function amountBytes(value) {
 
 ## ビルドと測定
 
-> **Historical / superseded（ADR-0126）:** 以下の Node/Chromium/Web Crypto/WASI
+> **Historical / superseded（ADR-0126）:** 以下の Node/Chromium/Web Crypto/Node WASI
 > 実行経路、`wasm-bindgen`/Playwright/npm 手順、旧測定値は記録時点の証跡であり、
 > 現在のテスト実行経路・継続保証ではない。測定値は履歴として保持する。現在の
 > 検証は Native Nim tests、Wasmer/WASI（この profile は capability table 上
-> Not verified）、Bare Wasm build/link validation only（未検証）である。Wasmer/WASI は
-> Browser / Web Crypto / ICP host API の実行を保証しない。手順は
+> Supported: `bash ci/test_bulletproofs_wasi.sh` が `tests/wasi/bulletproofs_suite.nim`
+> を 12 tests PASS、書込み可能 preopen + guest パス引数）、Bare Wasm build/link
+> validation only（`ci/build_wasm.sh --profile bulletproofs_r1cs` +
+> `ci/wasm/bulletproofs_probe.nim` で final link PASS、imports 0、
+> `rustcrypto_bulletproofs_r1cs_validate` 到達。実行 PASS ではない）である。
+> Wasmer/WASI は Browser / Web Crypto / ICP host API の実行を保証しない。手順は
 > [test-platform-runbook.md](engineering/test-platform-runbook.md)、対応は
 > [wasi-capability-table.md](engineering/wasi-capability-table.md) を参照する。
 
@@ -321,12 +325,13 @@ function amountBytes(value) {
 | --- | --- | --- |
 | Linux x86_64 | Rust、C ABI、Nim（Native） | 同左 |
 | macOS arm64 | 既存ライブラリの CI。本 profile 未検証 | 同左 |
-| wasm32-unknown-unknown | S3 build/link validation のみ（本 profile は未検証） | Node 24 と Chromium の module Worker（Web Crypto secure context 必要） |
-| wasm32-wasip1 | Not verified（capability table 参照） | Node 24 の WASI Preview 1 で Rust Verifier を起動 |
+| wasm32-unknown-unknown | S3 Build-only（`ci/build_wasm.sh --profile bulletproofs_r1cs` + `ci/wasm/bulletproofs_probe.nim`: final link PASS、imports 0、`rustcrypto_bulletproofs_r1cs_validate`。実行保証なし） | 旧記録: Node 24 と Chromium の module Worker（Web Crypto secure context 必要） |
+| wasm32-wasip1 | Supported（`ci/test_bulletproofs_wasi.sh` で `tests/wasi/bulletproofs_suite.nim` 12 tests PASS、書込み可能 preopen + guest パス引数） | 旧記録: Node 24 の WASI Preview 1 で Rust Verifier を起動 |
 | ICP canister | 対象外（実行保証しない） | 未達（PocketIC / 実 canister の RNG・命令数・memory 未測定） |
 
 現在のテスト入口は `nimble test -y` / `ci/test_native.sh`、WASI は
-`ci/test_wasi.sh`、Bare Wasm は `ci/build_wasm.sh` である。旧手順では Rust stable、
+`ci/test_bulletproofs_wasi.sh`（内部で `ci/test_wasi.sh` を利用）、Bare Wasm は
+`ci/build_wasm.sh --profile bulletproofs_r1cs` である。旧手順では Rust stable、
 Clang の wasm32 対応版、Nim 2.2、Node 24、Python 3、wasm-bindgen-cli 0.2.129、
 Playwright/Chromium が必要で、`web/groth16-prover` で `npm ci` と
 `npx playwright install chromium` を実行し、`./ci/test_bulletproofs_r1cs.sh` を
@@ -350,7 +355,7 @@ peak RSS は全ケースを回す native プロセスの値。WASM の測定は�
 ホスト側で Worker を終了して適用する。WASM memory ceiling と artifact/worker
 transfer の制限はホスト依存であり、application 側で上限を設ける。
 
-### 実測値
+### 旧テスト基盤の実測値（historical / superseded）
 
 2026-11-29、Linux x86_64 / AMD EPYC、Rust 1.99.1、Nim 2.2.12、Node 24.22.1、
 wasm-bindgen 0.2.129、Chromium 158 の観測値。native は warmup 1 回、測定 10 回の

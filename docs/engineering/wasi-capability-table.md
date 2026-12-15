@@ -18,8 +18,10 @@
 | `Build-only` | S3（wasm32-unknown-unknown）の final link / 静的検証のみ対象。実行 PASS ではない |
 | `Not verified` | 未検証。**Supported として扱わない** |
 
-Bare Wasm は本ブランチの T06 が所有する。本表の `Build-only` / `Not verified` は
-実行保証ではなく、S3 の build/link 検証も T06 完了まで PASS と主張しない。
+Bare Wasm は本ブランチの T06 が所有する。S3 は final link / 静的検証のみで
+実行 PASS ではない。本表の `Build-only` は対応する profile の final link / symbol closure が
+PASS したことを意味し、実行保証ではない。`Not verified` は S3 の build/link 検証も
+未実施であり、PASS と主張しない。
 
 ## 実測環境と再現コマンド
 
@@ -58,7 +60,7 @@ target 別分岐や assertion の複製は置かない。Native/WASI は同じ
 | 場所 | 内容 | 扱い |
 |---|---|---|
 | `src/rustcrypto.nim:23,57` | `rustcryptoBn254Legacy` の `groth16_prover` import/export を `when not defined(wasm32)` | BN254 legacy prover は Native-only。WASI/Bare で supported としない |
-| `src/rustcrypto.nim:102` | `rustcryptoGroth16Bls12381Prover` を `not defined(wasm32)` で除外 | BLS prover は Native-only |
+| `src/rustcrypto.nim:101-104` | `rustcryptoGroth16Bls12381Prover` を `not defined(wasm32) or defined(rustcryptoWasi)` で gate | BLS prover は Native/WASI で利用可能。wasm32-unknown-unknown（Bare）は除外し Unsupported |
 | `tests/test_algorithm.nim:34` | `rustcryptoBn254Legacy` の `test_groth16_prover` を `when not defined(wasm32)` で除外 | 既存除外を維持。capability table に明記 |
 | `src/rustcrypto/algorithm/ffi/link.nim:76` | Native のみ `-ffunction-sections -fdata-sections` を passC | WASI は wasm-ld の `--gc-sections` のみ |
 | `src/rustcrypto/tools/resolve_rustcrypto_ffi.nim:272` | wasm で `-lm` を追加しない | target 別 linker flag |
@@ -78,11 +80,14 @@ T07 の所有で、本 T04 では触っていない。
   `staticRead` へ移行した。よって shared suite は Wasmer の preopen なしで
   実行できる。
 - Native-only/opt-in のファイル I/O: `test_lean_xmss.nim`（`std/posix`、
-  `getTempDir`、write/remove）、`test_lean_vm.nim`（`getTempDir`）、
-  `test_plonky3_app*.nim`（`getEnv("PLONKY3_APP_FIXTURES")` + `readFile`）、
-  `test_bulletproofs_r1cs.nim`（`readFile`/`writeFile`/`paramStr`）。
-- `tests/fixtures/hpke/base.json` は Runtime fixture I/O の対象。可能なら
-  `staticRead` に移行するのが望ましい（`test_hpke.nim` は T04 の変更対象外）。
+  `getTempDir`、write/remove）、`test_lean_vm.nim`（`getTempDir`）。
+- WASI でも実行する opt-in のファイル I/O: `test_plonky3_app*.nim`
+  （`getEnv("PLONKY3_APP_FIXTURES")` + `readFile`。`ci/test_plonky3_app_wasi.sh` が
+  最小 preopen と `--env` を設定）、`test_bulletproofs_r1cs.nim`
+  （`readFile`/`writeFile`/`paramStr`。`ci/test_bulletproofs_wasi.sh` が書込み可能
+  preopen と `--app-arg /wasi/bulletproofs` を設定）。
+- `tests/fixtures/hpke/base.json` は `test_hpke.nim` が `staticRead` で埋め込むため、
+  shared suite 同様 preopen 不要。
 
 ### RNG / entropy
 
@@ -93,9 +98,12 @@ T07 の所有で、本 T04 では触っていない。
   `target_os = "wasi"`（`random_get`）へ分離した。WASI 上で bcrypt / RSA
   randomized / BLS random-scalar は実実装が使われ、`RANDOM_FAILED` stub は
   `wasm32-unknown-unknown` 専用になっている。
-- `src/rustcrypto/algorithm/groth16_prover.nim` と
-  `groth16_bls12381_prover.nim` は Nim の `/dev/urandom` callback を使う。
-  Native-only 扱い。
+- `src/rustcrypto/algorithm/groth16_prover.nim`（BN254 legacy）は Nim の
+  `/dev/urandom` callback を使い Native-only 扱い。
+- `src/rustcrypto/algorithm/groth16_bls12381_prover.nim` の `hostRandom` は
+  native で `std/sysrand`、wasm32-wasip1 で `common.urandomBytes` 経由の
+  `__wasi_random_get` を使用し、wasm32-unknown-unknown では
+  `RustCryptoErrRandomFailed` で fail closed する。
 
 ### threads / signals / stdio / unittest
 
@@ -124,13 +132,17 @@ T07 の所有で、本 T04 では触っていない。
 
 | Define | 読み込むテスト | 既定 | 備考 |
 |---|---|---|---|
-| `rustcryptoBn254Legacy` | `test_bn254`, `test_bn254_field`, `test_groth16`, `test_poseidon*`, `test_plonk`, `test_halo2*`, `test_zkp_scheme_separation`, `test_groth16_prover`（`not wasm32` のみ） | なし | Native opt-in。WASI/Bare 未検証 |
-| `rustcryptoBn254FieldOnly` | `test_bn254_field`, `test_poseidon*` | なし | Native opt-in。WASI/Bare 未検証 |
-| `rustcryptoPlonky3` | 旧 `test_plonky3.nim` は PR #109 で削除済み。壊れた死に import を T04 で削除しコメント化 | なし | 代替は `test_plonky3_app*.nim` の別 entrypoint |
+| `rustcryptoBn254Legacy` | `test_bn254`, `test_bn254_field`, `test_groth16`, `test_poseidon*`, `test_plonk`, `test_halo2*`, `test_zkp_scheme_separation`, `test_groth16_prover`（`not wasm32` のみ） | なし | Native opt-in。WASI は 312 tests PASS。Bare 未検証 |
+| `rustcryptoBn254FieldOnly` | `test_bn254_field`, `test_poseidon*` | なし | Native opt-in。WASI は 242 tests PASS。Bare 未検証 |
+| `rustcryptoPlonky3` | 旧 `test_plonky3.nim` は PR #109 で削除済み。壊れた死に import を T04 で削除しコメント化 | なし | 代替は `test_plonky3_app*.nim` の別 entrypoint（WASI/Bare は下記 capability table 参照） |
 | `rustcryptoLean` | `test_lean_sphincs`, `test_lean_xmss`, `test_lean_vm` | なし | Native-only。WASI/Bare 非対応 |
 
 既定 suite 外の別 entrypoint: `test_groth16_bls12381*.nim`、`test_plonky3_app*.nim`、
 `test_zakura.nim`、`test_lean_*.nim`、`test_bulletproofs_r1cs.nim`。
+うち Plonky3 application は `bash ci/test_plonky3_app_wasi.sh`（WASI 26/13/9/3/2/3 tests PASS、
+Bare は prover/verify-only final link PASS）、Groth16/BLS12-381 verifier/prover は
+`tests/wasi/groth16_bls12381*.nim`（WASI 15/21 tests PASS、Bare は verifier 未検証・prover Unsupported）、
+Bulletproofs R1CS は `bash ci/test_bulletproofs_wasi.sh`（WASI 12 tests PASS、Bare final link PASS）。
 
 ## Capability table
 
@@ -149,11 +161,11 @@ T07 の所有で、本 T04 では触っていない。
 | `lean-pq` | leanSPHINCS / leanXMSS / leanVM（opt-in） | Supported | Unsupported | Unsupported | Rust が `not(target_arch = "wasm32")` で除外。tests は `std/posix` と temp directory I/O を使用。Native-only を維持し `ci/test_lean.sh` で検証 |
 | `bn254-legacy` | BN254 legacy opt-in（Groth16/PLONK/Halo2 BN254） | Supported | Supported | Not verified | Native は `ci/test_bn254_legacy_optin.sh`。WASI は `ci/test_wasi.sh --source tests/wasi/bn254_legacy_suite.nim --features full,bn254-legacy --profile-label legacy --policy legacy --nim-define rustcryptoBn254Legacy` で 312 tests PASS（prover の wasm 除外は明示維持） |
 | `bn254-field-only` | BN254 field-only + Poseidon/Poseidon2 | Supported | Supported | Not verified | Native は `ci/test_field_profiles.sh` / `RUSTCRYPTO_TEST_PROFILE=field-only ci/test_native.sh`（262 tests）。WASI は `ci/test_wasi.sh --source tests/wasi/bn254_field_suite.nim --features full,bn254-field-only --profile-label field-only --policy field-only --nim-define rustcryptoBn254FieldOnly` で 242 tests PASS |
-| `plonky3-app` | Generic external Plonky3 application AIR | Supported | Not verified | Not verified | opt-in profile archive は default vendor になく、fixture は `getEnv`/`readFile`。Native は `ci/test_plonky3_application.sh`。WASI は profile archive + fixture 整備後に同じ assertion を実行 |
+| `plonky3-app` | Generic external Plonky3 application AIR | Supported | Supported | Build-only | Native は `ci/test_plonky3_application.sh`。WASI は `bash ci/test_plonky3_app_wasi.sh` で fixtures 生成、wasm32-wasip1 prover/verify-only bundle 構築、`plonky3_app_suite` 26 / typed 13 / provider 9 / coexistence 3 / verify_only 2 / `air_prf_smoke` 3 tests が Wasmer 実行 PASS。Bare は `ci/build_wasm.sh`（`--probe ci/wasm/plonky3_app_probe.nim`、`--require-archive-id plonky3_app`/`common`、`--require-symbol` 5 件）で prover/verify-only の final link PASS、imports 0、verify-only prover symbol 0 |
 | `groth16-bls12381-verifier` | Groth16/BLS12-381 verifier v2 | Supported | Supported | Not verified | Native は `ci/test_groth16_bls12381.sh`。WASI は `ci/test_wasi.sh --source tests/wasi/groth16_bls12381_suite.nim --features full,groth16-bls12381 --profile-label bls-verifier --policy any` で 15 fixture tests PASS（Native と同じ fixture/negative 検証） |
-| `groth16-bls12381-prover` | Groth16/BLS12-381 experimental prover | Supported | Unsupported | Unsupported | `src/rustcrypto.nim` と `tests/test_algorithm.nim` が `not defined(wasm32)` で gate。Nim entropy callback は `/dev/urandom`。Native prover 検証を維持 |
+| `groth16-bls12381-prover` | Groth16/BLS12-381 experimental prover | Supported | Supported | Unsupported | Native prover は既存 gate で維持。WASI は `bash ci/test_wasi.sh --source tests/wasi/groth16_bls12381_prover_suite.nim --features full,groth16-bls12381-prover --profile-label bls-prover --policy any --timeout 600` で 21 tests PASS。`hostRandom` は native で `std/sysrand`、wasm32-wasip1 で `common.urandomBytes` 経由の `__wasi_random_get`、wasm32-unknown-unknown では fail closed。umbrella は native または `defined(rustcryptoWasi)` で許可するため Bare は Unsupported |
 | `zakura` | Zakura/Pasta transparent ZKP | Supported | Supported | Not verified | Native は `ci/test_zakura.sh`。WASI は `ci/test_wasi.sh --source tests/wasi/zakura_suite.nim --features full,zakura --profile-label zakura --policy any --nim-define rustcryptoZakura` で 11 tests PASS |
-| `bulletproofs-r1cs-poc` | Bulletproofs R1CS PoC（opt-in） | Supported | Not verified | Not verified | default では `tests/test_bulletproofs_r1cs.nim` は 0 tests。opt-in archive は default vendor になく、tests は file I/O/paramStr を使用。Native は `ci/test_bulletproofs_r1cs.sh` |
+| `bulletproofs-r1cs-poc` | Bulletproofs R1CS PoC（opt-in） | Supported | Supported | Build-only | Native は `ci/test_bulletproofs_r1cs.sh`。WASI は `bash ci/test_bulletproofs_wasi.sh` で Rust example の fixtures を生成し、書込み可能 preopen と `--app-arg /wasi/bulletproofs` 付きで `tests/wasi/bulletproofs_suite.nim` 12 tests PASS。Bare は `ci/build_wasm.sh --profile bulletproofs_r1cs --probe ci/wasm/bulletproofs_probe.nim --nim-define rustcryptoBulletproofsR1csPoc --require-symbol rustcrypto_bulletproofs_r1cs_validate` で final link PASS、imports 0 |
 | `nim-urandom-entropy` | Nim の鍵生成 entropy (`common.urandomBytes`) | Supported | Supported | Not verified | wasm32-wasip1 は `__wasi_random_get` を使用。Rust getrandom は `target_os` で unknown(`js`) / wasi(`random_get`) を分離。entropy 失敗時の固定 seed fallback なし |
 | `nim-wasi-entry-and-unittest` | WASI entrypoint と unittest exit code | Supported | Supported | Not verified | `--noMain` + entry shim が `nim_program_result` を返し、unittest check failure / doAssert failure が Wasmer exit 1。`ci/lib/wasi_toolchain.sh` も修正済み |
 | `runtime-fixture-io` | fixture の `staticRead` と runtime `readFile` | Supported | Supported | Not verified | 共有 suite の fixture はすべて `staticRead` で埋め込み、Wasmer preopen なしで実行可能 |
@@ -172,7 +184,10 @@ T07 の所有で、本 T04 では触っていない。
 
 ### WASI（S2）
 
-実 WASI SDK 35 + Wasmer 7.6.0 で共通 Nim テストを実行:
+実 WASI SDK 35 + Wasmer 7.6.0 で共通 Nim テストを実行。`ci/test_wasi.sh` は
+`--env`/`--app-arg`/`--require-symbol` と resolver ベースの manifest 解決
+（dist bundle でも動作し vendor 限定ではない）に対応し、既定 suite は
+`algorithm`/`roots` のまま:
 
 - `WASI_SDK_PATH=... WASMER=... bash ci/test_wasi.sh --no-prepare-archives`:
   `PASS algorithm: tests_executed=220 failures=0 wasmer_exit=0`
@@ -184,7 +199,15 @@ T07 の所有で、本 T04 では触っていない。
   - BN254 legacy: `PASS custom: tests_executed=312 failures=0 wasmer_exit=0`
   - BN254 field-only: `PASS custom: tests_executed=242 failures=0 wasmer_exit=0`
   - Groth16/BLS12-381 verifier: `PASS custom: tests_executed=15 failures=0 wasmer_exit=0`
+  - Groth16/BLS12-381 prover: `PASS custom: tests_executed=21 failures=0 wasmer_exit=0`
+    （`bash ci/test_wasi.sh --source tests/wasi/groth16_bls12381_prover_suite.nim --features full,groth16-bls12381-prover --profile-label bls-prover --policy any --timeout 600`）
   - Zakura/Pasta: `PASS custom: tests_executed=11 failures=0 wasmer_exit=0`
+  - Plonky3 application: `bash ci/test_plonky3_app_wasi.sh` で `plonky3_app_suite` 26 / typed 13 / provider 9 / coexistence 3 / verify_only 2 / `air_prf_smoke` 3 tests PASS
+  - Bulletproofs R1CS: `bash ci/test_bulletproofs_wasi.sh` で `PASS custom: tests_executed=12 failures=0 wasmer_exit=0`（書込み可能 preopen + guest パス引数）
+- Bare Wasm link gates（`ci/build_wasm.sh` に `--probe`/`--nim-define`/`--nim-path`/`--export`/`--require-archive-id`/`--require-symbol` を追加、`ci/wasm/verify_report.py` で report を追検証）:
+  - Plonky3 app prover / verify-only: final link PASS、imports 0、required symbols 5（`profile_id`/`profile_revision`/`header_len`/`digest_len`/`max_proof_len`）、verify-only prover symbol 0
+  - Bulletproofs R1CS: final link PASS、imports 0、`rustcrypto_bulletproofs_r1cs_validate` 到達（`ci/wasm/bulletproofs_probe.nim`）
+  - Groth16/BLS12-381 prover: wasm32-unknown-unknown は CSPRNG 不在のため Unsupported
 - failure propagation:
   - 意図的 `doAssert` failure: Wasmer exit 1、`AssertionDefect` を確認。
   - 意図的 `check 1 == 2` failure: Wasmer exit 1（wrapper の
@@ -194,13 +217,15 @@ T07 の所有で、本 T04 では触っていない。
 
 ## 残件・未検証
 
-1. opt-in profile の WASI/Bare gate のうち、Plonky3 app、Groth16/BLS12-381
-   prover、Bulletproofs は未検証（BN254 legacy/field-only、Groth16/BLS12-381
-   verifier、Zakura は WASI 実行済み）。profile 別 archive build と専用 Nim
-   suite gate が必要。
+1. opt-in profile の WASI/Bare gate のうち、BN254 legacy/field-only、
+   Groth16/BLS12-381 verifier、Zakura の Bare は未検証。Groth16/BLS12-381
+   prover の Bare は unknown-unknown の CSPRNG 不在により Unsupported と明記。
+   Bulletproofs の native 既定 0 tests は既存どおり。
 2. `tests/test_bulletproofs_r1cs.nim` は既定 define なしで 0 tests（既存挙動）。
    個別 fail-closed 化は同ファイル側の修正が必要。
-3. S3 Bare Wasm は `ci/build_wasm.sh` で SHA-256/Ed25519/BLS probe の final link と
-   静的検証を実行済みだが、全 opt-in profile の final link 検証は未実施。
-4. JS/ICP 実行経路の撤去（T07）と CI/Nimble/release 統合（T08）は本表の
-   検証後に実施する。
+3. S3 Bare Wasm は `ci/build_wasm.sh` で default（SHA-256/Ed25519/BLS）、
+   Plonky3 app prover/verify-only、Bulletproofs の final link と静的検証を実行済み。
+   BN254 legacy/field-only、Groth16/BLS12-381 verifier、Zakura の Bare gate は未実施。
+4. T07/T08 の JS 撤去・CI/Nimble/release 再構成は実装済みで、`.github/workflows/test.yml` /
+   `release.yml` の S2/S3 に新 gate を配線し YAML parse はローカルで PASS。
+   GitHub Actions 上の実実行と branch protection 更新は未確認。

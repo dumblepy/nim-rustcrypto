@@ -196,6 +196,8 @@ expect_fail "unexpected host import fails validation" \
 if grep -nE '\|\|[[:space:]]*true|set[[:space:]]+\+e' \
     "$repo_root/ci/test_native.sh" \
     "$repo_root/ci/test_wasi.sh" \
+    "$repo_root/ci/test_plonky3_app_wasi.sh" \
+    "$repo_root/ci/test_bulletproofs_wasi.sh" \
     "$repo_root/ci/build_wasm.sh" \
     "$repo_root/ci/build_test_archives.sh" \
     "$repo_root/ci/lib/wasi_toolchain.sh" >"$tmp/hygiene.log" 2>&1; then

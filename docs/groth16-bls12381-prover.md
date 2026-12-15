@@ -43,7 +43,8 @@ verifier 側は [groth16-bls12381.md](groth16-bls12381.md)、設計判断と未�
 - 既定の `full` / 標準 release bundle には含まれない。
 - Nim は `-d:rustcryptoGroth16Bls12381` に加えて
   `-d:rustcryptoGroth16Bls12381Prover` を指定する。`...ProverV2` define は削除された。
-  現状 umbrella は `not defined(wasm32)` のときだけ prover module を export する。
+  umbrella は `not defined(wasm32) or defined(rustcryptoWasi)` のときだけ prover module を
+  export する。`wasm32-unknown-unknown` は CSPRNG 不在のため fail closed（Bare Unsupported）。
 - system link flag は `-lm`。
 
 ```sh
@@ -362,9 +363,22 @@ bash ci/test_groth16_bls12381.sh
 ```
 
 > 現在のテスト基盤では Groth16/BLS12-381 verifier/prover は capability table 上
-> Native Supported、WASI/Bare は prover が Unsupported、verifier が Not verified
-> である（`docs/engineering/wasi-capability-table.md`）。Wasmer/WASI は Browser /
-> Web Crypto / ICP host API の実行を保証しない。
+> Native / WASI とも Supported である。WASI prover は
+> `tests/wasi/groth16_bls12381_prover_suite.nim` が 21 tests PASS（entropy は
+> native `std/sysrand` / WASI `__wasi_random_get`、`wasm32-unknown-unknown` では
+> fail closed）。WASI verifier は `tests/wasi/groth16_bls12381_suite.nim` が
+> 15 tests PASS。Bare は prover が `wasm32-unknown-unknown` の CSPRNG 不在により
+> Unsupported、verifier が Not verified である（`docs/engineering/wasi-capability-table.md`）。
+> Wasmer/WASI は Browser / Web Crypto / ICP host API の実行を保証しない。
+
+```sh
+# WASI（Wasmer 7.6.0 + WASI SDK 35）
+bash ci/test_wasi.sh --source tests/wasi/groth16_bls12381_prover_suite.nim \
+  --features full,groth16-bls12381-prover --profile-label bls-prover \
+  --policy any --timeout 600
+bash ci/test_wasi.sh --source tests/wasi/groth16_bls12381_suite.nim \
+  --features full,groth16-bls12381 --profile-label bls-verifier --policy any
+```
 
 現状（v2-only 統合の進捗）:
 
@@ -376,7 +390,7 @@ bash ci/test_groth16_bls12381.sh
 | v2-only 統合後の Rust test | **NOT MEASURED** |
 | v2-only 統合後の Nim test | **NOT MEASURED** |
 | native setup/prove/verify benchmark（v2-only） | **NOT MEASURED**（旧 prepared-key の数値を流用しない） |
-| browser / wasm prover runtime | **NOT MEASURED**（wasm type check のみ） |
+| browser / wasm prover runtime | browser は **NOT MEASURED**（wasm type check のみ）。WASI prover は 21 tests PASS（WASI Supported） |
 | ICP / PocketIC verify | **NOT MEASURED** |
 | 本番 ceremony / 承認済み鍵 | **NONE** |
 | 独立監査 | **NONE** |

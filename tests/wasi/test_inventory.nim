@@ -61,12 +61,16 @@ suite "shared test inventory":
     expectCheck statusFor(findRow(CapabilityRows, "rsa-deterministic"), targetWasi).status == capSupported
     expectCheck statusFor(findRow(CapabilityRows, "bls-random-scalar"), targetWasi).status == capSupported
     expectCheck statusFor(findRow(CapabilityRows, "lean-pq"), targetWasi).status == capUnsupported
-    expectCheck statusFor(findRow(CapabilityRows, "groth16-bls12381-prover"), targetWasi).status == capUnsupported
+    expectCheck statusFor(findRow(CapabilityRows, "groth16-bls12381-prover"), targetWasi).status == capSupported
+    expectCheck statusFor(findRow(CapabilityRows, "groth16-bls12381-prover"), targetBare).status == capUnsupported
     expectCheck statusFor(findRow(CapabilityRows, "bn254-legacy"), targetWasi).status == capSupported
     expectCheck statusFor(findRow(CapabilityRows, "bn254-field-only"), targetWasi).status == capSupported
     expectCheck statusFor(findRow(CapabilityRows, "groth16-bls12381-verifier"), targetWasi).status == capSupported
     expectCheck statusFor(findRow(CapabilityRows, "zakura"), targetWasi).status == capSupported
-    expectCheck statusFor(findRow(CapabilityRows, "plonky3-app"), targetWasi).status == capNotVerified
+    expectCheck statusFor(findRow(CapabilityRows, "plonky3-app"), targetWasi).status == capSupported
+    expectCheck statusFor(findRow(CapabilityRows, "plonky3-app"), targetBare).status == capBuildOnly
+    expectCheck statusFor(findRow(CapabilityRows, "bulletproofs-r1cs-poc"), targetWasi).status == capSupported
+    expectCheck statusFor(findRow(CapabilityRows, "bulletproofs-r1cs-poc"), targetBare).status == capBuildOnly
     expectCheck statusFor(findRow(CapabilityRows, "hpke"), targetWasi).status == capSupported
     expectCheck statusFor(findRow(CapabilityRows, "jwt"), targetWasi).status == capSupported
     expectCheck statusFor(findRow(CapabilityRows, "nim-urandom-entropy"), targetWasi).status == capSupported

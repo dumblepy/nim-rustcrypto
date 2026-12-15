@@ -90,3 +90,6 @@ runCase(Plonky3SpendU128Prf, "spend_u128_prf")
 runCase(Plonky3PrfUnit, "prf_unit")
 
 echo "nim-air-prf-smoke: PASS"
+when defined(rustcryptoWasi):
+  echo "WASI_TESTS_EXECUTED 3"
+  echo "WASI_TESTS_FAILED 0"
