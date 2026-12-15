@@ -26,6 +26,7 @@ OPTIN = {
     "plonky3_app_provider_suite": ("plonky3-app", "plonky3_app_provider"),
     "plonky3_app_coexistence_suite": ("plonky3-app", "plonky3_app_coexistence"),
     "plonky3_app_verify_only_suite": ("plonky3-app-verify-only", "plonky3_app_verify_only"),
+    "air_prf_smoke": ("plonky3-app", "air_prf_smoke"),
 }
 
 
@@ -59,6 +60,10 @@ def groups_for(target, profile, entry):
         if profile not in ("bls-verifier", "bls-prover"):
             raise ValueError("wrong BLS interop profile")
         return {"groth16_bls12381_interop"}
+    if entry in ("test_lean_sphincs", "test_lean_xmss", "test_lean_vm"):
+        if target != "native" or profile != "lean":
+            raise ValueError("lean suites are Native-only")
+        return {entry.removeprefix("test_")}
     if entry in OPTIN:
         expected_profile, group = OPTIN[entry]
         if profile != expected_profile:

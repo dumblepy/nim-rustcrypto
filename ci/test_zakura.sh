@@ -118,9 +118,13 @@ run_external_zakura_tests
 # and the ICP verify-only canister build in ci/test_zakura_external_runtime.sh.
 
 echo "==> Nim zakura integration tests"
+zakura_case_log="$(mktemp)"
 cd "$repo_root"
 nim c -r --hints:off --warnings:off --path:src -d:rustcryptoZakura \
-  tests/algorithm/test_zakura.nim
+  tests/algorithm/test_zakura.nim 2>&1 | tee "$zakura_case_log"
+python3 "$repo_root/ci/validate_test_cases.py" --target native --profile zakura \
+  --entry zakura_suite --log "$zakura_case_log"
+rm -f "$zakura_case_log"
 
 echo "==> External Zakura circuit runtime (P2 0x2_0003 / 0x2_0004)"
 bash "$repo_root/ci/test_zakura_external_runtime.sh"

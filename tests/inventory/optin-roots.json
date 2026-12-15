@@ -765,6 +765,180 @@
           "test": "prf"
         }
       ]
+    },
+    {
+      "source": "tests/algorithm/test_lean_sphincs.nim",
+      "group": "lean_sphincs",
+      "cases": [
+        {
+          "case_id": "lean_sphincs.001",
+          "suite": "leanSPHINCS",
+          "test": "sizes match the pinned profile"
+        },
+        {
+          "case_id": "lean_sphincs.002",
+          "suite": "leanSPHINCS",
+          "test": "deterministic key from seed"
+        },
+        {
+          "case_id": "lean_sphincs.003",
+          "suite": "leanSPHINCS",
+          "test": "sign and verify round trip"
+        },
+        {
+          "case_id": "lean_sphincs.004",
+          "suite": "leanSPHINCS",
+          "test": "verify rejects a wrong message"
+        },
+        {
+          "case_id": "lean_sphincs.005",
+          "suite": "leanSPHINCS",
+          "test": "verify rejects a tampered signature"
+        },
+        {
+          "case_id": "lean_sphincs.006",
+          "suite": "leanSPHINCS",
+          "test": "toBytes and fromBytes round trip"
+        },
+        {
+          "case_id": "lean_sphincs.007",
+          "suite": "leanSPHINCS",
+          "test": "hex helpers round trip"
+        },
+        {
+          "case_id": "lean_sphincs.008",
+          "suite": "leanSPHINCS",
+          "test": "public key is stable across derivations"
+        },
+        {
+          "case_id": "lean_sphincs.009",
+          "suite": "leanSPHINCS",
+          "test": "known-answer signature matches the pinned FFI fixture"
+        },
+        {
+          "case_id": "lean_sphincs.010",
+          "suite": "leanSPHINCS",
+          "test": "generatePrivateKey is an alias of generateSecretKey"
+        },
+        {
+          "case_id": "lean_sphincs.011",
+          "suite": "leanSPHINCS",
+          "test": "wrong message length raises ValueError instead of hashing"
+        }
+      ]
+    },
+    {
+      "source": "tests/algorithm/test_lean_xmss.nim",
+      "group": "lean_xmss",
+      "cases": [
+        {
+          "case_id": "lean_xmss.001",
+          "suite": "leanXMSS ABI sizes",
+          "test": "fixed lengths match the upstream profile"
+        },
+        {
+          "case_id": "lean_xmss.002",
+          "suite": "leanXMSS durable state",
+          "test": "seed keygen, sequential auto signing, and persistence"
+        },
+        {
+          "case_id": "lean_xmss.003",
+          "suite": "leanXMSS durable state",
+          "test": "explicit signAt, reuse rejection, and mode mixing"
+        },
+        {
+          "case_id": "lean_xmss.004",
+          "suite": "leanXMSS durable state",
+          "test": "sequential mode rejects a later explicit index"
+        },
+        {
+          "case_id": "lean_xmss.005",
+          "suite": "leanXMSS durable state",
+          "test": "wrong message, wrong key, and tampered signature"
+        },
+        {
+          "case_id": "lean_xmss.006",
+          "suite": "leanXMSS durable state",
+          "test": "cache cold/warm round trip and mismatch rejection"
+        },
+        {
+          "case_id": "lean_xmss.007",
+          "suite": "leanXMSS durable state",
+          "test": "crash before signing still consumes a reserved explicit leaf"
+        },
+        {
+          "case_id": "lean_xmss.008",
+          "suite": "leanXMSS durable state",
+          "test": "auto mode exhaustion at 2^32 leaf indices"
+        },
+        {
+          "case_id": "lean_xmss.009",
+          "suite": "leanXMSS durable state",
+          "test": "missing or malformed meta fails closed"
+        },
+        {
+          "case_id": "lean_xmss.010",
+          "suite": "leanXMSS durable state",
+          "test": "close is idempotent"
+        },
+        {
+          "case_id": "lean_xmss.011",
+          "suite": "leanXMSS cross-process reservation",
+          "test": "exactly one process reserves an explicit leaf"
+        },
+        {
+          "case_id": "lean_xmss.012",
+          "suite": "leanXMSS cross-process reservation",
+          "test": "concurrent sequential signing gets distinct leaf indices"
+        },
+        {
+          "case_id": "lean_xmss.013",
+          "suite": "leanXMSS rollback limitations",
+          "test": "full snapshot restore is documented as undetectable rollback"
+        }
+      ]
+    },
+    {
+      "source": "tests/algorithm/test_lean_vm.nim",
+      "group": "lean_vm",
+      "cases": [
+        {
+          "case_id": "lean_vm.001",
+          "suite": "leanVM recursive aggregation",
+          "test": "setup, metadata and argument validation"
+        },
+        {
+          "case_id": "lean_vm.002",
+          "suite": "leanVM recursive aggregation",
+          "test": "one leanSPHINCS claim end-to-end"
+        },
+        {
+          "case_id": "lean_vm.003",
+          "suite": "leanVM recursive aggregation",
+          "test": "mixed leanXMSS and leanSPHINCS claims"
+        }
+      ]
+    },
+    {
+      "source": "examples/plonky3-external-air/nim/air_prf_smoke.nim",
+      "group": "air_prf_smoke",
+      "cases": [
+        {
+          "case_id": "air_prf_smoke.001",
+          "suite": "Plonky3 AIR PRF smoke",
+          "test": "spend_u128"
+        },
+        {
+          "case_id": "air_prf_smoke.002",
+          "suite": "Plonky3 AIR PRF smoke",
+          "test": "spend_u128_prf"
+        },
+        {
+          "case_id": "air_prf_smoke.003",
+          "suite": "Plonky3 AIR PRF smoke",
+          "test": "prf_unit"
+        }
+      ]
     }
   ]
 }

@@ -545,6 +545,7 @@ case "$suite" in
         "$repo_root"/tests/wasi/plonky3_app_suite.nim|"$repo_root"/tests/wasi/plonky3_app_typed_suite.nim|\
         "$repo_root"/tests/wasi/plonky3_app_provider_suite.nim|"$repo_root"/tests/wasi/plonky3_app_coexistence_suite.nim|\
         "$repo_root"/tests/wasi/plonky3_app_verify_only_suite.nim|\
+        "$repo_root"/examples/plonky3-external-air/nim/air_prf_smoke.nim|\
         "$repo_root"/tests/interop/groth16_bls12381_interop.nim)
           python3 "$repo_root/ci/validate_test_cases.py" --target wasi --profile "$profile_label" \
             --entry "$(basename "$suite_source" .nim)" --log "$stdout_log" ;;

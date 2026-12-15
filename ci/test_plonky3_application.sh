@@ -274,6 +274,8 @@ if [[ -f "$nim_test" ]]; then
       -o:"$out_dir/test_plonky3_app" \
       tests/algorithm/test_plonky3_app.nim
   ) 2>&1 | tee "$out_dir/nim-test.txt"
+  python3 "$repo_root/ci/validate_test_cases.py" --target native --profile plonky3-app \
+    --entry plonky3_app_suite --log "$out_dir/nim-test.txt"
   report_line "PASS nim-application"
 else
   echo "FAIL: tests/algorithm/test_plonky3_app.nim is required but missing." \
@@ -296,6 +298,8 @@ if [[ -f "$nim_typed_test" ]]; then
       -o:"$out_dir/test_plonky3_app_typed" \
       tests/algorithm/test_plonky3_app_typed.nim
   ) 2>&1 | tee "$out_dir/nim-typed-test.txt"
+  python3 "$repo_root/ci/validate_test_cases.py" --target native --profile plonky3-app \
+    --entry plonky3_app_typed_suite --log "$out_dir/nim-typed-test.txt"
   report_line "PASS nim-application-typed"
 else
   echo "FAIL: tests/algorithm/test_plonky3_app_typed.nim is required but missing." \
@@ -320,6 +324,8 @@ if [[ -f "$nim_air_prf_smoke" ]]; then
       -o:"$out_dir/test_plonky3_app_air_prf_smoke" \
       examples/plonky3-external-air/nim/air_prf_smoke.nim
   ) 2>&1 | tee "$out_dir/nim-air-prf-smoke.txt"
+  python3 "$repo_root/ci/validate_test_cases.py" --target native --profile plonky3-app \
+    --entry air_prf_smoke --log "$out_dir/nim-air-prf-smoke.txt"
   report_line "PASS nim-application-air-prf-smoke"
 else
   echo "FAIL: $nim_air_prf_smoke is required but missing." \
@@ -339,6 +345,8 @@ if [[ -f "$nim_provider_test" ]]; then
       -o:"$out_dir/test_plonky3_app_provider" \
       tests/algorithm/test_plonky3_app_provider.nim
   ) 2>&1 | tee "$out_dir/nim-provider-test.txt"
+  python3 "$repo_root/ci/validate_test_cases.py" --target native --profile plonky3-app \
+    --entry plonky3_app_provider_suite --log "$out_dir/nim-provider-test.txt"
   report_line "PASS nim-application-provider"
 else
   echo "FAIL: tests/algorithm/test_plonky3_app_provider.nim is required but missing." \
@@ -361,7 +369,9 @@ echo "==> Nim generic/example import coexistence"
     -o:"$out_dir/test_plonky3_app_coexistence" \
     tests/algorithm/test_plonky3_app_coexistence.nim
 ) 2>&1 | tee "$out_dir/nim-coexistence-test.txt"
-report_line "PASS nim-application-coexistence"
+python3 "$repo_root/ci/validate_test_cases.py" --target native --profile plonky3-app \
+    --entry plonky3_app_coexistence_suite --log "$out_dir/nim-coexistence-test.txt"
+  report_line "PASS nim-application-coexistence"
 
 # Explicit example provider; verify-only archive. The test asserts the prover
 # hook and raw prove declaration are absent at compile time.
@@ -385,7 +395,9 @@ if nm -g "$out_dir/test_plonky3_app_verify_only" \
   echo "FAIL: verify-only Nim binary references rustcrypto_plonky3_app_prove" >&2
   exit 1
 fi
-report_line "PASS nim-application-verify-only"
+python3 "$repo_root/ci/validate_test_cases.py" --target native --profile plonky3-app-verify-only \
+    --entry plonky3_app_verify_only_suite --log "$out_dir/nim-verify-only-test.txt"
+  report_line "PASS nim-application-verify-only"
 
 # Removed compatibility module paths, old type names and missing example
 # archive fail-closed checks.

@@ -121,11 +121,11 @@ else:
     doAssert Groth16Bls12381.validateProof(proof)
     doAssert Groth16Bls12381.verify(vk, proof, [input])
     doAssert rejected(vk, proof, fr(0))
-    var tampered = proof
+    var tampered = readBytes(exchangeDir / (name & ".proof"), Groth16Bls12381ProofLen)
     tampered[^1] = tampered[^1] xor 1'u8
     doAssert rejected(vk, tampered, input)
     doAssert rejected(vk, proof[0 ..< proof.len - 1], input)
-    var wrongProfile = proof
+    var wrongProfile = readBytes(exchangeDir / (name & ".proof"), Groth16Bls12381ProofLen)
     wrongProfile[0] = wrongProfile[0] xor 1'u8
     doAssert rejected(vk, wrongProfile, input)
     let otherName = if name == "square": "poseidon" else: "square"
