@@ -15,8 +15,10 @@ type
 var counter = CountingFormatter(executed: 0, failed: 0)
 
 method testEnded(formatter: CountingFormatter, testResult: TestResult) =
-  inc formatter.executed
-  if testResult.status == TestStatus.FAILED:
+  if testResult.status == TestStatus.OK:
+    inc formatter.executed
+  else:
+    # Required tests may not be skipped. Both SKIPPED and FAILED fail the gate.
     inc formatter.failed
 
 proc emitWasiSummary() =

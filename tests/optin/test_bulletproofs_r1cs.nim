@@ -1,4 +1,6 @@
-when defined(rustcryptoBulletproofsR1csPoc):
+when not defined(rustcryptoBulletproofsR1csPoc):
+  {.error: "Bulletproofs R1CS tests require -d:rustcryptoBulletproofsR1csPoc".}
+else:
   import std/[os, unittest]
   import rustcrypto
 

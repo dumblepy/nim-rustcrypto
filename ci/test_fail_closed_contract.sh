@@ -79,6 +79,9 @@ if [[ "${CONTRACT_PREPARE_WASI:-0}" == "1" ]]; then
   wasi_args=()
 fi
 
+expect_pass "checked-in case inventory and missing/skip/duplicate contract" \
+  python3 "$repo_root/ci/test_validate_test_cases.py"
+
 # --- S2 WASI runner contract -------------------------------------------------
 expect_pass "real Wasmer shared Nim suite" \
   bash "$repo_root/ci/test_wasi.sh" "${wasi_args[@]}"

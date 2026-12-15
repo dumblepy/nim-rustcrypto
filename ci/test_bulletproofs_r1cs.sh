@@ -85,8 +85,9 @@ test -s "$bulletproofs_bundle/librust_crypto_ffi_bulletproofs_r1cs.a"
 cd "$repo_root"
 nim c --path:src -d:rustcryptoBulletproofsR1csPoc \
   -d:rustCryptoProfile=bulletproofs_r1cs \
-  "--out:$artifacts/nim-interop" tests/test_bulletproofs_r1cs.nim
-"$artifacts/nim-interop" "$artifacts"
+  "--out:$artifacts/nim-interop" tests/optin/test_bulletproofs_r1cs.nim
+"$artifacts/nim-interop" "$artifacts" 2>&1 | tee "$artifacts/nim-cases.log"
+python3 "$repo_root/ci/validate_test_cases.py" --target native --profile bulletproofs_r1cs --entry bulletproofs_suite --log "$artifacts/nim-cases.log"
 for proof in native.bin nim.bin; do
   "$native" verify "$artifacts" "$proof"
 done

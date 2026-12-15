@@ -262,4 +262,7 @@ print(
 )
 PY
 
+python3 "$repo_root/ci/validate_test_cases.py" --target native --profile "$profile_label" \
+  --entry native-root --log "$test_log"
+
 log "native gate passed ($native_target/$profile_label)"

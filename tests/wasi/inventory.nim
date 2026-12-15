@@ -259,7 +259,7 @@ const
       profile: "bulletproofs-r1cs-poc",
       feature: "Bulletproofs R1CS PoC (-d:rustcryptoBulletproofsR1csPoc)",
       native: cap(capSupported,
-        "ci/test_bulletproofs_r1cs.sh covers the opt-in path; tests/test_bulletproofs_r1cs.nim compiles 0 tests without the define (explicitly listed as an opt-in root placeholder).",
+        "ci/test_bulletproofs_r1cs.sh covers the opt-in path; tests/optin/test_bulletproofs_r1cs.nim is an explicit opt-in entrypoint and rejects a missing define.",
         "Native ci/test_bulletproofs_r1cs.sh"),
       wasi: cap(capSupported,
         "ci/test_bulletproofs_wasi.sh generates fixtures with the Rust example and runs tests/wasi/bulletproofs_suite.nim under Wasmer 7.6.0 (12 tests PASS) with writable preopen and guest fixture path argument.",

@@ -641,6 +641,10 @@ run_in_repo nim-verifier.log \
 run_in_repo nim-prover.log \
   nim c -r --hints:off --warnings:off --path:src \
   tests/algorithm/test_groth16_bls12381_prover.nim
+python3 "$repo_root/ci/validate_test_cases.py" --target native --profile bls-verifier \
+  --entry groth16_bls12381_suite --log "$tmp/nim-verifier.log"
+python3 "$repo_root/ci/validate_test_cases.py" --target native --profile bls-prover \
+  --entry groth16_bls12381_prover_suite --log "$tmp/nim-prover.log"
 pass "Nim verifier/prover tests against the synced vendor bundle"
 
 echo "==> Groth16/BLS12-381 gate passed ($native_target)"

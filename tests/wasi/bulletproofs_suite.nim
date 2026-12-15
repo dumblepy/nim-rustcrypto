@@ -5,7 +5,7 @@
 ## maps a writable preopen and passes the guest path as the application arg.
 
 import ./summary_formatter
-import ../test_bulletproofs_r1cs
+import ../optin/test_bulletproofs_r1cs
 import rustcrypto/algorithm/sha256
 
 doAssert sha256Hex("abc").len == 64

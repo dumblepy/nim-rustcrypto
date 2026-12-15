@@ -4,7 +4,6 @@
 # a test module.
 tests/test_algorithm.nim
 tests/test_bitcoin.nim
-tests/test_bulletproofs_r1cs.nim
 tests/test_ethereum.nim
 tests/test_jwt.nim
 tests/test_lightning.nim

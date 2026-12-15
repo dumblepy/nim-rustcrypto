@@ -2,7 +2,7 @@
 # Bulletproofs R1CS profile WASI functional gate.
 #
 # Generates the shared fixtures with the native Rust example, prepares the
-# wasm32-wasip1 Bulletproofs bundle, and runs tests/test_bulletproofs_r1cs.nim
+# wasm32-wasip1 Bulletproofs bundle, and runs tests/optin/test_bulletproofs_r1cs.nim
 # under Wasmer with a writable preopen for fixture I/O (`nim.bin`).
 set -euo pipefail
 

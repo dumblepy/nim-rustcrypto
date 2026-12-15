@@ -512,6 +512,18 @@ case "$suite" in
         dump_logs
         fail "suite reported $tests_failed failure(s)"
       fi
+      # Formal unittest entrypoints are pinned to a checked-in case inventory.
+      case "$suite_source" in
+        "$repo_root"/tests/wasi/shared_suite.nim|"$repo_root"/tests/wasi/root_suite.nim|\
+        "$repo_root"/tests/wasi/bn254_field_suite.nim|"$repo_root"/tests/wasi/bn254_legacy_suite.nim|\
+        "$repo_root"/tests/wasi/groth16_bls12381_suite.nim|"$repo_root"/tests/wasi/groth16_bls12381_prover_suite.nim|\
+        "$repo_root"/tests/wasi/zakura_suite.nim|"$repo_root"/tests/wasi/bulletproofs_suite.nim|\
+        "$repo_root"/tests/wasi/plonky3_app_suite.nim|"$repo_root"/tests/wasi/plonky3_app_typed_suite.nim|\
+        "$repo_root"/tests/wasi/plonky3_app_provider_suite.nim|"$repo_root"/tests/wasi/plonky3_app_coexistence_suite.nim|\
+        "$repo_root"/tests/wasi/plonky3_app_verify_only_suite.nim)
+          python3 "$repo_root/ci/validate_test_cases.py" --target wasi --profile "$profile_label" \
+            --entry "$(basename "$suite_source" .nim)" --log "$stdout_log" ;;
+      esac
       echo "PASS $suite: tests_executed=$tests_executed failures=$tests_failed wasmer_exit=0"
     fi
     ;;
