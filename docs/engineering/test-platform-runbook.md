@@ -8,12 +8,12 @@
   `tests/wasi/inventory.nim`
 - 実測環境: Nim 2.2.12 / Rust・Cargo 1.99.1 / WASI SDK 35（clang `23.1.6-wasi-sdk`）/
   Wasmer 7.6.0（2026-12-15）
-- 状態: 本書は T09 の文書化である。`nimble testWasi` / `nimble buildWasm` は
-  `rustcrypto.nimble` の正規 task として実装済みで、`ci/test_wasi.sh` /
-  `ci/build_wasm.sh` を呼ぶ。未完了項目は
-  [`test-migration.md`](test-migration.md) と
-  [`wasi-capability-table.md`](wasi-capability-table.md) を参照する。未実装・未検証の
-  gate を PASS 済みとして扱わない。
+- 状態: 本書は T09 の文書化である。`nimble testWasi` / `nimble buildWasm` /
+  `nimble testProofInterop` / `nimble testBareArchiveCoverage` は `rustcrypto.nimble`
+  の正規 task として実装済みで、対応する `ci/` script を呼ぶ。追加実装フェーズ
+  R01〜R07 の実測は §10 と branch rule を参照する。未実装・未検証の gate を
+  PASS 済みとして扱わない。GitHub Actions 実実行・branch protection 更新（R09）は
+  本環境では未実施の blocker である。
 
 ## 1. 検証シナリオと非保証
 
@@ -42,12 +42,19 @@ wasm-bindgen CLI/PocketIC はテスト実行経路に含めない（SYW-TEST-005
 
 | Tool | 固定バージョン | 備考 |
 |---|---|---|
-| Nim | 2.2.x（実測 2.2.12） | `ci/lib/wasi_toolchain.sh` は `Nim Compiler Version 2.2.` を要求 |
-| Rust / Cargo | 1.99.1（実測） | CI は固定 toolchain を使用。`rustc --version` / `cargo --version` で確認 |
-| Rust targets | `wasm32-wasip1`, `wasm32-unknown-unknown` | `rustup target add` |
-| WASI SDK | 35（実測 `35.0+m`、clang `23.1.6-wasi-sdk`） | `wasi-sdk-35.0-x86_64-linux.tar.gz`、SHA-256 固定 |
-| Wasmer | 7.6.0 | `wasmer-linux-amd64.tar.gz`、SHA-256 固定 |
+| Nim | 2.2.12 | `ci/toolchain.env` の `NIM_TEST_VERSION` と `ci/lib/wasi_toolchain.sh` の完全一致検査 |
+| Rust / Cargo | 1.99.1 | `rust-toolchain.toml` / `ci/toolchain.env` の `RUST_TEST_VERSION` と一致。`rustc --version` / `cargo --version` で確認 |
+| Rust targets | `wasm32-wasip1`, `wasm32-unknown-unknown` | `rust-toolchain.toml` の `targets`、Dockerfile、workflow で固定 |
+| WASI SDK | 35（`35.0+m`、clang `23.1.6-wasi-sdk`） | `ci/toolchain.env` のバージョン・LLVM・SHA-256 を検査。`wasi-sdk-35.0-x86_64-linux.tar.gz` |
+| Wasmer | 7.6.0 | `ci/toolchain.env` のバージョン・SHA-256 を検査。`wasmer-linux-amd64.tar.gz` |
+| Host tool policy | clang / LLVM / wasm-ld / nm | `ci/toolchain.env` の許可範囲を `ci/lib/test_toolchain.sh` が検査。SDK の clang/LLVM と同一視しない |
 | その他 | Bash、Python 3、`sha256sum` または `shasum`、`timeout`、`clang` | S1/S2/S3 script が事前検査 |
+
+`ci/toolchain.env` が toolchain 固定値の正規情報源であり、`python3 ci/check_toolchain.py`
+が `rust-toolchain.toml`・`docker/app/develop.Dockerfile`・workflow の toolchain/target/
+checksum/cache key・`ci/lib/*.sh` の整合を検査する。ローカルの実験 override は明示した
+警告付きの場合のみ許可され、正式 gate の PASS とは区別する。`ci/test_toolchain_contract.sh`
+が固定値の正例と mismatch/欠落/missing tool の負例を検証する。
 
 固定ダウンロードと SHA-256:
 
@@ -104,6 +111,8 @@ script を使う。
 | `nimble test -y` | CI は `ci/test_native.sh` | 準備済み native archive に対する既存 Nim 単体テスト（S1） |
 | `nimble testWasi` | `ci/test_wasi.sh` | Wasmer/WASI でのテスト実行（S2） |
 | `nimble buildWasm` | `ci/build_wasm.sh` | Bare Wasm の build/link validation（S3、実行しない） |
+| `nimble testProofInterop` | `ci/test_proof_interop.sh --profile all` | Native↔WASI の fresh proof 交換（実装済み全 profile） |
+| `nimble testBareArchiveCoverage` | `ci/test_bare_archive_coverage.sh` | 全適用 Bare profile の archive coverage 100% を検証（実行しない） |
 
 ### 4.1 方式別 archive の準備
 
@@ -497,7 +506,7 @@ WASI_ARTIFACT_DIR=build/wasi-artifacts bash ci/test_wasi.sh --suite smoke
 | `required tool not found on PATH` | `nim`、`nimble`、`cargo`、`rustc`、`python3`、`timeout`、`sha256sum`/`shasum` |
 | `WASI SDK not found at WASI_SDK_PATH` / version mismatch | `WASI_SDK_PATH`、`VERSION`、`WASI_SDK_EXPECTED_VERSION` |
 | `Wasmer version mismatch` | `WASMER` の実体が `wasmer 7.6.0` か、`WASMER_EXPECTED_VERSION` |
-| `Nim version mismatch` | `NIM` が Nim `2.2.*` か、`NIM_EXPECTED_VERSION` |
+| `Nim version mismatch` | `NIM` が Nim `2.2.12` か、`NIM_EXPECTED_VERSION` |
 | `Rust target is not installed` | `rustup target add wasm32-wasip1 wasm32-unknown-unknown` |
 | archive bundle/manifest missing または resolver mismatch | `ci/build_test_archives.sh` で対象 target/profile-label を再生成し、Nim define/環境変数の label を一致させる |
 | `legacy aggregate archive is forbidden` | 集約 `librust_crypto_ffi.a` を削除し、方式別 bundle を使う |
@@ -530,12 +539,17 @@ PASS、旧 JSON report 形式だけを再現した PASS は禁止する。
 | 変数 | 既定 | 意味 |
 |---|---|---|
 | `WASI_SDK_PATH` | `/opt/wasi-sdk` | WASI SDK 35 の配置。clang と `share/wasi-sysroot` を検査 |
-| `WASI_SDK_EXPECTED_VERSION` | `35` | WASI SDK `VERSION` の要求（`35` または `35.*`） |
+| `WASI_SDK_EXPECTED_VERSION` | `35` | `ci/toolchain.env` の `WASI_SDK_TEST_VERSION` と一致を要求 |
 | `WASI_CLANG` / `WASI_SYSROOT` | 導出 | toolchain 検証で設定・export される |
 | `WASMER` | `wasmer`（PATH） | Wasmer 実行ファイルパス |
 | `WASMER_EXPECTED_VERSION` | `7.6.0` | `wasmer --version` の完全一致要求 |
 | `NIM` | `nim`（PATH） | Nim コンパイラ |
-| `NIM_EXPECTED_VERSION` | `2.2.` | `Nim Compiler Version 2.2.*` を要求 |
+| `NIM_EXPECTED_VERSION` | `2.2.12` | `ci/toolchain.env` の `NIM_TEST_VERSION` と完全一致を要求（明示 override 時のみ警告付きで変更可） |
+| `RUST_EXPECTED_VERSION` | `1.99.1` | `ci/toolchain.env` の `RUST_TEST_VERSION` と完全一致を要求（明示 override 時のみ警告付きで変更可） |
+| `WASI_ARTIFACT_DIR` | 未設定 | 設定時に wasm/log/summary を成功・失敗・timeout 共通の一意ディレクトリへ保存 |
+| `NATIVE_ARTIFACT_DIR` | 未設定 | `ci/test_native.sh` の nimble/archive log、manifest hash、summary を保存（未設定は no-op） |
+| `BARE_ARTIFACT_DIR` | 未設定 | `ci/build_wasm.sh` の build/link/validate log、report、生成済み wasm を保存（未設定は no-op） |
+| `PROOF_INTEROP_ARTIFACT_DIR` | 未設定 | interop runner の診断 log・summary を保存（未設定は no-op） |
 | `RUSTCRYPTO_TEST_PROFILE` | `release` | `ci/test_native.sh` の profile（`release`/`default`/`field-only`/`legacy`） |
 | `WASI_FIXTURE_ROOT` | `tests/fixtures` | fixture root |
 | `WASI_REQUIRED_FIXTURES` | 未設定 | 必須 fixture のカンマ区切り相対パス |
@@ -543,7 +557,6 @@ PASS、旧 JSON report 形式だけを再現した PASS は禁止する。
 | `WASI_TIMEOUT` | `60` | Wasmer 実行 timeout 秒（CLI `--timeout` で上書き可） |
 | `WASI_STACK_SIZE` | `1048576` | Wasmer `--stack-size` バイト |
 | `WASI_PREPARE_ARCHIVES` | `1` | `0` または `--no-prepare-archives` で既存 bundle を検証のみ |
-| `WASI_ARTIFACT_DIR` | 未設定 | 設定時に wasm/log/summary を保存 |
 | `BUILD_WASM_TARGET` | `wasm32-unknown-unknown` | S3 の既定 target（他 target は拒否） |
 | `BUILD_WASM_PROFILE` | `release` | S3 の既定 profile label |
 | `BUILD_WASM_OUT_DIR` | `build/wasm/<target>/<profile>` | S3 出力先 |
@@ -564,16 +577,65 @@ PASS、旧 JSON report 形式だけを再現した PASS は禁止する。
 Wasmer/WASI の成功を Browser、Web Crypto、ICP host API、PocketIC 実行の代替と
 して主張しない。S3 は build/link validation であり実行 PASS ではない。
 
-## 10. 追加契約の確認コマンド（実機未検証）
+## 10. 追加契約の確認コマンド（実測済み）
 
 ```bash
+python3 ci/check_toolchain.py
+bash ci/test_toolchain_contract.sh
 python3 ci/test_validate_test_cases.py
+python3 ci/test_audit_test_entrypoints.py
+python3 ci/audit_test_entrypoints.py
 python3 ci/wasm/test_verify_only_policy.py
+python3 ci/wasm/test_verify_report.py
 python3 ci/wasm/test_archive_coverage.py
 bash ci/test_wasi_artifacts.sh
-nimble testProofInterop
-# 先に対象 profile の Bare archive bundle を生成する。
-python3 ci/wasm/run_archive_coverage.py --profile release
+bash ci/test_artifact_lib.sh
+bash ci/test_proof_interop_contract.sh
+
+# 実機: 全実装 profile の Native<->WASI fresh proof 交換と negative 検査
+WASI_SDK_PATH=/opt/wasi-sdk WASMER=/opt/wasmer/bin/wasmer \
+  PROOF_INTEROP_ARTIFACT_DIR=build/interop-artifacts \
+  bash ci/test_proof_interop.sh --profile all
+
+# 実機: 全適用 Bare profile の archive coverage 100%（Wasm は実行しない）
+# 先に ci/build_test_archives.sh / ci/build_plonky3_application_bundle.sh で各 bundle を生成する。
+bash ci/test_bare_archive_coverage.sh
 ```
 
-`nimble testBareArchiveCoverage` は default release profile の明示実行入口。既存 S3 gate は維持し、全 profile の per-archive final link が実証されてから必須 workflow へ接続する。WASI_ARTIFACT_DIR を指定すると成功・失敗の各 run に固有の診断ディレクトリを保存する。現時点の新規 gate は未検証であり、従来の PASS 実測を引き継がない。詳細は [追加実装設計](test-platform-completion-design.md) と branch rule。
+- 2026-12-15 実測: inventory は 65 modules / 494 cases、`audit_test_entrypoints.py`
+  は `PASS modules=65 cases=494 entries=24`。`ci/wasm/test_verify_only_policy.py` 43 tests /
+  `ci/wasm/test_verify_report.py` 12 tests / `ci/wasm/test_archive_coverage.py` 17 tests PASS。
+- Native: `ci/test_native.sh` は release 240 tests（32 suites）/ field-only 262 tests
+  （36 suites）PASS、structured validator は各 240 / 262 cases PASS。
+  WASI: `nimble testWasi` は algorithm 220 tests / roots 20 tests PASS。
+- WASI opt-in 再検証: Bulletproofs R1CS 12 / Plonky3 application（26/13/9/3/2 と
+  AIR 6/8/9 smoke 3）/ Zakura 11 / Groth16/BLS verifier 15 / prover 21 /
+  BN254 legacy 312 / field-only 242 tests がすべて failures=0、structured validator PASS。
+- `ci/test_fail_closed_contract.sh` は 32 項目すべて PASS（toolchain/verify_report/
+  proof interop/artifact 契約、missing tool/target/fixture、timeout、strict validator の
+  SKIP/改ざん/重複/欠落/件数偽装、Bare link 等）。
+- `ci/test_proof_interop.sh --profile all` は実装済み 6 profile（BLS12-381、Zakura、
+  Plonky3 application、Bulletproofs R1CS、BN254 legacy Groth16 は Native→WASI のみ、
+  Halo2 IPA）を実行し、11 方向・延べ 30 case の validator ログと negative 検査が PASS。
+  BLS 単独 `ci/test_groth16_bls12381_interop.sh` も 4 cases 各方向 PASS。
+  詳細と非対応理由は [`proof-interop-coverage.md`](proof-interop-coverage.md)。
+- `ci/test_bare_archive_coverage.sh` は release 25/25 / legacy 34/34 / field-only 28/28 /
+  bls-verifier 26/26 / bulletproofs_r1cs 26/26 / plonky3-app 26/26 /
+  plonky3-app-verify-only 26/26 / zakura 26/26 の全 8 適用 profile（計 217 probe）で
+  missing/exempt 0、imports 0、manifest/report/wasm hash 整合 PASS を再確認した
+  （非適用の bls-prover / plonky3 は fail closed）。Bare は実行しない。
+- `ci/test_zakura_verifyonly.sh` は `verify_only_policy.py --profile zakura-verify-only`
+  を実 manifest/archive に適用して PASS（sha256 `f339d26831edc52d...`、cargo graph default）。
+  `ci/test_wasi.sh` / `ci/build_wasm.sh` は policy 適用 ID/hash を report に記録する。
+- artifact: `ci/test_artifact_lib.sh` / `ci/test_wasi_artifacts.sh` PASS。Native/WASI/
+  interop runner の成功 run で `NATIVE_ARTIFACT_DIR` / `WASI_ARTIFACT_DIR` /
+  `PROOF_INTEROP_ARTIFACT_DIR` に一意ディレクトリと summary/log が保存されることを実測。
+  失敗/timeout(124)/compile failure/summary mismatch/保存失敗/警告なし秘密非コピーは
+  契約テストと runner 実測で確認済み。
+- `test.yml` / `release.yml` は上記 interop、Bare archive coverage、toolchain/proof
+  interop contract を呼び、成功/失敗/timeout/compile failure の artifact を
+  `if: always()` で upload する。YAML parse と `ci/check_toolchain.py` はローカル PASS。
+  GitHub Actions 上の実実行、Docker build、branch protection の required check 更新は
+  この環境では未実施（R09 の blocker）。
+- 詳細は [`test-platform-completion-design.md`](test-platform-completion-design.md) と
+  branch rule を参照する。

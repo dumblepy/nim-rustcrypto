@@ -1,5 +1,6 @@
 import std/strutils
 import unittest
+import ../support/test_event_formatter
 import ./utils
 import ../../src/rustcrypto/algorithm/groth16_bls12381
 

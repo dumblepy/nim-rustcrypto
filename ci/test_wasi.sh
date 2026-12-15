@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fail-closed WASI runner (Wasmer 7.6.0 + WASI SDK 35 + Nim 2.2.x).
+# Fail-closed WASI runner (Wasmer 7.6.0 + WASI SDK 35 + Nim 2.2.12).
 #
 # Usage:
 #   bash ci/test_wasi.sh [options]
@@ -16,9 +16,15 @@
 #                          failure    ci/wasi_smoke_fail.nim; succeeds only if
 #                                     Wasmer exits non-zero and the deliberate
 #                                     Nim assertion failure is observed
-#   --source PATH          compile a custom Nim suite entrypoint.  It must emit
-#                          exactly one `WASI_TESTS_EXECUTED <n>` line (n > 0)
-#                          and one `WASI_TESTS_FAILED <m>` line (m == 0).
+#   --source PATH          compile a formal registered entrypoint (validated
+#                          against the checked-in case inventory) or, with
+#                          --contract-only, an isolated contract fixture.  A
+#                          contract fixture must emit exactly one
+#                          `WASI_TESTS_EXECUTED <n>` line (n > 0) and one
+#                          `WASI_TESTS_FAILED <m>` line (m == 0).
+#   --contract-only        permit an unregistered --source contract fixture;
+#                          never valid for formal registered entrypoints or
+#                          required gates.
 #   --profile PROFILE      release (default) or debug
 #   --features LIST        Cargo features for ci/build_test_archives.sh
 #   --profile-label LABEL  archive profile label (default: PROFILE)
@@ -49,6 +55,8 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=ci/lib/wasi_toolchain.sh
 source "$repo_root/ci/lib/wasi_toolchain.sh"
+# shellcheck source=ci/lib/wasi_artifacts.sh
+source "$repo_root/ci/lib/wasi_artifacts.sh"
 
 suite="algorithm"
 source_override=""
@@ -63,20 +71,41 @@ app_args=()
 timeout_seconds="${WASI_TIMEOUT:-60}"
 prepare_archives="${WASI_PREPARE_ARCHIVES:-1}"
 stack_size="${WASI_STACK_SIZE:-1048576}"
+contract_only=0
+
+# Initialize diagnostic/artifact state before any failure can occur.
+work_root=""
+phase=fixture
+suite_source=""
+manifest_path=""
+wasm_path=""
+run_status=""
+timed_out=0
+failure_reason="none"
+tests_executed=""
+tests_failed=""
+unexecuted=""
 
 usage() {
   cat >&2 <<'USAGE'
 usage: bash ci/test_wasi.sh [--suite algorithm|roots|smoke|exec-smoke|failure] [--source PATH]
-       [--profile release|debug] [--features LIST] [--profile-label LABEL]
-       [--policy any|standard|legacy|field-only] [--nim-define NAME]
-       [--require-symbol NAME] [--env KEY=VALUE] [--app-arg VALUE] [--timeout SECONDS]
-       [--no-prepare-archives]
+       [--contract-only] [--profile release|debug] [--features LIST]
+       [--profile-label LABEL] [--policy any|standard|legacy|field-only]
+       [--nim-define NAME] [--require-symbol NAME] [--env KEY=VALUE]
+       [--app-arg VALUE] [--timeout SECONDS] [--no-prepare-archives]
 USAGE
 }
 
-fail() {
+fail_with_status() {
+  local status="$1"
+  shift
+  failure_reason="$*"
   printf 'test_wasi: ERROR: %s\n' "$*" >&2
-  exit 1
+  exit "$status"
+}
+
+fail() {
+  fail_with_status 1 "$@"
 }
 
 while [[ $# -gt 0 ]]; do
@@ -87,6 +116,8 @@ while [[ $# -gt 0 ]]; do
     --source)
       [[ $# -ge 2 ]] || { usage; fail "--source requires a value"; }
       source_override="$2"; suite="custom"; shift 2 ;;
+    --contract-only)
+      contract_only=1; shift ;;
     --profile)
       [[ $# -ge 2 ]] || { usage; fail "--profile requires a value"; }
       profile="$2"; shift 2 ;;
@@ -135,6 +166,9 @@ case "$suite" in
   algorithm|roots|smoke|exec-smoke|failure|custom) ;;
   *) usage; fail "unsupported suite: $suite" ;;
 esac
+if [[ "$contract_only" -eq 1 && "$suite" != "custom" ]]; then
+  fail "--contract-only is only valid with an unregistered --source contract fixture"
+fi
 case "$profile" in
   release|debug) ;;
   *) usage; fail "unsupported profile: $profile" ;;
@@ -159,14 +193,10 @@ if [[ -n "$features" && "$features" != "full" && "$profile_label" == "$profile" 
   fail "opt-in --features requires a distinct --profile-label"
 fi
 
-# Create the diagnostic workspace before fixture/toolchain validation.
+# Install the EXIT trap before creating the diagnostic workspace so early
+# failures still save only the metadata/logs that were actually acquired.
 umask 077
-temp_base="${TMPDIR:-/tmp/opencode}"
-mkdir -p "$temp_base"
-work_root="$(mktemp -d "$temp_base/rustcrypto-wasi.XXXXXX")"
-phase=fixture
-# shellcheck source=ci/lib/wasi_artifacts.sh
-source "$repo_root/ci/lib/wasi_artifacts.sh"
+work_root=""
 cleanup() {
   local status=$?
   trap - EXIT
@@ -174,13 +204,23 @@ cleanup() {
     echo "test_wasi: ERROR: failed to save diagnostics" >&2
     if [[ "$status" -eq 0 ]]; then status=1; fi
   fi
-  if ! rm -rf "$work_root"; then
-    echo "test_wasi: ERROR: failed to remove temporary workspace" >&2
-    if [[ "$status" -eq 0 ]]; then status=1; fi
+  if [[ -n "${work_root:-}" && -e "$work_root" ]]; then
+    if ! rm -rf -- "$work_root"; then
+      echo "test_wasi: ERROR: failed to remove temporary workspace" >&2
+      if [[ "$status" -eq 0 ]]; then status=1; fi
+    fi
   fi
   exit "$status"
 }
 trap cleanup EXIT
+
+temp_base="${TMPDIR:-/tmp/opencode}"
+if ! mkdir -p "$temp_base"; then
+  fail "failed to create temporary base directory: $temp_base"
+fi
+if ! work_root="$(mktemp -d "$temp_base/rustcrypto-wasi.XXXXXX")"; then
+  fail "failed to create temporary workspace under: $temp_base"
+fi
 
 # Validate fixture presence before compiling or running anything.
 fixture_root="${WASI_FIXTURE_ROOT:-$repo_root/tests/fixtures}"
@@ -238,7 +278,7 @@ cargo_toml="$repo_root/rustcrypto-ffi/Cargo.toml"
 cargo_version="$(awk -F'"' '/^[[:space:]]*version[[:space:]]*=/{print $2; exit}' "$cargo_toml")"
 [[ -n "$cargo_version" ]] || fail "failed to read package version from $cargo_toml"
 
-phase=archives
+phase=archive
 if [[ "$prepare_archives" -eq 1 ]]; then
   build_args=(
     --target wasm32-wasip1
@@ -332,6 +372,33 @@ esac
 if [[ ! -f "$suite_source" ]]; then
   fail "suite source is missing: $suite_source"
 fi
+formal_entry=""
+case "$suite_source" in
+  "$repo_root"/tests/wasi/shared_suite.nim) formal_entry="shared_suite" ;;
+  "$repo_root"/tests/wasi/root_suite.nim) formal_entry="root_suite" ;;
+  "$repo_root"/tests/wasi/bn254_field_suite.nim) formal_entry="bn254_field_suite" ;;
+  "$repo_root"/tests/wasi/bn254_legacy_suite.nim) formal_entry="bn254_legacy_suite" ;;
+  "$repo_root"/tests/wasi/groth16_bls12381_suite.nim) formal_entry="groth16_bls12381_suite" ;;
+  "$repo_root"/tests/wasi/groth16_bls12381_prover_suite.nim) formal_entry="groth16_bls12381_prover_suite" ;;
+  "$repo_root"/tests/wasi/zakura_suite.nim) formal_entry="zakura_suite" ;;
+  "$repo_root"/tests/wasi/bulletproofs_suite.nim) formal_entry="bulletproofs_suite" ;;
+  "$repo_root"/tests/wasi/plonky3_app_suite.nim) formal_entry="plonky3_app_suite" ;;
+  "$repo_root"/tests/wasi/plonky3_app_typed_suite.nim) formal_entry="plonky3_app_typed_suite" ;;
+  "$repo_root"/tests/wasi/plonky3_app_provider_suite.nim) formal_entry="plonky3_app_provider_suite" ;;
+  "$repo_root"/tests/wasi/plonky3_app_coexistence_suite.nim) formal_entry="plonky3_app_coexistence_suite" ;;
+  "$repo_root"/tests/wasi/plonky3_app_verify_only_suite.nim) formal_entry="plonky3_app_verify_only_suite" ;;
+  "$repo_root"/examples/plonky3-external-air/nim/air_prf_smoke.nim) formal_entry="air_prf_smoke" ;;
+  "$repo_root"/tests/interop/groth16_bls12381_interop.nim) formal_entry="groth16_bls12381_interop" ;;
+esac
+if [[ "$suite" == "custom" ]]; then
+  if [[ -n "$formal_entry" ]]; then
+    if [[ "$contract_only" -eq 1 ]]; then
+      fail "--contract-only cannot be used with registered suite source: $suite_source"
+    fi
+  elif [[ "$contract_only" -ne 1 ]]; then
+    fail "unregistered --source requires --contract-only (contract fixtures cannot substitute for required gates)"
+  fi
+fi
 if [[ "$suite" == "exec-smoke" ]]; then
   if ! grep -Fq 'sha256Hex("abc")' "$suite_source" ||
       ! grep -Fq 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad' "$suite_source"; then
@@ -394,6 +461,8 @@ nim_args=(
   -d:rustcryptoWasi
   -d:release
   "-d:rustCryptoProfile=$profile_label"
+  "-d:rustcryptoTestProfile=$profile_label"
+  "-d:rustcryptoTestEntrypoint=${formal_entry:-${suite}}"
   --noMain
   "--passL:$wrapper_o"
   "--path:$repo_root/src"
@@ -477,13 +546,14 @@ dump_logs() {
 }
 
 if [[ "$run_status" -eq 124 || "$run_status" -eq 137 ]]; then
+  timed_out=1
   dump_logs
-  fail "Wasmer run timed out after ${timeout_seconds}s"
+  fail_with_status "$run_status" "Wasmer run timed out after ${timeout_seconds}s"
 fi
 
 phase=summary
-tests_executed="0"
-tests_failed="0"
+tests_executed=""
+tests_failed=""
 case "$suite" in
   failure)
     if [[ "$run_status" -eq 0 ]]; then
@@ -500,6 +570,8 @@ case "$suite" in
       fail "failure fixture exited non-zero but without an AssertionDefect (exit $run_status)"
     fi
     tests_executed="1"
+    tests_failed="0"
+    unexecuted="0"
     echo "PASS failure propagation: wasmer exit status=$run_status (AssertionDefect observed)"
     ;;
   *)
@@ -537,19 +609,15 @@ case "$suite" in
         fail "suite reported $tests_failed failure(s)"
       fi
       # Formal unittest entrypoints are pinned to a checked-in case inventory.
-      case "$suite_source" in
-        "$repo_root"/tests/wasi/shared_suite.nim|"$repo_root"/tests/wasi/root_suite.nim|\
-        "$repo_root"/tests/wasi/bn254_field_suite.nim|"$repo_root"/tests/wasi/bn254_legacy_suite.nim|\
-        "$repo_root"/tests/wasi/groth16_bls12381_suite.nim|"$repo_root"/tests/wasi/groth16_bls12381_prover_suite.nim|\
-        "$repo_root"/tests/wasi/zakura_suite.nim|"$repo_root"/tests/wasi/bulletproofs_suite.nim|\
-        "$repo_root"/tests/wasi/plonky3_app_suite.nim|"$repo_root"/tests/wasi/plonky3_app_typed_suite.nim|\
-        "$repo_root"/tests/wasi/plonky3_app_provider_suite.nim|"$repo_root"/tests/wasi/plonky3_app_coexistence_suite.nim|\
-        "$repo_root"/tests/wasi/plonky3_app_verify_only_suite.nim|\
-        "$repo_root"/examples/plonky3-external-air/nim/air_prf_smoke.nim|\
-        "$repo_root"/tests/interop/groth16_bls12381_interop.nim)
-          python3 "$repo_root/ci/validate_test_cases.py" --target wasi --profile "$profile_label" \
-            --entry "$(basename "$suite_source" .nim)" --log "$stdout_log" ;;
-      esac
+      if [[ -n "$formal_entry" ]]; then
+        if ! python3 "$repo_root/ci/validate_test_cases.py" --target wasi --profile "$profile_label" \
+            --entry "$formal_entry" --log "$stdout_log"; then
+          fail "case inventory validation failed for $formal_entry"
+        fi
+        unexecuted="0"
+      elif [[ "$suite" != "custom" ]]; then
+        unexecuted="0"
+      fi
       echo "PASS $suite: tests_executed=$tests_executed failures=$tests_failed wasmer_exit=0"
     fi
     ;;

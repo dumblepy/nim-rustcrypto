@@ -271,6 +271,8 @@ if [[ -f "$nim_test" ]]; then
       nim c -r --hints:off --warnings:off --path:src \
       --path:examples/plonky3-external-air/nim \
       -d:rustCryptoProfile=plonky3-app \
+      -d:rustcryptoTestProfile=plonky3-app \
+      -d:rustcryptoTestEntrypoint=plonky3_app_suite \
       -o:"$out_dir/test_plonky3_app" \
       tests/algorithm/test_plonky3_app.nim
   ) 2>&1 | tee "$out_dir/nim-test.txt"
@@ -295,6 +297,8 @@ if [[ -f "$nim_typed_test" ]]; then
     nim c -r --hints:off --warnings:off --path:src \
       --path:examples/plonky3-external-air/nim \
       -d:rustCryptoProfile=plonky3-app \
+      -d:rustcryptoTestProfile=plonky3-app \
+      -d:rustcryptoTestEntrypoint=plonky3_app_typed_suite \
       -o:"$out_dir/test_plonky3_app_typed" \
       tests/algorithm/test_plonky3_app_typed.nim
   ) 2>&1 | tee "$out_dir/nim-typed-test.txt"
@@ -321,6 +325,8 @@ if [[ -f "$nim_air_prf_smoke" ]]; then
       nim c -r --hints:off --warnings:off --path:src \
       --path:examples/plonky3-external-air/nim \
       -d:rustCryptoProfile=plonky3-app \
+      -d:rustcryptoTestProfile=plonky3-app \
+      -d:rustcryptoTestEntrypoint=air_prf_smoke \
       -o:"$out_dir/test_plonky3_app_air_prf_smoke" \
       examples/plonky3-external-air/nim/air_prf_smoke.nim
   ) 2>&1 | tee "$out_dir/nim-air-prf-smoke.txt"
@@ -342,6 +348,8 @@ if [[ -f "$nim_provider_test" ]]; then
   (
     cd "$repo_root"
     nim c -r --hints:off --warnings:off --path:src \
+      -d:rustcryptoTestProfile=plonky3-app \
+      -d:rustcryptoTestEntrypoint=plonky3_app_provider_suite \
       -o:"$out_dir/test_plonky3_app_provider" \
       tests/algorithm/test_plonky3_app_provider.nim
   ) 2>&1 | tee "$out_dir/nim-provider-test.txt"
@@ -366,6 +374,8 @@ echo "==> Nim generic/example import coexistence"
   nim c -r --hints:off --warnings:off --path:src \
     --path:examples/plonky3-external-air/nim \
     -d:rustCryptoProfile=plonky3-app \
+    -d:rustcryptoTestProfile=plonky3-app \
+    -d:rustcryptoTestEntrypoint=plonky3_app_coexistence_suite \
     -o:"$out_dir/test_plonky3_app_coexistence" \
     tests/algorithm/test_plonky3_app_coexistence.nim
 ) 2>&1 | tee "$out_dir/nim-coexistence-test.txt"
@@ -385,6 +395,8 @@ echo "==> Nim verify-only capability"
     nim c -r --hints:off --warnings:off --path:src \
     --path:examples/plonky3-external-air/nim \
     -d:rustCryptoProfile=plonky3-app-verify-only \
+    -d:rustcryptoTestProfile=plonky3-app-verify-only \
+    -d:rustcryptoTestEntrypoint=plonky3_app_verify_only_suite \
     -o:"$out_dir/test_plonky3_app_verify_only" \
     tests/algorithm/test_plonky3_app_verify_only.nim
 ) 2>&1 | tee "$out_dir/nim-verify-only-test.txt"

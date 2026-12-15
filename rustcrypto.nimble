@@ -177,9 +177,9 @@ task buildRustFfiGroth16Bls12381, "Build and sync the opt-in Groth16/BLS12-381 n
   exec syncLocalRustFfiCommand()
 
 # Fresh proof exchange in both directions (requires the pinned WASI toolchain).
-task testProofInterop, "Generate and verify BLS12-381 proofs across Native and WASI":
-  exec "bash ci/test_groth16_bls12381_interop.sh"
+task testProofInterop, "Generate and verify fresh proofs across Native and WASI for all implemented ZKP profiles":
+  exec "bash ci/test_proof_interop.sh --profile all"
 
-# Requires a prepared Bare Wasm archive bundle. Override profile on the CLI.
+# Requires prepared Bare Wasm archive bundles for all applicable profiles.
 task testBareArchiveCoverage, "Link representative roots in every distributed Bare Wasm archive":
-  exec "python3 ci/wasm/run_archive_coverage.py --profile release"
+  exec "bash ci/test_bare_archive_coverage.sh"

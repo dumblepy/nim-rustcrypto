@@ -83,7 +83,7 @@ T07 の所有で、本 T04 では触っていない。
   `getTempDir`、write/remove）、`test_lean_vm.nim`（`getTempDir`）。
 - WASI でも実行する opt-in のファイル I/O: `test_plonky3_app*.nim`
   （`getEnv("PLONKY3_APP_FIXTURES")` + `readFile`。`ci/test_plonky3_app_wasi.sh` が
-  最小 preopen と `--env` を設定）、`test_bulletproofs_r1cs.nim`
+  最小 preopen と `--env` を設定）、`tests/optin/test_bulletproofs_r1cs.nim`
   （`readFile`/`writeFile`/`paramStr`。`ci/test_bulletproofs_wasi.sh` が書込み可能
   preopen と `--app-arg /wasi/bulletproofs` を設定）。
 - `tests/fixtures/hpke/base.json` は `test_hpke.nim` が `staticRead` で埋め込むため、
@@ -121,10 +121,9 @@ T07 の所有で、本 T04 では触っていない。
   `ci/lib/wasi_toolchain.sh` の T05 wrapper も `nim_program_result` を返すよう
   修正済み。
 - 0 tests / 0 suites は `ci/test_native.sh` の parser が失敗にする。
-  なお `tests/test_bulletproofs_r1cs.nim` は opt-in define なしでは 0 tests で
-  compile される既存挙動があり、default suite 全体の合計と必須 suite 名で
-  fail closed にしている。同 root の 0 test を個別に失敗にするには同ファイル
-  （T04 scope 外）の修正が必要。
+  `tests/optin/test_bulletproofs_r1cs.nim` は default Nimble discovery から除外され、
+  define なしで直接コンパイルすると明示 compile error（`-d:rustcryptoBulletproofsR1csPoc`
+  必須）になる。Native/WASI の opt-in gate は 12 tests PASS。
 
 ### feature-gated test import
 
@@ -138,11 +137,12 @@ T07 の所有で、本 T04 では触っていない。
 | `rustcryptoLean` | `test_lean_sphincs`, `test_lean_xmss`, `test_lean_vm` | なし | Native-only。WASI/Bare 非対応 |
 
 既定 suite 外の別 entrypoint: `test_groth16_bls12381*.nim`、`test_plonky3_app*.nim`、
-`test_zakura.nim`、`test_lean_*.nim`、`test_bulletproofs_r1cs.nim`。
+`test_zakura.nim`、`test_lean_*.nim`、`tests/optin/test_bulletproofs_r1cs.nim`。
 うち Plonky3 application は `bash ci/test_plonky3_app_wasi.sh`（WASI 26/13/9/3/2/3 tests PASS、
 Bare は prover/verify-only final link PASS）、Groth16/BLS12-381 verifier/prover は
 `tests/wasi/groth16_bls12381*.nim`（WASI 15/21 tests PASS、Bare は verifier Build-only・prover Unsupported）、
 Bulletproofs R1CS は `bash ci/test_bulletproofs_wasi.sh`（WASI 12 tests PASS、Bare final link PASS）。
+新鮮な proof の Native↔WASI 交換は `ci/test_proof_interop.sh` / `proof-interop-coverage.md` を参照。
 
 ## Capability table
 
@@ -226,7 +226,10 @@ Bulletproofs R1CS は `bash ci/test_bulletproofs_wasi.sh`（WASI 12 tests PASS�
 1. 実装可能なアルゴリズム profile の Bare gate はすべて Build-only で検証済み。
    明示的な Unsupported は lean-pq（Native-only、Rust が wasm32 除外）と
    Groth16/BLS12-381 prover（unknown-unknown の CSPRNG 不在、fail closed）のみ。
-2. 旧 `tests/test_bulletproofs_r1cs.nim` の既定 define なし 0 tests 問題に対し、`tests/optin/test_bulletproofs_r1cs.nim` へ分離し missing define を compile error に変更済み。新 HEAD の実機検証は未実施。
+2. 旧 `tests/test_bulletproofs_r1cs.nim` の既定 define なし 0 tests 問題は
+   `tests/optin/test_bulletproofs_r1cs.nim` へ分離し missing define を compile error に
+   変更済み。default Nimble discovery からの除外、missing define 負例、Native/WASI
+   12 cases、structured validator、fresh interop 2 cases 両方向を検証済み。
 3. S3 Bare Wasm は `ci/build_wasm.sh` で default（SHA-256/Ed25519/BLS）、
    Plonky3 app prover/verify-only、Bulletproofs R1CS、BN254 legacy、BN254 field-only、
    Groth16/BLS12-381 verifier、Zakura の final link と静的検証を実行済み（いずれも実行しない）。
@@ -237,6 +240,36 @@ Bulletproofs R1CS は `bash ci/test_bulletproofs_wasi.sh`（WASI 12 tests PASS�
    `release.yml` の S2/S3 に新 gate を配線し YAML parse はローカルで PASS。
    GitHub Actions 上の実実行と branch protection 更新は未確認。
 
-## 追加実装 HEAD の注意（R01–R07）
+## 追加実装 HEAD の実測（R01〜R07）
 
-上記の PASS は追加実装前の履歴。固定ケース inventory、BLS 双方向 fresh proof exchange、37 archive のリンク probe inventory、scheme 別 verify-only policy、toolchain pin、失敗時 artifact を追加した。新規リンク probe は実機未検証であり、全 archive coverage PASS とは扱わない。詳細は [追加実装設計](test-platform-completion-design.md#13-追加実装の現在地2026-12-15) と branch rule を参照。
+上記の PASS は追加実装前の履歴。追加実装フェーズでは以下を実機検証した
+（Nim 2.2.12 / Rust 1.99.1 / WASI SDK 35.0+m / Wasmer 7.6.0 / Python 3.14.4）:
+
+- ケース inventory: 65 modules / 494 cases、`ci/audit_test_entrypoints.py` は
+  `PASS modules=65 cases=494 entries=24`。structured formatter/validator と負例契約
+  （`ci/test_validate_test_cases.py` 8 tests、`ci/test_audit_test_entrypoints.py` 5 tests）PASS。
+- fresh proof 相互運用: 実装済み 6 profile・11 方向・延べ 30 case の正例と tamper /
+  truncated / wrong public / wrong VK / instances / profile 等の負例 PASS。詳細は
+  [`proof-interop-coverage.md`](proof-interop-coverage.md)。
+  BN254 legacy Groth16 の WASI producer は仕様上除外、PLONK/Halo2 KZG/Plonky2 等は
+  公開 Nim prover が存在しないため既存 Native/WASI fixture 正負検証で代替する。
+- Bare archive coverage: 37 archive ID inventory を全 8 適用 profile で 100% 検証
+  （release 25/25、legacy 34/34、field-only 28/28、bls-verifier 26/26、
+  bulletproofs_r1cs 26/26、plonky3-app 26/26、plonky3-app-verify-only 26/26、
+  zakura 26/26）。missing/exempt 0、imports 0、manifest/report/wasm hash 整合、
+  `verify_report.py` PASS。Bare は実行しない。非適用の bls-prover / plonky3 は fail closed。
+- verify-only policy: `ci/wasm/verify_only_policy.py` 43 tests、`verify_report.py`
+  12 tests、`ci/test_zakura_verifyonly.sh` の実 policy 適用、`ci/wasm/test_archive_coverage.py`
+  17 tests PASS。`ci/test_wasi.sh` / `ci/build_wasm.sh` は policy ID/hash を report に記録。
+- toolchain 固定: `ci/check_toolchain.py`（14 unit tests）と
+  `ci/test_toolchain_contract.sh` が固定値・checksum・target 欠落・version mismatch・
+  host/SDK 混同の正負を検証 PASS。
+- failure artifact: `ci/lib/test_artifacts.sh` を WASI / Native / Bare / interop に配線し、
+  成功・compile failure・missing tool・unittest failure・summary mismatch・timeout(124)・
+  保存失敗（0→1 反転、失敗 status 保持）・一意ディレクトリ・秘密/fixture/witness/PK 非コピー・
+  stale なし・trap 再入を実 runner と契約テストで PASS。workflow は `if: always()` で
+  native/wasi/bare/interop artifact を upload する。
+
+残件・ブロッカー: GitHub Actions 上の実実行、PR 証跡添付、branch protection/ruleset の
+required check 更新はこの環境では未実施（権限・実行環境の制約）。Docker イメージ build も
+docker 未導入のため未実行。詳細な実測ログと残件は branch rule を参照。

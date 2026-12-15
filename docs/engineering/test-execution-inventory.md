@@ -185,7 +185,7 @@ JS/ICP 実行を含まないもの（Rust/Nim/build gate/shell）:
 |---|---|
 | `tests/test_algorithm.nim` | suite なし（条件 import 集約） |
 | `tests/test_bitcoin.nim` | `bitcoin` |
-| `tests/test_bulletproofs_r1cs.nim` | `Bulletproofs R1CS inspect`, `Bulletproofs R1CS proof envelopes` |
+| `tests/optin/test_bulletproofs_r1cs.nim`（旧 `tests/test_bulletproofs_r1cs.nim`） | `Bulletproofs R1CS inspect`, `Bulletproofs R1CS proof envelopes` |
 | `tests/test_ethereum.nim` | `ethereum` |
 | `tests/test_jwt.nim` | `jwt` |
 | `tests/test_lightning.nim` | `lightning` |

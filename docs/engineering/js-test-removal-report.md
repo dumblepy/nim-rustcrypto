@@ -282,7 +282,7 @@ forbidden 0）、Zakura（Bare Build-only PASS、75,210 bytes、imports 0、必�
 | `nimble testWasi` | PASS: wasm32-wasip1 archive を 1 回準備後、algorithm 220 tests / roots 20 tests ともに PASS |
 | `bash ci/build_wasm.sh --out-dir build/wasm/wasm32-unknown-unknown/release` | PASS: probe.wasm 145382 bytes、imports 0、exports `memory, nim_probe_sha256, nim_probe_ed25519, nim_probe_bls`、required symbols 5、verify-only forbidden hit 0 |
 | `nimble buildWasm` | PASS（`ci/build_wasm.sh` と同一結果） |
-| `bash ci/test_fail_closed_contract.sh` | PASS: `ALL FAIL-CLOSED CONTRACT TESTS PASSED`（17 ケース） |
+| `bash ci/test_fail_closed_contract.sh` | PASS: `ALL FAIL-CLOSED CONTRACT TESTS PASSED`（32 ケース、R01〜R07 の追加負例含む） |
 | `RUN_PROFILE_TESTS=1 bash ci/test_migration_priority.sh` | PASS: exit 0（standard/legacy/field-only native bundle/consumer/tarball、wasm feature closure/check、3 profile KAT suites） |
 | `TMPDIR=<新規未作成パス> bash ci/test_native.sh` | PASS: temp base を脚本が作成し `passed=240 failed=0` |
 | `TMPDIR=<新規未作成パス> bash ci/test_wasi.sh --suite roots --no-prepare-archives` | PASS: temp base を脚本が作成し `tests_executed=20 failures=0` |
@@ -296,7 +296,7 @@ integration bug 修正: `ci/test_native.sh`、`ci/test_wasi.sh`、
 補足（正直な記録）: 上記のうち WASI 2 suite・S3・fail-closed contract を 1 回
 並列実行した際、fail-closed contract の最初の共有 suite 実行が一時的に
 `rustcrypto FFI archive 'aes_gcm' is not present in the wasm32-wasip1/release manifest`
-で失敗した。直後に同じコマンドを逐次実行したところ 17 ケースすべて PASS し、
+で失敗した。直後に同じコマンドを逐次実行したところ当時の 17 ケースすべて PASS し、
 その後の `nimble testWasi` も PASS した。並列実行時の一時的な競合と見られるが、
 原因は未特定であり、CI で同種の並列実行をする場合は vendor bundle の準備と
 contract test を同一 job 内で直列化する本 workflow 構成を使う必要がある。
@@ -334,8 +334,9 @@ contract test を同一 job 内で直列化する本 workflow 構成を使う必
    Zakura（WASI 11 tests PASS、Bare Build-only PASS）は検証済み。
    実装可能なアルゴリズム profile の Bare gate はすべて Build-only で、明示的
    Unsupported は Groth16/BLS12-381 prover（unknown-unknown CSPRNG 不在）と
-   lean-pq（Native-only）のみ。`tests/test_bulletproofs_r1cs.nim` は既定 define なしで
-   0 tests（既存挙動）。旧 JS/ICP gate 削除により、Browser/Node WASI/PocketIC 実行保証は
+   lean-pq（Native-only）のみ。`tests/optin/test_bulletproofs_r1cs.nim` は default
+   discovery から除外され、missing define は明示 compile error、Native/WASI 12 tests
+   と fresh interop 2 cases 両方向が PASS。旧 JS/ICP gate 削除により、Browser/Node WASI/PocketIC 実行保証は
    主張しない。Native Nim/Rust/build gate は維持。
 3. **GitHub Actions 未実行**: workflow の実環境動作（WASI SDK / Wasmer の
    checksum 付き download、runner 上での `clang`/LLVM、macOS `test.sh` ->

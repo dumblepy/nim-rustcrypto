@@ -10,19 +10,55 @@ case "$(uname -s)-$(uname -m)" in
   *) echo "unsupported native target" >&2; exit 1 ;;
 esac
 source "$repo_root/ci/lib/test_toolchain.sh"
+source "$repo_root/ci/lib/test_artifacts.sh"
+if [[ "${PROOF_INTEROP_EMBEDDED:-0}" == "1" ]]; then
+  TEST_ARTIFACT_ROOT=""
+else
+  TEST_ARTIFACT_ROOT="${PROOF_INTEROP_ARTIFACT_DIR:-}"
+fi
+TEST_ARTIFACT_TARGET="native+wasi"
+TEST_ARTIFACT_PROFILE="bls-prover"
+TEST_ARTIFACT_ENTRYPOINT="groth16_bls12381_interop"
+TEST_ARTIFACT_SUITE="groth16_bls12381_interop"
+TEST_ARTIFACT_SOURCE="tests/interop/groth16_bls12381_interop.nim"
+TEST_ARTIFACT_SOURCE_REVISION="${GITHUB_SHA:-}"
+TEST_ARTIFACT_WORK_DIR=""
+TEST_ARTIFACT_PHASE="toolchain"
+TEST_ARTIFACT_FAILURE_REASON="none"
+work=""
+cleanup_bls() {
+  if [[ -n "$work" && -d "$work" ]]; then
+    rm -rf "$work"
+  fi
+  return 0
+}
+test_artifact_install_exit_trap cleanup_bls || {
+  echo "test_groth16_bls12381_interop: ERROR: failed to install artifact EXIT trap" >&2
+  exit 1
+}
 test_toolchain_validate nim
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+TEST_ARTIFACT_WORK_DIR="$work"
+test_artifact_set_phase toolchain || {
+  echo "test_groth16_bls12381_interop: ERROR: failed to set artifact phase" >&2
+  exit 1
+}
+test_artifact_add_file "native-producer.log" "$work/native-producer.log" || exit 1
+test_artifact_add_file "native-verifier.log" "$work/native-verifier.log" || exit 1
 mkdir "$work/native" "$work/wasi"
 driver=tests/interop/groth16_bls12381_interop.nim
 
 build_native() {
   local profile="$1" features="$2" output="$3"
   shift 3
+  test_artifact_set_phase archive || exit 1
   bash ci/build_test_archives.sh --target "$native_target" \
     --features "$features" --profile-label "$profile" --policy any
+  test_artifact_set_phase compile || exit 1
   nim c -d:release "--nimcache:$work/cache-$profile" --path:src \
-    "-d:rustCryptoProfile=$profile" "-o:$work/$output" "$@" "$driver"
+    "-d:rustCryptoProfile=$profile" "-d:rustcryptoTestProfile=$profile" \
+    -d:rustcryptoTestEntrypoint=groth16_bls12381_interop \
+    "-o:$work/$output" "$@" "$driver"
 }
 
 # Write hashes only for public exchange data; never store or copy witnesses/PK.
@@ -37,10 +73,18 @@ seal_exchange() {
     done
     [[ "$(find . -maxdepth 1 -type f | wc -l | tr -d ' ')" == 12 ]]
     printf '%s\n' "$origin" > origin.txt
+    cat > sidecar.txt <<EOF
+schema_version=1
+origin=$origin
+profile=groth16-bls12381
+producer_profile=bls-prover
+codec=RCCIRB2/RCG16B2/profile-2-rev2
+files=12
+EOF
     if command -v sha256sum >/dev/null 2>&1; then
-      sha256sum -- *.vk *.proof *.public origin.txt > sha256.txt
+      sha256sum -- *.vk *.proof *.public origin.txt sidecar.txt > sha256.txt
     else
-      shasum -a 256 -- *.vk *.proof *.public origin.txt > sha256.txt
+      shasum -a 256 -- *.vk *.proof *.public origin.txt sidecar.txt > sha256.txt
     fi
   )
 }
@@ -50,6 +94,10 @@ check_exchange() {
   (
     cd "$dir"
     [[ "$(cat origin.txt)" == "$origin" ]]
+    grep -Fxq "origin=$origin" sidecar.txt
+    grep -Fxq "profile=groth16-bls12381" sidecar.txt
+    grep -Fxq "codec=RCCIRB2/RCG16B2/profile-2-rev2" sidecar.txt
+    [[ "$(find . -maxdepth 1 -type f | wc -l | tr -d ' ')" == 15 ]]
     if command -v sha256sum >/dev/null 2>&1; then
       sha256sum -c sha256.txt
     else
@@ -61,6 +109,7 @@ check_exchange() {
 echo "==> Native producer"
 build_native bls-prover full,groth16-bls12381-prover native-producer \
   -d:rustcryptoInteropProducer
+test_artifact_set_phase run || exit 1
 "$work/native-producer" "$work/native" 2>&1 | tee "$work/native-producer.log"
 python3 ci/validate_test_cases.py --target native --profile bls-prover \
   --entry groth16_bls12381_interop --log "$work/native-producer.log"
@@ -82,12 +131,25 @@ WASI_PREOPEN="$work/native:/exchange" bash ci/test_wasi.sh --source "$driver" \
   --policy any --app-arg /exchange \
   --require-symbol rustcrypto_groth16_bls12381_verify --timeout 600
 check_exchange native "$work/native"
+printf 'direction=native->wasi\ncases=4\n' > "$work/direction-native-to-wasi.txt"
+test_artifact_set_phase summary || exit 1
 
 echo "==> WASI-produced proofs verified by Native verifier-only"
 check_exchange wasi "$work/wasi"
 build_native bls-verifier full,groth16-bls12381 native-verifier
+test_artifact_set_phase run || exit 1
 "$work/native-verifier" "$work/wasi" 2>&1 | tee "$work/native-verifier.log"
 python3 ci/validate_test_cases.py --target native --profile bls-verifier \
   --entry groth16_bls12381_interop --log "$work/native-verifier.log"
 check_exchange wasi "$work/wasi"
+printf 'direction=wasi->native\ncases=4\n' > "$work/direction-wasi-to-native.txt"
+grep -Fqx 'cases=4' "$work/direction-native-to-wasi.txt"
+grep -Fqx 'cases=4' "$work/direction-wasi-to-native.txt"
+TEST_ARTIFACT_TESTS_EXECUTED=8
+TEST_ARTIFACT_TESTS_FAILED=0
+TEST_ARTIFACT_EXECUTED=8
+TEST_ARTIFACT_FAILURES=0
+TEST_ARTIFACT_UNEXECUTED=0
+TEST_ARTIFACT_RUN_EXIT=0
+test_artifact_set_phase complete || exit 1
 echo "PASS Groth16/BLS12-381 Native <-> WASI proof exchange (4 cases each direction)"

@@ -19,6 +19,11 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
+# shellcheck source=ci/lib/test_artifacts.sh
+source "$repo_root/ci/lib/test_artifacts.sh"
+
+work_dir=""
+TEST_ARTIFACT_FAILURE_REASON="none"
 
 usage() {
   cat >&2 <<'EOF'
@@ -32,6 +37,7 @@ EOF
 }
 
 fail() {
+  TEST_ARTIFACT_FAILURE_REASON="$*"
   echo "build_wasm: FAIL: $*" >&2
   exit 1
 }
@@ -189,6 +195,32 @@ if [[ ${#positionals[@]} -ge 2 ]]; then
   profile="${positionals[1]}"
 fi
 
+TEST_ARTIFACT_ROOT="${BARE_ARTIFACT_DIR:-}"
+TEST_ARTIFACT_TARGET="$target"
+TEST_ARTIFACT_PROFILE="$profile"
+TEST_ARTIFACT_ENTRYPOINT="bare-probe"
+TEST_ARTIFACT_SUITE="bare-probe"
+TEST_ARTIFACT_SOURCE="${probe_override:-ci/wasm/probe.nim}"
+TEST_ARTIFACT_SOURCE_REVISION="${GITHUB_SHA:-}"
+TEST_ARTIFACT_WORK_DIR=""
+TEST_ARTIFACT_MANIFEST=""
+TEST_ARTIFACT_WASM=""
+TEST_ARTIFACT_WASM_NAME="probe.wasm"
+TEST_ARTIFACT_PHASE="toolchain"
+TEST_ARTIFACT_FAILURE_REASON="none"
+
+cleanup_bare() {
+  if [[ -n "${work_dir:-}" && -e "$work_dir" ]]; then
+    if ! rm -rf -- "$work_dir"; then
+      return 1
+    fi
+  fi
+  return 0
+}
+# Install the shared EXIT trap before the workspace is created so early
+# validation failures save metadata only (no fabricated logs/wasm).
+test_artifact_install_exit_trap cleanup_bare || fail "failed to install artifact EXIT trap"
+
 if [[ "$target" != "wasm32-unknown-unknown" ]]; then
   fail "unsupported target '$target': S3 Bare Wasm gate supports only wasm32-unknown-unknown"
 fi
@@ -248,12 +280,25 @@ clang_version="$("$clang_tool" --version | sed -n '1p')"
 nm_version="$("$nm_tool" --version | sed -n '1p')"
 python_version="$(python3 --version | sed -n '1p')"
 
-mkdir -p "$out_dir"
+mkdir -p "$out_dir" || fail "failed to create output directory: $out_dir"
 out_dir="$(cd "$out_dir" && pwd)"
 rm -f "$out_dir/probe.wasm" "$out_dir/report.json"
-work_dir="$(mktemp -d "${TMPDIR:-/tmp}/rustcrypto-build-wasm.XXXXXX")"
-trap 'rm -rf "$work_dir"' EXIT
+work_dir="$(mktemp -d "${TMPDIR:-/tmp}/rustcrypto-build-wasm.XXXXXX")" || \
+  fail "failed to create temporary build workspace"
+TEST_ARTIFACT_WORK_DIR="$work_dir"
+TEST_ARTIFACT_WASM="$work_dir/probe.wasm"
+test_artifact_add_file "link.log" "$work_dir/link.log" || \
+  fail "failed to register link log artifact"
+test_artifact_add_file "link.json" "$work_dir/link.json" || \
+  fail "failed to register link report artifact"
+test_artifact_add_file "validation.json" "$work_dir/validation.json" || \
+  fail "failed to register validation report artifact"
+test_artifact_add_file "manifest-check.json" "$work_dir/manifest-check.json" || \
+  fail "failed to register manifest check report artifact"
+test_artifact_add_file "report.json" "$work_dir/report.json" || \
+  fail "failed to register final report artifact"
 
+test_artifact_set_phase archive
 resolver="$repo_root/src/rustcrypto/tools/resolve_rustcrypto_ffi.nim"
 [[ -f "$resolver" ]] || fail "manifest resolver is missing: $resolver"
 if ! resolver_output="$(nim r --hints:off --warnings:off "$resolver" --manifest-path --profile="$profile" "$target")"; then
@@ -278,6 +323,7 @@ fi
 }
 bundle_dir="$(cd "$(dirname "$manifest_path")" && pwd)" || fail "failed to resolve bundle directory"
 manifest_path="$bundle_dir/manifest.json"
+TEST_ARTIFACT_MANIFEST="$manifest_path"
 
 # Refuse the legacy aggregate archive anywhere the resolver could have fallen
 # back to, even when a valid per-algorithm manifest is also present.
@@ -415,10 +461,12 @@ for name in "${exports[@]}" "${required_archives[@]}" "${required_symbols[@]}"; 
   fi
 done
 
+test_artifact_set_phase compile
 nimcache="$work_dir/nimcache"
 mkdir -p "$nimcache"
 include_dir="$repo_root/ci/wasm/freestanding_include"
 probe_source="${probe_override:-$repo_root/ci/wasm/probe.nim}"
+TEST_ARTIFACT_SOURCE="$probe_source"
 [[ -f "$probe_source" ]] || fail "Nim probe source is missing: $probe_source"
 [[ -d "$include_dir" ]] || fail "freestanding include directory is missing: $include_dir"
 
@@ -441,9 +489,11 @@ for define_name in "${nim_defines[@]}"; do
   nim_compile_args+=("-d:$define_name")
 done
 nim_compile_args+=("$probe_source")
-if ! nim "${nim_compile_args[@]}"; then
+if ! nim "${nim_compile_args[@]}" >"$work_dir/build.log" 2>&1; then
+  cat "$work_dir/build.log" >&2
   fail "Nim compileOnly failed for probe (profile=$profile)"
 fi
+cat "$work_dir/build.log"
 probe_basename="$(basename "$probe_source" .nim)"
 nim_json="$nimcache/$probe_basename.json"
 [[ -s "$nim_json" ]] || fail "Nim compile record is missing: $nim_json"
@@ -467,12 +517,16 @@ done
 for archive_id in "${required_archives[@]}"; do
   link_args+=(--require-archive-id "$archive_id")
 done
-if ! python3 "$repo_root/ci/wasm/link_probe.py" "${link_args[@]}"; then
+if ! python3 "$repo_root/ci/wasm/link_probe.py" "${link_args[@]}" \
+    >"$work_dir/link.log" 2>&1; then
+  cat "$work_dir/link.log" >&2
   fail "final wasm link failed"
 fi
+cat "$work_dir/link.log"
 [[ -s "$probe_wasm" ]] || fail "final wasm was not produced: $probe_wasm"
 [[ -s "$link_json" ]] || fail "link metadata report was not produced"
 
+test_artifact_set_phase validate
 validation_json="$work_dir/validation.json"
 validate_args=(
   --wasm "$probe_wasm"
@@ -496,9 +550,12 @@ for forbid_file in "${forbid_symbol_files[@]}"; do
   [[ -f "$forbid_file" ]] || fail "forbid-symbol file is missing: $forbid_file"
   validate_args+=(--forbid-symbol-file "$forbid_file")
 done
-if ! python3 "$repo_root/ci/wasm/validate_wasm.py" "${validate_args[@]}"; then
+if ! python3 "$repo_root/ci/wasm/validate_wasm.py" "${validate_args[@]}" \
+    >"$work_dir/validate.log" 2>&1; then
+  cat "$work_dir/validate.log" >&2
   fail "final wasm validation failed"
 fi
+cat "$work_dir/validate.log"
 [[ -s "$validation_json" ]] || fail "wasm validation report was not written: $validation_json"
 
 cp "$probe_wasm" "$out_dir/probe.wasm" || fail "failed to copy final wasm to $out_dir"
@@ -623,3 +680,4 @@ print(f"    exports: {', '.join(item['name'] for item in validation['exports'])}
 print(f"    required symbols: {', '.join(validation['required_symbols'].keys())}")
 print(f"    report: {report['report_path']}")
 PY
+test_artifact_set_phase complete

@@ -7,6 +7,7 @@
 ## must not depend on either example module.
 
 import unittest
+import ../support/test_event_formatter
 
 import "../../examples/plonky3-external-air/nim/plonky3_app_example"
 import "../../examples/plonky3-external-air/nim/plonky3_app_example_provider"

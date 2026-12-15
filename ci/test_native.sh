@@ -21,11 +21,47 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=ci/lib/test_artifacts.sh
+source "$repo_root/ci/lib/test_artifacts.sh"
+
+work_root=""
+native_target="unknown"
+profile_label="unknown"
+manifest_path=""
+run_status=""
+
+# Artifact saving is a no-op when NATIVE_ARTIFACT_DIR is unset/empty.
+TEST_ARTIFACT_ROOT="${NATIVE_ARTIFACT_DIR:-}"
+TEST_ARTIFACT_TARGET="unknown"
+TEST_ARTIFACT_PROFILE="unknown"
+TEST_ARTIFACT_ENTRYPOINT="native-root"
+TEST_ARTIFACT_SUITE="native-root"
+TEST_ARTIFACT_SOURCE="nimble test -y"
+TEST_ARTIFACT_SOURCE_REVISION="${GITHUB_SHA:-}"
+TEST_ARTIFACT_WORK_DIR=""
+TEST_ARTIFACT_MANIFEST=""
+TEST_ARTIFACT_PHASE="toolchain"
+TEST_ARTIFACT_FAILURE_REASON="none"
 
 fail() {
+  TEST_ARTIFACT_FAILURE_REASON="$*"
   printf 'test_native: ERROR: %s\n' "$*" >&2
   exit 1
 }
+
+cleanup_native() {
+  if [[ -n "${work_root:-}" && -e "$work_root" ]]; then
+    if ! rm -rf -- "$work_root"; then
+      return 1
+    fi
+  fi
+  return 0
+}
+# Install the shared EXIT trap before any validation/workspace creation.  The
+# helper saves artifacts first (only when NATIVE_ARTIFACT_DIR is set) and
+# preserves the original exit status, flipping 0 to 1 only when saving or
+# cleanup fails.
+test_artifact_install_exit_trap cleanup_native || fail "failed to install artifact EXIT trap"
 
 log() {
   printf '==> %s\n' "$*"
@@ -56,11 +92,13 @@ case "$(uname -s)-$(uname -m)" in
     fail "unsupported S1 native host: $(uname -s)/$(uname -m) (expected Linux x86_64 or macOS arm64)"
     ;;
 esac
+TEST_ARTIFACT_TARGET="$native_target"
 
 profile="${RUSTCRYPTO_TEST_PROFILE:-release}"
 if ! [[ "$profile" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
   fail "invalid RUSTCRYPTO_TEST_PROFILE: $profile"
 fi
+TEST_ARTIFACT_PROFILE="$profile"
 
 build_profile="release"
 profile_label="$profile"
@@ -87,22 +125,24 @@ case "$profile" in
     fail "unsupported RUSTCRYPTO_TEST_PROFILE: $profile (expected release, field-only, or legacy)"
     ;;
 esac
+nim_args+=("-d:rustcryptoTestProfile=$profile_label" "-d:rustcryptoTestEntrypoint=native-root")
+TEST_ARTIFACT_PROFILE="$profile_label"
 
 bundle_dir="$repo_root/src/rustcrypto/vendor/rustcrypto-ffi/$native_target/$profile_label"
 manifest_path="$bundle_dir/manifest.json"
+TEST_ARTIFACT_MANIFEST="$manifest_path"
 version="$(awk -F'"' '/^[[:space:]]*version[[:space:]]*=/{print $2; exit}' "$repo_root/rustcrypto.nimble")"
 [[ -n "$version" ]] || fail "failed to read package version from rustcrypto.nimble"
 
 temp_base="${TMPDIR:-/tmp/opencode}"
-mkdir -p "$temp_base"
-work_root="$(mktemp -d "$temp_base/rustcrypto-native-test.XXXXXX")"
-cleanup() {
-  local status=$?
-  rm -rf "$work_root"
-  exit "$status"
-}
-trap cleanup EXIT
+mkdir -p "$temp_base" || fail "failed to create temporary base directory: $temp_base"
+work_root="$(mktemp -d "$temp_base/rustcrypto-native-test.XXXXXX")" || \
+  fail "failed to create temporary workspace under: $temp_base"
+TEST_ARTIFACT_WORK_DIR="$work_root"
+test_artifact_add_file "nimble-test.log" "$work_root/nimble-test.log" || \
+  fail "failed to register nimble test log for artifacts"
 
+test_artifact_set_phase archive
 build_script="$repo_root/ci/build_test_archives.sh"
 if [[ -f "$build_script" ]]; then
   for tool in cargo rustc; do
@@ -120,7 +160,7 @@ if [[ -f "$build_script" ]]; then
   if [[ ${#build_extra[@]} -gt 0 ]]; then
     build_args+=("${build_extra[@]}")
   fi
-  if ! bash "$build_script" "${build_args[@]}"; then
+  if ! bash "$build_script" "${build_args[@]}" 2>&1 | tee "$work_root/archive.log"; then
     fail "native archive build failed ($native_target/$profile_label)"
   fi
 else
@@ -139,6 +179,7 @@ if ! bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
   fail "native archive bundle validation failed ($native_target/$profile_label)"
 fi
 
+test_artifact_set_phase resolver
 log "validating manifest-aware Nim resolver target/profile"
 resolved_manifest="$(
   cd "$repo_root"
@@ -174,6 +215,7 @@ case "$sha256_line" in
     ;;
 esac
 
+test_artifact_set_phase compile
 log "running nimble test -y ${nim_args[*]:-}"
 if [[ ${#nim_args[@]} -gt 0 ]]; then
   nimble_test_args=(test -y "${nim_args[@]}")
@@ -181,14 +223,29 @@ else
   nimble_test_args=(test -y)
 fi
 test_log="$work_root/nimble-test.log"
-if ! (cd "$repo_root" && nimble "${nimble_test_args[@]}") >"$test_log" 2>&1; then
+if (cd "$repo_root" && nimble "${nimble_test_args[@]}") >"$test_log" 2>&1; then
+  run_status=0
+else
+  run_status=$?
+fi
+TEST_ARTIFACT_RUN_EXIT="$run_status"
+if [[ -f "$test_log" ]]; then
+  log_ok="$(awk '/\[OK\]/{count++} END{printf "%d", count+0}' "$test_log")"
+  log_failed="$(awk '/\[FAILED\]/{count++} END{printf "%d", count+0}' "$test_log")"
+  TEST_ARTIFACT_TESTS_EXECUTED="$((log_ok + log_failed))"
+  TEST_ARTIFACT_TESTS_FAILED="$log_failed"
+  TEST_ARTIFACT_EXECUTED="$((log_ok + log_failed))"
+  TEST_ARTIFACT_FAILURES="$log_failed"
+fi
+if [[ "$run_status" -ne 0 ]]; then
   cat "$test_log" >&2
   fail "nimble test failed"
 fi
 cat "$test_log"
 
+test_artifact_set_phase summary
 log "verifying non-empty execution and shared test inventory coverage"
-python3 - "$test_log" "$repo_root" "$repo_root/tests/wasi/root_tests.txt" \
+if ! python3 - "$test_log" "$repo_root" "$repo_root/tests/wasi/root_tests.txt" \
   "$repo_root/tests/wasi/default_suites.txt" "$profile_label" <<'PY'
 import pathlib
 import re
@@ -263,8 +320,15 @@ print(
     f"suites={len(suite_names)} passed={ok_count} failed={failed_count}"
 )
 PY
+then
+  fail "native test log inventory validation failed"
+fi
 
-python3 "$repo_root/ci/validate_test_cases.py" --target native --profile "$profile_label" \
-  --entry native-root --log "$test_log"
+if ! python3 "$repo_root/ci/validate_test_cases.py" --target native --profile "$profile_label" \
+    --entry native-root --log "$test_log"; then
+  fail "native case inventory validation failed"
+fi
 
+TEST_ARTIFACT_UNEXECUTED="0"
+test_artifact_set_phase complete
 log "native gate passed ($native_target/$profile_label)"

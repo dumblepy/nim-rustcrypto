@@ -2,6 +2,7 @@ when not defined(rustcryptoBulletproofsR1csPoc):
   {.error: "Bulletproofs R1CS tests require -d:rustcryptoBulletproofsR1csPoc".}
 else:
   import std/[os, unittest]
+  import ../support/test_event_formatter
   import rustcrypto
 
   proc bytes(path: string): seq[byte] =

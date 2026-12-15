@@ -56,13 +56,13 @@
 
 | Tool | Version | 備考 |
 |---|---|---|
-| Nim | 2.2.x | 実測環境は 2.2.12 |
+| Nim | 2.2.12（`ci/toolchain.env` の `NIM_TEST_VERSION` で固定） | 実測環境も 2.2.12 |
 | Rust | 1.99.1 | 実測環境。CI は固定 toolchain を使用する |
 | WASI SDK | 35 | `wasi-sdk-35.0-x86_64-linux.tar.gz`、SHA-256 固定。実測は `35.0+m` / clang `23.1.6-wasi-sdk` |
 | Wasmer | 7.6.0 | `wasmer-linux-amd64.tar.gz`、SHA-256 固定 |
 | wasm32 targets | `wasm32-wasip1`, `wasm32-unknown-unknown` | `rustup target add` |
 
-Nim 2.2.x は `--os:wasi` を持たないため、S2 は `--os:linux --cpu:wasm32`、
+Nim 2.2.12 は `--os:wasi` を持たないため、S2 は `--os:linux --cpu:wasm32`、
 WASI SDK の clang/sysroot、`-d:rustcryptoWasi` を使ってビルドする。正確な
 flags は `ci/test_wasi.sh` と `docs/engineering/test-migration.md` に記録する。
 

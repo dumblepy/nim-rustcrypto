@@ -3,6 +3,7 @@ import std/json
 import std/strutils
 import std/random
 import unittest
+import ./support/test_event_formatter
 
 import ./utils
 import rustcrypto/jwt

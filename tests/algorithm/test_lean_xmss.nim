@@ -4,6 +4,7 @@
 ## tests exercise real files (fsync/rename paths), not mocks.
 
 import std/[algorithm, os, posix, strutils, unittest]
+import ../support/test_event_formatter
 
 import rustcrypto/algorithm/lean_xmss
 import rustcrypto/algorithm/ffi/lean_xmss

@@ -237,23 +237,24 @@ WASI PoC や必須 feature の実行がブロックされる場合、合理的�
   - 結果: `algorithm` 220 tests / `roots` 20 tests PASS、故意 `doAssert`/`check` failure は Wasmer exit 1。
 - [x] T03: target/profile ごとの Rust 方式別 archive を現行 manifest contract で再現可能に生成・検証する。
   - 結果: `ci/build_test_archives.sh` を実装し native/wasm32-wasip1/wasm32-unknown-unknown と opt-in label を検証。
-- [ ] T04: Native/WASI の共通 Nim suite、各 opt-in feature、明示非対応表、移植対象の negative tests が整備される。
-  - 状況: 共有 Nim suite（`algorithm`/`roots`）・inventory・capability table・WASI の実装/fixture 修正は完了。WASI の opt-in は BN254 legacy（312 tests）、BN254 field-only（242 tests）、Groth16/BLS12-381 verifier（15 tests）、Groth16/BLS12-381 prover（21 tests）、Zakura（11 tests）、Bulletproofs R1CS（12 tests）、Plonky3 application（`plonky3_app_suite` 26 / typed 13 / provider 9 / coexistence 3 / verify_only 2 / `air_prf_smoke` 3 tests）を実測 PASS。Bare は default（SHA-256/Ed25519/BLS、145,382 bytes、imports 0）に加え、Plonky3 application prover/verify-only（final link PASS、imports 0、必須 symbols 5、verify-only prover symbol 0）、Bulletproofs R1CS（final link PASS、imports 0、`rustcrypto_bulletproofs_r1cs_validate`）、BN254 legacy（final link PASS、217,884 bytes、imports 0、`rustcrypto_bn254_g1_validate`）、BN254 field-only（final link PASS、30,436 bytes、imports 0、`rustcrypto_bn254_field_fr_validate` / `rustcrypto_bn254_field_codec_version`）、Groth16/BLS12-381 verifier（final link PASS、455,558 bytes、imports 0、必須 5 symbols、forbidden 0）、Zakura（final link PASS、75,210 bytes、imports 0、必須 7 symbols）を Build-only で検証。実装可能なアルゴリズム profile の未検証 Bare gate は 0。明示的 Unsupported は lean-pq（Native-only）と Groth16/BLS12-381 prover の Bare（CSPRNG 不在）のみ。留保: `tests/test_bulletproofs_r1cs.nim` は既定 define なしで 0 tests（既存挙動）、GitHub Actions 実行と branch protection 更新は未実施。
-- [ ] T05: WASI の全必須 suite を Wasmer で実行し、実行数と exit status を検証する。
-  - 結果: `ci/test_wasi.sh` + `tests/wasi/{shared_suite,root_suite}.nim`。0 tests/missing summary/timeout/欠落系は fail closed。
-- [ ] T06: unknown-unknown の Nim consumer final link、Wasm validation、import/export/verify-only closure が PASS。
-  - 結果: `ci/build_wasm.sh`、145,382 bytes、imports 0、必須 exports/symbols 検証 PASS。追加で `--probe`/`--nim-define`/`--nim-path`/`--export`/`--require-archive-id`/`--require-symbol`/`--forbid-symbol-file` と `ci/wasm/verify_report.py`、Plonky3 application / Bulletproofs R1CS / BN254 legacy / BN254 field-only / Groth16/BLS12-381 verifier / Zakura の probe を実装し、全 profile の final link / imports 0 / symbol closure / verify_report OK（Bare は実行しない）。`ci/wasm/validate_wasm.py` は別 archive object 由来の同名 LOCAL symbol 重複（mangled monomorphization 等）を許容しつつ GLOBAL/external symbol 重複を拒否する。`test.yml` / `release.yml` に 4 追加 profile の Bare bundle build/verify を配線。
+- [x] T04: Native/WASI の共通 Nim suite、各 opt-in feature、明示非対応表、移植対象の negative tests が整備される。
+  - 結果: structured validator / 65 modules・494 cases inventory / audit PASS。Native release 240 / field-only 262、WASI shared 220 / roots 20、opt-in は BN254 legacy 312 / field-only 242 / BLS verifier 15 / prover 21 / Zakura 11 / Bulletproofs 12 / Plonky3 application 26+13+9+3+2+3 を実測 PASS。R02 で `tests/optin/test_bulletproofs_r1cs.nim` は default discovery から分離、missing define compile error、R03 fresh proof interop 6 profile・11 方向・30 case PASS。R04 Bare 全 8 profile coverage 100% PASS。明示的 Unsupported は lean-pq（Native-only）と Groth16/BLS12-381 prover Bare（CSPRNG 不在）。過去の `tests/test_bulletproofs_r1cs.nim` 0 tests 留保は解消済み。
+- [x] T05: WASI の全必須 suite を Wasmer で実行し、実行数と exit status を検証する。
+  - 結果: `ci/test_wasi.sh` + `tests/wasi/{shared_suite,root_suite}.nim` で 220 / 20 tests PASS、全 opt-in と interop も最終再実測 PASS。0 tests/missing summary/timeout/欠落系は fail closed。成功/失敗/timeout の artifact は `WASI_ARTIFACT_DIR` に保存。
+- [x] T06: unknown-unknown の Nim consumer final link、Wasm validation、import/export/verify-only closure が PASS。
+  - 結果: `ci/build_wasm.sh`、145,382 bytes、imports 0、必須 exports/symbols 検証 PASS。R04 で 37 archive ID inventory と全 8 適用 profile（release 25/25、legacy 34/34、field-only 28/28、bls-verifier 26/26、bulletproofs_r1cs 26/26、plonky3-app 26/26、plonky3-app-verify-only 26/26、zakura 26/26）の final link / imports 0 / symbol closure / manifest・report/wasm hash 整合を再実測 PASS（Bare は実行しない）。R05 で scheme 別 verify-only policy の 3 層検査と `verify_report.py` 実ファイル照合を実装・負例 PASS。`ci/wasm/validate_wasm.py` は別 archive object 由来の同名 LOCAL symbol 重複を許容し GLOBAL/external 重複を拒否する。`test.yml` / `release.yml` に全 profile coverage と artifacts upload を配線。
 - [x] T07: PR/release/manual/local の JS テスト実行依存がゼロ。削除・保持したファイルと理由を提示する。
   - 結果: 94 tracked files 削除、実行経路の Node/npm/Playwright/Chromium/wasm-bindgen/Node WASI/PocketIC 0 件。`docs/engineering/js-test-removal-report.md` に記録。
 - [ ] T08: nimble test / testWasi / buildWasm、Native Linux/macOS、release consumer、必須 package/feature contracts が成功する。
   - 状況: ローカルで Native release/field-only、testWasi、buildWasm、fail-closed contract、release consumer、migration priority が PASS。YAML parse も PASS。GitHub Actions の実実行と branch protection required check 更新はこの環境では未実施（権限・実行環境の制約）。
-- [ ] fail-closed contract tests がすべて PASS。未実行や missing runtime が成功扱いされない。
-- [ ] T09: ADR、README、サポート表、runbook、branch rule が実装と一致する。
-  - 結果: ADR-0126、README/docs、runbook、capability table、removal report、branch rule を更新。historical 注記を付与。
+- [x] fail-closed contract tests がすべて PASS。未実行や missing runtime が成功扱いされない。
+  - 結果: `bash ci/test_fail_closed_contract.sh` 32 項目すべて PASS（strict validator 負例、artifact 契約、toolchain/verify_report/proof interop contract、実 Wasmer 成功/失敗、timeout、欠落、Bare link 等）。
+- [x] T09: ADR、README、サポート表、runbook、branch rule が実装と一致する。
+  - 結果: ADR-0126、README/docs、runbook、capability table、migration、proof interop coverage、removal report、branch rule を実測と同期。historical 注記を維持し、方式 docs の旧 Browser/Node/ICP 記録は継続保証から除外。JS 実行経路ゼロを再監査。
 - [ ] CI 実行結果、target/profile 別 test count、非対応理由、以前との時間比較を PR に添付する。
   - 状況: ローカル test count/結果は本書と各文書に記録済み。GitHub Actions 実行結果と PR 添付は未実施。
 - [ ] AGENTS.md に従い最終差分監査・残タスク確認を実施し、未実装/未検証を完了扱いしない。
-  - 結果: 本節と §8 の残件に未検証項目を明記。最終テストを再実行済み（下記 §8 末尾）。
+  - 結果: ローカル差分監査・残タスク確認・最新テスト再実行は実施し、実測と未完了の R09 blocker を §8.1 末尾に記録した。ただし GitHub Actions 実実行と branch protection 更新が外部制約で未完了のため、最終合格扱いにはしていない。
 
 ## 8. 進捗（実装エージェント記録）
 
@@ -320,16 +321,16 @@ WASI PoC や必須 feature の実行がブロックされる場合、合理的�
 
 **実装設計・受入条件（必読）:** [docs/engineering/test-platform-completion-design.md](../../../docs/engineering/test-platform-completion-design.md)。Issue #128 / ADR-0126 / project.mdc の既存契約を緩和しない。新設計のファイル名は実装候補であり、同等以上の既存機構があれば再利用する。各 R の完了は実装と正負の検証が完了した時のみチェックする。
 
-- [ ] R01 (P0 / T04,T05): profile/target/entrypoint 別の必須 case ID inventory、共通 Native/WASI formatter/validator、PASS/FAIL/SKIP/未実行の厳格照合を実装。欠落・重複・skip・summary 不整合の負例を CI で検証。
-- [ ] R02 (P1 / T04): Bulletproofs opt-in suite を default Nimble discovery から分離。missing define は失敗、Native/WASI は既存 12 ケースを維持し、R01 の case 照合を通す。
-- [ ] R03 (P0 / T04): Native↔WASI fresh proof 交換を実装。BLS12-381 を先行し、Zakura、Plonky3、Bulletproofs、他の既存 ZKP profile の対応方向を網羅。正例、tamper、誤 public input、適用可能な key/profile 不一致、片方向欠落の負例、旧 coverage mapping を検証。PR/release/local へ接続。
-- [ ] R04 (P0 / T06): manifest 全適用 archive ID と代表 Nim probe/root の対応 inventory を実装し、profile 別 coverage 100% を機械検証。default/legacy/field/各 opt-in 全配布 archive の final link、欠落・DCE・import・symbol・report 負例を確認。Bare は実行しない。
-- [ ] R05 (P1 / T06,T04): scheme 固有 verify-only policy を Cargo/archives.json/既存分離テストから整備。manifest/実 archive/feature graph/final wasm の prover/setup/prepare/管理系 root・依存混入を拒否。実 v2 名、alias、policy 未適用、偽装 bundle の負例。Native/WASI/Bare の適用範囲を検証。
-- [ ] R06 (P1 / T08): Rust/Nim/LLVM 等と既存 SDK/Wasmer の固定値を CI/release/Docker/local で整合し、利用可能性・checksum・mismatch・cache key を検証。
-- [ ] R07 (P2 / T05,T08): failure/timeout/compile failure 時の artifact 保存を cleanup 前に行い、exit status を維持。profile 別の衝突防止、秘密情報除外、保存失敗負例と workflow upload を検証。
-- [ ] R08 (P2 / T09): 移行表・capability/inventory/runbook/ADR/README/方式 docs を実測と同期。旧 Web/ICP 固有保証を除外したまま環境非依存の置換を確認し、全既存契約と JS 実行経路ゼロを再監査。
-- [ ] R09 (T08 / 外部検証): 最新 HEAD の GitHub Actions S1/S2/S3・全必須 opt-in・相互運用・release consumer/契約を確認し、PR に証跡を添付。required check の新旧対応を確認し、管理者承認・権限の範囲で更新。公開 release/タグ作成や保護緩和は無断実施しない。権限不足は blocker として記録。
-- [ ] 最終再監査: R01〜R09 と全親受入条件の完了、最新実測 PASS、case coverage/ archive coverage、対象外理由、文書の一致を確認する。未完了や権限制約は残したまま正常終了を宣言しない。
+- [x] R01 (P0 / T04,T05): profile/target/entrypoint 別の必須 case ID inventory、共通 Native/WASI formatter/validator、PASS/FAIL/SKIP/未実行の厳格照合を実装。欠落・重複・skip・summary 不整合の負例を CI で検証。
+- [x] R02 (P1 / T04): Bulletproofs opt-in suite を default Nimble discovery から分離。missing define は失敗、Native/WASI は既存 12 ケースを維持し、R01 の case 照合を通す。
+- [x] R03 (P0 / T04): Native↔WASI fresh proof 交換を実装。BLS12-381 を先行し、Zakura、Plonky3、Bulletproofs、他の既存 ZKP profile の対応方向を網羅。正例、tamper、誤 public input、適用可能な key/profile 不一致、片方向欠落の負例、旧 coverage mapping を検証。PR/release/local へ接続。
+- [x] R04 (P0 / T06): manifest 全適用 archive ID と代表 Nim probe/root の対応 inventory を実装し、profile 別 coverage 100% を機械検証。default/legacy/field/各 opt-in 全配布 archive の final link、欠落・DCE・import・symbol・report 負例を確認。Bare は実行しない。
+- [x] R05 (P1 / T06,T04): scheme 固有 verify-only policy を Cargo/archives.json/既存分離テストから整備。manifest/実 archive/feature graph/final wasm の prover/setup/prepare/管理系 root・依存混入を拒否。実 v2 名、alias、policy 未適用、偽装 bundle の負例。Native/WASI/Bare の適用範囲を検証。
+- [x] R06 (P1 / T08): Rust/Nim/LLVM 等と既存 SDK/Wasmer の固定値を CI/release/Docker/local で整合し、利用可能性・checksum・mismatch・cache key を検証。
+- [x] R07 (P2 / T05,T08): failure/timeout/compile failure 時の artifact 保存を cleanup 前に行い、exit status を維持。profile 別の衝突防止、秘密情報除外、保存失敗負例と workflow upload を検証。
+- [x] R08 (P2 / T09): 移行表・capability/inventory/runbook/ADR/README/方式 docs を実測と同期。旧 Web/ICP 固有保証を除外したまま環境非依存の置換を確認し、全既存契約と JS 実行経路ゼロを再監査。
+- [ ] R09 (T08 / 外部検証): 最新 HEAD の GitHub Actions S1/S2/S3・全必須 opt-in・相互運用・release consumer/契約を確認し、PR に証跡を添付。required check の新旧対応を確認し、管理者承認・権限の範囲で更新。公開 release/タグ作成や保護緩和は無断実施しない。権限不足は blocker として記録。→ GitHub Actions/PR/保護設定は未実行のため blocker 記録を下記に追加（未完了）。
+- [ ] 最終再監査: R01〜R09 と全親受入条件の完了、最新実測 PASS、case coverage/ archive coverage、対象外理由、文書の一致を確認する。未完了や権限制約は残したまま正常終了を宣言しない。→ R01〜R08 とローカル検証は完了したが R09 外部検証・branch protection が未完了のため未チェック。
 
 **着手順:** R01 → R02 → R03 → R04 → R05 → R06 → R07 → R08 → R09。独立作業は並行可。環境・権限の外部 blocker は独立した実装の停止理由にしない。各 R を細分化し、実装→正負テスト→本節へ実測記録→次タスクの自律ループを継続する。
 
@@ -361,6 +362,76 @@ WASI PoC や必須 feature の実行がブロックされる場合、合理的�
 環境制約: GitHub API 経由で編集・commit・push と静的照合は可能。ローカルに Nim/Rust/Wasmer がなく、GitHub への直接 git clone も DNS/network 制約で不可。追加 Python test ファイルは作成済みだがこの環境で実行済みとは扱わない。Bash artifact helper の模擬テストのみローカル実行 PASS。新規 Nim compile、Rust build、WASI 実行、Bare final link、CI は未実行。チェックボックスを戻さない。
 
 再開手順: 固定 toolchain を利用できる checkout で、まず `python3 ci/test_validate_test_cases.py`、`python3 ci/wasm/test_verify_only_policy.py`、`python3 ci/wasm/test_archive_coverage.py`、`bash ci/test_wasi_artifacts.sh`、変更 shell/YAML の構文確認を実施。次に R01/R02 の Native/WASI 全 profile を修正・検証、`nimble testProofInterop`、R03 の他方式実装、既存 bundle 生成後 `python3 ci/wasm/run_archive_coverage.py --profile <profile>` を全適用 profile で実行し、失敗箇所を修正して CI に接続する。全受入を検証するまで R01〜R09 を完了にしない。公開 release/タグ/branch protection は変更していない。
+
+### 2026-12-15 R07 共通 artifact helper（runner 統合前）
+
+- `ci/lib/test_artifacts.sh` を新設し、WASI/Native/Bare/interop 共通の失敗・timeout 証跡保存 API（EXIT trap、phase、一意ディレクトリ、target/profile/entrypoint/run-id 別 summary、ログ/wasm の allowlist コピー、秘密/fixture/witness/PK 非コピー、保存失敗検知と元 exit status 維持、再入防止、stale 防止）を実装した。
+- `ci/lib/wasi_artifacts.sh` を共有 helper の互換 wrapper に更新し、既存 `wasi_save_artifacts "$status"` 呼び出し規約と旧 summary フィールドを維持した。
+- `ci/test_artifact_lib.sh` を新設し、synthetic dirs で success、compile failure、missing tool、unittest failure、summary mismatch、timeout(124)、保存先が file/readonly の保存失敗、並行/profile/source 別一意名、秘密/fixture 非コピー、exit status の 0→1/1/7/124 保持、stale 不在、trap 再入を検証した。`ci/test_wasi_artifacts.sh` は互換 wrapper 検証を拡張し共有契約テストも呼ぶ。
+- 実行コマンド: `bash -n ci/lib/test_artifacts.sh ci/lib/wasi_artifacts.sh ci/test_wasi_artifacts.sh ci/test_artifact_lib.sh`（PASS）、`bash ci/test_wasi_artifacts.sh`（ALL ARTIFACT CONTRACT TESTS PASSED）。実 Wasmer/compile/timeout ログ、runner 配線、workflow upload の統合検証は未実施（次フェーズで `test_wasi.sh`/`test_native.sh`/interop/`build_wasm.sh` と workflows を配線する）。R07 チェックボックスは未完了のまま。
+
+### 2026-12-15 R01〜R08 実機統合検証完了・R09 外部検証ブロッカー
+
+環境: Nim 2.2.12（`NIM` 実体は `/tmp/opencode/bin/nim` 経由を含む）、Rust/Cargo 1.99.1（`wasm32-wasip1` / `wasm32-unknown-unknown` 導入済み）、Python 3.14.4、WASI SDK 35.0+m（clang `23.1.6-wasi-sdk`、`/tmp/opencode/wasi-sdk`）、Wasmer 7.6.0（`/tmp/opencode/wasmer-extract/bin/wasmer`）。`git add` / `git commit` は実行していない。
+
+#### 実装・変更ファイル概要
+
+- R01: `tests/inventory/*.json`（`suite_id`/`targets`/`profiles`/`required`、65 modules / 494 cases）、`tests/support/test_event_formatter.nim`、`tests/wasi/summary_formatter.nim`（互換 shim）、`ci/validate_test_cases.py`（strict structured JSONL validator）、`ci/audit_test_entrypoints.py`（新規）、`ci/test_validate_test_cases.py` / `ci/test_audit_test_entrypoints.py`（新規）、root/opt-in/executable test の formatter 導入、各 runner の validator 接続。
+- R02: `tests/optin/test_bulletproofs_r1cs.nim`（default discovery から分離、missing define は明示 compile error）、`tests/wasi/bulletproofs_suite.nim` / `tests/inventory/optin-roots.json` / runner 更新、`ci/test_fail_closed_contract.sh` に missing-define 負例追加。
+- R03: `tests/interop/{zakura,plonky3_app,bulletproofs_r1cs,groth16_bn254,halo2_ipa}_interop.nim`（新規）、既存 `groth16_bls12381_interop.nim` 修正、`ci/test_proof_interop.sh` / `ci/test_proof_interop_contract.sh`（新規）、`ci/test_groth16_bls12381_interop.sh` 更新、`tests/inventory/optin-roots.json` と `ci/validate_test_cases.py` / `audit_test_entrypoints.py` 登録、`rustcrypto.nimble` の `testProofInterop` を全 profile 化、`docs/engineering/proof-interop-coverage.md` 追加。
+- R04: `ci/wasm/archive_probes.nim` / `ci/wasm/archive_probe_inventory.json`（37 archive ID） / `ci/wasm/run_archive_coverage.py` / `ci/wasm/test_archive_coverage.py` 拡張、`ci/test_bare_archive_coverage.sh`（新規）、`rustcrypto.nimble` の `testBareArchiveCoverage` を全適用 profile 化、workflow S3 配線。
+- R05: `ci/wasm/verify_only_policy.py`（scheme 別明示登録 policy、Cargo graph/manifest/実 archive nm/final wasm の 3 層検査）、`ci/wasm/verify_only_forbidden_symbols.txt`、`ci/wasm/test_verify_only_policy.py`（43 tests）、`ci/wasm/verify_report.py`（実 wasm/manifest/policy 再検査） / `ci/wasm/test_verify_report.py`（12 tests）、`ci/wasm/validate_wasm.py` 統合、`ci/test_zakura_verifyonly.sh` 更新。
+- R06: `ci/toolchain.env`（checksum / host clang-LLVM-wasm-ld-nm policy）、`rust-toolchain.toml`（targets 追加）、`docker/app/develop.Dockerfile`、`ci/lib/test_toolchain.sh` / `ci/lib/wasi_toolchain.sh` 強化、`ci/check_toolchain.py` / `ci/test_check_toolchain.py`（14 tests） / `ci/test_toolchain_contract.sh`（新規）、既存 script の固定バージョン整合、workflow の toolchain/cache key 更新。
+- R07: `ci/lib/test_artifacts.sh`（新規共通 helper）、`ci/lib/wasi_artifacts.sh`（互換 wrapper）、`ci/test_artifact_lib.sh` / `ci/test_wasi_artifacts.sh`、`ci/test_wasi.sh` / `ci/test_native.sh` / `ci/build_wasm.sh` / interop runner への EXIT trap・phase・artifact 保存統合、workflows の `if: always()` native/wasi/bare/interop upload。
+- R08: `docs/engineering/{test-migration,test-execution-inventory,wasi-capability-table,test-platform-runbook,js-test-removal-report,proof-interop-coverage,test-platform-completion-design}.md`、`docs/adr/ADR-0126-nim-centered-test-platform.md`、`README.md` を実測と同期（旧 Web/Node/ICP 記録の historical 注記維持、旧 `tests/test_bulletproofs_r1cs.nim` の実行参照除去・文書の旧パスは履歴注記のみ）。
+
+#### 実行コマンドと実測結果（最終検証）
+
+- 静的契約:
+  - `python3 ci/test_validate_test_cases.py`: 8 tests OK
+  - `python3 ci/test_audit_test_entrypoints.py`: 5 tests OK
+  - `python3 ci/audit_test_entrypoints.py`: `PASS modules=65 cases=494 entries=24`
+  - `python3 ci/wasm/test_verify_only_policy.py`: 43 tests OK
+  - `python3 ci/wasm/test_verify_report.py`: 12 tests OK
+  - `python3 ci/wasm/test_archive_coverage.py`: 17 tests OK（summary 確認）
+  - `python3 ci/check_toolchain.py`: `toolchain contract: OK (/application)`
+  - `bash ci/test_toolchain_contract.sh`: ALL TOOLCHAIN CONTRACT TESTS PASSED
+  - `bash ci/test_wasi_artifacts.sh` / `bash ci/test_artifact_lib.sh`: ALL ARTIFACT CONTRACT TESTS PASSED
+  - `bash ci/test_proof_interop_contract.sh`: PASS proof interop contract selftest / runner contract checks（`PROOF_INTEROP_ARTIFACT_DIR` 指定で一意 artifact 保存も確認）
+  - `bash -n` 全変更 shell、`python3 -m py_compile` 全変更 Python、PyYAML による `test.yml` 17 jobs / `release.yml` 2 jobs parse、`git diff HEAD --check`: PASS
+- R01/R02 Native:
+  - `bash ci/test_native.sh`（`NATIVE_ARTIFACT_DIR` 付き）: `PASS profile=release modules=5 suites=32 passed=240 failed=0`、`test inventory: PASS target=native profile=release entry=native-root cases=240`、artifact summary `phase=complete` / `executed=240` / `failures=0`
+  - `RUSTCRYPTO_TEST_PROFILE=field-only bash ci/test_native.sh`: `PASS profile=field-only modules=5 suites=36 passed=262 failed=0`、validator 262 cases PASS、artifact `executed=262` / `failures=0`
+  - default `nimble test -y`（R02 実測）: 32 suites / 240 `[OK]`、compile root module に `bulletproofs` / `tests/optin` なし。missing define 負例は `ci/test_fail_closed_contract.sh` 内で PASS。
+  - `bash ci/test_bulletproofs_r1cs.sh` / `bash ci/test_bulletproofs_wasi.sh`（R02 実測）: Native/WASI とも validator `cases=12` PASS。
+- R01/R05 WASI:
+  - `nimble testWasi`（`WASI_ARTIFACT_DIR` 付き）: `algorithm` 220 tests / `roots` 20 tests PASS、artifact `wasm_present=1` / `tests_executed=220,20` / `failures=0`
+  - opt-in 最終再検証（すべて `WASI_SDK_PATH`/`WASMER` 指定、structured validator PASS）: Plonky3 application（26/13/9/3/2 + AIR smoke 3） / Zakura 11 / BLS verifier 15 / BLS prover 21 / BN254 legacy 312 / BN254 field-only 242 / Bulletproofs R1CS 12 tests、すべて `failures=0`
+  - verify-only policy 実測: BLS verifier `sha256=dcf4ab85... cargo_graph=default`、Plonky3 app verify-only `sha256=e893ed52...`、`bash ci/test_zakura_verifyonly.sh` は `verify-only policy PASS: zakura-verify-only id=zakura-verify-only sha256=f339d26831edc52d... cargo_graph=default`
+- R03 fresh proof interop:
+  - `PROOF_INTEROP_ARTIFACT_DIR=/tmp/opencode/interop-artifact-test bash ci/test_proof_interop.sh --profile all`: `PASS proof interop profile=all implemented=6/6 directions=9`（generic ledger 9 方向 + 埋め込み BLS 2 方向 = 実装済み 6 profile・11 方向・延べ 30 case）。個別 PASS: BLS12-381（4 cases 各方向）、Zakura（3 cases 各方向）、Plonky3 application（3 cases 各方向、verify-only consumer の prover symbol 不在検査含む）、Bulletproofs R1CS（2 cases 各方向）、BN254 legacy Groth16（Native→WASI 2 cases、WASI producer は仕様上 Unsupported）、Halo2 IPA（2 cases 各方向）。各 negative（tamper/truncated/wrong public/wrong VK/instances/profile 等）も driver 内 assertion PASS。
+  - `PROOF_INTEROP_ARTIFACT_DIR=/tmp/opencode/bls-interop-artifact-test bash ci/test_groth16_bls12381_interop.sh`: 4 cases 各方向 PASS、artifact `executed=8` / `failures=0` / `phase=complete`。
+- R04 Bare archive coverage（実行しない）:
+  - `bash ci/test_bare_archive_coverage.sh`: `PASS Bare archive coverage for all applicable profiles`。内訳: `release 25/25`、`legacy 34/34`、`field-only 28/28`、`bls-verifier 26/26`、`bulletproofs_r1cs 26/26`、`plonky3-app 26/26`、`plonky3-app-verify-only 26/26`、`zakura 26/26`。各 `build/wasm/archive-coverage/<profile>/coverage.json` は `status=ok`、`missing_ids=[]`、`exempt_ids=[]`、imports 0。非適用 `bls-prover` / `plonky3` は fail closed を維持。
+- R07 failure artifact:
+  - 実 runner: WASI 成功/`--suite failure`/`--source ci/wasi_smoke_fail.nim --contract-only`/timeout(124)/compile failure/`WASMER`・`WASI_SDK_PATH` 欠落/保存失敗、Native 成功・bogus profile、Bare build 成功・unsupported target・missing probe・保存失敗、interop 成功 artifact を実行確認（実装時の R07 統合検証。artifacts は cleanup 前に保存され、元 exit status 維持、成功時の保存失敗は 0→1、秘密/fixture/witness/PK 非コピー）。
+- 契約・consumer:
+  - `bash ci/test_fail_closed_contract.sh`: `ALL FAIL-CLOSED CONTRACT TESTS PASSED`（32 PASS 項目。strict validator、Bare link、toolchain/verify_report/proof interop/artifact 契約、実 Wasmer 成功・故意 failure・timeout・missing 負例を含む）
+  - `bash ci/test_feature_contract.sh`: `feature contract: 29 checks, 0 failure(s)` / `PASS`
+  - `bash ci/test_release_consumer.sh`: `Release consumer check passed`（standard BN254-free consumer、隔離 Nimble install、3 target manifest resolver、legacy BN254 import 拒否）
+- R08 JS 実行経路監査:
+  - `.github/workflows` / `rustcrypto.nimble` / `test.sh` / `ci/*.sh` / `ci/lib` に Node/npm/npx/Playwright/Chromium/wasm-bindgen/Node WASI/PocketIC のテスト実行依存なし（`ci/test_fail_closed_contract.sh` の説明コメントのみ）。
+  - リポジトリ残存 JS/TS は外部 consumer 向けサンプル `web/plonky3-external-air/{client,worker}.mjs`、`web/zakura-external-circuit/{client,worker}.mjs` と手動 fixture 変換ツール `rustcrypto-ffi/tools/groth16_bls12381_snarkjs_convert.cjs` のみで、テスト実行経路外。`package.json` / `package-lock.json` なし。
+
+#### 残タスク・ブロッカー（R09 外部検証）
+
+- R01〜R08 は実装・ローカル/実機検証・正負テスト・文書同期を完了し、チェック済み。R09 と最終再監査は未完了のまま残す。
+- ブロッカー:
+  1. GitHub Actions 実実行（最新 HEAD の S1 Linux/macOS、S2、S3、fail-closed、全 opt-in/interop、release consumer/feature/package、Docker）は未実施。理由: AGENTS.md により `git add` / `git commit` 禁止のため最新変更をコミット・push できず、`gh` CLI なし・`GH_TOKEN`/`GITHUB_TOKEN` 未設定・GitHub 管理者権限なしで workflow_dispatch/check runs の確認・PR 証跡添付ができない。
+  2. GitHub branch protection / ruleset の旧 required check から新 job 名への対応確認・更新は管理者権限が必要で未実施（保護設定の緩和は行わない）。
+  3. Docker build はこの環境に docker コマンドがなく未実行（Dockerfile の ARG/checksum/target/host policy は `ci/check_toolchain.py` と static contract で検証済み）。
+- 再開条件: 変更をコミット・push できる権限と GitHub token を持つ管理者が、最新 HEAD で `test.yml`（PR または workflow_dispatch）を実行し、S1/S2/S3・契約 job の成功 URL/件数と release 検証経路の証跡を PR に添付し、required check 名を確認・更新する。Docker が利用可能な環境では `docker compose build app` と docker job を実行する。
+- 未完了状態のため正常終了（全条件充足）は宣言しない。上記ブランチ保護・Actions 結果・Docker 実行が確認できた時点で R09 と最終再監査を再評価する。
 
 ## 9. 参考資料
 

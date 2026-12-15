@@ -7,6 +7,10 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=ci/lib/test_toolchain.sh
+source "$repo_root/ci/lib/test_toolchain.sh"
+test_toolchain_validate nim || { echo "test.sh: ERROR: pinned toolchain validation failed" >&2; exit 1; }
+host_toolchain_validate || { echo "test.sh: ERROR: host toolchain validation failed" >&2; exit 1; }
 crate_dir="$repo_root/rustcrypto-ffi"
 cargo_target_dir="${CARGO_TARGET_DIR:-$crate_dir/target}"
 mkdir -p "$cargo_target_dir"

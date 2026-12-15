@@ -60,7 +60,10 @@ for test_file in \
   tests/algorithm/test_lean_vm.nim; do
   if [[ -f "$test_file" ]]; then
     case_log="$(mktemp)"
-    nim c -r --hints:off --warnings:off --path:src -d:rustcryptoLean "$test_file" 2>&1 | tee "$case_log"
+    test_entry="$(basename "$test_file" .nim)"
+    nim c -r --hints:off --warnings:off --path:src -d:rustcryptoLean \
+      -d:rustcryptoTestProfile=lean "-d:rustcryptoTestEntrypoint=$test_entry" \
+      "$test_file" 2>&1 | tee "$case_log"
     python3 "$repo_root/ci/validate_test_cases.py" --target native --profile lean \
       --entry "$(basename "$test_file" .nim)" --log "$case_log"
     rm -f "$case_log"

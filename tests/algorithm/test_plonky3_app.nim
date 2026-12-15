@@ -12,6 +12,7 @@
 
 import std/os
 import unittest
+import ../support/test_event_formatter
 
 import "./utils"
 import "../../examples/plonky3-external-air/nim/plonky3_app_example"

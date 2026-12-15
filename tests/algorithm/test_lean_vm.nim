@@ -1,4 +1,5 @@
 import unittest
+import ../support/test_event_formatter
 import std/[os, sequtils]
 
 import rustcrypto/algorithm/lean_vm

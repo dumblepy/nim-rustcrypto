@@ -39,9 +39,11 @@ proc rejected(vk, proof: openArray[byte]; input: Groth16Bls12381Fr): bool =
   except ValueError:
     result = true
 
+disableParamFiltering()
 doAssert paramCount() == 1, "expected a dedicated exchange directory"
 let exchangeDir = paramStr(1)
 doAssert dirExists(exchangeDir)
+doAssert EventTarget.len > 0
 doAssert sha256Hex("abc") ==
   "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 

@@ -609,8 +609,18 @@ def main() -> None:
     for path_text in args.forbid_symbol_file:
         forbidden_patterns.extend(read_regex_file(pathlib.Path(path_text), "forbidden-symbol regex"))
 
-    from verify_only_policy import check_bundle, fingerprint, policy
+    from verify_only_policy import (
+        PolicyError,
+        check_bundle,
+        check_wasm,
+        fingerprint,
+        looks_verify_only_profile,
+        policy,
+        run_cargo_tree,
+        validate_cargo_graph,
+    )
     policy_digest = None
+    policy_id = None
     manifest_symbols: list[tuple[str, str]] = []
     if args.manifest is not None:
         manifest_path = args.manifest.resolve()
@@ -620,14 +630,25 @@ def main() -> None:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         except Exception as error:
             fail(f"failed to parse manifest {manifest_path}: {error}")
-        spec = policy(manifest.get("profile"))
+        try:
+            spec = policy(manifest.get("profile"))
+        except PolicyError as error:
+            fail(str(error))
         if spec is not None:
             try:
+                graph_text = run_cargo_tree(spec, spec.get("cargo", {}).get("default_variant", "default"))
+                validate_cargo_graph(
+                    spec,
+                    graph_text,
+                    spec.get("cargo", {}).get("default_variant", "default"),
+                )
                 policy_digest = check_bundle(spec, manifest_path, args.nm.resolve())
+                check_wasm(spec, wasm_path, args.nm.resolve())
+                policy_id = spec["id"]
             except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
                 fail(f"verify-only bundle rejected: {error}")
             forbidden_patterns.extend(re.compile(p) for p in spec["patterns"])
-        elif "verify-only" in str(manifest.get("profile")) or "verifyonly" in str(manifest.get("profile")):
+        elif looks_verify_only_profile(manifest.get("profile")):
             fail("unregistered verify-only policy")
         for archive_id, entry in sorted(manifest.get("archives", {}).items()):
             if not isinstance(entry, dict) or not isinstance(entry.get("symbols"), list):
@@ -689,6 +710,7 @@ def main() -> None:
         "undefined_symbols": undefined_symbols,
         "forbidden_symbol_hits": forbidden_hits,
         "manifest_checked": args.manifest is not None,
+        "verify_only_policy_id": policy_id,
         "verify_only_policy_sha256": policy_digest,
     }
     if args.json_out is not None:

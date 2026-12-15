@@ -1,4 +1,5 @@
 import unittest
+import ./support/test_event_formatter
 
 import ./utils
 import rustcrypto/algorithm/secp256k1

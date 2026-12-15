@@ -5,6 +5,7 @@
 ## `-d:rustcryptoZakura`.
 
 import std/[unittest, strutils]
+import ../support/test_event_formatter
 
 import rustcrypto/algorithm/zakura
 

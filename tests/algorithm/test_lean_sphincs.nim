@@ -7,6 +7,7 @@
 ## `00 01 02 .. 1f`.  No network access is used.
 
 import unittest
+import ../support/test_event_formatter
 
 import rustcrypto/algorithm/lean_sphincs
 

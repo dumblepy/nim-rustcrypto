@@ -1,3 +1,4 @@
+import ./support/test_event_formatter
 import ./algorithm/test_aesgcm
 import ./algorithm/test_aesgcmsiv
 import ./algorithm/test_argon2

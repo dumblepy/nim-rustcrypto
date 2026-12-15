@@ -5,6 +5,7 @@
 ## always uses the canonical `Groth16Bls12381` verifier.
 
 import std/[strutils, unittest]
+import ../support/test_event_formatter
 import ../../src/rustcrypto/algorithm/[
   common, groth16_bls12381, groth16_bls12381_prover,
 ]

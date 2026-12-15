@@ -121,6 +121,7 @@ echo "==> Nim zakura integration tests"
 zakura_case_log="$(mktemp)"
 cd "$repo_root"
 nim c -r --hints:off --warnings:off --path:src -d:rustcryptoZakura \
+  -d:rustcryptoTestProfile=zakura -d:rustcryptoTestEntrypoint=zakura_suite \
   tests/algorithm/test_zakura.nim 2>&1 | tee "$zakura_case_log"
 python3 "$repo_root/ci/validate_test_cases.py" --target native --profile zakura \
   --entry zakura_suite --log "$zakura_case_log"

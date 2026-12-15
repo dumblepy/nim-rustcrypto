@@ -82,13 +82,42 @@ fi
 expect_pass "checked-in case inventory and missing/skip/duplicate contract" \
   python3 "$repo_root/ci/test_validate_test_cases.py"
 
+expect_pass "unregistered test file/wrapper/entrypoint audit" \
+  python3 "$repo_root/ci/audit_test_entrypoints.py"
+
 expect_pass "archive coverage planning negative contracts" \
   python3 "$repo_root/ci/wasm/test_archive_coverage.py"
 
 expect_pass "verify-only scheme-specific negative contracts" \
   python3 "$repo_root/ci/wasm/test_verify_only_policy.py"
 
+expect_pass "verify_report real-file consistency contracts" \
+  python3 "$repo_root/ci/wasm/test_verify_report.py"
+
+expect_pass "pinned toolchain consistency and mismatch contracts" \
+  bash "$repo_root/ci/test_toolchain_contract.sh"
+
 expect_pass "WASI success/failure artifact contract" bash "$repo_root/ci/test_wasi_artifacts.sh"
+
+# --- R02 opt-in Bulletproofs missing-define contract -------------------------
+bulletproofs_source="$repo_root/tests/optin/test_bulletproofs_r1cs.nim"
+[[ -f "$bulletproofs_source" ]] || \
+  fail "missing opt-in Bulletproofs test source: $bulletproofs_source"
+bulletproofs_negative_log="$tmp/bulletproofs-missing-define.log"
+if "$NIM_BIN" c --compileOnly --hints:off \
+    "--nimcache:$tmp/bulletproofs-missing-define-nimcache" \
+    --path:"$repo_root/src" \
+    "$bulletproofs_source" >"$bulletproofs_negative_log" 2>&1; then
+  cat "$bulletproofs_negative_log" >&2
+  fail "opt-in Bulletproofs test compiled without -d:rustcryptoBulletproofsR1csPoc"
+fi
+if ! grep -Fq \
+    'Bulletproofs R1CS tests require -d:rustcryptoBulletproofsR1csPoc' \
+    "$bulletproofs_negative_log"; then
+  cat "$bulletproofs_negative_log" >&2
+  fail "missing -d:rustcryptoBulletproofsR1csPoc did not emit the explicit compile-time error"
+fi
+echo "PASS fail-closed: opt-in Bulletproofs test rejects missing define at compile time"
 
 # --- S2 WASI runner contract -------------------------------------------------
 expect_pass "real Wasmer shared Nim suite" \
@@ -99,7 +128,7 @@ expect_pass "intentional Nim assertion failure exits nonzero under Wasmer" \
   bash "$repo_root/ci/test_wasi.sh" --suite failure --no-prepare-archives
 
 expect_fail "failing suite is not reported as PASS" \
-  bash "$repo_root/ci/test_wasi.sh" --source ci/wasi_smoke_fail.nim --no-prepare-archives
+  bash "$repo_root/ci/test_wasi.sh" --source ci/wasi_smoke_fail.nim --contract-only --no-prepare-archives
 
 cat >"$tmp/unittest_check_fail.nim" <<'NIM'
 import std/unittest
@@ -110,7 +139,7 @@ suite "contract":
     check 1 == 2
 NIM
 expect_fail "std/unittest check failure propagates as nonzero Wasmer exit" \
-  bash "$repo_root/ci/test_wasi.sh" --source "$tmp/unittest_check_fail.nim" --no-prepare-archives
+  bash "$repo_root/ci/test_wasi.sh" --source "$tmp/unittest_check_fail.nim" --contract-only --no-prepare-archives
 expect_fail "missing Wasmer binary fails" \
   env WASMER=/nonexistent/wasmer bash "$repo_root/ci/test_wasi.sh" --no-prepare-archives
 expect_fail "missing WASI SDK fails" \
@@ -128,14 +157,78 @@ echo "WASI_TESTS_FAILED 0"
 doAssert sha256Hex("abc").len == 64
 NIM
 expect_fail "zero executed tests fails" \
-  bash "$repo_root/ci/test_wasi.sh" --source "$tmp/empty_inventory.nim" --no-prepare-archives
+  bash "$repo_root/ci/test_wasi.sh" --source "$tmp/empty_inventory.nim" --contract-only --no-prepare-archives
 
 cat >"$tmp/missing_summary.nim" <<'NIM'
 import rustcrypto/algorithm/sha256
 doAssert sha256Hex("abc").len == 64
 NIM
 expect_fail "missing test summary fails" \
-  bash "$repo_root/ci/test_wasi.sh" --source "$tmp/missing_summary.nim" --no-prepare-archives
+  bash "$repo_root/ci/test_wasi.sh" --source "$tmp/missing_summary.nim" --contract-only --no-prepare-archives
+expect_fail "unregistered custom source cannot substitute for required gate" \
+  bash "$repo_root/ci/test_wasi.sh" --source "$tmp/empty_inventory.nim" --no-prepare-archives
+expect_fail "registered formal source cannot use --contract-only bypass" \
+  bash "$repo_root/ci/test_wasi.sh" --source tests/wasi/shared_suite.nim --contract-only --no-prepare-archives
+
+python3 - "$tmp" "$repo_root" <<'PY'
+import json
+import pathlib
+import sys
+
+tmp = pathlib.Path(sys.argv[1])
+repo = pathlib.Path(sys.argv[2])
+sys.path.insert(0, str(repo / "ci"))
+import validate_test_cases as validator
+
+records = validator.read_expected_records("wasi", "plonky3-app", "air_prf_smoke")
+
+
+def event(record, *, profile="plonky3-app", entry="air_prf_smoke", status="PASS"):
+    return "RUSTCRYPTO_TEST_EVENT " + json.dumps({
+        "schema_version": 1,
+        "suite_id": record["suite_id"],
+        "case_id": record["case_id"],
+        "suite": record["suite"],
+        "test": record["test"],
+        "status": status,
+        "target": "wasi",
+        "profile": profile,
+        "entrypoint": entry,
+    }, separators=(",", ":"))
+
+
+ordered = [records[cid] for cid in sorted(records)]
+valid = "\n".join(event(r) for r in ordered) + "\nWASI_TESTS_EXECUTED 3\nWASI_TESTS_FAILED 0\n"
+forged = "\n".join(event(r) for r in ordered) + "\nWASI_TESTS_EXECUTED 2\nWASI_TESTS_FAILED 0\n"
+skipped = "\n".join([event(ordered[0], status="SKIP")] + [event(r) for r in ordered[1:]]) + \
+    "\nWASI_TESTS_EXECUTED 3\nWASI_TESTS_FAILED 0\n"
+wrong_profile = "\n".join(event(r, profile="release") for r in ordered) + \
+    "\nWASI_TESTS_EXECUTED 3\nWASI_TESTS_FAILED 0\n"
+console_only = "[Suite] Plonky3 AIR PRF smoke\n  [OK] spend_u128\n  [OK] spend_u128_prf\n  [OK] prf_unit\nWASI_TESTS_EXECUTED 3\nWASI_TESTS_FAILED 0\n"
+for name, text in (
+    ("structured-valid.log", valid),
+    ("structured-forged-summary.log", forged),
+    ("structured-skip.log", skipped),
+    ("structured-wrong-profile.log", wrong_profile),
+    ("structured-console-only.log", console_only),
+):
+    (tmp / name).write_text(text, encoding="utf-8")
+PY
+expect_pass "strict structured validator accepts complete event log" \
+  python3 "$repo_root/ci/validate_test_cases.py" --target wasi --profile plonky3-app \
+  --entry air_prf_smoke --log "$tmp/structured-valid.log"
+expect_fail "strict structured validator rejects forged summary count" \
+  python3 "$repo_root/ci/validate_test_cases.py" --target wasi --profile plonky3-app \
+  --entry air_prf_smoke --log "$tmp/structured-forged-summary.log"
+expect_fail "strict structured validator rejects SKIP" \
+  python3 "$repo_root/ci/validate_test_cases.py" --target wasi --profile plonky3-app \
+  --entry air_prf_smoke --log "$tmp/structured-skip.log"
+expect_fail "strict structured validator rejects wrong profile" \
+  python3 "$repo_root/ci/validate_test_cases.py" --target wasi --profile plonky3-app \
+  --entry air_prf_smoke --log "$tmp/structured-wrong-profile.log"
+expect_fail "strict structured validator rejects missing structured events" \
+  python3 "$repo_root/ci/validate_test_cases.py" --target wasi --profile plonky3-app \
+  --entry air_prf_smoke --log "$tmp/structured-console-only.log"
 
 cat >"$tmp/timeout_inventory.nim" <<'NIM'
 import rustcrypto/algorithm/sha256
@@ -147,7 +240,7 @@ proc spin() =
 spin()
 NIM
 expect_fail "Wasmer timeout fails" \
-  bash "$repo_root/ci/test_wasi.sh" --source "$tmp/timeout_inventory.nim" \
+  bash "$repo_root/ci/test_wasi.sh" --source "$tmp/timeout_inventory.nim" --contract-only \
   --no-prepare-archives --timeout 2
 
 # --- S3 Bare Wasm contract ---------------------------------------------------

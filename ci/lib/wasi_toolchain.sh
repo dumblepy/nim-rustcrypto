@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 # Shared, fail-closed WASI toolchain helpers for ci/ scripts.
 #
-# Pinned defaults (override only for an explicit local toolchain experiment):
+# Pinned defaults from ci/toolchain.env (override only for an explicit local
+# toolchain experiment; overrides print a warning):
 #   WASI_SDK_PATH                 default /opt/wasi-sdk (WASI SDK 35)
 #   WASI_SDK_EXPECTED_VERSION     default 35
+#   WASI_SDK_LLVM_EXPECTED_VERSION default 23.1.6 (WASI SDK clang/LLVM)
 #   WASMER                        default `wasmer` on PATH (Wasmer 7.6.0)
 #   WASMER_EXPECTED_VERSION       default 7.6.0
-#   NIM                           default `nim` on PATH (Nim 2.2.x)
+#   NIM                           default `nim` on PATH (Nim 2.2.12)
 #   NIM_EXPECTED_VERSION          default 2.2.12
 #   RUST_EXPECTED_VERSION         default 1.99.1
+#   HOST_CLANG / HOST_LLVM_CONFIG / HOST_WASM_LD / HOST_NM
+#                                 optional explicit host tool overrides
 #
 # This file is sourced by other scripts; it does not change shell options.
 # All checks fail closed with a non-zero exit status and a diagnostic.
@@ -57,10 +61,17 @@ wasi_validate_toolchain() {
   #   WASI_SDK_PATH WASI_CLANG WASI_SYSROOT WASMER_BIN NIM_BIN
   local sdk_path="${WASI_SDK_PATH:-/opt/wasi-sdk}"
   local expected_sdk_version="${WASI_SDK_EXPECTED_VERSION:-$WASI_SDK_TEST_VERSION}"
+  local expected_sdk_llvm_version="${WASI_SDK_LLVM_EXPECTED_VERSION:-$WASI_SDK_TEST_LLVM_VERSION}"
   local wasmer_tool="${WASMER:-wasmer}"
   local expected_wasmer_version="${WASMER_EXPECTED_VERSION:-$WASMER_TEST_VERSION}"
   local nim_tool="${NIM:-nim}"
   local expected_nim_version="${NIM_EXPECTED_VERSION:-$NIM_TEST_VERSION}"
+
+  _toolchain_note_override WASI_SDK_EXPECTED_VERSION "$expected_sdk_version" "$WASI_SDK_TEST_VERSION"
+  _toolchain_note_override WASI_SDK_LLVM_EXPECTED_VERSION "$expected_sdk_llvm_version" "$WASI_SDK_TEST_LLVM_VERSION"
+  _toolchain_note_override WASMER_EXPECTED_VERSION "$expected_wasmer_version" "$WASMER_TEST_VERSION"
+  _toolchain_note_override NIM_EXPECTED_VERSION "$expected_nim_version" "$NIM_TEST_VERSION"
+  _toolchain_note_override RUST_EXPECTED_VERSION "${RUST_EXPECTED_VERSION:-$RUST_TEST_VERSION}" "$RUST_TEST_VERSION"
 
   if [[ ! -d "$sdk_path" ]]; then
     wasi_fail "WASI SDK not found at WASI_SDK_PATH=$sdk_path"
@@ -71,6 +82,16 @@ wasi_validate_toolchain() {
   if [[ ! -x "$WASI_CLANG" ]]; then
     wasi_fail "WASI SDK clang is missing or not executable: $WASI_CLANG"
   fi
+  local sdk_real clang_real
+  sdk_real="$(cd "$sdk_path" && pwd -P)"
+  clang_real="$(readlink -f "$WASI_CLANG" 2>/dev/null || printf '%s' "$WASI_CLANG")"
+  case "$clang_real" in
+    "$sdk_real"/bin/*)
+      ;;
+    *)
+      wasi_fail "WASI SDK clang resolves outside the SDK directory: $WASI_CLANG -> $clang_real"
+      ;;
+  esac
   if [[ ! -d "$WASI_SYSROOT" ]]; then
     wasi_fail "WASI SDK sysroot is missing: $WASI_SYSROOT"
   fi
@@ -89,8 +110,16 @@ wasi_validate_toolchain() {
       wasi_fail "WASI SDK version mismatch: expected $expected_sdk_version.x, found '$sdk_version' at $sdk_path"
       ;;
   esac
-  local clang_version
-  clang_version="$("$WASI_CLANG" --version 2>&1 | head -n 1)"
+  local sdk_llvm_version
+  sdk_llvm_version="$(sed -n 's/^llvm-version:[[:space:]]*//p' "$sdk_path/VERSION" | head -n 1 | tr -d '[:space:]')"
+  if [[ -z "$sdk_llvm_version" ]]; then
+    wasi_fail "WASI SDK VERSION file has no llvm-version: $sdk_path/VERSION"
+  fi
+  if [[ "$sdk_llvm_version" != "$expected_sdk_llvm_version" ]]; then
+    wasi_fail "WASI SDK LLVM version mismatch: expected $expected_sdk_llvm_version, found '$sdk_llvm_version' in $sdk_path/VERSION"
+  fi
+  local clang_version clang_version_number host_clang_real
+  clang_version="$("$WASI_CLANG" --version 2>&1 | head -n 1 | tr -d '\r')"
   case "$clang_version" in
     *wasi-sdk*)
       ;;
@@ -98,6 +127,19 @@ wasi_validate_toolchain() {
       wasi_fail "clang at $WASI_CLANG is not a WASI SDK clang: $clang_version"
       ;;
   esac
+  clang_version_number="$(printf '%s\n' "$clang_version" | sed -n 's/.*clang version \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | head -n 1)"
+  if [[ -z "$clang_version_number" ]]; then
+    wasi_fail "unable to parse WASI SDK clang version: $clang_version"
+  fi
+  if [[ "$clang_version_number" != "$expected_sdk_llvm_version" ]]; then
+    wasi_fail "WASI SDK clang version mismatch: expected $expected_sdk_llvm_version-wasi-sdk, found '$clang_version' at $WASI_CLANG"
+  fi
+  if host_clang_real="$(command -v clang 2>/dev/null)"; then
+    host_clang_real="$(readlink -f "$host_clang_real" 2>/dev/null || printf '%s' "$host_clang_real")"
+    if [[ "$host_clang_real" == "$clang_real" ]]; then
+      wasi_fail "host clang and WASI SDK clang resolve to the same binary: $clang_real"
+    fi
+  fi
 
   WASMER_BIN="$(wasi_resolve_tool "$wasmer_tool")"
   local wasmer_version
@@ -118,10 +160,11 @@ wasi_validate_toolchain() {
   esac
 
   test_toolchain_validate "$NIM_BIN" || wasi_fail "test toolchain version mismatch"
+  host_toolchain_validate || wasi_fail "host toolchain validation failed (host clang/LLVM/wasm-ld/nm must match ci/toolchain.env policy and differ from WASI SDK clang)"
 
   WASI_SDK_PATH="$sdk_path"
   export WASI_SDK_PATH WASI_CLANG WASI_SYSROOT WASMER_BIN NIM_BIN
-  wasi_log "WASI SDK $sdk_version ($clang_version) at $WASI_SDK_PATH"
+  wasi_log "WASI SDK $sdk_version (LLVM $sdk_llvm_version; $clang_version) at $WASI_SDK_PATH"
   wasi_log "Wasmer $expected_wasmer_version at $WASMER_BIN"
   wasi_log "$nim_version at $NIM_BIN"
 }

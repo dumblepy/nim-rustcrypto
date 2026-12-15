@@ -326,11 +326,15 @@ diagnosis, and environment variables.
 | S1 Native | `nimble test -y` (prepared native archives); CI runs `ci/test_native.sh` | Same Nim tests on Linux x86_64 / macOS arm64 |
 | S2 WASI | `nimble testWasi` (canonical entrypoint; calls `ci/test_wasi.sh`) | Shared Nim tests compiled to `wasm32-wasip1` and executed by Wasmer 7.6.0 |
 | S3 Bare Wasm | `nimble buildWasm` (canonical entrypoint; calls `ci/build_wasm.sh`) | `wasm32-unknown-unknown` build/link validation **only**, not execution PASS |
+| Bare archive coverage | `nimble testBareArchiveCoverage` (`ci/test_bare_archive_coverage.sh`) | All applicable Bare profiles, 100% archive/probe coverage, still link-only (never executed) |
+| Proof interop | `nimble testProofInterop` (`ci/test_proof_interop.sh --profile all`) | Fresh Native↔WASI proof exchange with negative cases; see [proof interop coverage](docs/engineering/proof-interop-coverage.md) |
 | Archive build | `ci/build_test_archives.sh --target ... --profile ... --profile-label ...` | Per-target/per-profile archives, split/validate/vendor sync |
 
 - WASI uses the pinned **Wasmer 7.6.0** runner and **WASI SDK 35**; Node WASI is not used.
+- `ci/toolchain.env` is the canonical pin set; `python3 ci/check_toolchain.py` and `ci/test_toolchain_contract.sh` validate Rust/Cargo/Nim/SDK/Wasmer/host-tool consistency across workflows and Dockerfile.
 - `ci/build_test_archives.sh` builds/splits/validates/syncs per-algorithm archives for each target. The aggregate `librust_crypto_ffi.a` is staging input only and is never linked or distributed.
 - Missing runner/toolchain/target/archive/fixture, 0 tests/suites, skips, timeouts, checksum mismatch, and unexpected imports fail closed.
+- `WASI_ARTIFACT_DIR`, `NATIVE_ARTIFACT_DIR`, `BARE_ARTIFACT_DIR`, and `PROOF_INTEROP_ARTIFACT_DIR` save success/failure/timeout diagnostics in unique directories without witnesses/PK/secrets; CI uploads them with `if: always()`.
 - **This platform does not guarantee Browser, Web Crypto, ICP host API, or PocketIC canister execution.** Wasmer/WASI success is not a substitute for those; Bare Wasm is build/link only. See the
   [WASI capability table](docs/engineering/wasi-capability-table.md) for per-profile support and non-support.
 - Existing experimental / NOT PRODUCTION / un-audited warnings remain in force.

@@ -639,9 +639,13 @@ run_in_repo sync-vendor.log \
 echo "==> Nim verifier/prover tests"
 run_in_repo nim-verifier.log \
   nim c -r --hints:off --warnings:off --path:src \
+  -d:rustcryptoTestProfile=bls-verifier \
+  -d:rustcryptoTestEntrypoint=groth16_bls12381_suite \
   tests/algorithm/test_groth16_bls12381.nim
 run_in_repo nim-prover.log \
   nim c -r --hints:off --warnings:off --path:src \
+  -d:rustcryptoTestProfile=bls-prover \
+  -d:rustcryptoTestEntrypoint=groth16_bls12381_prover_suite \
   tests/algorithm/test_groth16_bls12381_prover.nim
 python3 "$repo_root/ci/validate_test_cases.py" --target native --profile bls-verifier \
   --entry groth16_bls12381_suite --log "$tmp/nim-verifier.log"

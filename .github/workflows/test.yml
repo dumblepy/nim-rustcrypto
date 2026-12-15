@@ -23,6 +23,8 @@ jobs:
     name: S1 Native (Linux x86_64, ${{ matrix.profile }})
     runs-on: ubuntu-26.04
     timeout-minutes: 60
+    env:
+      NATIVE_ARTIFACT_DIR: ${{ runner.temp }}/native-artifacts-s1-linux-${{ matrix.profile }}
     strategy:
       fail-fast: false
       matrix:
@@ -54,14 +56,22 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
+          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-s1-native-linux-target-linux-x86_64-profile-${{ matrix.profile }}-features-${{ matrix.profile }}-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
           restore-keys: |
-            cargo-registry-${{ runner.os }}-
+            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-s1-native-linux-target-linux-x86_64-profile-${{ matrix.profile }}-features-${{ matrix.profile }}-lock-
 
       - name: Run S1 Native gate (ci/test_native.sh)
         env:
           RUSTCRYPTO_TEST_PROFILE: ${{ matrix.profile }}
         run: bash ci/test_native.sh
+
+      - name: Upload S1 Native diagnostic artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-artifacts-s1-linux-${{ matrix.profile }}
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/native-artifacts-s1-linux-${{ matrix.profile }}/**
 
   # S2 WASI functional gate: the same shared Nim tests compiled to
   # wasm32-wasip1 and executed with pinned WASI SDK 35 + Wasmer 7.6.0.
@@ -71,6 +81,7 @@ jobs:
     timeout-minutes: 60
     env:
       WASI_ARTIFACT_DIR: ${{ runner.temp }}/wasi-artifacts
+      PROOF_INTEROP_ARTIFACT_DIR: ${{ runner.temp }}/interop-artifacts
       CC_wasm32_unknown_unknown: clang
       CC_wasm32_wasip1: clang
     steps:
@@ -99,9 +110,9 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
+          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-s2-wasi-target-wasm32-wasip1-wasm32-unknown-unknown-profile-release-field-only-bls-verifier-legacy-zakura-bls-prover-plonky3-app-bulletproofs-r1cs-features-standard-bn254-field-only-groth16-bls12381-bn254-legacy-zakura-groth16-bls12381-prover-plonky3-app-bulletproofs-r1cs-poc-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
           restore-keys: |
-            cargo-registry-${{ runner.os }}-
+            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-s2-wasi-target-wasm32-wasip1-wasm32-unknown-unknown-profile-release-field-only-bls-verifier-legacy-zakura-bls-prover-plonky3-app-bulletproofs-r1cs-features-standard-bn254-field-only-groth16-bls12381-bn254-legacy-zakura-groth16-bls12381-prover-plonky3-app-bulletproofs-r1cs-poc-lock-
 
       - name: Install pinned WASI SDK 35
         run: |
@@ -165,14 +176,17 @@ jobs:
           --features full,groth16-bls12381-prover --profile-label bls-prover
           --policy any --timeout 600
 
-      - name: Run Groth16 BLS12-381 Native/WASI proof exchange
-        run: bash ci/test_groth16_bls12381_interop.sh
+      - name: Run Native/WASI proof interop exchange (all implemented profiles)
+        run: bash ci/test_proof_interop.sh --profile all
 
       - name: Run opt-in Plonky3 application WASI gate
         run: bash ci/test_plonky3_app_wasi.sh
 
       - name: Run opt-in Bulletproofs R1CS WASI gate
         run: bash ci/test_bulletproofs_wasi.sh
+
+      - name: Run proof interop runner contract checks
+        run: bash ci/test_proof_interop_contract.sh
 
       - name: Prepare wasm32-unknown-unknown bundle for contract checks
         run: bash ci/build_test_archives.sh --target wasm32-unknown-unknown --profile release --policy standard
@@ -188,6 +202,14 @@ jobs:
           if-no-files-found: ignore
           path: ${{ runner.temp }}/wasi-artifacts/**
 
+      - name: Upload proof interop diagnostic artifacts (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: interop-artifacts-s2
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/interop-artifacts/**
+
   # S3 Bare Wasm build/link gate: wasm32-unknown-unknown archive split,
   # Nim consumer final link, and static import/export/symbol validation.
   # This is build compatibility only and does not execute the module.
@@ -198,6 +220,7 @@ jobs:
     env:
       CC_wasm32_unknown_unknown: clang
       CC_wasm32_wasip1: clang
+      BARE_ARTIFACT_DIR: ${{ runner.temp }}/bare-artifacts-s3
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -224,9 +247,9 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
+          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-s3-bare-wasm-target-wasm32-unknown-unknown-profile-release-plonky3-app-plonky3-app-verify-only-bulletproofs-r1cs-legacy-field-only-bls-verifier-zakura-features-standard-plonky3-app-bulletproofs-r1cs-poc-bn254-legacy-bn254-field-only-groth16-bls12381-zakura-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
           restore-keys: |
-            cargo-registry-${{ runner.os }}-
+            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-s3-bare-wasm-target-wasm32-unknown-unknown-profile-release-plonky3-app-plonky3-app-verify-only-bulletproofs-r1cs-legacy-field-only-bls-verifier-zakura-features-standard-plonky3-app-bulletproofs-r1cs-poc-bn254-legacy-bn254-field-only-groth16-bls12381-zakura-lock-
 
       - name: Build wasm32-unknown-unknown per-algorithm archives
         run: bash ci/build_test_archives.sh --target wasm32-unknown-unknown --profile release --policy standard
@@ -440,12 +463,25 @@ jobs:
           --require-symbol rustcrypto_zakura_u64_to_field
           --require-symbol rustcrypto_zakura_field_to_u64
 
+      - name: Run Bare archive coverage for all applicable profiles
+        run: bash ci/test_bare_archive_coverage.sh
+
       - name: Upload Bare Wasm report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: bare-wasm-s3-report
-          path: build/wasm/wasm32-unknown-unknown/**
+          path: |
+            build/wasm/wasm32-unknown-unknown/**
+            build/wasm/archive-coverage/**
+
+      - name: Upload S3 Bare diagnostic artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bare-artifacts-s3
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/bare-artifacts-s3/**
 
   # 方式別 .a の生成・manifest 境界・native 未使用コード除去を 1 ジョブで検証する。
   archive-split-native:
@@ -474,9 +510,9 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
+          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-archive-split-native-target-linux-x86_64-profile-release-field-only-legacy-features-standard-bn254-field-only-bn254-legacy-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
           restore-keys: |
-            cargo-registry-${{ runner.os }}-
+            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-archive-split-native-target-linux-x86_64-profile-release-field-only-legacy-features-standard-bn254-field-only-bn254-legacy-lock-
 
       - name: Build and check native per-algorithm archives
         run: |
@@ -543,9 +579,9 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
+          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-release-consumer-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-features-standard-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
           restore-keys: |
-            cargo-registry-${{ runner.os }}-
+            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-release-consumer-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-features-standard-lock-
 
       - name: Run isolated release consumer contract
         run: bash ci/test_release_consumer.sh
@@ -577,9 +613,9 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
+          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-lean-pq-target-linux-x86_64-profile-release-lean-features-full-lean-sphincs-lean-xmss-lean-vm-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
           restore-keys: |
-            cargo-registry-${{ runner.os }}-
+            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-lean-pq-target-linux-x86_64-profile-release-lean-features-full-lean-sphincs-lean-xmss-lean-vm-lock-
 
       - name: Build lean archives and run Rust/Nim integration tests
         run: bash ci/test_lean.sh
@@ -618,9 +654,9 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
+          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zakura-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-features-full-zakura-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
           restore-keys: |
-            cargo-registry-${{ runner.os }}-
+            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zakura-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-features-full-zakura-lock-
 
       - name: Set shared Cargo build directory
         run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/zakura-cargo-target" >> "$GITHUB_ENV"
@@ -687,9 +723,9 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
+          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-halo2-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-features-default-halo2-kzg-halo2-ipa-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
           restore-keys: |
-            cargo-registry-${{ runner.os }}-
+            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-halo2-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-features-default-halo2-kzg-halo2-ipa-lock-
 
       - name: Set shared Cargo build directory
         run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/zkp-cargo-target" >> "$GITHUB_ENV"
@@ -758,9 +794,9 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
+          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-poseidon2-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-features-default-poseidon1-poseidon2-halo2-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
           restore-keys: |
-            cargo-registry-${{ runner.os }}-
+            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-poseidon2-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-features-default-poseidon1-poseidon2-halo2-lock-
 
       - name: Set shared Cargo build directory
         run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/zkp-cargo-target" >> "$GITHUB_ENV"
@@ -832,9 +868,9 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
+          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-plonky3-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-features-plonky3-legacy-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
           restore-keys: |
-            cargo-registry-${{ runner.os }}-
+            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-plonky3-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-features-plonky3-legacy-lock-
 
       - name: Set shared Cargo build directory
         run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/zkp-cargo-target" >> "$GITHUB_ENV"
@@ -953,9 +989,9 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
+          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-plonky3-application-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-plonky3-app-verify-only-features-plonky3-app-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
           restore-keys: |
-            cargo-registry-${{ runner.os }}-
+            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-plonky3-application-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-plonky3-app-verify-only-features-plonky3-app-lock-
 
       - name: Set shared Cargo build directory
         run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/zkp-cargo-target" >> "$GITHUB_ENV"
@@ -1021,9 +1057,9 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
+          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-bulletproofs-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-bulletproofs-r1cs-features-bulletproofs-r1cs-poc-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
           restore-keys: |
-            cargo-registry-${{ runner.os }}-
+            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-bulletproofs-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-bulletproofs-r1cs-features-bulletproofs-r1cs-poc-lock-
 
       - name: Set shared Cargo build directory
         run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/zkp-cargo-target" >> "$GITHUB_ENV"
@@ -1086,9 +1122,9 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
+          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-groth16-bls12381-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-bls-verifier-bls-prover-features-groth16-bls12381-groth16-bls12381-prover-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
           restore-keys: |
-            cargo-registry-${{ runner.os }}-
+            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-groth16-bls12381-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-bls-verifier-bls-prover-features-groth16-bls12381-groth16-bls12381-prover-lock-
 
       - name: Set shared Cargo build directory
         run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/groth16-bls12381-cargo-target" >> "$GITHUB_ENV"
@@ -1153,9 +1189,9 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
+          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-halo2-axiom-lint-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-features-default-halo2-axiom-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
           restore-keys: |
-            cargo-registry-${{ runner.os }}-
+            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-halo2-axiom-lint-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-features-default-halo2-axiom-lock-
 
       - name: Set shared Cargo build directory
         run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/zkp-cargo-target" >> "$GITHUB_ENV"
@@ -1185,9 +1221,9 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
+          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-benchmarks-target-linux-x86_64-profile-release-features-default-bench-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
           restore-keys: |
-            cargo-registry-${{ runner.os }}-
+            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-benchmarks-target-linux-x86_64-profile-release-features-default-bench-lock-
 
       - name: Set shared Cargo build directory
         run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/zkp-cargo-target" >> "$GITHUB_ENV"
@@ -1267,6 +1303,8 @@ jobs:
     name: macOS arm64 (Apple Silicon)
     runs-on: macos-15
     timeout-minutes: 60
+    env:
+      NATIVE_ARTIFACT_DIR: ${{ runner.temp }}/native-artifacts-macos-arm64
 
     steps:
       - name: Checkout repository
@@ -1318,3 +1356,11 @@ jobs:
           if-no-files-found: ignore
           path: |
             ${{ runner.temp }}/plonky3-boundary-compat-macos/**
+
+      - name: Upload S1 Native diagnostic artifacts (macOS, always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-artifacts-macos-arm64
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/native-artifacts-macos-arm64/**
