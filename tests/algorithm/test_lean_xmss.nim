@@ -314,8 +314,12 @@ suite "leanXMSS cross-process reservation":
             close(childKey)
           except CatchableError:
             code = 1
-          quit(code)
-        children.add(pid)
+          # A forked worker must not run the parent's inherited exit hooks
+          # (including the structured unittest summary) or flush its buffers.
+          posix.exitnow(code)
+        check pid > 0
+        if pid > 0:
+          children.add(pid)
 
       var successes = 0
       for pid in children:
@@ -346,8 +350,12 @@ suite "leanXMSS cross-process reservation":
             close(childKey)
           except CatchableError:
             code = 1
-          quit(code)
-        children.add(pid)
+          # A forked worker must not run the parent's inherited exit hooks
+          # (including the structured unittest summary) or flush its buffers.
+          posix.exitnow(code)
+        check pid > 0
+        if pid > 0:
+          children.add(pid)
 
       var leaves: seq[int]
       for pid in children:

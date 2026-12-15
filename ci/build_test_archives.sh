@@ -277,7 +277,9 @@ build_archives_args=(
 if [[ "$allow_missing_roots" -eq 1 ]]; then
   build_archives_args+=(--allow-missing-roots)
 fi
-for extra in "${extra_configs[@]}"; do
+# Bash 3.2 (macOS) treats an empty array expansion as unbound under -u.
+# The + form preserves each argument, including paths containing spaces.
+for extra in ${extra_configs[@]+"${extra_configs[@]}"}; do
   build_archives_args+=(--extra-config "$extra")
 done
 

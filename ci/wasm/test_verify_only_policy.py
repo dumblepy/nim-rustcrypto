@@ -12,6 +12,7 @@ import unittest
 
 from verify_only_policy import (
     PolicyError,
+    cargo_tree_command,
     check_bundle,
     check_wasm,
     defined_roots,
@@ -489,6 +490,32 @@ class ManifestContract(unittest.TestCase):
 
 
 class CargoGraphContract(unittest.TestCase):
+    def test_resolved_package_graph_command(self):
+        cmd = cargo_tree_command(policy("plonky3-app-verify-only"))
+        for option, value in (("--edges", "normal,build"),
+                              ("--prefix", "none"),
+                              ("--color", "never"),
+                              ("--format", "{p} [{f}]"),
+                              ("--features", "verify-only")):
+            self.assertEqual(cmd[cmd.index(option) + 1], value)
+        self.assertIn("--locked", cmd)
+
+    def test_flat_external_graph_and_ascii_fixture(self):
+        spec = policy("plonky3-app-verify-only")
+        root = "plonky3-external-air v0.1.0 (/checkout/app) [default,full,verify-only]\n"
+        dependency = "rustcrypto-ffi v0.4.0 (/checkout/[repo]/rustcrypto-ffi) [full,plonky3,plonky3-verify-only] (*)\n"
+        for prefix in ("", "|   `-- ", "│   └── "):
+            with self.subTest(prefix=prefix):
+                graph = root + prefix + dependency
+                validate_cargo_graph(spec, graph)
+                with self.assertRaisesRegex(ValueError, "required verify-only feature missing"):
+                    validate_cargo_graph(spec, graph.replace(",plonky3-verify-only", ""))
+        # Flat output must still reject forbidden dependencies/features.
+        with self.assertRaises(ValueError):
+            validate_cargo_graph(policy("bls-verifier"), CARGO_BLS_VALID + "ark-bn254 v0.5.0 []\n")
+        with self.assertRaises(ValueError):
+            validate_cargo_graph(policy("bls-verifier"), CARGO_BLS_VALID + "rustcrypto-ffi v0.4.0 [groth16-bls12381-prover] (*)\n")
+
     def test_bls_valid_graph(self):
         validate_cargo_graph(policy("bls-verifier"), CARGO_BLS_VALID, "default")
         validate_cargo_graph(policy("bls-verifier"), CARGO_BLS_VALID, "native-minimal")

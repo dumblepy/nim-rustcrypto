@@ -440,6 +440,13 @@ WASI PoC や必須 feature の実行がブロックされる場合、合理的�
 - 両 workflow の job-level `env` に GitHub Actions の context availability に反する `runner.temp` 参照が計 10 箇所存在。対象 6 jobs の先頭 step で `$RUNNER_TEMP` と `$GITHUB_ENV` を使って artifact 保存先を設定するよう修正。既存 upload path、matrix 分離、fail-closed、trigger、release 条件は変更しない。
 - 静的照合: job-level runner 参照の除去、全 10 保存先と upload path の一致、job 数の維持を確認。actionlint および実 runner の検証は未実施。R09 と最終再監査は最新 HEAD の実行結果および branch protection 確認まで未完了とする。公開 release/タグは作成しない。
 
+### 2026-12-16 R09: 実 Actions 4 failures の修正
+
+- Run `49647696959` は 18 jobs（13 success / 4 failure / 1 manual benchmark skipped）。S2/S3 の失敗は Plonky3 verify-only graph の `rustcrypto-ffi/plonky3-verify-only` 欠落判定、leanPQ は fork 子の summary 重複、macOS は `extra_configs[@]: unbound variable`。全失敗ログを確認。
+- Cargo.toml の feature forwarding は維持し、`verify_only_policy.py` は Cargo の resolved package feature 一覧（normal/build edges、flat、color never）を取得。旧 ASCII/UTF-8 graph fixture と checkout path の角括弧にも対応。必須 feature 不在・禁止 feature/package の拒否、manifest/archive/final Wasm 検証は維持。生の旧 cargo tree 出力はログになく、欠落の表示上の詳細原因は未確認。正負の graph regression を追加。
+- leanXMSS の fork worker は POSIX `_exit` (`posix.exitnow`) を使用し親の exit hook/summary を実行しない。fork 失敗も明示的に test failure とし、既存の並行予約・署名 assertion と 13 ケース inventory は維持。macOS Bash 3.2 対応として空の `extra_configs` は nounset-safe に展開（複数 config と空白含む path を維持）。
+- 最新 HEAD の実 Actions、Rust/Nim/Wasmer 実行、macOS Bash 3.2 実機検証は未確認。R09 と最終監査は未完了、保護設定・release/tag は変更しない。
+
 ## 9. 参考資料
 
 - [現行 test workflow](https://github.com/dumblepy/nim-rustcrypto/blob/main/.github/workflows/test.yml)

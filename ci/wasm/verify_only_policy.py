@@ -4,7 +4,7 @@
 The policy has three layers:
 
 1. Cargo dependency/feature graph validation (``cargo tree --locked
-   -e features,no-dev``) so prover features/crates are rejected even when the
+   -e normal,build --prefix none -f "{p} [{f}]"``) so prover features/crates are rejected even when the
    linker or ``--gc-sections`` would remove their symbols.
 2. Manifest root ownership, archive IDs, dependency closure and the actual
    archive symbols reported by ``llvm-nm``/``nm``.
@@ -751,7 +751,8 @@ def parse_cargo_tree(text: str) -> tuple[set[str], dict[str, set[str]]]:
             # cargo tree prints dev-dependencies last; they are not part of the
             # staticlib/package dependency graph.
             continue
-        stripped = re.sub(r"^[│├└─\s]+", "", line)
+        # Accept both Cargo tree character sets for historical graph fixtures.
+        stripped = re.sub(r"^[│├└─|+`\\\-\s]+", "", line)
         if not stripped or stripped.startswith("["):
             continue
         feature_match = re.match(r'^([A-Za-z0-9_.-]+) feature "([^"]+)"', stripped)
@@ -763,7 +764,8 @@ def parse_cargo_tree(text: str) -> tuple[set[str], dict[str, set[str]]]:
             continue
         package = package_match.group(1)
         packages.add(package)
-        bracket = re.search(r"\[([^\]]*)\]", stripped)
+        # The feature field is at the end; a checkout path may contain [].
+        bracket = re.search(r"\[([^\[\]]*)\](?:\s+\(\*\))?\s*$", stripped)
         if bracket:
             active = [item.strip() for item in bracket.group(1).split(",") if item.strip()]
             features.setdefault(package, set()).update(active)
@@ -809,9 +811,15 @@ def cargo_tree_command(spec: dict, variant: str = "default") -> list[str]:
         "--locked",
         "--manifest-path",
         str(manifest),
-        "-e",
-        "features,no-dev",
-        "-f",
+        # Query resolved package features directly, not feature-edge nodes:
+        # a deduplicated feature tree can omit dependency feature edges.
+        "--edges",
+        "normal,build",
+        "--prefix",
+        "none",
+        "--color",
+        "never",
+        "--format",
         "{p} [{f}]",
     ]
     if cfg.get("no_default_features"):
