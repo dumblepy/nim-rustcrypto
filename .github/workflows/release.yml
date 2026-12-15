@@ -193,6 +193,9 @@ jobs:
           --features full,groth16-bls12381-prover --profile-label bls-prover
           --policy any --timeout 600
 
+      - name: Run Groth16 BLS12-381 Native/WASI proof exchange
+        run: bash ci/test_groth16_bls12381_interop.sh
+
       - name: Run S2 WASI opt-in Plonky3 application gate
         run: bash ci/test_plonky3_app_wasi.sh
 

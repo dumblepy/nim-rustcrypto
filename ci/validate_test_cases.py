@@ -55,6 +55,10 @@ def groups_for(target, profile, entry):
         if profile not in ("release", "debug"):
             raise ValueError("wrong roots profile")
         return {"roots"}
+    if entry == "groth16_bls12381_interop":
+        if profile not in ("bls-verifier", "bls-prover"):
+            raise ValueError("wrong BLS interop profile")
+        return {"groth16_bls12381_interop"}
     if entry in OPTIN:
         expected_profile, group = OPTIN[entry]
         if profile != expected_profile:

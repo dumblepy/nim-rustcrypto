@@ -739,6 +739,32 @@
           "test": "existing commitment openings can be re-proved"
         }
       ]
+    },
+    {
+      "source": "tests/interop/groth16_bls12381_interop.nim",
+      "group": "groth16_bls12381_interop",
+      "cases": [
+        {
+          "case_id": "groth16_bls12381_interop.001",
+          "suite": "Groth16 BLS12-381 proof exchange",
+          "test": "square"
+        },
+        {
+          "case_id": "groth16_bls12381_interop.002",
+          "suite": "Groth16 BLS12-381 proof exchange",
+          "test": "poseidon"
+        },
+        {
+          "case_id": "groth16_bls12381_interop.003",
+          "suite": "Groth16 BLS12-381 proof exchange",
+          "test": "merkle32"
+        },
+        {
+          "case_id": "groth16_bls12381_interop.004",
+          "suite": "Groth16 BLS12-381 proof exchange",
+          "test": "prf"
+        }
+      ]
     }
   ]
 }

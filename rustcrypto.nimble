@@ -175,3 +175,7 @@ task buildRustFfiGroth16Bls12381, "Build and sync the opt-in Groth16/BLS12-381 n
   for target in localArchiveTargets():
     exec buildArchivesCommand(target)
   exec syncLocalRustFfiCommand()
+
+# Fresh proof exchange in both directions (requires the pinned WASI toolchain).
+task testProofInterop, "Generate and verify BLS12-381 proofs across Native and WASI":
+  exec "bash ci/test_groth16_bls12381_interop.sh"
