@@ -2,6 +2,12 @@
 
 実装時点の最終計測と考察のアーカイブ。公開 API の正規ドキュメントではない。
 
+> **0.4.0 Stage C 注記:** 過去の記録にある「default `full` は BN254 を含む」
+> 「34 archives」「327 passed（default full）」等は当時の履歴値である。0.4.0 では
+> `full` / 標準 bundle から BN254 9 archive を除外し、legacy / field-only は明示 opt-in
+> である。現行の Stage C 実装と検証結果は
+> [migration-priority-evidence.md](migration-priority-evidence.md) の §4h を参照する。
+
 - 正規の暗号プリミティブ／プロトコルドキュメントは [`../README.md`](../README.md)
 - Halo2 IPA の正規 API は [`../halo2-ipa.md`](../halo2-ipa.md)
 - Halo2 KZG は [`../halo2-kzg.md`](../halo2-kzg.md)

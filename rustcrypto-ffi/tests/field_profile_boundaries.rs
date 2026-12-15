@@ -1,3 +1,4 @@
+#![cfg(any(feature = "bn254-legacy", feature = "bn254-field-only"))]
 //! Adversarial boundary tests for the field-only / field-profile C ABI.
 //!
 //! These tests live outside the crate so they exercise the same exported

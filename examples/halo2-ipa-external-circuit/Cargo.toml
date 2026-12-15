@@ -13,7 +13,7 @@ path = "src/lib.rs"
 crate-type = ["staticlib", "rlib"]
 
 [dependencies]
-rustcrypto-ffi = { version = ">=0.3.0", path = "../../rustcrypto-ffi" }
+rustcrypto-ffi = { version = ">=0.3.0", path = "../../rustcrypto-ffi", features = ["bn254-legacy"] }
 halo2-axiom = { version = "0.5.3" }
 
 [features]

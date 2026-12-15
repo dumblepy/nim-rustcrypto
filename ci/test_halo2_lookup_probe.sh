@@ -56,10 +56,11 @@ native_json="$artifacts/native.json"
 wasm_json="$artifacts/wasm.json"
 
 echo "==> Build native release example"
-cargo build --locked --release --example "$example"
+cargo build --locked --release --features full,bn254-legacy --example "$example"
 
 echo "==> Build wasm32-wasip1 release example"
-cargo build --locked --release --example "$example" --target wasm32-wasip1
+cargo build --locked --release --features full,bn254-legacy \
+  --example "$example" --target wasm32-wasip1
 
 [[ -x "$native_bin" ]] || { echo "missing native example: $native_bin" >&2; exit 1; }
 [[ -s "$wasm" ]] || { echo "missing wasm example: $wasm" >&2; exit 1; }

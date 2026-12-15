@@ -8,10 +8,11 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root/rustcrypto-ffi"
 
-echo "==> halo2 IPA codec robustness (default: prover + verifier paths)"
-cargo test --locked --test halo2_ipa_codec_robustness
+echo "==> halo2 IPA codec robustness (bn254-legacy opt-in: prover + verifier paths)"
+cargo test --locked --features full,bn254-legacy --test halo2_ipa_codec_robustness
 
 if [[ "${HALO2_IPA_CODEC_SKIP_VERIFY_ONLY:-0}" != "1" ]]; then
-  echo "==> halo2 IPA codec robustness (halo2-ipa-verify-only: no prover symbols)"
-  cargo test --locked --features halo2-ipa-verify-only --test halo2_ipa_codec_robustness
+  echo "==> halo2 IPA codec robustness (bn254-legacy + halo2-ipa-verify-only)"
+  cargo test --locked --features full,bn254-legacy,halo2-ipa-verify-only \
+    --test halo2_ipa_codec_robustness
 fi

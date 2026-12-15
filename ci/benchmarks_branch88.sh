@@ -35,6 +35,7 @@ mkdir -p "$artifact_dir"
 echo "artifact dir: $artifact_dir"
 echo "building release examples (halo2_ipa_scaling_bench, halo2_ipa_bench, poseidon1_halo2_ipa, poseidon2_halo2_ipa) ..."
 cargo build --locked --release --manifest-path "$crate_dir/Cargo.toml" \
+    --features full,bn254-legacy \
     --example halo2_ipa_scaling_bench \
     --example halo2_ipa_bench \
     --example poseidon1_halo2_ipa \

@@ -1,5 +1,26 @@
 # Poseidon2 over BN254
 
+> **DEPRECATED legacy hash — opt-in only since 0.4.0（field-only surface）。**
+> Poseidon2/BN254 は field-only hash であり BN254 curve DLP には依存しないが、
+> 0.4.0 Stage C で standard default bundle から `poseidon2` / `bn254_field` archive を
+> 除外した。標準 default `import rustcrypto` はこの module を公開しない。
+> 0.4.0 以降は明示 opt-in が必要:
+> Cargo `bn254-field-only` / `full,bn254-field-only`（または legacy 全体の
+> `full,bn254-legacy` / `minimal,bn254-legacy`）、Nim
+> `-d:rustcryptoBn254FieldOnly`（または `-d:rustcryptoBn254Legacy`）+
+> `nimble fetchRustFfiBn254FieldOnly`（または `nimble fetchRustFfiBn254Legacy`）、
+> または対応 opt-in asset `rustcrypto-ffi-bn254-field-only-v<version>-<target>.tar.gz`
+> / `rustcrypto-ffi-bn254-legacy-v<version>-<target>.tar.gz`（各 `.sha256` 付き）。
+> define なしの直接 import は compile-time fail closed、archive 欠落は link fail closed
+> で silent fallback しない。Halo2 Poseidon2 circuit は `halo2_ipa` archive 側であり、
+> legacy opt-in（`bn254-legacy`）の対象である（field-only archive には含めない）。
+> legacy hash compatibility と wire/KAT の意味は opt-in 時に維持する。新規 profile は
+> **Goldilocks / Plonky3（HP-4）**、次に **Pasta / Zakura（HP-3）** を優先する。
+> 詳細は [v0.4.0 release notes](releases/v0.4.0.md)、
+> [migration guide](migration-bn254-field-profiles.md)、
+> [hash-profiles.md](hash-profiles.md)、
+> [ADR-0114](adr/ADR-0114-migration-priority.md)。
+
 Module: `rustcrypto/algorithm/poseidon2`（marker type `Poseidon2Bn254`）
 
 Rust 実装: `rustcrypto-ffi/src/poseidon2.rs`（ネイティブ/C ABI）、
@@ -94,27 +115,33 @@ output = state[0]
 domain separation（例: 最初の field 要素に domain tag を置く）は呼出側の責務で
 あり、本モジュールは付加しない。
 
-## archive 境界（field-only）
+## archive 境界（field-only、opt-in）
 
-Poseidon2/BN254 の native permute/hash は field-only の hash である。Branch 123 の
-契約では `poseidon2` archive は `bn254_field` に依存し、**`bn254`（G1/G2）curve
-archive、Groth16、Halo2、prover/proof archive をリンクしない**。field-only ビルドは
-次で選択する。
+Poseidon2/BN254 の native permute/hash は field-only の hash である。`poseidon2`
+archive は `bn254_field` に依存し、**`bn254`（G1/G2）curve archive、Groth16、Halo2、
+prover/proof archive をリンクしない**。0.4.0（Stage C）以降、`bn254_field` /
+`poseidon` / `poseidon2` は `optional: true` で標準 bundle に含まれず、明示 opt-in 時
+のみ利用できる。field-only ビルドは次で選択する。
 
 ```sh
 cd rustcrypto-ffi
 cargo build --locked --release --lib --no-default-features \
   --features bn254-field-only
+# または full,bn254-field-only
 ```
+
+Nim は `-d:rustcryptoBn254FieldOnly`（または `-d:rustcryptoBn254Legacy`）と
+`nimble fetchRustFfiBn254FieldOnly`（または `nimble fetchRustFfiBn254Legacy`）で
+対応 asset を取得する。標準 bundle のみでは link resolver が fail closed し、
+silent fallback しない。define なしの直接 import は compile-time fail closed する。
 
 Poseidon2 の Halo2 circuit（`poseidon2_halo2.rs`）は `halo2_ipa` archive が所有し、
 `poseidon2` archive には含めない。circuit を使う consumer は明示的に Halo2 IPA
-profile を選ぶ。
+profile（legacy opt-in）を選ぶ。
 
-基準 commit `d44f2c3` では `poseidon2` が `bn254` archive の `Fr` helper を共有した。
-本ブランチでは manifest の dependencies/linkOrder と fresh consumer の final symbols
-を `ci/test_field_profiles.sh` で検証済みである。baseline の closure がすでに
-field-only であったと仮定しない。
+manifest の dependencies/linkOrder、fresh consumer の final symbols、標準 bundle の
+BN254 不在は `ci/test_field_profiles.sh` 等で検査する。legacy hash compatibility は
+opt-in で維持するが、field-only 分離は BN254 を新規資産に安全にするものではない。
 
 profile identity:
 
@@ -169,8 +196,12 @@ Nim wrapper は実装済みで、marker type を namespace にした type-first 
 公開面としている。`tests/algorithm/test_poseidon2.nim` と KAT で
 Rust 実装との一致を確認している。
 
+0.4.0 以降、直接 import には `-d:rustcryptoBn254FieldOnly`（または
+`-d:rustcryptoBn254Legacy`）と対応 asset が必要である。
+
 ```nim
-import rustcrypto/algorithm/bn254
+# 例: nim c -d:rustcryptoBn254FieldOnly ...
+import rustcrypto/algorithm/bn254_field
 import rustcrypto/algorithm/poseidon2
 
 let state: array[4, Bn254Fr] = [a, b, c, d]
@@ -264,7 +295,10 @@ gadget とネイティブの一致を `cargo test --lib poseidon2` で確認す�
 
 ## セキュリティ上の注意
 
-- 本実装は**監査済みではない**。本番資産の保護を保証しない。
+- 本実装は**監査済みではない**。本番資産の保護を保証しない。0.4.0 以降は legacy
+  field-only opt-in であり、標準 bundle には含まれない。BN254 security warning は
+  維持され、field-only 分離は BN254 の安全性を向上させない。AI-proof / PQ-safe では
+  なく、128-bit security を保証しない。
 - round 定数・行列・round 数・sponge framing は互換性契約である。変更すると
   別ハッシュになる。
 - 入力は canonical 32 byte BE のみを受理する。呼出側で hex/bytes から変換する

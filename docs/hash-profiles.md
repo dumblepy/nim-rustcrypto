@@ -14,7 +14,20 @@ arity、domain separation、定数 provenance、出力長、実装 adapter を�
   意味を共有しない。現時点の C ABI は field profile ID/version を公開するが、
   hash profile ID の C ABI は本契約に含めない。
 - すべての profile は独立監査前であり、Gate D 未了である。実装済みでも
-  production-ready ではない。
+  production-ready ではない。AI-proof / PQ-safe を主張しない。
+- **0.4.0（Stage C）以降の配布境界:** BN254 の HP-1（Poseidon/BN254）と HP-2
+  （Poseidon2/BN254）は deprecated legacy の **opt-in** である。標準 default bundle
+  には `bn254_field` / `poseidon` / `poseidon2` archive が含まれず、既定の
+  `import rustcrypto` もこれらを公開しない。opt-in には Cargo
+  `bn254-field-only` / `full,bn254-field-only`（または legacy 全体の
+  `full,bn254-legacy`）、Nim `-d:rustcryptoBn254FieldOnly` /
+  `-d:rustcryptoBn254Legacy` と `nimble fetchRustFfiBn254FieldOnly` /
+  `nimble fetchRustFfiBn254Legacy`（または対応 opt-in asset）が必要である。
+  define なしの直接 import は compile-time fail closed、archive 欠落は link fail closed
+  で silent fallback しない。legacy hash compatibility（wire / KAT / parameter）は
+  opt-in 時に維持する。標準の `field_profile` は BN254 legacy profile ID 1 の
+  codec validation を提供する pure codec であり、hash 実装でも proof/curve backend
+  でもない。Stage D（legacy 完全削除）は未完了（earliest 0.5.0）。
 - 既存実装を維持する。本 registry のために新しい独自ハッシュを追加しない。
 
 ## 0. 選択優先順位（ADR-0114）
@@ -62,8 +75,8 @@ Goldilocks       0xffffffff00000001  (2^64 - 2^32 + 1)
 
 | ID | constants provenance | padding / arity / domain separation | byte → field injectivity | security assumption（主張しないことを含む） | native / circuit adapter | 実装状態 |
 |---|---|---|---|---|---|---|
-| HP-1 | `light-poseidon` 0.4.1 `bn254_x5`。Circom `Poseidon` の width 2..13 と互換。定数を本リポジトリで再生成しない | domain tag なし（plain Circom variant）。入力は exact arity 1..12、padding なし。width は `inputs.len + 1`。アプリ domain は呼出側 | 各入力は canonical 32B BE で単射。メッセージ全体は arity と入力順に依存し、任意長 byte 列の単射を主張しない | Poseidon permutation / BN254 `Fr`。capacity 1。単一約 255-bit digest の generic collision は約 127.5-bit。128-bit 厳格要件は独立評価。代数解析・監査なし | native Rust（`light-poseidon`）、Nim FFI、WASM。Halo2 の Poseidon1 comparison gate はあるが登録済み production circuit ではない | implemented（既存）。未監査 |
-| HP-2 | `pso-poseidon` 0.5.0 が Noir tag `v1.0.0-beta.22` から verbatim 取得した 64×4 round constants、4 要素 internal diagonal、linear layer。16 進値を編集しない | Noir/Barretenberg sponge: `iv = Fr(len) * Fr(1 << 64)`、state `[0,0,0,iv]`、rate 3。`len` が rate の非ゼロ倍数のとき最終 permutation を行わない。入力 0..12。アプリ domain は呼出側 | 各入力は canonical 32B BE で単射。長さ IV と sponge framing により arity を分離するが、任意長 byte 列の単射を主張しない | Poseidon2 / BN254 `Fr`。capacity 1。単一約 255-bit digest の generic collision は約 127.5-bit。128-bit 厳格要件は独立評価。代数解析・監査なし | native Rust、Nim FFI、WASM、R1CS gadget（`poseidon2_gadget.rs`）、Halo2 circuit（`poseidon2_halo2.rs`、`halo2_ipa` archive） | implemented（既存）。未監査 |
+| HP-1 | `light-poseidon` 0.4.1 `bn254_x5`。Circom `Poseidon` の width 2..13 と互換。定数を本リポジトリで再生成しない | domain tag なし（plain Circom variant）。入力は exact arity 1..12、padding なし。width は `inputs.len + 1`。アプリ domain は呼出側 | 各入力は canonical 32B BE で単射。メッセージ全体は arity と入力順に依存し、任意長 byte 列の単射を主張しない | Poseidon permutation / BN254 `Fr`。capacity 1。単一約 255-bit digest の generic collision は約 127.5-bit。128-bit 厳格要件は独立評価。代数解析・監査なし | native Rust（`light-poseidon`）、Nim FFI、WASM。Halo2 の Poseidon1 comparison gate はあるが登録済み production circuit ではない | implemented legacy（**0.4.0 以降は opt-in のみ。標準 bundle 外**）。未監査 |
+| HP-2 | `pso-poseidon` 0.5.0 が Noir tag `v1.0.0-beta.22` から verbatim 取得した 64×4 round constants、4 要素 internal diagonal、linear layer。16 進値を編集しない | Noir/Barretenberg sponge: `iv = Fr(len) * Fr(1 << 64)`、state `[0,0,0,iv]`、rate 3。`len` が rate の非ゼロ倍数のとき最終 permutation を行わない。入力 0..12。アプリ domain は呼出側 | 各入力は canonical 32B BE で単射。長さ IV と sponge framing により arity を分離するが、任意長 byte 列の単射を主張しない | Poseidon2 / BN254 `Fr`。capacity 1。単一約 255-bit digest の generic collision は約 127.5-bit。128-bit 厳格要件は独立評価。代数解析・監査なし | native Rust、Nim FFI、WASM、R1CS gadget（`poseidon2_gadget.rs`）、Halo2 circuit（`poseidon2_halo2.rs`、`halo2_ipa` archive） | implemented legacy（**0.4.0 以降は opt-in のみ。標準 bundle 外**）。未監査。Halo2 circuit は legacy opt-in |
 | HP-3 | upstream `P128Pow5T3` / `zakura-halo2-poseidon` 4.0.0。定数を独自生成しない | `ConstantLength<2>` による固定 arity 2 の preimage circuit。upstream の length padding を使い、アプリ固有 domain tag は付加しない。note/nullifier 用の `ConstantLength<3>` / `<4>` は別 circuit であり、この fixed-arity profile と混同しない | 各入力は canonical 32B BE `Fp` で単射。arity は `ConstantLength` で固定。任意長 byte 列の単射を主張しない | Pasta `Fp` 上の Poseidon `P128Pow5T3`。capacity 1。単一約 255-bit digest の generic collision は約 127.5-bit。Pasta IPA の security は別評価。代数解析・監査なし | native Rust（`zakura::circuits::poseidon_preimage_digest`）、Halo2 circuit（upstream Poseidon chip）、Nim FFI digest。opt-in `zakura` | implemented（既存、opt-in）。未監査 |
 | HP-4 | Plonky3 p3 0.8.0 の `default_goldilocks_poseidon2_12`、round constants / linear layers。定数を独自生成しない | 用途で framing が異なる。(a) application sponge は upstream `Pad10Sponge` + per-domain `Increment`（normal domain `d` は `d + 1`）。(b) Merkle compression は sentinel `p - 1` を使う ordered binary compression。(c) preimage profile は `state = [input[0..8], domain, 0, 0, 0]`（12 要素への連結）、`digest = permute(state)[0..4]`。capacity IV は置かない。domain は padding increment で運ぶ | 各 Goldilocks element は canonical 8B LE で単射。digest は 4 element の固定長。任意長 byte 列の吸収は profile の framing に従い、generic な byte→field 単射を主張しない | Goldilocks（64-bit field）上の Poseidon2。4 element = 256-bit output だが、collision/preimage bound は permutation・framing・algebraic attack を含めて独立評価する。p3-security の数値は STARK/PCS のモデル内評価であり hash の監査ではない。128-bit を自動的に主張しない | native Rust（`plonky3/hash.rs`）、constraint core（`plonky3/poseidon2_constraints.rs`）、application sponge/Merkle（`plonky3/application_hash.rs`）、Nim `plonky3_app` digest。opt-in `plonky3` | implemented（既存、opt-in）。未監査 |
 | HP-5 | Neptune / Filecoin Poseidon（BLS12-381 Fr、t=3、R_F=8、R_P=55、domain tag 3）。experimental / provisional（L2）。BN254 定数は変換しない | MerkleTree tag 3、padding なし、arity 2 | 32B BE `Fr` | 2 | 32B | **experimental / provisional**。runtime API は H1 実装まで unsupported。[ADR-0115](adr/ADR-0115-bls12381-hash-profile-review.md) / [ADR-0116](adr/ADR-0116-experimental-hash-profile-selection.md) |
@@ -80,8 +93,11 @@ Goldilocks       0xffffffff00000001  (2^64 - 2^32 + 1)
 
 ## 2. Profile details
 
-### HP-1 — Poseidon BN254 / Circom-compatible
+### HP-1 — Poseidon BN254 / Circom-compatible（legacy field-only opt-in since 0.4.0）
 
+- 0.4.0 以降は標準 bundle 外。利用には `-d:rustcryptoBn254FieldOnly` または
+  `-d:rustcryptoBn254Legacy` と対応 fetch task / asset、または Cargo
+  `bn254-field-only` / `full,bn254-field-only` / `bn254-legacy` が必要。
 - Field: BN254 scalar field `Fr`。
 - `light-poseidon` 0.4.1 の `bn254_x5` を使う。S-box は `x^5`、8 full rounds、
   partial rounds は state width ごとの upstream 定義。
@@ -92,8 +108,11 @@ Goldilocks       0xffffffff00000001  (2^64 - 2^32 + 1)
 - 既知 vector と Rust/Nim の test 所在は
   [engineering/hash-profile-kat.md](engineering/hash-profile-kat.md) を参照する。
 
-### HP-2 — Poseidon2 BN254 / Noir / Barretenberg
+### HP-2 — Poseidon2 BN254 / Noir / Barretenberg（legacy field-only opt-in since 0.4.0）
 
+- 0.4.0 以降は標準 bundle 外。利用には `-d:rustcryptoBn254FieldOnly` または
+  `-d:rustcryptoBn254Legacy` と対応 fetch task / asset、または Cargo
+  `bn254-field-only` / `full,bn254-field-only` / `bn254-legacy` が必要。
 - Field: BN254 scalar field `Fr`。
 - width `t = 4`、rate `3`、capacity `1`、S-box `x^5`、`R_F = 8`、`R_P = 56`。
 - 外部線形層は Barretenberg/Noir の 4×4 行列、内部線形層は internal diagonal と
@@ -188,9 +207,15 @@ Goldilocks       0xffffffff00000001  (2^64 - 2^32 + 1)
   みなさない。両者を分けて扱う。
 - 本 registry の profile はすべて独立監査前である。upstream crate の監査を
   本 wrapper、circuit、FFI、codec に流用しない。
+- BN254 の曲線安全性警告は維持する。HP-1/HP-2 を opt-in で使う場合も、旧 digest /
+  proof / root の cast/reduce・再利用・再解釈は禁止し、新規プロジェクトは
+  **Goldilocks / Plonky3（HP-4）**、次に **Pasta / Zakura（HP-3）** を優先する。
+  field-only 分離は BN254 の安全性を向上させない。
 
 ## 6. 関連
 
+- [v0.4.0 release notes](releases/v0.4.0.md)
+- [ADR-0114](adr/ADR-0114-migration-priority.md)
 - [ADR-0111](adr/ADR-0111-bn254-field-only-and-hash-profiles.md)
 - [ADR-0113](adr/ADR-0113-bls12381-hash-gadget-blocked.md)
 - [field-profiles.md](field-profiles.md)

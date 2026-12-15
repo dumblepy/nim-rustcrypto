@@ -1,6 +1,6 @@
 # Package
 
-version       = "0.3.2"
+version       = "0.4.0"
 author        = "Anonymous"
 description   = "A new awesome nimble package"
 license       = "MIT"
@@ -41,6 +41,12 @@ task fetchRustFfi, "Download the per-algorithm Rust FFI bundle from GitHub Relea
 
 task fetchRustFfiZakura, "Download the opt-in Zakura Rust FFI bundle from GitHub Release":
   exec "nim r --hints:off --warnings:off src/rustcrypto/tools/fetch_zakura_ffi.nim"
+
+task fetchRustFfiBn254Legacy, "Download the opt-in legacy BN254 Rust FFI bundle from GitHub Release":
+  exec "nim r --hints:off --warnings:off src/rustcrypto/tools/fetch_bn254_ffi.nim legacy"
+
+task fetchRustFfiBn254FieldOnly, "Download the opt-in BN254 field/hash-only Rust FFI bundle from GitHub Release":
+  exec "nim r --hints:off --warnings:off src/rustcrypto/tools/fetch_bn254_ffi.nim field-only"
 
 when (defined(linux) and defined(amd64)) or (defined(macosx) and defined(arm64)):
   before install:

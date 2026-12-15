@@ -45,7 +45,7 @@ node "$repo_root/ci/poseidon2_wasm_smoke.mjs" \
   poseidon1_smoke
 
 echo "==> wasm smoke (wasm32-unknown-unknown cdylib via WebAssembly)"
-cargo build --locked --release --lib --target wasm32-unknown-unknown
+cargo build --locked --release --lib --features bn254-field-only --target wasm32-unknown-unknown
 web_wasm="$artifacts/poseidon1_web.wasm"
 rustc --edition 2024 --crate-type cdylib \
   --target wasm32-unknown-unknown \

@@ -1,3 +1,4 @@
+#![cfg(feature = "bn254-legacy")]
 //! Deterministic codec fuzz / DoS / panic-resistance tests for the Halo2 IPA
 //! BN254 C ABI and the compile-time external-circuit registry.
 //!

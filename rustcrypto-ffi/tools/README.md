@@ -51,6 +51,12 @@ python3 tools/build_archives.py --target linux-x86_64 --allow-missing-roots \
   --staging target/release/librust_crypto_ffi.a --output dist/linux-x86_64/halo2-ipa-verify-only
 ```
 
+Optional algorithms (including the opt-in BN254 legacy/field-only archives)
+are omitted from the default `full` bundle when their roots are absent. Build
+with the corresponding explicit feature (for example `full,bn254-legacy` or
+`full,bn254-field-only`) to produce them. `field_profile` stays non-optional
+because it is a pure codec present in every standard bundle.
+
 ## Ownership model
 
 1. Every object that defines a `#[no_mangle]` root belongs to the algorithm

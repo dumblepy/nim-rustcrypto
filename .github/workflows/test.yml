@@ -82,10 +82,18 @@ jobs:
       - name: Run Cargo feature contract (required-features + actual cargo check)
         run: bash ci/test_feature_contract.sh
 
-      - name: Run release archive staging gate
+      # Explicit BN254 opt-in gate: builds real legacy/field-only native
+      # bundles in separate dist profile dirs, validates policy, stages
+      # tarballs, and runs tiny Nim consumers with the opt-in defines. The
+      # standard dist/linux-x86_64/release bundle remains untouched.
+      - name: Run BN254 legacy/field-only opt-in bundle gate
+        run: ./ci/test_bn254_legacy_optin.sh
+
+      - name: Run release archive staging gate (standard policy)
         env:
           RUSTCRYPTO_STAGE_REAL_TARGETS: linux-x86_64
           RUSTCRYPTO_STAGE_REQUIRE_REAL: "1"
+          RUSTCRYPTO_STAGE_POLICY: standard
         run: ./ci/test_release_archive_staging.sh
 
   # Opt-in leanEthereum post-quantum surface. This is a separate native gate:
@@ -1278,6 +1286,7 @@ jobs:
           docker compose exec -T \
             -e RUSTCRYPTO_STAGE_REAL_TARGETS="linux-x86_64 wasm32-unknown-unknown wasm32-wasip1" \
             -e RUSTCRYPTO_STAGE_REQUIRE_REAL=1 \
+            -e RUSTCRYPTO_STAGE_POLICY=standard \
             app bash -lc 'bash /application/ci/test_release_archive_staging.sh'
 
       - name: Stop compose services
@@ -1324,10 +1333,11 @@ jobs:
           /bin/bash -c 'echo "BASH_VERSION=$BASH_VERSION"'
           /bin/bash ci/test_plonky3_framework_boundary_compat.sh "$RUNNER_TEMP/plonky3-boundary-compat-macos"
 
-      - name: Run release archive staging gate (macOS)
+      - name: Run release archive staging gate (macOS, standard policy)
         env:
           RUSTCRYPTO_STAGE_REAL_TARGETS: macos-arm64
           RUSTCRYPTO_STAGE_REQUIRE_REAL: "1"
+          RUSTCRYPTO_STAGE_POLICY: standard
         run: ./ci/test_release_archive_staging.sh
 
       # 失敗時にも macOS 側 boundary / compat のログとレポートを取得できるようにする。

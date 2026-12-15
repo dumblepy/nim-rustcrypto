@@ -17,9 +17,59 @@ fail-closed verification までを提供する。**資産・台帳・note の移
 
 **移行先の優先順位（ADR-0114）:** BN254 廃止を最優先とし、新規 statement は
 **Goldilocks / Plonky3（HP-4）** を第一候補、**Pasta / Zakura（HP-3）** を第二候補、
-**BLS12-381（HP-5）** を fallback とする。BLS12-381 の hash-dependent gadget は
-現行 runtime は未実装だが [ADR-0115](adr/ADR-0115-bls12381-hash-profile-review.md) により experimental 実装を許可する。優先順位は無条件採用ではなく、statement / target / security の
-個別評価を要求する。詳細は [ADR-0114](adr/ADR-0114-migration-priority.md) を参照する。
+**BLS12-381 / Groth16** を experimental / opt-in の fallback とする。BLS12-381 の
+hash-dependent gadget は experimental 実装を持つが、残検証・監査 gate があり、
+production 承認・AI-proof / PQ-safe ではない。優先順位は無条件採用ではなく、
+statement / target / security の個別評価を要求する。詳細は
+[ADR-0114](adr/ADR-0114-migration-priority.md) を参照する。
+
+**release 0.4.0（Stage C）以降の既定構成:** 標準 default bundle に BN254 の
+curve / field / proof archive は含まれない。`import rustcrypto` の既定も BN254
+module を公開せず、BN254 archive を要求しない。legacy BN254 は **0.4.x の migration
+window に限り明示 opt-in** であり、Stage D（完全削除）は未完了（earliest 0.5.0、
+consumer 移行 evidence が少なくとも 90 日 / 1 release cycle 揃った後）である。
+詳細は [v0.4.0 release notes](releases/v0.4.0.md) を参照する。
+
+### 0.4.0 の opt-in 手順
+
+| 用途 | Cargo | Nim define | Nimble fetch task / asset |
+|---|---|---|---|
+| legacy curve/proof + field/hash | `full,bn254-legacy` または `minimal,bn254-legacy` | `-d:rustcryptoBn254Legacy` | `nimble fetchRustFfiBn254Legacy` / `rustcrypto-ffi-bn254-legacy-v<version>-<target>.tar.gz`（+ `.sha256`） |
+| field/hash-only（curve/proof なし） | `bn254-field-only` または `full,bn254-field-only` | `-d:rustcryptoBn254FieldOnly` | `nimble fetchRustFfiBn254FieldOnly` / `rustcrypto-ffi-bn254-field-only-v<version>-<target>.tar.gz`（+ `.sha256`） |
+
+- `-d:rustcryptoBn254Legacy` は legacy curve/proof と field/hash surface を有効化する。
+- `-d:rustcryptoBn254FieldOnly` は `bn254_field` / `poseidon` / `poseidon2` の
+  field/hash surface のみを有効化し、curve / proof archive を含まない。
+- `rustcrypto/algorithm/bn254`, `groth16`, `plonk`, `halo2`, `halo2_ipa` の直接 import は
+  `rustcryptoBn254Legacy` なしで compile-time fail closed する。field-only module は
+  どちらかの define を要求する。
+- define を付けても、標準 bundle に対応 archive がなければ link resolver が fail closed
+  する。silent fallback はない。
+- 標準 bundle に残る `field_profile` は複数 field の canonical codec であり、
+  BN254 legacy profile ID 1 の validation を提供するが、BN254 archive を必要とせず、
+  proof / curve backend でも hash 実装でもない。
+- 旧 proof / root / nullifier / PK / VK / SRS の再利用・変換・cast は opt-in でも
+  禁止する。legacy は履歴検証のみに使う。
+
+```nim
+# 既定 API（0.4.0 standard bundle）: BN254 module は公開されない
+import rustcrypto
+
+# legacy BN254（履歴検証のみ）: 別 fetch task + define が必要
+#   nimble fetchRustFfiBn254Legacy
+#   nim c -d:rustcryptoBn254Legacy ...
+import rustcrypto  # -d:rustcryptoBn254Legacy で bn254 / groth16 / plonk / halo2 等を公開
+
+# field/hash-only（curve/proof なし）: 別 fetch task + define が必要
+#   nimble fetchRustFfiBn254FieldOnly
+#   nim c -d:rustcryptoBn254FieldOnly ...
+import rustcrypto  # -d:rustcryptoBn254FieldOnly で bn254_field / poseidon / poseidon2 のみ公開
+
+# 直接 import は対応 define なしで compile-time fail closed
+# import rustcrypto/algorithm/bn254      # requires -d:rustcryptoBn254Legacy
+# import rustcrypto/algorithm/groth16    # requires -d:rustcryptoBn254Legacy
+# import rustcrypto/algorithm/poseidon   # requires legacy or field-only define
+```
 
 ## 1. 何が変わるか
 
@@ -53,6 +103,10 @@ digest が変わる。したがって、少なくとも次の値が変わる。
 8. 旧 proof を再帰ラップして「新 profile で安全になった」と表示する。
 9. profile ID / version / domain を proof 内の自己申告だけから採用する。
 10. 未知 profile を既定 profile へ silent fallback する。
+11. 旧 BN254 の proof / root / PK / VK / SRS / params を、別曲線・別 field・別
+    profile へ再利用・変換・cast・mod reduction・再解釈する（旧 proof の再帰ラップを
+    含む）。新 profile では新しい circuit・鍵・SRS/params（必要な場合）・proof・
+    domain separation を独立に生成・pin する。
 
 理由:
 
@@ -152,10 +206,17 @@ digest が変わる。したがって、少なくとも次の値が変わる。
 
 ### BN254 `Fr`（field profile 1、HP-1/HP-2）
 
-- legacy wire は 32B BE。既存 KAT と既存 API の意味を変更しない。
+- 0.4.0 以降、BN254 `Fr` の canonical codec validation（profile ID 1、32B BE）は
+  標準の `field_profile` codec で引き続き検証できる。これは codec の互換性であり、
+  proof / curve backend ではない。`bn254_field` / `poseidon` / `poseidon2` archive と
+  legacy proof surface は標準 bundle から外れ、明示 opt-in 時のみ利用できる。
+- legacy wire は 32B BE。opt-in で有効化した既存 KAT と既存 API の意味を変更しない
+  （legacy hash compatibility は opt-in で維持する）。
 - BN254 Fr hash は ECDLP 非依存だが、BN254 を新規資産の安全性根拠にしない。
-- 新規 ZKP で BN254 を選ぶ場合は、#115 の legacy policy と proof system の
-  採否に従う。field-only 分離は BN254 の安全性を向上させない。
+  BN254 の曲線安全性警告は維持する。
+- 新規 ZKP で BN254 を選ばず、Goldilocks / Pasta を優先する。legacy proof / curve /
+  hash を使う場合は 0.4.x の opt-in と #115 の legacy policy に従い、履歴検証のみに
+  限定する。field-only 分離は BN254 の安全性を向上させない。
 
 ### Pasta `Fp`（field profile 2、HP-3）
 
@@ -214,16 +275,24 @@ BLS12-381 Fr 用に BN254 の round constants を modulus 変換  # 禁止: 独�
 
 ## 8. Rollout / rollback
 
-- Rollout は opt-in の新 profile で行う。既存 legacy は明示 opt-in で維持する。
+- 0.4.0 以降、Rollout は opt-in の新 profile（コアは Goldilocks / Plonky3、次に
+  Pasta / Zakura）で行う。既存 BN254 legacy は 0.4.x migration window 中は
+  明示 opt-in（Cargo feature / Nim define / 専用 asset / fetch task）でのみ維持する。
 - 新 profile の gate（KAT、cross-profile rejection、archive closure、target 実測、
-  独立監査）が完了するまで experimental と表示する。
+  独立監査）が完了するまで experimental と表示する。BN254 削除の Stage D は
+  earliest 0.5.0・consumer 移行 evidence 後であり、0.4.0 時点では未完了である。
 - Rollback は「新 profile の利用停止」と「legacy の履歴検証」を分ける。
-  legacy への rollback を新規発行・支出認可の再開と混同しない。
-- 旧 digest を新 field に cast/reduce したデータを rollback で再利用しない。
+  0.4.x で legacy が必要な場合は default を戻さず、明示 opt-in へ切り替えるか
+  前回 release（0.3.x）へ pin する。legacy への rollback を新規発行・支出認可・
+  note/root 生成の再開と混同しない。
+- 旧 digest / proof / root / PK / VK / SRS を新 field に cast/reduce したデータを
+  rollback で再利用しない。
 - 資産の rollback は consumer の独立した承認・手順で行う。ライブラリは関与しない。
 
 ## 9. 関連
 
+- [v0.4.0 release notes](releases/v0.4.0.md)
+- [ADR-0114](adr/ADR-0114-migration-priority.md) / [BN254 Stage C–D plan](engineering/bn254-stage-c-d-plan.md)
 - [ADR-0111](adr/ADR-0111-bn254-field-only-and-hash-profiles.md)
 - [field-profiles.md](field-profiles.md)
 - [hash-profiles.md](hash-profiles.md)

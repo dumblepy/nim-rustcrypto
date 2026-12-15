@@ -1,5 +1,10 @@
 # BN254 field/hash inventory（H0 棚卸し）
 
+> **履歴記録（基準 commit `d44f2c3`、Stage C 前）:** 本文の 34 archives /
+> default full 327 passed は当時の値。0.4.0 では BN254 archive は標準 bundle 外の
+> opt-in であり、標準 bundle は 24 algorithm + `common`（25 archive）。現行は
+> [migration-priority-evidence.md](migration-priority-evidence.md) §4h を参照する。
+
 基準 commit: `d44f2c348607f07e69f1f94812bd60fc3f49278e`（`d44f2c3`）
 
 この文書は Branch 123 / 親 Issue #115 の **H0 棚卸し** である。BN254 field と

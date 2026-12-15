@@ -1,6 +1,9 @@
 ## Raw C ABI declarations for the `plonk_bn254` archive.
 ## Link registration comes from the manifest-aware resolver.
 
+when not defined(rustcryptoBn254Legacy):
+  {.error: "BN254 legacy curve/proof API is opt-in and not part of the standard bundle; compile with -d:rustcryptoBn254Legacy and install the opt-in bundle via nimble fetchRustFfiBn254Legacy.".}
+
 import ./link
 
 linkRustCryptoArchive("plonk_bn254")

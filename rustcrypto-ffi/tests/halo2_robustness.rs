@@ -1,3 +1,4 @@
+#![cfg(feature = "bn254-legacy")]
 //! Bounded robustness tests for the Halo2 KZG/BN254 v1 C ABI.
 //!
 //! These tests exercise only the public `extern "C"` entry points:

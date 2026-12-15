@@ -13,6 +13,22 @@ part of `full`. It is **v2-only** (`RCCIRB2` / `RCG16B2K` / `RCG16B2P` /
 rejected fail-closed. See [ADR-0110](adr/ADR-0110-groth16-bls12381.md) and
 [ADR-0118](adr/ADR-0118-groth16-bls12381-v2-cutover.md).
 
+> **0.4.0（Stage C / ADR-0114）:** BN254 は deprecated legacy であり、標準 default
+> bundle / `full` から BN254 の curve / field / proof archive（`bn254`, `bn254_field`,
+> `poseidon`, `poseidon2`, `groth16`, `groth16_prover`, `plonk_bn254`, `halo2_kzg`,
+> `halo2_ipa`）を除外した。利用には明示 opt-in が必要:
+> Cargo `full,bn254-legacy` / `minimal,bn254-legacy`（legacy 全体）または
+> `bn254-field-only` / `full,bn254-field-only`（field/hash のみ）、Nim
+> `-d:rustcryptoBn254Legacy` / `-d:rustcryptoBn254FieldOnly` + `nimble
+> fetchRustFfiBn254Legacy` / `nimble fetchRustFfiBn254FieldOnly`、または専用 asset
+> `rustcrypto-ffi-bn254-legacy-v<version>-<target>.tar.gz` /
+> `rustcrypto-ffi-bn254-field-only-v<version>-<target>.tar.gz`（各 `.sha256` 付き）。
+> 標準 bundle に残る `field_profile` は pure codec（BN254 legacy profile ID 1 の
+> codec validation のみ）であり proof / curve backend ではない。詳細は
+> [v0.4.0 release notes](releases/v0.4.0.md)、
+> [migration guide](migration-bn254-field-profiles.md)、
+> [release artifacts](release-artifacts.md) を参照する。
+
 Branch 85 additionally defines a transparent IPA profile and a Poseidon2 hash
 API. Both are implemented and exercised by native unit/Nim tests and by runtime
 WASM smokes for `wasm32-unknown-unknown` and `wasm32-wasip1`. They are new
@@ -20,21 +36,21 @@ profiles/APIs, not replacements for the existing KZG/Groth16 verifiers.
 
 | Crate | Version | License | Used for | Targets |
 |---|---|---|---|---|
-| `ark-bn254` | 0.5.0 | MIT OR Apache-2.0 | BN254 Fr/Fq/G1/G2 | all |
-| `ark-ff` / `ark-ec` / `ark-serialize` | 0.5.0 | MIT OR Apache-2.0 | field/curve/serialization primitives | all |
-| `ark-groth16` | 0.5.0 | MIT OR Apache-2.0 | Groth16 verifier (BN254; optional BLS12-381) | all |
+| `ark-bn254` | 0.5.0 | MIT OR Apache-2.0 | BN254 Fr/Fq/G1/G2 (`bn254-legacy` / `bn254-field-only` opt-in only; not default/full) | opt-in legacy / field-only |
+| `ark-ff` / `ark-ec` / `ark-serialize` | 0.5.0 | MIT OR Apache-2.0 | field/curve/serialization primitives (BN254 uses are opt-in; `ark-ec`/`ark-serialize` also used by BLS12-381 fallback) | all / opt-in |
+| `ark-groth16` | 0.5.0 | MIT OR Apache-2.0 | Groth16 verifier (BN254 legacy opt-in; optional BLS12-381) | opt-in profiles |
 | `ark-bls12-381` | 0.5.0 | MIT OR Apache-2.0 | BLS12-381 Fr/G1/G2/pairing (optional `groth16-bls12381`) | native / wasm32 (optional profile) |
 | `ark-r1cs-std` / `ark-relations` | 0.5.0 / 0.5.1 | MIT OR Apache-2.0 | BLS12-381 R1CS frontend (`ark-r1cs-std` is prover-only; `ark-relations` also arrives via `ark-groth16` in verify-only) | native / wasm32 (optional profile) |
 | `neptune` | 13.0.0 | MIT OR Apache-2.0 | Neptune / Filecoin Poseidon native + R1CS gadget (`groth16-bls12381-prover` only) | native / wasm32 (optional prover) |
 | `blstrs` | 0.7.1 | MIT OR Apache-2.0 | Native BLS12-381 scalar type used by `neptune` (`groth16-bls12381-prover` only) | native / wasm32 (optional prover) |
 | `chacha20` | 0.9.1 | MIT OR Apache-2.0 | Prover RNG / zeroizing entropy path (`groth16-bls12381-prover` only) | native / wasm32 (optional prover) |
 | `generic-array` | 0.14.9 | MIT | `neptune` arity typenum re-export (`groth16-bls12381-prover` only) | native / wasm32 (optional prover) |
-| `light-poseidon` | 0.4.1 | Apache-2.0 | Poseidon/BN254 (bn254_x5) | all |
-| `genshi-core` / `genshi-math` | 0.3.0 | MIT OR Apache-2.0 | fixed PLONKish/KZG/BN254 verifier | all |
+| `light-poseidon` | 0.4.1 | Apache-2.0 | Poseidon/BN254 (bn254_x5) (`bn254-legacy` / `bn254-field-only` opt-in only; not default/full) | opt-in legacy / field-only |
+| `genshi-core` / `genshi-math` | 0.3.0 | MIT OR Apache-2.0 | fixed PLONKish/KZG/BN254 verifier (`bn254-legacy` opt-in only; not default/full) | opt-in legacy |
 | `qp-plonky2` (crate name `plonky2`) | 1.6.0 | MIT OR Apache-2.0 | Plonky2/Goldilocks verifier | all |
 | `qp-plonky2-verifier` | 1.6.0 | MIT OR Apache-2.0 | Plonky2 verifier-side types/serializer | all |
-| `snark-verifier` | 0.2.7 | MIT | Halo2/PSE-Axiom KZG verifier | all |
-| `halo2-axiom` (via `halo2-base`) | 0.5.3 (vendored feature patch) | MIT OR Apache-2.0 | Halo2 proof system types | all |
+| `snark-verifier` | 0.2.7 | MIT | Halo2/PSE-Axiom KZG verifier (`bn254-legacy` opt-in only; not default/full) | opt-in legacy |
+| `halo2-axiom` (via `halo2-base`) | 0.5.3 (vendored feature patch) | MIT OR Apache-2.0 | Halo2 proof system types (BN254 Halo2 is `bn254-legacy` opt-in only; not default/full) | opt-in legacy |
 | `zakura-halo2-proofs` | 4.0.0 | MIT OR Apache-2.0 | Zakura/Pasta (Vesta) Halo2 IPA prover/verifier (optional `zakura`) | native, wasm compile check |
 | `zakura-halo2-gadgets` / `zakura-halo2-poseidon` | 4.0.0 | MIT OR Apache-2.0 | upstream Poseidon chip/gadgets for the optional `zakura` namespace | native, wasm compile check |
 | `zakura-pasta-curves` | 4.0.0 | MIT OR Apache-2.0 | Pasta fields/curves (transitive of `zakura-halo2-proofs`) | native, wasm compile check |
@@ -71,13 +87,21 @@ your own threat model.
 
 ## Target matrix
 
+以下は legacy opt-in 構成を含む履歴・既存測定の target matrix である。0.4.0 以降、
+BN254 系バックエンド（BN254 / Poseidon、Groth16/BN254、PLONK/BN254、Halo2 KZG/BN254、
+Halo2 IPA/BN254）は標準 bundle に含まれず、明示 opt-in（`full,bn254-legacy` /
+`minimal,bn254-legacy`、または field-only は `bn254-field-only`）が必要である。
+標準 bundle の Stage C 後の実測状態は
+[engineering/migration-priority-evidence.md](engineering/migration-priority-evidence.md)
+§4h を参照する。
+
 | Backend | Linux x86_64 | macOS arm64 | wasm32-unknown-unknown | wasm32-wasip1 |
 |---|---|---|---|---|
-| BN254 / Poseidon | build + test | build + test | build | build |
-| Groth16/BN254 | build + test | build + test | build | build |
-| PLONK/BN254 (genshi) | build + test | build + test | build | build |
+| BN254 / Poseidon (legacy opt-in) | build + test | build + test | build | build |
+| Groth16/BN254 (legacy opt-in) | build + test | build + test | build | build |
+| PLONK/BN254 (genshi, legacy opt-in) | build + test | build + test | build | build |
 | Plonky2 | build + test | build + test | build | build |
-| Halo2 KZG/BN254 | build + test | build + test | build + test (Node `WebAssembly`) | build + test (Node WASI) |
+| Halo2 KZG/BN254 (legacy opt-in) | build + test | build + test | build + test (Node `WebAssembly`) | build + test (Node WASI) |
 | Groth16/BLS12-381 (optional) | NOT MEASURED | NOT MEASURED | NOT MEASURED | NOT MEASURED |
 
 "build" means the Rust staticlib compiles. For Halo2, the committed v1 fixture is also
@@ -95,17 +119,17 @@ roots in `rustcrypto-ffi/tools/archives.json` and validated by
 
 | archive ID | ZKP / curve role | Ownership notes |
 |---|---|---|
-| `bn254` | BN254 `Fr` / `Fq` / `G1` / `G2` validation roots | Curve archive. Before Branch 123 it is shared by Poseidon, Poseidon2, Groth16, PLONK, and Halo2. After the field-only split, Poseidon/Poseidon2 depend on `bn254_field`, not `bn254`; `bn254` keeps the G1/G2 curve path. It is not a proof verifier. |
-| `poseidon` | Poseidon1/BN254 hash root | Depends on `bn254_field` and `common` (Branch 123, measured); no proof-system roots. Before Branch 123 it shared the `bn254` archive. |
-| `poseidon2` | Poseidon2/BN254 permute and hash roots | Depends on `bn254_field` and `common` (Branch 123, measured). It does **not** depend on `bn254`, `halo2_ipa`, or `halo2_kzg` and defines no Halo2 root. Before Branch 123 it shared the `bn254` archive. |
-| `bn254_field` (Branch 123) | BN254 `Fr` field-only canonical validate/profile/codec roots | Field-only archive. It must not depend on `bn254` (G1/G2) or any proof archive. The `poseidon` / `poseidon2` archives may depend on it. Not present in the tracked files of baseline `d44f2c3`. |
-| `field_profile` (Branch 123) | Multi-field canonical length/validate roots (BN254, Pasta, BLS12-381 scalar, Goldilocks) | Always-compiled field codec with no curve/proof root. Not present in the tracked files of baseline `d44f2c3`. |
-| `groth16` | Groth16/BN254 verifier (`verify`, `vk_validate`, `proof_validate`) | Owns **only** verifier-side symbols. `rustcrypto_groth16_bn254_prove` and `_setup` are forbidden in this archive. |
-| `groth16_prover` | Groth16/BN254 setup and prover | Separate archive for `rustcrypto_groth16_bn254_setup` / `_prove`. The verifier archive does not own these symbols. |
-| `plonk_bn254` | Fixed PLONK/BN254 verifier | Depends on `bn254`; no prover roots. |
-| `plonky2` | Plonky2/Goldilocks verifier | Depends on `common`; the verifier is the public profile. |
-| `halo2_kzg` | Halo2 KZG/BN254 verifier | Depends on `bn254`; KZG-specific verify/validate roots. |
-| `halo2_ipa` | Halo2 IPA/BN254 prepare/prove/verify and validate roots | Also owns the Poseidon2 Halo2 circuit entry points registered under the `halo2_ipa` roots. The `halo2-ipa-verify-only` feature produces a **separate bundle/profile** of this same archive ID without `prepare` / `prove`; it is not a separate archive ID. |
+| `bn254` | BN254 `Fr` / `Fq` / `G1` / `G2` validation roots | **Optional (`optional: true`, legacy opt-in since 0.4.0; not in standard bundle).** Curve archive. After the field-only split, Poseidon/Poseidon2 depend on `bn254_field`, not `bn254`; `bn254` keeps the G1/G2 curve path. It is not a proof verifier. |
+| `poseidon` | Poseidon1/BN254 hash root | **Optional (`optional: true` since 0.4.0; not in standard bundle).** Depends on `bn254_field` and `common`; no proof-system roots. Available with field-only or legacy opt-in. |
+| `poseidon2` | Poseidon2/BN254 permute and hash roots | **Optional (`optional: true` since 0.4.0; not in standard bundle).** Depends on `bn254_field` and `common`. It does **not** depend on `bn254`, `halo2_ipa`, or `halo2_kzg` and defines no Halo2 root. Available with field-only or legacy opt-in. |
+| `bn254_field` (Branch 123) | BN254 `Fr` field-only canonical validate/profile/codec roots | **Optional (`optional: true` since 0.4.0; not in standard bundle).** Field-only archive. It must not depend on `bn254` (G1/G2) or any proof archive. The `poseidon` / `poseidon2` archives may depend on it. Available with field-only or legacy opt-in. |
+| `field_profile` (Branch 123) | Multi-field canonical length/validate roots (BN254, Pasta, BLS12-381 scalar, Goldilocks) | **Standard bundle.** Pure codec with no curve/proof root. Supports BN254 legacy profile ID 1 for codec validation only; not a proof/curve/hash backend and does not require BN254 archives. |
+| `groth16` | Groth16/BN254 verifier (`verify`, `vk_validate`, `proof_validate`) | **Optional (`optional: true` since 0.4.0; legacy opt-in only).** Owns **only** verifier-side symbols. `rustcrypto_groth16_bn254_prove` and `_setup` are forbidden in this archive. |
+| `groth16_prover` | Groth16/BN254 setup and prover | **Optional (`optional: true` since 0.4.0; legacy opt-in only).** Separate archive for `rustcrypto_groth16_bn254_setup` / `_prove`. The verifier archive does not own these symbols. |
+| `plonk_bn254` | Fixed PLONK/BN254 verifier | **Optional (`optional: true` since 0.4.0; legacy opt-in only).** Depends on `bn254`; no prover roots. |
+| `plonky2` | Plonky2/Goldilocks verifier | **Standard bundle** (non-BN254). Depends on `common`; the verifier is the public profile. |
+| `halo2_kzg` | Halo2 KZG/BN254 verifier | **Optional (`optional: true` since 0.4.0; legacy opt-in only).** Depends on `bn254`; KZG-specific verify/validate roots. |
+| `halo2_ipa` | Halo2 IPA/BN254 prepare/prove/verify and validate roots | **Optional (`optional: true` since 0.4.0; legacy opt-in only).** Also owns the Poseidon2 Halo2 circuit entry points registered under the `halo2_ipa` roots. The `halo2-ipa-verify-only` feature produces a **separate bundle/profile** of this same archive ID without `prepare` / `prove`; it is not a separate archive ID. |
 | `common` | Shared Rust runtime and dependency objects | Defines no public C ABI root, including no ZKP root. It is not a backend and must not be used as a fallback for an omitted ZKP archive. |
 | `plonky3` (optional) | Plonky3 transparent STARK (prove/verify) | Separate optional bundle/profile. `plonky3-verify-only` omits the prove root. Not part of the standard bundle. |
 | `bulletproofs_r1cs` (optional) | Bulletproofs R1CS/Ristretto255 | Separate optional bundle/profile. Not part of the standard bundle. |
@@ -149,9 +173,14 @@ approval of any profile.
   graphs must not contain `ark-bn254` (`ci/test_migration_priority.sh`).
 - New BN254 coupling outside the checked-in legacy allowlist
   (`ci/bn254_legacy_files.txt`) fails the gate.
-- `bn254-legacy` is a named Cargo feature. `full` still includes it for
-  compatibility; removing it from the default bundle is a later major-release
-  step (ADR-0114 Stage C).
+- 0.4.0（Stage C）で `full` / default から `bn254-legacy` と `bn254-field-only` を
+  両方除外した。BN254 legacy は `full,bn254-legacy` / `minimal,bn254-legacy`、
+  field-only は `bn254-field-only` / `full,bn254-field-only` の明示 opt-in のみである。
+  Nim は `-d:rustcryptoBn254Legacy` / `-d:rustcryptoBn254FieldOnly` と
+  `nimble fetchRustFfiBn254Legacy` / `nimble fetchRustFfiBn254FieldOnly` を使う。
+  標準 bundle は 24 algorithm archive + `common`（計 25 archive、BN254 9 archive なし、
+  `field_profile` あり）。legacy hash compatibility は opt-in で維持する。
+  Stage D（完全削除）は未完了（earliest 0.5.0）。
 - The Groth16/BLS12-381 runtime is now **v2-only** (`RCCIRB2`, `RCG16B2K`,
   `RCG16B2P`, `RCG16B2V`, feature `groth16-bls12381-prover`). Revision 1 and the
   old `_v2` / prepared-key APIs are removed and rejected fail-closed; consumers
@@ -171,7 +200,8 @@ approval of any profile.
   32,768-constraint cap; ADR-0117 keeps it a separate profile until a
   cap/alternative decision.
 
-See [ADR-0114](adr/ADR-0114-migration-priority.md),
+See [v0.4.0 release notes](releases/v0.4.0.md),
+[ADR-0114](adr/ADR-0114-migration-priority.md),
 [ADR-0115](adr/ADR-0115-bls12381-hash-profile-review.md),
 [ADR-0116](adr/ADR-0116-experimental-hash-profile-selection.md),
 [H0a](engineering/h0a-goldilocks-pasta-evaluation.md),

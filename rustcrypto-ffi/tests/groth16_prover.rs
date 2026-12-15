@@ -1,3 +1,4 @@
+#![cfg(feature = "bn254-legacy")]
 use ark_bn254::Fr;
 use ark_ff::PrimeField;
 use ark_r1cs_std::{R1CSVar, alloc::AllocVar, fields::fp::FpVar};

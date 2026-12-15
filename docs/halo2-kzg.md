@@ -1,5 +1,22 @@
 # Halo2 KZG verification (PSE/Axiom / BN254 / SHPLONK / Blake2b)
 
+> **DEPRECATED — legacy opt-in only（0.4.0 Stage C で標準 bundle / `full` から除外済み）。**
+> この Halo2 KZG/BN254 verifier は新規資産の発行・支出認可に使用しない。標準 default
+> bundle に `halo2_kzg` archive は含まれない。0.4.0 以降は明示 opt-in が必要:
+> Cargo `full,bn254-legacy` / `minimal,bn254-legacy`、Nim
+> `-d:rustcryptoBn254Legacy` + `nimble fetchRustFfiBn254Legacy`、または
+> `rustcrypto-ffi-bn254-legacy-v<version>-<target>.tar.gz`（+ `.sha256`）。
+> define なしの直接 import は compile-time fail closed、archive 欠落は link fail closed
+> で silent fallback しない。opt-in 時の既存 API / wire の意味は不変。
+> 旧 proof / VK / params / SRS の再利用・変換・cast は禁止し、旧 proof の検証成功は
+> 履歴互換のみで新規認可の根拠にしない。移行先は **Pasta / Zakura（Halo2 IPA）** の
+> circuit semantics 移植、または **Goldilocks / Plonky3**。**Groth16/BLS12-381** は
+> experimental / opt-in fallback であり、KZG が必須なら別 backend / profile と相互運用
+> 要件の独立評価が必要である。BN254 からの暗黙移行はない。詳細は
+> [v0.4.0 release notes](releases/v0.4.0.md)、
+> [migration guide](migration-bn254-field-profiles.md)、
+> [ADR-0114](adr/ADR-0114-migration-priority.md) を参照する。
+
 Module: `rustcrypto/algorithm/halo2` (marker type `Halo2KzgBn254`)
 
 > **Fixed Halo2 KZG profile.** Halo2 is not a single proof format. This module accepts
@@ -46,7 +63,11 @@ therefore used here.
 
 ## API
 
+0.4.0 以降、直接 import には `-d:rustcryptoBn254Legacy` と legacy asset
+（`nimble fetchRustFfiBn254Legacy`）が必要である。
+
 ```nim
+# 例: nim c -d:rustcryptoBn254Legacy ...
 import rustcrypto/algorithm/halo2
 
 let params: seq[byte] = ...          # v1 SRS subset
@@ -176,11 +197,13 @@ verification timing and memory were not measured.
 | `wasm32-unknown-unknown` | yes | yes (fixture smoke in Node `WebAssembly`) |
 | `wasm32-wasip1` | yes | yes (fixture smoke in Node WASI) |
 
-Both wasm archives export the four `rustcrypto_halo2_kzg_bn254_*` symbols. The Nim
-marker API (`Halo2KzgBn254.verify` and the `validate*` helpers) resolves to these
-symbols on wasm targets, including through the umbrella `rustcrypto` module. The
-executed wasm smoke tests above call the Rust C ABI directly; a Nim-generated wasm
-executable was not built or run in this repository.
+Both wasm archives export the four `rustcrypto_halo2_kzg_bn254_*` symbols when built
+with the legacy opt-in feature (`full,bn254-legacy`). The Nim marker API
+(`Halo2KzgBn254.verify` and the `validate*` helpers) resolves to these symbols on wasm
+targets when `-d:rustcryptoBn254Legacy` and the legacy asset are present. Since 0.4.0
+the archive is not part of the standard bundle, and the default umbrella `rustcrypto`
+module does not expose it. The executed wasm smoke tests above call the Rust C ABI
+directly; a Nim-generated wasm executable was not built or run in this repository.
 
 ### wasm build note (vendored patch)
 
@@ -218,3 +241,7 @@ checks, and public-input binding are unchanged.
   defensive, not a substitute for pinning an approved VK/SRS. bincode nested-value
   recursion is bounded by the 2 MiB protocol limit but not by a separate recursion-depth
   counter; a fully adversarial VK is outside the trusted-input model.
+- BN254 is deprecated due to the BN254 security warning. This profile is legacy opt-in
+  since 0.4.0, not in the standard bundle, not production-approved, not independently
+  audited, and not AI-proof / PQ-safe. Old params / VK / SRS / proof must not be reused,
+  converted, or cast to another profile.

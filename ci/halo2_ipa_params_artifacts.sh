@@ -41,7 +41,8 @@ else
   echo "Halo2 IPA params artifacts: generating k=8..15 in $out_dir"
   (
     cd "$crate_dir"
-    cargo run --locked --release --example halo2_ipa_params_gen -- "$out_dir"
+    cargo run --locked --release --features full,bn254-legacy \
+      --example halo2_ipa_params_gen -- "$out_dir"
   )
 fi
 

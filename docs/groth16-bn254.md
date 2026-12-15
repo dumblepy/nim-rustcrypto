@@ -1,9 +1,20 @@
-> **DEPRECATED — legacy opt-in only.** この Groth16/BN254 API は新規資産の発行・
-> 支出認可に使用しない。既定 API からの削除・`full` の互換性切替は #115 で扱う。
-> BN254 から BLS12-381 への暗黙の移行はない。旧 proof の検証成功は履歴互換で
-> あり、新規認可の根拠にしない。実験的な代替候補は
-> [Groth16 / BLS12-381](groth16-bls12381.md) と
-> [ADR-0110](adr/ADR-0110-groth16-bls12381.md) を参照する。
+> **DEPRECATED — legacy opt-in only（0.4.0 Stage C で標準 bundle / `full` から除外済み）。**
+> この Groth16/BN254 verifier は新規資産の発行・支出認可に使用しない。標準 default
+> bundle に `groth16` archive は含まれない。0.4.0 以降は明示 opt-in が必要:
+> Cargo `full,bn254-legacy` / `minimal,bn254-legacy`、Nim
+> `-d:rustcryptoBn254Legacy` + `nimble fetchRustFfiBn254Legacy`、または
+> `rustcrypto-ffi-bn254-legacy-v<version>-<target>.tar.gz`（+ `.sha256`）。
+> define なしの直接 import は compile-time fail closed、archive 欠落は link fail closed
+> で silent fallback しない。opt-in 時の既存 API / wire の意味は不変。
+> 旧 proof / root / PK / VK / SRS の再利用・変換・cast は禁止し、旧 proof の検証成功は
+> 履歴互換のみで新規認可の根拠にしない。移行先は **Goldilocks / Plonky3**、次に
+> **Pasta / Zakura**。**Groth16/BLS12-381** は experimental / opt-in fallback
+> （v2-only、監査・production 未承認、AI-safe / PQ-safe ではない）であり、BN254 からの
+> 暗黙移行はない。詳細は [v0.4.0 release notes](releases/v0.4.0.md)、
+> [migration guide](migration-bn254-field-profiles.md)、
+> [Groth16 / BLS12-381](groth16-bls12381.md)、
+> [ADR-0110](adr/ADR-0110-groth16-bls12381.md)、
+> [ADR-0114](adr/ADR-0114-migration-priority.md) を参照する。
 
 # Groth16 / BN254 verification
 
@@ -18,7 +29,11 @@ Circuit construction and proof generation are available separately through
 
 ## API
 
+0.4.0 以降、直接 import には `-d:rustcryptoBn254Legacy` と legacy asset
+（`nimble fetchRustFfiBn254Legacy`）が必要である。
+
 ```nim
+# 例: nim c -d:rustcryptoBn254Legacy ...
 import rustcrypto/algorithm/bn254
 import rustcrypto/algorithm/groth16
 
@@ -111,8 +126,10 @@ public inputs, tampered points, wrong magic, trailing bytes, and non-canonical v
 ## Target support
 
 Native Linux x86_64 / macOS arm64 and both wasm targets supported by this package
-(`wasm32-unknown-unknown`, `wasm32-wasip1`) build the Groth16 verifier. Verification is
-pure Rust and needs no OS randomness.
+(`wasm32-unknown-unknown`, `wasm32-wasip1`) build the Groth16 verifier in the legacy
+opt-in configuration. Verification is pure Rust and needs no OS randomness. Since
+0.4.0 the archive is not part of the standard bundle; obtain it via the legacy opt-in
+asset/define/fetch task or a local `full,bn254-legacy` build.
 
 ## Security notes
 
@@ -121,5 +138,6 @@ pure Rust and needs no OS randomness.
   circuit versions in the application.
 - Verifying keys and proofs from untrusted sources are bounded and validated
   (`ic_count <= 4096`, input count follows the key) to avoid unbounded allocations.
-- `arkworks` is not audited by this project. The verifier is not a substitute for a
-  protocol-level security review.
+- `arkworks` is not audited by this project and the BN254 profile is deprecated for
+  new assets due to the BN254 security warning. The verifier is not a substitute for a
+  protocol-level security review, not production-approved, and not AI-proof / PQ-safe.

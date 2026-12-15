@@ -1,0 +1,126 @@
+---
+description: 115-security-設計実装-bn254-zkp-の-deprecated-化pastaipa-と-fri-への移行曲線field-profile-の分離 ブランチでの開発時に読み込む
+alwaysApply: false
+---
+## 最優先の実装計画：BN254 廃止（2026-12-10 改訂）
+
+**規範的追補（2026-12-10、maintainer 方針）**: #115 および [ADR-0114](https://github.com/dumblepy/nim-rustcrypto/blob/c7b4eacb7863af074a70ae7d341c65ce70bfbacd/docs/adr/ADR-0114-migration-priority.md) の優先順位を採用する。P0 = BN254 廃止（標準配布から外し、明示 legacy 期間を経て削除）、P1 = Goldilocks / Plonky3 Hiding FRI、P2 = Pasta / Zakura IPA、P3 = BLS12-381（上位候補では statement・相互運用・target・security 要件を満たせない場合の fallback）。これは評価順序であり安全性・本番採用の保証ではない。方式固有の暗号構造を尊重し、Groth16 を維持する場合は pairing が必要、PLONKish の意味を IPA/AIR に移す場合は別 profile とする。各候補の作業は並行可。代替方式や hash gadget の未完成は P0 の延期理由にしない。採用できなければ非対応として廃止し、BN254 へ戻さない。BN254 Fr hash を曲線 DLP 警告だけで破壊されたとは言わないが、プロジェクトの廃止方針として標準構成から除外し、履歴互換のみに限定する。旧 proof/root/PK/VK/params の cast/reduce/再解釈・silent fallback・旧 proof による新規資産認可は禁止。
+
+以下の既存仕様は実装・検証の詳細および履歴として保持する。この追補と矛盾する優先度、作業順、legacy/default の扱い、依存関係は本追補を優先し、branch rule / ADR / README / CI を実装時に同期する。既存の安全性・監査・性能・negative test 要件は弱めない。
+
+### 現在の実装証跡と Stage A–D
+
+#124 ブランチ [c7b4eac](https://github.com/dumblepy/nim-rustcrypto/commit/c7b4eacb7863af074a70ae7d341c65ce70bfbacd) にて Stage A/B を実装済み（main 未マージ時点の証跡。main への統合は未完了）。[migration-priority evidence](https://github.com/dumblepy/nim-rustcrypto/blob/c7b4eacb7863af074a70ae7d341c65ce70bfbacd/docs/engineering/migration-priority-evidence.md) を参照。
+
+- [x] A（ブランチ上）: BN254 結合ファイルの allowlist、優先 profile の ark-bn254 非依存検査、CI と nimble task。17 source files の検査、Goldilocks 45 / Pasta 49 / BLS hash-free 20 PASS（報告値）。
+- [x] B（ブランチ上）: Cargo feature `bn254-legacy` と Rust module cfg を分離。 `full` はまだ `bn254-legacy` を含み、`bn254-field-only` は独立。既定 full 327 PASS、legacy Groth16 6 PASS、6 構成の cargo check 成功（報告値）。
+- [x] P0/C0: #124 の Stage A/B と fail-closed 回帰を main に統合する（PR/差分レビュー。必要なら P0 の変更を分離して取り込む）。main HEAD で全試験を再実行し、#124 の hash 採否を待たない。
+  - 2026-12-15: 現行ブランチ HEAD 系譜に #124 / #125 / #126 / #127 が取り込まれていることを確認し、Stage A/B 回帰を Stage C gate で再実行した。
+- [x] P0/C1: `full` / default から `bn254-legacy` と `bn254-field-only` の直接・推移依存を除外。Rust cfg、Nim umbrella import/export、direct import、FFI/link resolver、archive manifest/build_archives.py、nimble install/build、web/examples、test/release workflow、header/docs を同期。旧 field-only と proof は必要な場合のみ明示 opt-in の別 artifact（標準 bundle に含めない）。通常の BLS12-381 署名等、非 BN254 機能は誤って削除しない。
+  - 0.4.0 実装済み: `full` から両 feature を除外。9 BN254 archive を `optional: true`、標準 bundle 25 archive（24 algorithm + common）、legacy 34 / field-only 28 の別 asset。Nim は `rustcryptoBn254Legacy` / `rustcryptoBn254FieldOnly` と `fetchRustFfiBn254Legacy` / `fetchRustFfiBn254FieldOnly`。
+- [x] P0/C2: `ci/test_migration_priority.sh` の現行「full に bn254-legacy が必要」という Stage B assertion を Stage C で反転。default/full、minimal+plonky3、minimal+zakura、BLS verifier/prover、各 WASM target の normal/build feature closure を検査。ark-bn254、genshi、BN254 halo2/snark-verifier roots 等を確認。allowlist の Rust source だけでなく Nim/FFI/manifest、実 archive/final consumer symbols と release tarball を検査し、未指定 legacy の import/link は失敗させる。Cargo.lock に optional legacy の記載があることだけで依存を判定しない。legacy CI は明示 opt-in に変更。macOS arm64 / Linux / wasm32-unknown-unknown / wasip1 / ICP verify-only の実行範囲を記録する。
+  - 実装・実行済み（2026-12-15、Linux x86_64）: `ci/test_migration_priority.sh` 全面更新 + `ci/test_bn254_legacy_optin.sh` 新設。closure / 実 bundle / nm / consumer / tarball / fail-closed import・link / policy validator を検査。Linux は EXECUTED、wasm2 target は closure+check+bundle まで EXECUTED、macOS arm64 と ICP runtime は NOT EXECUTED として evidence に記録。
+- [x] P0/C3: breaking release（version・移行期間は maintainer が決定）、既存 consumer の移行ガイドと release notes。BLS は experimental opt-in、Goldilocks/Pasta の production 承認も独立。標準配布からの除外をもって Stage C 完了とし、完全削除とは区別する。
+  - 0.4.0 breaking release として実装。`docs/releases/v0.4.0.md`、`docs/migration-bn254-field-profiles.md`、ADR-0114、Stage C–D plan、migration-priority evidence、README/docs を同期。migration window は 0.4.x、Stage D earliest 0.5.0（consumer migration evidence 後）。標準配布からの除外をもって Stage C 完了とし、Stage D 完全削除とは区別する。
+- [ ] P0/D: migration window 後に legacy proof/curve/field hash の module、dependencies、Nim/C ABI、archive、fixture、CI、vendor/lock entries を削除。必要な履歴検証は旧固定 release 等へ隔離し、現行 main に戻さない。旧 profile ID は再利用しない。全 supported profiles の依存/最終 symbol/配布 artifact に BN254 がないことを確認。ユーザ資産の移行認可は consumer 責務。
+  - **未着手（ブロック）**: ADR-0114 / 0.4.0 release notes の policy により migration window（0.4.x、earliest 0.5.0、consumer 移行 evidence 少なくとも 90 日 / 1 release cycle）後の別 release で実施する。このブランチでは削除・旧 profile ID 再利用・履歴検証の隔離は行っていない。再開条件: 0.4.x migration window 完了と consumer 移行 evidence / #115 release 判断。
+
+### 2026-12-15 統合検証結果（Stage C）
+
+実行環境: Linux x86_64、rustc 1.99.1、Nim 2.2.12。基準 HEAD `70d366c` + ブランチ作業ツリー。
+詳細と未実行範囲は `docs/engineering/migration-priority-evidence.md` §4h.5 /
+`docs/engineering/bn254-stage-c-d-plan.md` §7.1.1 を正本とする。
+
+- PASS: `ci/test_feature_contract.sh`（29 checks）、`RUN_PROFILE_TESTS=1 ci/test_migration_priority.sh`（Goldilocks 59 / Pasta 49 / BLS 32 passed、standard/legacy/field-only bundle・consumer・tarball・fail-closed）、`ci/test_bn254_legacy_optin.sh`、`ci/test_release_consumer.sh`、`nimble test -y`、`ci/test_archive_split.sh`、`ci/test_field_profiles.sh`、`ci/test_field_profiles_c_header.sh`、`ci/test_release_archive_staging.sh`、`ci/test_groth16_bls12381.sh`。
+- Rust: `cargo check --locked --lib` PASS、`cargo test --locked --lib` 157 passed、`cargo test --locked --lib --no-default-features --features full,bn254-legacy --test groth16_prover` 327 + 6 passed。
+- NOT EXECUTED（PASS と扱わない）: macOS arm64 実機、wasm runtime smoke の Stage C 再実行、ICP verify-only runtime 再実行（既存 gate は明示 opt-in 化済み）。
+- Stage D は上記ブロック理由により未完了。
+
+### 既存タスク（§3）の扱い
+
+§3 の広域タスクは本ブランチ以前の実装・文書（ADR-0114/0115/0116/0118、Plonky3 application、Zakura/Pasta、Groth16/BLS12-381 experimental v2、field/hash profile 分離、各 evidence / benchmark）で継続管理する。本ブランチ（Stage C）の変更対象は上記 P0/C0–C3 とそれに付随する同期・検証・文書であり、Stage D は migration window 後まで保留する。
+
+### 並行実装と責務
+
+| 優先度 | 担当 Issue | 成果物・依存 |
+|---|---|---|
+| P0 | #115 | Stage C/D の所有者。A/B を取り込み、代替完了待ちにしない |
+| P1 | #115 配下の Goldilocks workstream（#107/#109 boundary 維持） | Plonky3 external AIR、hash/Merkle/range/composite、Full-ZK・security・実測。#124 の hash-bearing AIR 例は独立。外部 PCS/FS hash 分離は別研究、baseline をブロックしない |
+| P2 | #122 | Zakura/Pasta の共通 capability、外部 circuit、params/pinned VK、WASM/ICP verify-only |
+| P1/P2 | #120, #121 | Goldilocks AIR および Pasta IPA への statement 移行。#122 の共通部を再利用、重複実装なし |
+| P3 | #119（closed）、#124 | BLS12-381 hash-free 基盤を維持。必要な fallback の hash profile の調査・再承認と capability 別実装。Groth16 を維持する相互運用要件を明記 |
+| 共通 | #123（closed） | codec/profile registry の既存成果。新 hash 採用は後継 ADR。FRI 外部 hash は ADR-0112 の research BLOCKED を維持 |
+
+#124 の現ブランチ ADR-0114 の Non-goals にある「Stage B–D 未完了」は本文/実装/evidence と矛盾するため、統合時に「Stage C–D 未完了」に修正する。独立監査や production 承認は未了。
+
+---
+
+## 背景・目的
+
+2026-12-06 の Ethereum Foundation の [BN254 security warning](https://blog.ethereum.org/2026/12/06/bn254-security-warning) を受け、BN254（BN256 / alt_bn128）の曲線上の暗号学的安全性に依存する新規 proof / commitment / key の生成・利用を非推奨とする。既存の証明方式全体を無差別に削除するのではなく、(A) 旧 profile の廃止、(B) 同一方式の別 profile への移植、(C) ペアリング不要または EC 離散対数に依存しない proof system への移行、(D) field-only 機能の分離、を区別する。
+
+調査基準: main commit [f13de6587013d9c0789b6117fc4a863ce4adb27e](https://github.com/dumblepy/nim-rustcrypto/tree/f13de6587013d9c0789b6117fc4a863ce4adb27e)（2026-12-08 JST）。Git tree、主要 Rust 実装・Cargo features・Nim umbrella・archive manifest・関連 docs / Issue #105 を確認。全 consumer の依存グラフ、全行の機械的検索、ビルド/実測、独立暗号監査は未実施のため Phase 0 で完了させる。
+
+関連: #69, #70, #79, #83, #85, #87, #88, #91, #92, #97, #101, #103, #105, #107。特に #105 (Zakura/Pasta/IPA) は新規実装の重複を避けるため優先連携する。#105 の既存 BN254 維持方針は本 Issue と調整し、互換用隔離を維持しながら新規用途への推奨を撤回する。
+
+### Threat model と根拠
+
+- [IRTF CFRG pairing-friendly curves draft -16 (2026-11)](https://datatracker.ietf.org/doc/html/draft-irtf-cfrg-pairing-friendly-curves-16): exTNFS 後の BN254 は約 100-bit、BLS12-381 は約 126-bit の古典安全性推定。これは従来の攻撃に基づく見積もりであり最新の AI 関連攻撃の安全性保証ではない。
+- [Ethereum Foundation, 2026-12-06](https://blog.ethereum.org/2026/12/06/bn254-security-warning): 古典攻撃を含め BN254 を insecure として扱うよう警告。具体的な新規攻撃アルゴリズム、実行コスト、full-size 破壊の公開実証は同告知にない。AI による実用的な破壊が確定したと主張しない。
+- [BLS12-381 / arkworks 0.5](https://docs.rs/crate/ark-bls12-381/0.5.0), [ark-groth16 0.5](https://docs.rs/ark-groth16/0.5.0/ark_groth16/): 曲線切替候補。BLS12-381 も pairing / DLP 依存であり PQ/AI-safe とは扱わない。厳格な 128-bit 以上が必要なら別パラメータ/曲線と実装成熟度を評価し、BLS12-381 を自動的に長期推奨しない。
+- IPA は pairing を呼ばないが、BN254 G1 の DLP は公開 pairing e(P,Q) を通じて target group の DLP に帰着できる。したがって BN254/IPA の binding/soundness を pairing-free だけを根拠に安全と判定してはいけない。Pasta/Ristretto も一般 ECDLP 攻撃・量子攻撃には耐性を保証しない。
+- Poseidon/Poseidon2 の Fr 上の演算は曲線上の DLP を使わない。今回の曲線警告だけで hash の破壊を結論しない。ただし algebraic hash の独立した最新解析、sponge capacity/digest 長、domain separation、collision/preimage、round/parameter 選定を別途評価する。1 field-element 出力の約 254-bit は generic collision security の上限が約 127-bit であることにも留意する。
+
+## 1. 現行実装の分類と移行方針
+
+| 現行 profile / Rust 実装 | BN254 依存 | 判定 | 移行先 |
+|---|---|---|---|
+| BN254 primitive `src/bn254.rs` | ark-bn254 Fr/Fq/G1/G2、encoding/validation | G1/G2 の暗号用途は deprecated。Fr validation/codec は field-only / legacy compatibility として分離 | Pasta 等の明示的 field/curve API、BLS12-381 は interop 用。検証関数自体の欠陥とは言わない |
+| Groth16 verifier `src/groth16.rs` / prover `src/groth16_prover.rs`, `groth16_prover_ffi.rs` | ark-groth16 + Bn254、Fr R1CS、Poseidon gadget、curve 固有 VK/PK/proof | BN254 profile 全体 deprecated。方式自体は移植可能 | ark-groth16 + ark-bls12-381 0.5 系を短期互換機能候補として PoC。長期推奨は Plonky3 (FRI) または Pasta IPA (#105)。Groth16 の pairing を IPA に差し替えるだけでは成立しない |
+| PLONK/BN254 `src/plonk_bn254.rs` | genshi-core/genshi-math 0.3 固定 BN254/KZG、SRS G2/tau、RCPLK1 | 既存 verifier deprecated。genshi backend の単純 curve swap は不可と扱う（上流汎用性は Phase 0 確認） | PLONKish / Halo2 Pasta IPA (#105)、または Plonky3。KZG が必須なら別 backend / BLS12-381 profile を条件付き検討 |
+| Halo2 KZG/BN254 SHPLONK `src/halo2.rs` | snark-verifier / halo2-axiom bn256、KzgAs/Bdfg21、Blake2b | 旧 KZG verifier deprecated。proof/VK/SRS の置換不可 | 同じ Plonkish の circuit semantics を Pasta IPA に移植。BLS12-381 KZG は必要な相互運用がある場合に限り generic backend / serialization / WASM を PoC |
+| Halo2 IPA/BN254 `src/halo2_ipa.rs`, `halo2_ipa_params.rs`, `halo2_ipa_registry.rs` | BN254 G1 + Fr、ParamsIPA、IPA multiopen | **deprecated、優先移植対象**。PCS はすでに pairing-free | #105 Zakura/Pasta/IPA (Vesta commitment/Fp 初期候補) へ circuit registry、prepare/prove/verifyPinned、verify-only、公開 params artifacts/cache、limits を移植。既存 fork の置換は上流 API 差分を調査 |
+| Poseidon/BN254 `src/poseidon.rs` | light-poseidon 0.4.1 bn254_x5, Fr only | 新規 proof profile の default から外す。hash API は互換用途として維持、曲線安全性警告の対象とは区別 | Pasta Poseidon または Plonky3 Goldilocks Poseidon2。Circom compatibility は legacy field profile |
+| Poseidon2/BN254 `src/poseidon2.rs` | Fr only、Noir/Barretenberg 定数、width4/rate3 | 同上。hash/permutation 自体は今回の理由だけで insecure/deprecated にしない | 上流の対象 field 専用 Poseidon2（Pasta で成熟した profile がなければ upstream Pasta Poseidon）または既存 Plonky3。定数の剰余変換・自作定数は禁止 |
+| `poseidon1_halo2.rs`, `poseidon2_halo2.rs`, `poseidon2_chip.rs`, `poseidon2_gadget.rs`, `halo2_range_lookup.rs` | Fr 固定 circuit/gadget、BN254 proof backend と結合 | BN254 proof としての利用は deprecated。数学的 gadget は再利用/移植可能 | Pasta/IPA の field-specific gadget と Plonky3 AIR に移植。range/lookup、Merkle、secret witness、composite/external circuit の制約健全性を再検証 |
+
+上記の Rust path は `rustcrypto-ffi/` 相対。Nim 側は `src/rustcrypto/algorithm/{bn254,groth16,groth16_prover,plonk,halo2,halo2_ipa,poseidon,poseidon2}.nim` および対応する `ffi/`（plonk_bn254, halo2_kzg 等）を対象とする。低水準の `rustcrypto_*_bn254_*` ABI、marker type、constants、wire codec と umbrella import/export も棚卸しする。
+
+### BN254 曲線依存が確認されなかった既存 profile
+
+- `plonky3` application: Goldilocks / HidingFriPcs / Poseidon2、外部 AIR。優先の EC-independent 移行先。ただし既存 profile の soundness、ZK、hash security、Fiat–Shamir、quantum cost は独立検証が必要。既存 profile の安全性を単に FRI だからと保証しない。#107 の external consumer / profile r1 契約を尊重。
+- `plonky2.rs`: Goldilocks / FRI verifier。BN254 対応の廃止対象ではない。固定 profile の安全性は別評価。
+- Bulletproofs R1CS: Ristretto255 / IPA 系、pairing-free。R1CS の移行候補だが DLP 依存、proof size/検証コストは別測定。
+- `bls.rs`: BLS12-381 / blst。BN254 ではないため今回一律 deprecated にしない。ただし pairing-based risk の独立レビューを別 Issue 化。署名集約 semantics は別物であり leanVM 等を drop-in としない。
+- secp256k1/P-256/P-384/Ed25519/X25519、その他非 BN254 アルゴリズムは本 Issue の廃止対象外（安全性保証を意味しない）。
+- Spartan+WHIR は [docs/spartan-whir.md](https://github.com/dumblepy/nim-rustcrypto/blob/f13de6587013d9c0789b6117fc4a863ce4adb27e/docs/spartan-whir.md) で Phase 0 blocked、実装なし。既存 API 廃止対象ではない。採用再検討する場合は別 Issue で license/audit/full-ZK/security/WASM を検証。
+
+## 2. Deprecation / migration policy
+
+1. P0: セキュリティ警告を README、docs index、各 scheme docs / Nim API / FFI docs / release notes に掲載。Nim deprecated pragma と Rust deprecated attribute を適用可能な公開 API に追加。C ABI は header/doc で明示。既存 version を静かに別方式へ変更しない。
+2. 新規アプリに BN254 proof/commitment を推奨しない。次の切替 release では legacy curve/proof の利用を明示 opt-in にする。既存 ABI の互換期間、feature/profile 名（例 legacy-bn254-proof）、breaking change の release は Phase 0 で決定し文書化。既存 consumer に告知。
+3. Legacy verify は移行・監査・履歴互換用途に限定。旧証明の成功を新規資産発行・withdraw・state transition の安全な認可に使わない。既存アプリの資産移行が必要なら threat model に応じた独立の信頼根拠、状態 snapshot、上限/停止などを consumer 側で設計。旧 proof を新 proof の中に包むだけで安全性は回復しない。
+4. Proof/key/params/circuit ID/field/transcript/version を新規 profile として分離。BN254 Fr を Pasta/BLS12-381 Fr/Goldilocks に単純 cast/mod reduction しない。古い proof/PK/VK/SRS/IPA params と pinned digest を再利用しない。KZG/Groth16 の新 curve/profile には適切な新 SRS/setup（既存 ceremony で安全に適用可能な場合を除く）、新 PK/VK/proofs が必要。IPA は trusted setup 不要でも curve 固有 public generators / params 再生成と検証が必要。
+5. Poseidon/Poseidon2 の出力、commitment、Merkle root、nullifier、外部回路、note schema に field/hash 変更が波及する。新ドメイン・tree/profile version、canonical encoding、再計算/re-prove と state migration の仕様を作る。旧 hash 機能だけ必要な consumer は curve proof backend と独立してリンク可能にする。履歴 root を暗黙に変換・fallback しない。
+
+## 3. 実装・調査タスク
+
+- [ ] Phase 0: current main / parallel branch / releases を確認。全 tracked source, tests, docs, examples, web, CI, headers, build scripts で `bn254|bn256|alt_bn128|ark_bn254|Bn256|Bn254|genshi|pairing|grumpkin` と型 alias / re-export を機械的検索。cargo tree -e features、cargo metadata、各 archive の symbols と依存グラフを実測し、直接/推移依存/field-only/fixture-only の一覧を ADR に固定。既存 consumer の契約を調査。
+- [ ] P0: Security/deprecation docs と migration guide、旧 marker / raw symbol / Rust API の非推奨表示、legacy opt-in / no implicit fallback の設計。必要な互換用 decoder/validator を独立モジュールに分離。
+- [ ] P1: #105 と連携し、Pasta/IPA の upstream-first 移植。Zakura profile の circuit registry、range/lookup、hash/Merkle/composite、external circuit、pinned VK、params/cache、Browser proving、ICP verify-only を既存 API capability と比較し、gap を埋める。BN254 IPA の全機能を移植するか非対応を明示。独自 PCS/transcript/crypto arithmetic の再実装は避ける。
+- [ ] P1: Plonky3 application/FRI の汎用 AIR を用いた pairing-free かつ EC-DLP-independent migration path を文書化。R1CS/Plonkish→AIR は制約の意味・range・overflow・public input binding・ZK blinding を再検証し、必要なら外部 consumer examples を追加。現在の #107 boundary を破らない。
+- [ ] P2: Groth16/BLS12-381 の小規模 setup/prove/verify PoC（arkworks 0.5 の generic API、field/codec/gadget/entropy 対応）。必要性・security margin・native/browser/ICP 費用を確認してから正式採用。genshi PLONK / Halo2 KZG の BLS12-381 は upstream の実際の support を調査し、必要な interop がない場合は廃止のみでよい。EVM 用途のある場合は EIP-2537 と検証コントラクト・ガスの互換性も別途確認。
+- [ ] P1/P2: Fr-only hash/codec を曲線依存と分離し、対象 field 別の上流 parameter set/width/rate/capacity/domain/rounds/encoding を固定。Pasta Poseidon/Plonky3 Poseidon2 の KAT と native/circuit 一致を確認。既存 Circom/Noir vectors を legacy profile で保全。
+- [ ] 配布: `rustcrypto-ffi/Cargo.toml` の default/full と各 module cfg、`tools/archives.json` の bn254, poseidon, poseidon2, groth16, groth16_prover, plonk_bn254, halo2_kzg, halo2_ipa、および `src/rustcrypto.nim`、`algorithm/ffi.nim`、`ffi/link.nim`、bundle manifest/resolver、release CI を更新。新規推奨 profile が legacy proof symbols/deps をリンクしないことを確認。ark-bn254 が field-only/推移依存で残る場合は用途と理由を明示し、単純な crate 名禁止で誤判定しない。
+- [ ] Regression: positive/negative vectors、cross-curve/profile key/proof/instance mismatch、非 canonical scalar、wrong subgroup/identity、tamper、wrong VK digest/params manifest、malformed input/fuzz、resource limits、C ABI error status、Nim import/deprecation、archive symbol allowlist/denylist、外部 consumer の fresh install を検証。
+- [ ] Target / benchmarks: native Linux x86_64/aarch64、既存 macOS targets、wasm32-unknown-unknown Browser Worker（entropy fail closed）、WASI、ICP deterministic verify-only。proof bytes、key/params/wasm size、setup/keygen、prover time/peak memory、verifier time、ICP instructions/heap を同一 semantics・security target の cubic / hash/Merkle / range / composite / 外部回路で比較。制限に収まらない profile は非推奨のまま明記。
+- [ ] Security release review: latest literature / upstream audit / license / pinned versions / SBOM、ZK/soundness/binding/assumption を profile ごとに記録。BLS12-381 や Pasta を AI-proof / PQ-safe と表記しない。必要に応じ独立監査。既存 docs の unaudited software warning を維持。
+
+## Acceptance criteria
+
+- BN254 の曲線安全性に依存するすべての公開 proof/commitment profile が明示的に deprecated/legacy opt-in となり、非互換な既存 API を暗黙変更しない。
+- BN254/IPA を単に pairing-free として例外にしない。#105 と整合した Pasta/IPA の移行先、及び既存 Plonky3 の非 EC 依存移行経路が明文化され、対象回路で検証可能。
+- Poseidon field-only と BN254 curve-dependent proof の安全性評価が分離され、legacy hash compatibility が保たれる。新規 profile の hash parameter / security / migration が明示。
+- 新 profile と legacy の wire/keys/params/registry/archives が混同されず、negative tests が拒否を確認。新規 default/配布に legacy BN254 proof backend が混入しない。
+- Groth16 / PLONK / KZG の新曲線対応は adoption criteria を満たす場合のみ実装・公開。採用しない場合は理由と代替経路を ADR に記載。
+- 本 Issue は移行設計と実装 tracking。既存アプリの資産・状態移行、一般 ECC/PQAI 全体の評価は別 Issue に切り出す。

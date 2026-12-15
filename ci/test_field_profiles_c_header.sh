@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Compile, link and run the field-only / field-profile C ABI smoke against the
-# documented header (docs/field-profiles.h) and the real per-algorithm archives.
+# documented header (docs/field-profiles.h) and the real per-algorithm archives
+# from the opt-in field-only bundle (full,bn254-field-only).  The standard
+# bundle no longer contains BN254 field/hash archives.
 #
 # Usage:
 #   bash ci/test_field_profiles_c_header.sh
@@ -53,14 +55,47 @@ cc_bin="$(find_cc || true)"
 cxx_bin="$(find_cxx || true)"
 [[ -n "$cxx_bin" ]] || fail "no C++ compiler found (tried c++, clang++, g++)"
 
-vendor_dir="$repo_root/src/rustcrypto/vendor/rustcrypto-ffi/linux-x86_64/release"
-dist_dir="$repo_root/rustcrypto-ffi/dist/linux-x86_64/release"
-bundle="$vendor_dir"
-if [[ ! -f "$vendor_dir/librust_crypto_ffi_field_profile.a" ||
-      ! -f "$vendor_dir/librust_crypto_ffi_bn254_field.a" ||
-      ! -f "$vendor_dir/librust_crypto_ffi_common.a" ]]; then
-  bundle="$dist_dir"
+crate_dir="$repo_root/rustcrypto-ffi"
+cargo_target_dir="${CARGO_TARGET_DIR:-$crate_dir/target}"
+mkdir -p "$cargo_target_dir"
+cargo_target_dir="$(cd "$cargo_target_dir" && pwd)"
+export CARGO_TARGET_DIR="$cargo_target_dir"
+
+bundle="$crate_dir/dist/linux-x86_64/field-only"
+
+field_bundle_valid() {
+  [[ -f "$bundle/manifest.json" ]] || return 1
+  bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
+    "$bundle" linux-x86_64 "" field-only field-only >/dev/null 2>&1 || return 1
+  local archive_id
+  for archive_id in field_profile bn254_field poseidon poseidon2 common; do
+    [[ -s "$bundle/librust_crypto_ffi_${archive_id}.a" ]] || return 1
+  done
+  return 0
+}
+
+if [[ "${RUSTCRYPTO_FIELD_ONLY_REBUILD:-0}" == "1" ]] || ! field_bundle_valid; then
+  echo "==> Building opt-in field-only bundle (full,bn254-field-only)"
+  (
+    cd "$crate_dir"
+    cargo build --locked --release --lib --features full,bn254-field-only
+    staging="$cargo_target_dir/release/librust_crypto_ffi.a"
+    [[ -s "$staging" ]] || {
+      echo "missing field-only staging staticlib: $staging" >&2
+      exit 1
+    }
+    rm -rf "$bundle"
+    python3 tools/build_archives.py \
+      --target linux-x86_64 \
+      --profile release \
+      --staging "$staging" \
+      --output "$bundle" \
+      --profile-label field-only
+  )
 fi
+
+bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
+  "$bundle" linux-x86_64 "" field-only field-only
 
 field_profile_archive="$bundle/librust_crypto_ffi_field_profile.a"
 bn254_field_archive="$bundle/librust_crypto_ffi_bn254_field.a"
@@ -147,6 +182,7 @@ assert_no_prefix() {
 echo "==> Checking field-only symbol closure"
 assert_no_symbol "$binary" rustcrypto_bn254_g1_validate
 assert_no_symbol "$binary" rustcrypto_bn254_g2_validate
+assert_no_symbol "$binary" rustcrypto_bn254_fr_validate
 assert_no_prefix "$binary" rustcrypto_groth16_
 assert_no_prefix "$binary" rustcrypto_halo2_
 assert_no_prefix "$binary" rustcrypto_plonk_

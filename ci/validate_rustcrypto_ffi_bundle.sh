@@ -2,15 +2,22 @@
 # Validate a per-algorithm rustcrypto FFI distribution bundle.
 #
 # Usage:
-#   bash ci/validate_rustcrypto_ffi_bundle.sh <bundle-dir> <target-id> [expected-version] [expected-profile]
+#   bash ci/validate_rustcrypto_ffi_bundle.sh <bundle-dir> <target-id> \
+#     [expected-version] [expected-profile] [policy]
+#
+# policy (optional, default "any"):
+#   any         schema / checksum / ownership checks only (legacy callers)
+#   standard    standard bundle: no BN254 legacy/field-only archives or roots
+#   legacy      BN254 legacy opt-in: all 9 BN254 archives present, no BLS/apps
+#   field-only  BN254 field/hash opt-in: field archives present, no curve/proof
 #
 # The bundle directory must contain manifest.json plus every archive named by
 # the manifest.  The checks are intentionally independent of the Rust build:
 # they only trust the bytes on disk and the manifest's declared invariants.
 set -euo pipefail
 
-if [[ $# -lt 2 || $# -gt 4 ]]; then
-  echo "usage: $0 <bundle-dir> <target-id> [expected-version] [expected-profile]" >&2
+if [[ $# -lt 2 || $# -gt 5 ]]; then
+  echo "usage: $0 <bundle-dir> <target-id> [expected-version] [expected-profile] [policy]" >&2
   exit 2
 fi
 
@@ -18,8 +25,17 @@ bundle_dir="$1"
 target_id="$2"
 expected_version="${3:-}"
 expected_profile="${4:-}"
+policy="${5:-any}"
 
-python3 - "$bundle_dir" "$target_id" "$expected_version" "$expected_profile" <<'PY'
+case "$policy" in
+  any|standard|legacy|field-only) ;;
+  *)
+    echo "invalid policy: $policy (expected any, standard, legacy, or field-only)" >&2
+    exit 2
+    ;;
+esac
+
+python3 - "$bundle_dir" "$target_id" "$expected_version" "$expected_profile" "$policy" <<'PY'
 import hashlib
 import json
 import pathlib
@@ -30,6 +46,43 @@ bundle = pathlib.Path(sys.argv[1]).resolve()
 target = sys.argv[2]
 expected_version = sys.argv[3]
 expected_profile = sys.argv[4]
+policy = sys.argv[5]
+
+BN254_ARCHIVES = {
+    "bn254",
+    "bn254_field",
+    "poseidon",
+    "poseidon2",
+    "groth16",
+    "groth16_prover",
+    "plonk_bn254",
+    "halo2_kzg",
+    "halo2_ipa",
+}
+BN254_FIELD_ARCHIVES = {"bn254_field", "poseidon", "poseidon2"}
+BN254_CURVE_PROOF_ARCHIVES = BN254_ARCHIVES - BN254_FIELD_ARCHIVES
+STANDARD_FORBIDDEN_SYMBOL_PREFIXES = (
+    "rustcrypto_bn254_",
+    "rustcrypto_groth16_",
+    "rustcrypto_halo2_",
+    "rustcrypto_plonk_",
+    "rustcrypto_poseidon",
+)
+LEGACY_FORBIDDEN_ARCHIVES = {
+    "groth16_bls12381",
+    "groth16_bls12381_prover",
+    "zakura",
+    "bulletproofs_r1cs",
+}
+LEGACY_FORBIDDEN_SYMBOL_PREFIXES = (
+    "rustcrypto_groth16_bls12381_",
+    "rustcrypto_zakura_",
+)
+FIELD_ONLY_FORBIDDEN_SYMBOL_PREFIXES = (
+    "rustcrypto_groth16_",
+    "rustcrypto_halo2_",
+    "rustcrypto_plonk_",
+)
 
 errors = []
 
@@ -206,6 +259,79 @@ if set(symbol_owners) != set(symbol_seen):
         f"unowned={sorted(set(symbol_seen) - set(symbol_owners))[:8]}"
     )
 
+# ---------------------------------------------------------------------------
+# Distribution policy (ADR-0114 Stage C).
+# ---------------------------------------------------------------------------
+all_archive_ids = set(archives)
+all_symbols = set(symbol_seen) | {s for s in symbol_owners if isinstance(s, str)}
+
+
+def forbidden_symbol(symbol, prefixes):
+    return any(symbol.startswith(prefix) for prefix in prefixes)
+
+
+if policy == "standard":
+    bad_ids = sorted(BN254_ARCHIVES & all_archive_ids)
+    if bad_ids:
+        fail(f"standard policy forbids BN254 archives in manifest: {bad_ids}")
+    bad_files = sorted(
+        path.name
+        for path in bundle.glob("*.a")
+        if path.name
+        in {f"librust_crypto_ffi_{archive_id}.a" for archive_id in BN254_ARCHIVES}
+    )
+    if bad_files:
+        fail(f"standard policy forbids BN254 archive files: {bad_files}")
+    bad_symbols = sorted(
+        symbol
+        for symbol in all_symbols
+        if forbidden_symbol(symbol, STANDARD_FORBIDDEN_SYMBOL_PREFIXES)
+    )
+    if bad_symbols:
+        fail(f"standard policy forbids BN254/legacy C ABI roots: {bad_symbols[:12]}")
+elif policy == "legacy":
+    missing = sorted(BN254_ARCHIVES - all_archive_ids)
+    if missing:
+        fail(f"legacy policy requires all 9 BN254 archives; missing: {missing}")
+    bad_ids = sorted(LEGACY_FORBIDDEN_ARCHIVES & all_archive_ids)
+    if bad_ids:
+        fail(f"legacy policy forbids non-legacy opt-in archives: {bad_ids}")
+    bad_symbols = sorted(
+        symbol
+        for symbol in all_symbols
+        if forbidden_symbol(symbol, LEGACY_FORBIDDEN_SYMBOL_PREFIXES)
+    )
+    if bad_symbols:
+        fail(f"legacy policy forbids non-legacy C ABI roots: {bad_symbols[:12]}")
+elif policy == "field-only":
+    missing = sorted(BN254_FIELD_ARCHIVES - all_archive_ids)
+    if missing:
+        fail(f"field-only policy requires BN254 field/hash archives; missing: {missing}")
+    bad_ids = sorted(BN254_CURVE_PROOF_ARCHIVES & all_archive_ids)
+    if bad_ids:
+        fail(f"field-only policy forbids BN254 curve/proof archives: {bad_ids}")
+    bad_files = sorted(
+        path.name
+        for path in bundle.glob("*.a")
+        if path.name
+        in {
+            f"librust_crypto_ffi_{archive_id}.a"
+            for archive_id in BN254_CURVE_PROOF_ARCHIVES
+        }
+    )
+    if bad_files:
+        fail(f"field-only policy forbids BN254 curve/proof archive files: {bad_files}")
+    bad_symbols = []
+    for symbol in sorted(all_symbols):
+        if symbol.startswith("rustcrypto_bn254_") and not symbol.startswith(
+            "rustcrypto_bn254_field_"
+        ):
+            bad_symbols.append(symbol)
+        elif forbidden_symbol(symbol, FIELD_ONLY_FORBIDDEN_SYMBOL_PREFIXES):
+            bad_symbols.append(symbol)
+    if bad_symbols:
+        fail(f"field-only policy forbids curve/proof C ABI roots: {bad_symbols[:12]}")
+
 if errors:
     print(f"rustcrypto FFI bundle validation FAILED: {bundle}", file=sys.stderr)
     for error in errors:
@@ -214,7 +340,7 @@ if errors:
 
 print(
     f"rustcrypto FFI bundle OK: target={target} profile={manifest.get('profile')} "
-    f"version={manifest.get('packageVersion')} archives={len(archives)} "
-    f"roots={len(symbol_owners)}"
+    f"version={manifest.get('packageVersion')} policy={policy} "
+    f"archives={len(archives)} roots={len(symbol_owners)}"
 )
 PY

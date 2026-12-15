@@ -14,8 +14,11 @@
 #   normal `dist/<host>/release` bundle, synced to the Nim vendor tree through
 #   the existing sync tool, and exercised through the Nim tests.
 # * The default `full` build (without the new features) is split into a
-#   temporary output and must not produce the experimental archives or add new
-#   roots to the legacy groth16 archive.
+#   temporary output: since Stage C it must contain neither the experimental
+#   BLS archives nor any of the 9 BN254 legacy/field-only archives/roots.
+# * The BN254/BLS12-381 cross-reject unit test runs with the explicit opt-in
+#   `full,bn254-legacy,groth16-bls12381-prover` feature set; the published
+#   prover bundle stays `full,groth16-bls12381-prover` (no BN254).
 #
 # Notes
 # -----
@@ -262,7 +265,9 @@ for required in groth16_bls12381 common; do
   [[ -s "$verifier_dist/librust_crypto_ffi_$required.a" ]] \
     || fail "verifier-only bundle missing librust_crypto_ffi_$required.a"
 done
-for forbidden in groth16 groth16_prover groth16_bls12381_prover bn254 bls; do
+for forbidden in \
+  groth16 groth16_prover groth16_bls12381_prover bls \
+  bn254 bn254_field poseidon poseidon2 plonk_bn254 halo2_kzg halo2_ipa; do
   [[ ! -e "$verifier_dist/librust_crypto_ffi_$forbidden.a" ]] \
     || fail "verifier-only bundle unexpectedly contains librust_crypto_ffi_$forbidden.a"
 done
@@ -373,22 +378,33 @@ import sys
 with open(sys.argv[1], encoding="utf-8") as handle:
     manifest = json.load(handle)
 
-for algorithm in ("groth16_bls12381", "groth16_bls12381_prover"):
+for algorithm in (
+    "groth16_bls12381", "groth16_bls12381_prover",
+    "bn254", "bn254_field", "poseidon", "poseidon2", "groth16",
+    "groth16_prover", "plonk_bn254", "halo2_kzg", "halo2_ipa",
+):
     if algorithm in manifest["archives"]:
         raise SystemExit(f"default full manifest contains {algorithm}")
     if algorithm in manifest["algorithms"]:
         raise SystemExit(f"default full algorithm list contains {algorithm}")
-print("manifest ok: default full excludes groth16_bls12381 and its prover")
+print("manifest ok: default full excludes BLS12-381 and all BN254 archives")
 PY
 
-for archive in groth16 groth16_prover; do
-  defined_symbols "$full_dist/librust_crypto_ffi_$archive.a" \
-    > "$tmp/nm-default-$archive.txt"
-  if grep -Eq 'rustcrypto_groth16_bls12381' "$tmp/nm-default-$archive.txt"; then
-    fail "default full $archive archive defines an experimental BLS12-381 root"
+for archive_id in bn254 bn254_field poseidon poseidon2 groth16 groth16_prover plonk_bn254 halo2_kzg halo2_ipa; do
+  if [[ -e "$full_dist/librust_crypto_ffi_${archive_id}.a" ]]; then
+    fail "default full bundle unexpectedly contains librust_crypto_ffi_${archive_id}.a"
   fi
 done
-pass "default full produces no Groth16/BLS12-381 archives or legacy-groth16 roots"
+for archive in "$full_dist"/*.a; do
+  defined_symbols "$archive" > "$tmp/nm-default-$(basename "$archive").txt"
+  if grep -Eq '^rustcrypto_(bn254_|bn254$|groth16_|groth16$|halo2_|halo2$|plonk_|plonk$|poseidon)' \
+    "$tmp/nm-default-$(basename "$archive").txt"; then
+    fail "default full archive $(basename "$archive") defines BN254/legacy roots"
+  fi
+done
+bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
+  "$full_dist" "$native_target" "" release standard
+pass "default full produces no BLS12-381 or BN254 legacy/field-only archives or roots"
 
 # ---------------------------------------------------------------------------
 echo "==> wasm32 checks"
@@ -431,9 +447,10 @@ run_test_in_crate cargo-test-verifier-prover.log --no-default-features \
   --features groth16-bls12381-prover --lib groth16_bls12381
 pass "Rust verifier/prover tests (no-default-features + groth16-bls12381-prover)"
 
-run_test_in_crate cargo-test-full-cross-reject.log --features full,groth16-bls12381-prover \
+run_test_in_crate cargo-test-full-cross-reject.log \
+  --no-default-features --features full,bn254-legacy,groth16-bls12381-prover \
   --lib groth16_bls12381
-pass "Rust full+prover tests (includes BN254/BLS12-381 cross-reject)"
+pass "Rust full+bn254-legacy+prover tests (includes BN254/BLS12-381 cross-reject)"
 
 run_test_in_crate cargo-test-hash.log --no-default-features \
   --features groth16-bls12381-prover --test groth16_bls12381_hash
@@ -520,6 +537,12 @@ with open(sys.argv[2], encoding="utf-8") as handle:
 archives = manifest["archives"]
 if "groth16_bls12381" not in archives or "groth16_bls12381_prover" not in archives:
     raise SystemExit("prover manifest missing the BLS12-381 verifier/prover archives")
+for legacy_id in (
+    "bn254", "bn254_field", "poseidon", "poseidon2", "groth16",
+    "groth16_prover", "plonk_bn254", "halo2_kzg", "halo2_ipa",
+):
+    if legacy_id in archives or legacy_id in manifest.get("algorithms", []):
+        raise SystemExit(f"prover manifest unexpectedly contains BN254 archive {legacy_id}")
 
 prover = archives["groth16_bls12381_prover"]
 if "groth16_bls12381" not in prover.get("dependencies", []):

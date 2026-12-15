@@ -1,7 +1,18 @@
-> **DEPRECATED — legacy opt-in only.** この Groth16/BN254 prover は新規資産の
-> 発行・支出認可に使用しない。既定 API からの削除・`full` の互換性切替は #115 で
-> 扱う。BN254 から BLS12-381 への暗黙の移行はない。旧 proof の再生成・検証成功は
-> 履歴互換であり、新規認可の根拠にしない。実験的な代替候補は
+> **DEPRECATED — legacy opt-in only（0.4.0 Stage C で標準 bundle / `full` から除外済み）。**
+> この Groth16/BN254 prover は新規資産の発行・支出認可に使用しない。標準 default
+> bundle に `groth16_prover` archive は含まれない。0.4.0 以降は明示 opt-in が必要:
+> Cargo `full,bn254-legacy` / `minimal,bn254-legacy`、Nim
+> `-d:rustcryptoBn254Legacy` + `nimble fetchRustFfiBn254Legacy`（wasm では prover
+> module は非公開）、または `rustcrypto-ffi-bn254-legacy-v<version>-<target>.tar.gz`
+> （+ `.sha256`）。define なしの直接 import は compile-time fail closed、archive 欠落は
+> link fail closed で silent fallback しない。opt-in 時の既存 API / wire の意味は不変。
+> 旧 proof / root / PK / VK / SRS の再利用・変換・cast は禁止し、旧 proof の再生成・
+> 検証成功は履歴互換のみで新規認可の根拠にしない。移行先は **Goldilocks / Plonky3**、
+> 次に **Pasta / Zakura**。**Groth16/BLS12-381 prover** は experimental / opt-in
+> fallback（v2-only、単独 setup / 監査・production 未承認、AI-safe / PQ-safe では
+> ない）であり、BN254 からの暗黙移行はない。詳細は
+> [v0.4.0 release notes](releases/v0.4.0.md)、
+> [migration guide](migration-bn254-field-profiles.md)、
 > [Groth16 / BLS12-381 prover](groth16-bls12381-prover.md) と
 > [ADR-0110](adr/ADR-0110-groth16-bls12381.md) を参照する。
 
@@ -11,7 +22,11 @@ Nim native: `rustcrypto/algorithm/groth16_prover`。
 Rust: `rust_crypto_ffi::groth16_prover`。
 Browser/Node: `web/groth16-prover` の WebAssembly bridge。
 
+0.4.0 以降、直接 import には `-d:rustcryptoBn254Legacy` と legacy asset
+（`nimble fetchRustFfiBn254Legacy`）が必要である。
+
 ```nim
+# 例: nim c -d:rustcryptoBn254Legacy ...
 import rustcrypto/algorithm/[bn254, groth16, groth16_prover]
 
 var circuit = Groth16Bn254Prover.circuit(publicCount = 1, privateCount = 1)
@@ -82,3 +97,6 @@ Candid/ICRC/送金 API ではなく、アプリ側で承認済み root、nullifi
 [実測と再現コマンド](engineering/misc/groth16-prover-validation.md)、[ADR](adr/0070-groth16-prover.md) を参照。
 単独 setup、未監査のビルダー、ライブラリ内部までの完全な秘密消去未保証を含む。
 この追加だけで本番の Shielded UTXO 回路・ceremony が完成したとは扱わない。
+Groth16/BN254 は 0.4.0 で deprecated legacy / opt-in 化されており、
+production 承認・独立監査完了・AI-proof / PQ-safe ではない。旧 PK / VK / proof を
+再利用・変換・cast してはならない。

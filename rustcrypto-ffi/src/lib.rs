@@ -252,19 +252,19 @@ pub const BLS12_381_G1_UNCOMPRESSED_LEN: usize = bls::BLS12_381_G1_UNCOMPRESSED_
 pub const BLS12_381_G2_COMPRESSED_LEN: usize = bls::BLS12_381_G2_COMPRESSED_LEN;
 #[cfg(feature = "full")]
 pub const BLS12_381_G2_UNCOMPRESSED_LEN: usize = bls::BLS12_381_G2_UNCOMPRESSED_LEN;
-#[cfg(any(feature = "full", feature = "bn254-field-only"))]
+#[cfg(any(feature = "bn254-legacy", feature = "bn254-field-only"))]
 pub const BN254_FR_LEN: usize = bn254_field::BN254_FR_LEN;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub const BN254_G1_LEN: usize = bn254::BN254_G1_LEN;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub const BN254_G2_LEN: usize = bn254::BN254_G2_LEN;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub const GROTH16_BN254_PROOF_V1_LEN: usize = groth16::GROTH16_BN254_PROOF_V1_LEN;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub const GROTH16_BN254_VK_V1_HEADER_LEN: usize = groth16::GROTH16_BN254_VK_V1_HEADER_LEN;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub const GROTH16_BN254_MAX_IC_LEN: usize = groth16::GROTH16_BN254_MAX_IC_LEN;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub const GROTH16_BN254_MAX_PUBLIC_INPUTS: usize = groth16::GROTH16_BN254_MAX_PUBLIC_INPUTS;
 #[cfg(feature = "groth16-bls12381")]
 pub const GROTH16_BLS12381_PROFILE_ID: u32 = groth16_bls12381::PROFILE_ID;
@@ -278,57 +278,57 @@ pub const GROTH16_BLS12381_MAX_IC_LEN: usize = groth16_bls12381::MAX_IC_LEN;
 pub const GROTH16_BLS12381_MAX_PUBLIC_INPUTS: usize = groth16_bls12381::MAX_PUBLIC_INPUTS;
 #[cfg(feature = "groth16-bls12381")]
 pub const GROTH16_BLS12381_VK_MAX_LEN: usize = groth16_bls12381::VK_MAX_LEN;
-#[cfg(any(feature = "full", feature = "bn254-field-only"))]
+#[cfg(any(feature = "bn254-legacy", feature = "bn254-field-only"))]
 pub const POSEIDON_BN254_MAX_INPUTS: usize = poseidon::POSEIDON_BN254_MAX_INPUTS;
-#[cfg(any(feature = "full", feature = "bn254-field-only"))]
+#[cfg(any(feature = "bn254-legacy", feature = "bn254-field-only"))]
 pub const POSEIDON2_BN254_WIDTH: usize = poseidon2::POSEIDON2_BN254_WIDTH;
-#[cfg(any(feature = "full", feature = "bn254-field-only"))]
+#[cfg(any(feature = "bn254-legacy", feature = "bn254-field-only"))]
 pub const POSEIDON2_BN254_RATE: usize = poseidon2::POSEIDON2_BN254_RATE;
-#[cfg(any(feature = "full", feature = "bn254-field-only"))]
+#[cfg(any(feature = "bn254-legacy", feature = "bn254-field-only"))]
 pub const POSEIDON2_BN254_MAX_INPUTS: usize = poseidon2::POSEIDON2_BN254_MAX_INPUTS;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub const PLONK_BN254_VK_V1_LEN: usize = plonk_bn254::PLONK_BN254_VK_V1_LEN;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub const PLONK_BN254_PROOF_V1_MIN_LEN: usize = plonk_bn254::PLONK_BN254_PROOF_V1_MIN_LEN;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub const PLONK_BN254_MAX_PUBLIC_INPUTS: usize = plonk_bn254::PLONK_BN254_MAX_PUBLIC_INPUTS;
 #[cfg(feature = "full")]
 pub const PLONKY2_MAX_BLOB_LEN: usize = plonky2::PLONKY2_MAX_BLOB_LEN;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub const HALO2_KZG_BN254_PARAMS_V1_LEN: usize = halo2::HALO2_KZG_BN254_PARAMS_V1_LEN;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub const HALO2_KZG_BN254_MAX_PROTOCOL_LEN: usize = halo2::HALO2_KZG_BN254_MAX_PROTOCOL_LEN;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub const HALO2_KZG_BN254_MAX_PROOF_LEN: usize = halo2::HALO2_KZG_BN254_MAX_PROOF_LEN;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub const HALO2_IPA_BN254_CIRCUIT_CUBIC: u32 = halo2_ipa::HALO2_IPA_BN254_CIRCUIT_CUBIC;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub const HALO2_IPA_BN254_CIRCUIT_POSEIDON2_HASH_BASE: u32 =
     halo2_ipa::HALO2_IPA_BN254_CIRCUIT_POSEIDON2_HASH_BASE;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub const HALO2_IPA_EXTERNAL_CIRCUIT_ID_BASE: u32 =
     halo2_ipa_registry::HALO2_IPA_EXTERNAL_CIRCUIT_ID_BASE;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub const HALO2_IPA_BN254_MIN_K: u32 = halo2_ipa::HALO2_IPA_BN254_MIN_K;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub const HALO2_IPA_BN254_MAX_K: u32 = halo2_ipa::HALO2_IPA_BN254_MAX_K;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub const HALO2_IPA_BN254_MAX_VK_LEN: usize = halo2_ipa::HALO2_IPA_BN254_MAX_VK_LEN;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub const HALO2_IPA_BN254_MAX_PK_LEN: usize = halo2_ipa::HALO2_IPA_BN254_MAX_PK_LEN;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub const HALO2_IPA_BN254_MAX_PROOF_LEN: usize = halo2_ipa::HALO2_IPA_BN254_MAX_PROOF_LEN;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub const HALO2_IPA_BN254_MAX_INSTANCE_COLUMNS: usize = halo2_ipa::HALO2_IPA_BN254_MAX_INSTANCE_COLUMNS;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub const HALO2_IPA_BN254_MAX_INSTANCE_VALUES: usize = halo2_ipa::HALO2_IPA_BN254_MAX_INSTANCE_VALUES;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub const HALO2_IPA_BN254_VK_DIGEST_LEN: usize = halo2_ipa::HALO2_IPA_BN254_VK_DIGEST_LEN;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub const HALO2_IPA_BN254_VK_MAGIC: &[u8; 8] = halo2_ipa::HALO2_IPA_BN254_VK_MAGIC;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub const HALO2_IPA_BN254_PK_MAGIC: &[u8; 8] = halo2_ipa::HALO2_IPA_BN254_PK_MAGIC;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub const HALO2_IPA_BN254_PROOF_MAGIC: &[u8; 8] = halo2_ipa::HALO2_IPA_BN254_PROOF_MAGIC;
-#[cfg(feature = "full")]
+#[cfg(feature = "bn254-legacy")]
 pub const HALO2_IPA_BN254_INSTANCES_MAGIC: &[u8; 8] = halo2_ipa::HALO2_IPA_BN254_INSTANCES_MAGIC;
