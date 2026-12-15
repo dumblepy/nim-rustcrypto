@@ -522,7 +522,13 @@ def collect_symbols(nm_tool: pathlib.Path, wasm: pathlib.Path) -> tuple[dict[str
         else:
             fail(f"unexpected llvm-nm output line: {raw!r}")
         if symbol_name in defined:
-            fail(f"duplicate defined symbol in wasm: {symbol_name}")
+            # Local symbols (`t`, `d`, ...) are distinct function/data entries
+            # in the final Wasm even when two archive objects share a mangled
+            # name (e.g. monomorphized crate helpers). Global/external symbol
+            # duplication remains an error.
+            if defined[symbol_name].isupper() or symbol_type.isupper():
+                fail(f"duplicate defined global symbol in wasm: {symbol_name}")
+            continue
         defined[symbol_name] = symbol_type
     undef = subprocess.run(
         [str(nm_tool), "--undefined-only", str(wasm)],

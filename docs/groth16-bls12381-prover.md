@@ -368,7 +368,8 @@ bash ci/test_groth16_bls12381.sh
 > native `std/sysrand` / WASI `__wasi_random_get`、`wasm32-unknown-unknown` では
 > fail closed）。WASI verifier は `tests/wasi/groth16_bls12381_suite.nim` が
 > 15 tests PASS。Bare は prover が `wasm32-unknown-unknown` の CSPRNG 不在により
-> Unsupported、verifier が Not verified である（`docs/engineering/wasi-capability-table.md`）。
+> Unsupported、verifier が Build-only PASS（455,558 bytes、imports 0、必須 5 symbols、
+> forbidden 0、実行しない）である（`docs/engineering/wasi-capability-table.md`）。
 > Wasmer/WASI は Browser / Web Crypto / ICP host API の実行を保証しない。
 
 ```sh

@@ -26,6 +26,7 @@ usage: bash ci/build_wasm.sh [--target wasm32-unknown-unknown] [--profile PROFIL
                              [--out-dir DIR] [--probe FILE] [--nim-define NAME]
                              [--nim-path DIR] [--export NAME]
                              [--require-archive-id ID] [--require-symbol NAME]
+                             [--forbid-symbol-file FILE]
                              [target] [profile]
 EOF
 }
@@ -48,6 +49,7 @@ nim_paths=()
 exports=()
 required_archives=()
 required_symbols=()
+forbid_symbol_files=()
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -140,6 +142,15 @@ while [[ $# -gt 0 ]]; do
       ;;
     --require-symbol=*)
       required_symbols+=("${1#*=}")
+      shift
+      ;;
+    --forbid-symbol-file)
+      [[ $# -ge 2 ]] || { usage; exit 2; }
+      forbid_symbol_files+=("$2")
+      shift 2
+      ;;
+    --forbid-symbol-file=*)
+      forbid_symbol_files+=("${1#*=}")
       shift
       ;;
     --)
@@ -478,6 +489,10 @@ profile_lc="$(printf '%s' "$profile" | tr '[:upper:]' '[:lower:]')"
 if [[ "$profile_lc" == *verify-only* || "$profile_lc" == *verifyonly* ]]; then
   validate_args+=(--forbid-symbol-file "$repo_root/ci/wasm/verify_only_forbidden_symbols.txt")
 fi
+for forbid_file in "${forbid_symbol_files[@]}"; do
+  [[ -f "$forbid_file" ]] || fail "forbid-symbol file is missing: $forbid_file"
+  validate_args+=(--forbid-symbol-file "$forbid_file")
+done
 if ! python3 "$repo_root/ci/wasm/validate_wasm.py" "${validate_args[@]}"; then
   fail "final wasm validation failed"
 fi

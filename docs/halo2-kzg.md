@@ -183,8 +183,10 @@ four Halo2 symbols with `llvm-nm`, and ran the native and both wasm smokes. It i
 a current test entrypoint. Current verification uses Native Nim tests and
 Wasmer/WASI for supported profiles, plus Bare Wasm build/link validation only; see
 [`docs/engineering/wasi-capability-table.md`](engineering/wasi-capability-table.md).
-Halo2 KZG/BN254 is deprecated legacy opt-in and its WASI/Bare status is not verified
-there. Wasmer/WASI does not guarantee Browser, Web Crypto, or ICP host API execution.
+Halo2 KZG/BN254 is deprecated legacy opt-in; in the current capability table its WASI
+status is Supported (BN254 legacy 312 tests PASS) and Bare is Build-only (bn254-legacy
+final link PASS, 217,884 bytes, imports 0, not executed). Wasmer/WASI does not guarantee
+Browser, Web Crypto, or ICP host API execution.
 Historical GitHub Actions job and `environment.txt` / `symbols.txt` artifacts were
 specific to that old gate.
 
@@ -199,7 +201,7 @@ wasm verification timing and memory were not measured.
 | Linux x86_64 | yes | yes (Nim + Rust tests) |
 | macOS arm64 | yes | yes (Nim + Rust tests) |
 | `wasm32-unknown-unknown` | yes | build/link only under current S3; historical Node `WebAssembly` smoke superseded |
-| `wasm32-wasip1` | yes | historical Node WASI smoke superseded; current WASI status see capability table (Not verified for this legacy profile) |
+| `wasm32-wasip1` | yes | historical Node WASI smoke superseded; current WASI status is Supported for BN254 legacy (312 tests PASS, see capability table) |
 
 Both wasm archives export the four `rustcrypto_halo2_kzg_bn254_*` symbols when built
 with the legacy opt-in feature (`full,bn254-legacy`). The Nim marker API

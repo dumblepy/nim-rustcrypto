@@ -64,9 +64,13 @@ suite "shared test inventory":
     expectCheck statusFor(findRow(CapabilityRows, "groth16-bls12381-prover"), targetWasi).status == capSupported
     expectCheck statusFor(findRow(CapabilityRows, "groth16-bls12381-prover"), targetBare).status == capUnsupported
     expectCheck statusFor(findRow(CapabilityRows, "bn254-legacy"), targetWasi).status == capSupported
+    expectCheck statusFor(findRow(CapabilityRows, "bn254-legacy"), targetBare).status == capBuildOnly
     expectCheck statusFor(findRow(CapabilityRows, "bn254-field-only"), targetWasi).status == capSupported
+    expectCheck statusFor(findRow(CapabilityRows, "bn254-field-only"), targetBare).status == capBuildOnly
     expectCheck statusFor(findRow(CapabilityRows, "groth16-bls12381-verifier"), targetWasi).status == capSupported
+    expectCheck statusFor(findRow(CapabilityRows, "groth16-bls12381-verifier"), targetBare).status == capBuildOnly
     expectCheck statusFor(findRow(CapabilityRows, "zakura"), targetWasi).status == capSupported
+    expectCheck statusFor(findRow(CapabilityRows, "zakura"), targetBare).status == capBuildOnly
     expectCheck statusFor(findRow(CapabilityRows, "plonky3-app"), targetWasi).status == capSupported
     expectCheck statusFor(findRow(CapabilityRows, "plonky3-app"), targetBare).status == capBuildOnly
     expectCheck statusFor(findRow(CapabilityRows, "bulletproofs-r1cs-poc"), targetWasi).status == capSupported

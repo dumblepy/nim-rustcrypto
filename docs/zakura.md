@@ -18,8 +18,8 @@
 > **テスト基盤の注記（ADR-0126）:** 本書の Node/WASM、wasm-bindgen、Browser Web
 > Worker、Playwright/Chromium、PocketIC/ICP のテスト手順・実行結果は、記録時点の
 > 歴史的証跡であり、現在のテスト実行経路・継続保証としては superseded である。
-> 現在の検証は Native Nim tests、Wasmer/WASI（この profile は capability table 上
-> Not verified）、Bare Wasm build/link validation only（未検証）で行う。
+> 現在の検証は Native Nim tests、Wasmer/WASI（11 tests PASS）、Bare Wasm
+> build/link validation only（Build-only PASS、75,210 bytes、imports 0、実行しない）で行う。
 > Wasmer/WASI は Browser / Web Crypto / ICP host API の実行を保証しない。現在の
 > 手順は [test-platform-runbook.md](engineering/test-platform-runbook.md)、対応は
 > [wasi-capability-table.md](engineering/wasi-capability-table.md) を参照する。

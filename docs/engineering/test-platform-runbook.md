@@ -298,26 +298,122 @@ python3 ci/wasm/verify_report.py \
   --target wasm32-unknown-unknown --profile bulletproofs_r1cs \
   --export nim_probe_bulletproofs \
   --require-symbol rustcrypto_bulletproofs_r1cs_validate
+
+# BN254 legacy final link gate
+bash ci/build_test_archives.sh --target wasm32-unknown-unknown \
+  --features full,bn254-legacy --profile-label legacy --policy legacy
+bash ci/build_wasm.sh --profile legacy \
+  --out-dir build/wasm/wasm32-unknown-unknown/legacy \
+  --probe ci/wasm/bn254_legacy_probe.nim \
+  --nim-define rustcryptoBn254Legacy \
+  --export nim_probe_bn254_legacy \
+  --require-archive-id bn254 --require-archive-id bn254_field \
+  --require-archive-id common \
+  --require-symbol rustcrypto_bn254_g1_validate
+python3 ci/wasm/verify_report.py \
+  build/wasm/wasm32-unknown-unknown/legacy/report.json \
+  --target wasm32-unknown-unknown --profile legacy \
+  --export nim_probe_bn254_legacy \
+  --require-symbol rustcrypto_bn254_g1_validate
+
+# BN254 field-only final link gate
+bash ci/build_test_archives.sh --target wasm32-unknown-unknown \
+  --features full,bn254-field-only --profile-label field-only --policy field-only
+bash ci/build_wasm.sh --profile field-only \
+  --out-dir build/wasm/wasm32-unknown-unknown/bn254-field-only \
+  --probe ci/wasm/bn254_field_probe.nim \
+  --nim-define rustcryptoBn254FieldOnly \
+  --export nim_probe_bn254_field \
+  --require-archive-id bn254_field --require-archive-id common \
+  --require-symbol rustcrypto_bn254_field_fr_validate \
+  --require-symbol rustcrypto_bn254_field_codec_version
+python3 ci/wasm/verify_report.py \
+  build/wasm/wasm32-unknown-unknown/bn254-field-only/report.json \
+  --target wasm32-unknown-unknown --profile field-only \
+  --export nim_probe_bn254_field \
+  --require-symbol rustcrypto_bn254_field_fr_validate \
+  --require-symbol rustcrypto_bn254_field_codec_version
+
+# Groth16/BLS12-381 verifier final link gate
+bash ci/build_test_archives.sh --target wasm32-unknown-unknown \
+  --features full,groth16-bls12381 --profile-label bls-verifier --policy any
+bash ci/build_wasm.sh --profile bls-verifier \
+  --out-dir build/wasm/wasm32-unknown-unknown/bls-verifier \
+  --probe ci/wasm/groth16_bls12381_verifier_probe.nim \
+  --export nim_probe_groth16_bls12381_verifier \
+  --require-archive-id groth16_bls12381 --require-archive-id common \
+  --require-symbol rustcrypto_groth16_bls12381_verify \
+  --require-symbol rustcrypto_groth16_bls12381_vk_validate \
+  --require-symbol rustcrypto_groth16_bls12381_proof_validate \
+  --require-symbol rustcrypto_groth16_bls12381_vk_digest \
+  --require-symbol rustcrypto_groth16_bls12381_codec_version \
+  --forbid-symbol-file ci/wasm/verify_only_forbidden_symbols.txt
+python3 ci/wasm/verify_report.py \
+  build/wasm/wasm32-unknown-unknown/bls-verifier/report.json \
+  --target wasm32-unknown-unknown --profile bls-verifier \
+  --export nim_probe_groth16_bls12381_verifier \
+  --require-symbol rustcrypto_groth16_bls12381_verify \
+  --require-symbol rustcrypto_groth16_bls12381_vk_validate \
+  --require-symbol rustcrypto_groth16_bls12381_proof_validate \
+  --require-symbol rustcrypto_groth16_bls12381_vk_digest \
+  --require-symbol rustcrypto_groth16_bls12381_codec_version
+
+# Zakura final link gate
+bash ci/build_test_archives.sh --target wasm32-unknown-unknown \
+  --features full,zakura --profile-label zakura --policy any
+bash ci/build_wasm.sh --profile zakura \
+  --out-dir build/wasm/wasm32-unknown-unknown/zakura \
+  --probe ci/wasm/zakura_probe.nim --export nim_probe_zakura \
+  --require-archive-id zakura --require-archive-id common \
+  --require-symbol rustcrypto_zakura_profile_info \
+  --require-symbol rustcrypto_zakura_circuit_info \
+  --require-symbol rustcrypto_zakura_digest_len \
+  --require-symbol rustcrypto_zakura_cubic_output \
+  --require-symbol rustcrypto_zakura_poseidon_preimage_digest \
+  --require-symbol rustcrypto_zakura_u64_to_field \
+  --require-symbol rustcrypto_zakura_field_to_u64
+python3 ci/wasm/verify_report.py \
+  build/wasm/wasm32-unknown-unknown/zakura/report.json \
+  --target wasm32-unknown-unknown --profile zakura \
+  --export nim_probe_zakura \
+  --require-symbol rustcrypto_zakura_profile_info \
+  --require-symbol rustcrypto_zakura_circuit_info \
+  --require-symbol rustcrypto_zakura_digest_len \
+  --require-symbol rustcrypto_zakura_cubic_output \
+  --require-symbol rustcrypto_zakura_poseidon_preimage_digest \
+  --require-symbol rustcrypto_zakura_u64_to_field \
+  --require-symbol rustcrypto_zakura_field_to_u64
 ```
 
 `ci/build_wasm.sh` は manifest resolver で `wasm32-unknown-unknown` bundle を解決し、
 集約 archive/legacy 名の混入を拒否し、manifest schema/target/profile/archive 名と
 checksum を検証する。`--probe`、`--nim-define`、`--nim-path`、`--export`、
-`--require-archive-id`、`--require-symbol` で probe / compile define / export /
-必須 archive / symbol closure を指定できる。Nim probe（既定 `ci/wasm/probe.nim`）を
-compileOnly した後、`ci/wasm/link_probe.py` が rust-lld/wasm-ld で final `.wasm` を link する
-（`--no-entry`、明示 export、section GC）。`ci/wasm/validate_wasm.py` が imports
-allowlist、exports、必須 symbol closure、verify-only profile の prover symbol 不在を
-静的に検査する。出力は `probe.wasm` と `report.json`（default:
+`--require-archive-id`、`--require-symbol`、`--forbid-symbol-file` で probe /
+compile define / export / 必須 archive / symbol closure / 禁止 symbol file を指定できる。
+Nim probe（既定 `ci/wasm/probe.nim`）を compileOnly した後、`ci/wasm/link_probe.py` が
+rust-lld/wasm-ld で final `.wasm` を link する（`--no-entry`、明示 export、section GC）。
+`ci/wasm/validate_wasm.py` が imports allowlist、exports、必須 symbol closure、
+verify-only profile の prover symbol 不在を静的に検査する。別 archive object 由来の同名
+LOCAL symbol（mangled monomorphization 等）は重複として許容するが、GLOBAL/external
+symbol の重複は引き続き拒否する。出力は `probe.wasm` と `report.json`（default:
 `build/wasm/wasm32-unknown-unknown/<profile>/`）。`ci/wasm/verify_report.py` で
 report の status/imports/exports/symbols を追検証できる。Browser/Node/Wasmer/PocketIC では
 実行しない。
 
-実測済み Bare profile gate は default（SHA-256/Ed25519/BLS）、Plonky3 application
-prover/verify-only（`ci/wasm/plonky3_app_probe.nim`、imports 0、必須 symbols 5、
-verify-only prover symbol 0）、Bulletproofs R1CS（`ci/wasm/bulletproofs_probe.nim`、
-imports 0、`rustcrypto_bulletproofs_r1cs_validate`）。BN254 legacy/field-only、
-Groth16/BLS12-381 verifier、Zakura の Bare gate は未検証。
+実測済み Bare profile gate（いずれも **実行しない**、`verify_report.py` OK）:
+
+| Profile | 実測結果 | 必須 symbols / 備考 |
+|---|---|---|
+| default（SHA-256/Ed25519/BLS） | 145,382 bytes、imports 0 | 必須 exports/symbols 検証 PASS |
+| Plonky3 application prover/verify-only | imports 0、必須 symbols 5 | verify-only prover symbol 0 |
+| Bulletproofs R1CS | imports 0 | `rustcrypto_bulletproofs_r1cs_validate` |
+| BN254 legacy（34 archives / 159 roots） | 217,884 bytes、imports 0 | exports `memory` + `nim_probe_bn254_legacy`、`rustcrypto_bn254_g1_validate` |
+| BN254 field-only（28 archives / 135 roots） | 30,436 bytes、imports 0 | `rustcrypto_bn254_field_fr_validate` + `rustcrypto_bn254_field_codec_version`（`profile_id` は ICF alias） |
+| Groth16/BLS12-381 verifier | 455,558 bytes、imports 0 | 必須 5 symbols、forbidden symbol hit 0、`profile_id` は `codec_version` の ICF alias |
+| Zakura（26 archives / 159 roots） | 75,210 bytes、imports 0 | 必須 7 symbols（`field_len`/`digest_len` は ICF alias） |
+
+lean-pq は Native-only（WASI/Bare Unsupported）、Groth16/BLS12-381 prover の Bare は
+unknown-unknown の CSPRNG 不在により Unsupported と明記する。
 
 Groth16/BLS12-381 prover は Native と WASI で利用できる。`hostRandom` は native で
 `std/sysrand`、wasm32-wasip1 で `common.urandomBytes` 経由の `__wasi_random_get` を
@@ -411,7 +507,7 @@ WASI_ARTIFACT_DIR=build/wasi-artifacts bash ci/test_wasi.sh --suite smoke
 | `0 tests` / `0 suites` / summary 欠落 | suite が実際に inventory を実行し、WASI summary を 1 回だけ出力するか確認 |
 | `timed out` / trap / nonzero | timeout、stack size、失敗 assertion。`--suite failure` は意図的に非 0 になるのが正常 |
 | fixture missing / `IOError` | `WASI_FIXTURE_ROOT`、`WASI_REQUIRED_FIXTURES`、`WASI_PREOPEN`、`staticRead` 化 |
-| Bare Wasm の final link/validation 失敗 | `build/wasm/.../report.json`、manifest target/profile、required archive IDs、verify-only forbidden symbols、linker/llvm-nm |
+| Bare Wasm の final link/validation 失敗 | `build/wasm/.../report.json`、manifest target/profile、required archive IDs、`--forbid-symbol-file` の forbidden symbols、linker/llvm-nm。同名 LOCAL symbol は別 object 由来なら許容、GLOBAL/external 重複は失敗 |
 
 ## 8. fail-closed 契約と環境変数
 
@@ -423,7 +519,8 @@ PASS、旧 JSON report 形式だけを再現した PASS は禁止する。
 - archive/manifest/fixture/report 欠落、stale または wrong target/profile の archive、
   checksum mismatch、集約 `.a` の混入
 - 必須 symbol 欠落、final Wasm link 失敗、想定外 host import、
-  verify-only profile への prover symbol 混入
+  verify-only profile への prover symbol 混入、`--forbid-symbol-file` 指定 symbol の混入、
+  GLOBAL/external symbol の重複（別 object 由来の同名 LOCAL symbol は許容）
 - 0 tests/0 suites、suite inventory の空・必須ケース未実行、`[FAILED]`、
   summary 欠落・重複、Wasmer trap/nonzero/timeout、乱数供給失敗
 - 意図的失敗 fixture（`--suite failure`）が exit 0 になる場合

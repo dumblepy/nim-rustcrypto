@@ -1512,14 +1512,15 @@ canonical fixture を再生成した時点の値。VK/PK/instances/witness の�
 以下は legacy opt-in 構成（`full,bn254-legacy` または同等の明示 feature）での記録で
 ある。0.4.0 以降、標準 default bundle に `halo2_ipa` archive は含まれない。
 ICP verify-only canister も同じく legacy opt-in 構成の対象である。wasm の Execute
-列は historical な旧記録であり、現在の capability table 上この profile の
-WASI/Bare は Not verified である。
+列は historical な旧記録である。現在の capability table ではこの legacy profile は
+WASI Supported（BN254 legacy 312 tests PASS）、Bare は Build-only（bn254-legacy final link
+PASS、217,884 bytes、imports 0、実行しない）である。
 
 | Target | Build | Execute |
 |---|---|---|
 | Linux x86_64 | yes | yes（Nim + Rust tests） |
 | macOS arm64 | yes | yes（Nim + Rust tests） |
-| `wasm32-unknown-unknown` | yes | 旧記録: C ABI fixture smoke / Browser Worker（historical / superseded） |
+| `wasm32-unknown-unknown` | yes | 旧記録: C ABI fixture smoke / Browser Worker（historical / superseded）。現在は BN254 legacy の Bare Build-only gate PASS（実行しない） |
 | `wasm32-wasip1` | yes | 旧記録: Node WASI smoke（historical / superseded） |
 
 - `halo2-axiom 0.5.3` は vendored し、wasm で atomics を要求する `multicore`

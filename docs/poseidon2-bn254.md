@@ -286,9 +286,10 @@ gadget とネイティブの一致を `cargo test --lib poseidon2` で確認す�
 > **Historical / superseded（ADR-0126）:** 下記の Node WASI / Node `WebAssembly` /
 > browser Worker / PocketIC 実行記録は記録時点の証跡であり、現在のテスト実行経路・
 > 継続保証ではない。現在の Poseidon2/BN254 は deprecated legacy opt-in（field-only
-> または BN254 legacy opt-in）であり、Native は既存 test で検証、WASI/Bare は
-> capability table 上 Not verified である。Wasmer/WASI は Browser / Web Crypto /
-> ICP host API の実行を保証しない。手順は
+> または BN254 legacy opt-in）であり、Native は既存 test で検証、WASI は
+> BN254 legacy 312 / field-only 242 tests PASS、Bare は bn254-legacy と bn254-field-only
+> の Build-only gate PASS（いずれも imports 0、実行しない）である。Wasmer/WASI は Browser /
+> Web Crypto / ICP host API の実行を保証しない。手順は
 > [test-platform-runbook.md](engineering/test-platform-runbook.md)、対応は
 > [wasi-capability-table.md](engineering/wasi-capability-table.md) を参照する。
 
