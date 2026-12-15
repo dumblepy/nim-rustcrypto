@@ -127,3 +127,31 @@ R01〜R07 が実装・検証されてから `docs/engineering/test-migration.md`
 - 既存の Rust 内部安全性、archive split、manifest、release tarball、isolated Nimble consumer、feature/ABI/section GC、実行不可の明示契約を維持。S3 は final link/静的検証のみ。
 - 未検証・skip・0 tests・古い binary・manifest mismatch・timeout を成功と扱わない。新規 profile を追加しても inventory/coverage の差分で検出できる構造とする。既存テストの期待値を実測結果に合わせて無審査で更新しない。
 - 各タスク完了時に branch rule へ変更ファイル、実行コマンド、実測結果（件数・終了コード・artifact）、未解決事項を追記し、AGENTS.md の自律ループに従い次の実装可能タスクへ移行する。外部権限・環境制約は未完了として明示する。
+
+## 13. 追加実装の現在地（2026-12-15）
+
+以下のコミットを対象ブランチへ push 済み。これは実装進捗であり R01〜R09 の受入完了ではない。旧 PASS は旧 HEAD の履歴として扱う。
+
+| Task | 今回の実装 | 残件・検証 |
+|---|---|---|
+| R01 | `tests/inventory/*.json` と `ci/validate_test_cases.py`、正負契約テスト。Native root/opt-in、WASI の正式 suite、BLS interop、Plonky3 AIR smoke、lean を照合 | 静的棚卸し 60 modules / 482 cases、case ID と suite/test pair は各482件で重複なし。実行ログとの全照合、未登録 entrypoint の監査、構造化 formatter と必要な追加負例は未完了 |
+| R02 | Bulletproofs を `tests/optin/test_bulletproofs_r1cs.nim` に移し、missing define を compile error、両 runner と inventory を変更 | Native default discovery から除外・既存12ケース Native/WASI PASS・missing define failure の実証待ち |
+| R03 | `tests/interop/groth16_bls12381_interop.nim` と `ci/test_groth16_bls12381_interop.sh`。square/Poseidon/Merkle32/PRF の新規 proof を両方向交換、誤 public/VK/profile/破損 proof 拒否。PR/release/Nimble に接続 | BLS の compile/run と正負実証待ち。Zakura、Plonky3、Bulletproofs、legacy/Halo2 等の適用方向は未実装。証跡・片方向欠落負例の補完も必要 |
+| R04 | `ci/wasm/archive_probes.nim` と inventory に37 archive ID の代表 root、`run_archive_coverage.py` と計画負例テスト。common closure も必須、未登録 archive/owner mismatch は拒否。明示実行入口追加 | 37 probe は候補の実装数であってリンク成功数ではない。実 manifest 全 profile との照合・final link・失敗修正・mandatory PR/release 配線は未完了。既存 S3 gate は維持。BN254 prover は raw ABI build-only probe で high-level WASI/Bare 対応を主張しない |
+| R05 | BLS verifier / Plonky3 app verify-only の scheme 別 policy、manifest/実 archive/nm/final wasm 検査。BLS native gate、WASI、Bare validator に接続。report に policy fingerprint と実 wasm/manifest SHA256 照合 | 実 archive と final wasm の正負試験、Cargo feature/dependency graph との完全照合、Zakura 等の scheme 別仕様監査、偽装 report/alias 負例の追加待ち |
+| R06 | Rust 1.99.1/Nim 2.2.12 の pin、`rust-toolchain.toml`、`ci/toolchain.env`、runner 事前検査、CI/release/Docker 設定変更 | 実際の取得・checksum/version・Docker/CI 動作、host LLVM/clang と cache key の完全整合未検証 |
+| R07 | WASI EXIT trap、phase・失敗/timeout/compile log、固有 artifact dir、保存失敗検知、exit status 維持、CI/release upload 設定、Bash 契約テスト | Bash helper の模擬契約テストは PASS（保存成功・失敗経路を含む）。実 Wasmer 失敗/timeout、compile failure、upload、秘密除外の統合検証は未実施 |
+| R08/R09 | 本進捗と runbook/capability の追記 | 全実測同期、移行表の残監査、GitHub Actions、PR 証跡、required check 管理者作業は未完了 |
+
+コードコミット:
+- `ffc73072abfaf1747a05427dfd2f757228468062` inventory / Bulletproofs opt-in 分離
+- `be54f8c9480424a44ecb75bdca29a915317bcc43` toolchain pin / failure artifact
+- `ed22d511a9c378649ddab49c2f9d990e66efd3ef` BLS interop
+- `1b1cc4bb46166c16fd17a42b6120b5fa88e4f70a` verify-only policy
+- `4219f331f418697a21d0479eaf4d2ded81233849` archive coverage probes
+- `d435d048aef8bc7bec652a66b5649c5e0b3e5aaa` Native opt-in / AIR inventory 接続
+
+環境制約: GitHub API 経由で編集・commit・push と静的照合は可能。ローカルに Nim/Rust/Wasmer がなく、GitHub への直接 git clone も DNS/network 制約で不可。追加 Python test ファイルは作成済みだがこの環境で実行済みとは扱わない。Bash artifact helper の模擬テストのみローカル実行 PASS。新規 Nim compile、Rust build、WASI 実行、Bare final link、CI は未実行。チェックボックスを戻さない。
+
+再開手順: 固定 toolchain を利用できる checkout で、まず `python3 ci/test_validate_test_cases.py`、`python3 ci/wasm/test_verify_only_policy.py`、`python3 ci/wasm/test_archive_coverage.py`、`bash ci/test_wasi_artifacts.sh`、変更 shell/YAML の構文確認を実施。次に R01/R02 の Native/WASI 全 profile を修正・検証、`nimble testProofInterop`、R03 の他方式実装、既存 bundle 生成後 `python3 ci/wasm/run_archive_coverage.py --profile <profile>` を全適用 profile で実行し、失敗箇所を修正して CI に接続する。全受入を検証するまで R01〜R09 を完了にしない。公開 release/タグ/branch protection は変更していない。
+

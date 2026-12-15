@@ -226,8 +226,7 @@ Bulletproofs R1CS は `bash ci/test_bulletproofs_wasi.sh`（WASI 12 tests PASS�
 1. 実装可能なアルゴリズム profile の Bare gate はすべて Build-only で検証済み。
    明示的な Unsupported は lean-pq（Native-only、Rust が wasm32 除外）と
    Groth16/BLS12-381 prover（unknown-unknown の CSPRNG 不在、fail closed）のみ。
-2. `tests/test_bulletproofs_r1cs.nim` は既定 define なしで 0 tests（既存挙動）。
-   個別 fail-closed 化は同ファイル側の修正が必要。
+2. 旧 `tests/test_bulletproofs_r1cs.nim` の既定 define なし 0 tests 問題に対し、`tests/optin/test_bulletproofs_r1cs.nim` へ分離し missing define を compile error に変更済み。新 HEAD の実機検証は未実施。
 3. S3 Bare Wasm は `ci/build_wasm.sh` で default（SHA-256/Ed25519/BLS）、
    Plonky3 app prover/verify-only、Bulletproofs R1CS、BN254 legacy、BN254 field-only、
    Groth16/BLS12-381 verifier、Zakura の final link と静的検証を実行済み（いずれも実行しない）。
@@ -237,3 +236,7 @@ Bulletproofs R1CS は `bash ci/test_bulletproofs_wasi.sh`（WASI 12 tests PASS�
 4. T07/T08 の JS 撤去・CI/Nimble/release 再構成は実装済みで、`.github/workflows/test.yml` /
    `release.yml` の S2/S3 に新 gate を配線し YAML parse はローカルで PASS。
    GitHub Actions 上の実実行と branch protection 更新は未確認。
+
+## 追加実装 HEAD の注意（R01–R07）
+
+上記の PASS は追加実装前の履歴。固定ケース inventory、BLS 双方向 fresh proof exchange、37 archive のリンク probe inventory、scheme 別 verify-only policy、toolchain pin、失敗時 artifact を追加した。新規リンク probe は実機未検証であり、全 archive coverage PASS とは扱わない。詳細は [追加実装設計](test-platform-completion-design.md#13-追加実装の現在地2026-12-15) と branch rule を参照。

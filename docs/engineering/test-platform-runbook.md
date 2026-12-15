@@ -563,3 +563,17 @@ PASS、旧 JSON report 形式だけを再現した PASS は禁止する。
 
 Wasmer/WASI の成功を Browser、Web Crypto、ICP host API、PocketIC 実行の代替と
 して主張しない。S3 は build/link validation であり実行 PASS ではない。
+
+## 10. 追加契約の確認コマンド（実機未検証）
+
+```bash
+python3 ci/test_validate_test_cases.py
+python3 ci/wasm/test_verify_only_policy.py
+python3 ci/wasm/test_archive_coverage.py
+bash ci/test_wasi_artifacts.sh
+nimble testProofInterop
+# 先に対象 profile の Bare archive bundle を生成する。
+python3 ci/wasm/run_archive_coverage.py --profile release
+```
+
+`nimble testBareArchiveCoverage` は default release profile の明示実行入口。既存 S3 gate は維持し、全 profile の per-archive final link が実証されてから必須 workflow へ接続する。WASI_ARTIFACT_DIR を指定すると成功・失敗の各 run に固有の診断ディレクトリを保存する。現時点の新規 gate は未検証であり、従来の PASS 実測を引き継がない。詳細は [追加実装設計](test-platform-completion-design.md) と branch rule。
