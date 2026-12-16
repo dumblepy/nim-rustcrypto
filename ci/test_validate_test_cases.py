@@ -225,7 +225,7 @@ class ValidatorTests(unittest.TestCase):
                     count,
                 )
         modules = load_inventory_modules()
-        self.assertEqual(sum(len(m["cases"]) for m in modules), 494)
+        self.assertEqual(sum(len(m["cases"]) for m in modules), 500)
         for module in modules:
             self.assertTrue(module["suite_id"])
             self.assertTrue(module["targets"])
@@ -256,10 +256,10 @@ class ValidatorTests(unittest.TestCase):
 
     def test_inventory_groups_keep_shared_sources_and_case_total(self):
         modules = load_inventory_modules()
-        self.assertEqual(len(modules), 65)
+        self.assertEqual(len(modules), 66)
         sources = [module["source"] for module in modules]
         self.assertEqual(len(sources), len(set(sources)))
-        self.assertEqual(sum(len(module["cases"]) for module in modules), 494)
+        self.assertEqual(sum(len(module["cases"]) for module in modules), 500)
         group_cases = {}
         for module in modules:
             group_cases[module["group"]] = (

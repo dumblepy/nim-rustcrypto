@@ -124,6 +124,8 @@ extern "C" {
 #define ZAKURA_CAP_VERIFY_PINNED (1u << 3)
 /* Prepared key artifacts are not available in the first integration. */
 #define ZAKURA_CAP_KEY_ARTIFACTS (1u << 4)
+/* Strict public params artifact encode/validate/load. */
+#define ZAKURA_CAP_PARAMS_ARTIFACT (1u << 5)
 
 /* ------------------------------------------------------------------------- */
 /* `#[repr(C)]` introspection structures (native-endian uint32_t fields).    */
@@ -169,6 +171,25 @@ int rustcrypto_zakura_handle_digest(uint64_t handle, uint32_t kind,
                                     size_t *out_len);
 int rustcrypto_zakura_params_digest(uint32_t k, uint8_t *out, size_t out_cap,
                                     size_t *out_len);
+/*
+ * Strict public params artifact (`RCZKURPS`): a 64-byte header
+ * (magic/version/profile/derivation/upstream-encoding/k/body_len/sha256(body))
+ * followed by the upstream `Params::write` body.  `validate` rejects malformed,
+ * truncated, trailing-byte or noncanonical encodings and writes the 32-byte
+ * params digest.  `load` additionally requires the caller's independently
+ * pinned expected digest to match before caching the params.
+ */
+int rustcrypto_zakura_params_artifact(uint32_t k, uint8_t *out,
+                                      size_t out_cap, size_t *out_len);
+int rustcrypto_zakura_params_artifact_validate(const uint8_t *input,
+                                               size_t input_len,
+                                               uint8_t *out_digest,
+                                               size_t out_digest_cap,
+                                               size_t *out_digest_len);
+int rustcrypto_zakura_params_artifact_load(const uint8_t *input,
+                                           size_t input_len,
+                                           const uint8_t *expected_digest,
+                                           size_t expected_digest_len);
 /* Returns 1 if prepared, 0 if upstream declined/no-op, negative on error. */
 int rustcrypto_zakura_prepare_zero_checks(uint64_t handle);
 

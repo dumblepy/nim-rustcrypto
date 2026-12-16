@@ -50,11 +50,11 @@ BLS12-381 は #124 の fallback。Pasta の実装に BLS hash や BN254 legacy �
 - Native/WASI の single-thread baseline を先行し、対応する Native parallel/MT は隔離・安全性が確認できる場合のみ opt-in。Udon/Bento は既存 PoC のまま別 Native/WASI gate、実際の速度向上と監査が確認できるまで default に入れない。params regeneration/final MSM/cache の cold/warm・memory を Native/WASI で測定し、ICP 命令数や upgrade の実行測定は下流の別責務とする。
 - [Halo2 Book](https://zcash.github.io/halo2/design/implementation/proofs.html)、[Zakura engineering/audit information](https://zakura.com/engineering/) を調査起点にする。Zcash/Ironwood の監査や形式検証を Zakura 4.0.0 wrapper の監査済み保証としない。
 ## 実装順・完了条件
-- [ ] P0 #105 の未完了タスクと重複を整理し capability matrix/ADR、legacy BN254 IPA opt-in。
-- [ ] P1 外部 circuit API、canonical Fp codec、承認 profile/VK digest と params artifact/cache、旧 BN254 key/proof 混用拒否。
-- [ ] P1 field-specific hash gadget/lookup/range-u128/Merkle32/2-input composite の正負制約試験、secret witness が公開 instance に漏れないことを確認。
-- [ ] P1 共通 Nim Native/WASI の prover/verify-only 実行（対応 profile）、Bare Wasm と ICP 対応 verify-only 構成の build/link、fresh consumer/archives/symbol closure。
-- [ ] P2 コンテナ内冷温計測・MT/Udon/Bento 採否、ローカル安全性レビューと移行 guide。FRI への代替経路を記載。実装完了と本番承認を区別し experimental を維持。
+- [x] P0 #105 の未完了タスクと重複を整理し capability matrix/ADR、legacy BN254 IPA opt-in。
+- [x] P1 外部 circuit API、canonical Fp codec、承認 profile/VK digest と params artifact/cache、旧 BN254 key/proof 混用拒否。
+- [x] P1 field-specific hash gadget/lookup/range-u128/Merkle32/2-input composite の正負制約試験、secret witness が公開 instance に漏れないことを確認。
+- [x] P1 共通 Nim Native/WASI の prover/verify-only 実行（対応 profile）、Bare Wasm と ICP 対応 verify-only 構成の build/link、fresh consumer/archives/symbol closure。
+- [x] P2 コンテナ内冷温計測・MT/Udon/Bento 採否、ローカル安全性レビューと移行 guide。FRI への代替経路を記載。実装完了と本番承認を区別し experimental を維持。
 
 ## 共通方針（親 Issue #115）
 2026-12-06 の [Ethereum Foundation BN254 security warning](https://blog.ethereum.org/en/2026/12/06/bn254-security-warning) を受けた予防的移行。公開された警告は古典攻撃も対象とするが、AIによる具体的な攻撃手法・完全解読の公開実証を意味しない。[CFRG pairing-friendly curves draft-16](https://datatracker.ietf.org/doc/draft-irtf-cfrg-pairing-friendly-curves/16/) の従来推定も参照し、別曲線を無条件に安全としない。長期の新規資産用途は EC-DLP 非依存の full-ZK FRI を優先し、Pasta IPA / BLS12-381 は従来型の条件付き候補とする。既存 API を別方式へ暗黙切替しない。
@@ -127,3 +127,117 @@ Native/WASI の実行対応 profile で positive fixture、tamper、wrong key/cu
 ICP 対応境界: 既存 verify-only adapter/static archive および Nim consumer の Bare Wasm build/link 契約を保つ。approved descriptor/VK identity を build-time pin、expected public bytes を caller から受領し proof と別扱い。cold init/cache hit/miss/invalid input の回帰・resource limits は Native/WASI で確認する。Canister 用 build で secret RNG/prove/setup の不要 roots を除く。新 PocketIC/ICP runtime script、instructions/heap/cycles/upgrade/ingress 実測は本 Issue の受入範囲外であり、別下流検証なしに production approval や外部 verify の信頼化を行わない。
 **Z5 ローカル検証:** #128 の nimble test/testWasi/buildWasm と profile 別共通 runner に統合する。ci/test_zakura.sh の非 JS 部分、test_zakura_c_header.sh、test_zakura_consumer.sh、test_zakura_isolation.sh、test_zakura_verifyonly.sh、test_zakura_wasm_archive.sh、test_zakura_release_tarball.sh の契約または後継 helper を実行。bench_zakura.sh/bench_zakura_matrix.sh は Native/WASI 性能証跡に使用。artifact corruption tests、cross-process/Native/WASI stable identity、malformed codec fuzz、コンテナ内 fresh consumer を追加。旧 test_zakura_browser.sh、test_halo2_ipa_external_ic.sh / test_halo2_ipa_external_wasm.sh 等は coverage mapping の比較基準のみとし、暗号・安全性検証を移植してから JS 実行経路を撤去。旧 test_halo2_ipa_codec_robustness.sh / halo2_ipa_params_artifacts.sh の非 JS 契約を維持。移行後 narrow bundle は halo2-axiom/BN254 proof roots を含まない。
 **受入:** Z0–Z5、既存 capability parity の表（非対応理由/代替/production blocker）、Native/WASI の正負実行と相互検証、Bare Wasm/ICP 対応 verify-only build/link closure、stable approved VK binding、外部 crate、新 field gadget、旧 profile rejection、コンテナ内 Native/WASI 性能とローカル安全性レビュー。#120/#121 から利用可能な documented API。未対応の永続化をダミー artifact で済ませない。Browser/ICP 実行・性能は別 consumer scope。
+
+---
+
+## 進捗（2026-12-16、#122 ローカル実装・検証結果）
+
+正規情報源は本ブランチルールおよび `docs/engineering/zakura-evidence-122.md`。
+以下はローカル（開発コンテナ内 Ubuntu Linux x86_64、Nim 2.2.12 / Rust・Cargo 1.99.1 /
+WASI SDK 35 / Wasmer 7.6.0）で実行した結果である。**experimental / 未監査・production
+blocked を維持し、ローカル Gate A–D の完了を本番承認や安全性の証明とみなさない。**
+
+### 実装完了内容
+
+- **Z0 / P0**: [`docs/engineering/zakura-capability-audit.md`](../../../docs/engineering/zakura-capability-audit.md)
+  に旧 BN254 Halo2 IPA と Zakura の Rust/C ABI/Nim、params/key/cache、pinned verify、
+  外部回路、Poseidon/range/lookup/Merkle/select/composite、Native/WASI/Bare/ICP build
+  境界、interop の capability parity 表と非対応理由・代替・blocker を整理。
+  [`docs/adr/ADR-0127-zakura-pasta-migration.md`](../../../docs/adr/ADR-0127-zakura-pasta-migration.md)
+  を作成。legacy BN254 IPA の明示 opt-in は既存 #115/#130 の契約を維持。
+- **Z1 / P1 key trust**: 公開 params artifact `RCZKURPS`（64-byte header + upstream
+  `Params::write` body、magic/version/profile/derivation/encoding/k/body_len/sha256）を
+  strict encode/validate/load pinned 実装。Rust API
+  `params_artifact` / `validate_params_artifact` / `load_params_artifact`、
+  C ABI `rustcrypto_zakura_params_artifact{,_validate,_load}`、Nim
+  `paramsArtifact` / `validateParamsArtifact` / `loadParamsArtifact`、
+  capability bit `ZAKURA_CAP_PARAMS_ARTIFACT = 1<<5` を追加。
+  `vk_digest` の framed domain は維持しつつ、`ci/test_zakura_identity.sh` で
+  fresh process 間の cubic / range-u64 の digest 再現・pinned 検証・改ざん拒否を確認。
+  witness zeroize の decode 失敗 early-return 経路を修正。
+- **Z2 cache/lifecycle**: params cache を count 4 + 16 MiB の byte-bounded LRU に強化し、
+  count/bytes eviction、`Arc` 共有、concurrent prepare/release、stale handle、
+  strict artifact corruption を Rust/C ABI tests で確認。
+- **Z3 gadgets/constraints**: `circuits.rs` 19 tests / `gadget_circuits.rs` 30 tests を
+  追加・拡充（range u64/u128 境界と constraint-level の non-boolean/inconsistent-step、
+  Merkle32 left/right/non-boolean/wrong-root、value conservation、conditional/equality/
+  note/nullifier/arbitrary-depth Merkle の正負、秘密 witness 非露出）。外部 composite
+  example（`two_path_u128`, `two_path_u128_prf`, PRF, C ABI, Nim）の既存テストも
+  `ci/test_zakura.sh` で 61 passed / 1 allowed ignore。
+- **Z4 Native/WASI/Bare**: 共通 Nim suite を Native 11 cases / WASI 11 cases、verify-only
+  suite を Native 6 cases / WASI 6 cases（`tests/wasi/zakura_verifyonly_suite.nim`）で
+  PASS。proof interop は Native→WASI / WASI→Native 各 3 cases PASS。Bare Wasm は
+  `full,zakura` と `full,zakura-verify-only` の build/split/final link/import/export/
+  symbol closure を PASS（実行しない Build-only）。external ICP verify-only canister
+  build/link（`0x2_0003` / `0x2_0004`）も PASS。archive isolation / C header 33 symbols /
+  fresh consumer / release tarball を PASS。
+- **Z5 / P2**: Native/WASI 同一 Nim source benchmark（runs=20 / warmup=2 / p50/p95 /
+  cold prepare / proof・public・params artifact bytes / invalid proof /
+  Native peak RSS）を [`docs/engineering/zakura-benchmark-122.md`](../../../docs/engineering/zakura-benchmark-122.md)
+  と `.jsonl` に記録。ローカル安全性レビュー
+  [`docs/engineering/zakura-security-review.md`](../../../docs/engineering/zakura-security-review.md)、
+  移行ガイド [`docs/engineering/zakura-migration-guide.md`](../../../docs/engineering/zakura-migration-guide.md)
+  （FRI/Plonky3 代替経路・rollback 禁止を含む）、evidence report
+  [`docs/engineering/zakura-evidence-122.md`](../../../docs/engineering/zakura-evidence-122.md) を作成。
+  MT は single-thread baseline を既定とし opt-in のみ、Udon/Bento は PoC のままで
+  proof engine 非採用。
+
+### 検証コマンドと結果（詳細は evidence report）
+
+- `bash ci/test_zakura.sh`: PASS（Rust lib 108 / verify-only 67 / codec props 4 /
+  application 1 / external 61 passed・1 allowed ignore / Nim 11 cases / identity probe /
+  external runtime）。
+- `bash ci/test_zakura_verifyonly.sh`: PASS（manifest 33 roots、no prover roots、
+  policy PASS、Native verify-only 6 cases、Bare verify-only final link PASS）。
+- `bash ci/test_zakura_isolation.sh` / `ci/test_zakura_c_header.sh` /
+  `ci/test_zakura_consumer.sh` / `ci/test_zakura_release_tarball.sh`: すべて PASS。
+- WASI（Wasmer 7.6.0 + WASI SDK 35）:
+  `tests/wasi/zakura_suite.nim` 11 cases PASS（wasm 6,021,259 B）、
+  `tests/wasi/zakura_verifyonly_suite.nim` 6 cases PASS（wasm 4,346,312 B、policy PASS）、
+  `ci/test_proof_interop.sh --profile zakura` 3 cases 各方向 PASS、
+  `ci/test_zakura_wasm_archive.sh`（unknown-unknown / wasip1）PASS（33 roots）。
+- `bash ci/bench_zakura_native_wasi.sh`: PASS（runs=20 / warmup=2、Native/WASI 各 4
+  circuits、8 JSONL records、statement/digest/size 一致、Native peak RSS 16284 KiB、
+  WASI wasm 5,561,674 B、WASI warm prove p95 最大 772.492 ms）。
+- Python contract: validate 10 / audit 5（audit `PASS modules=66 cases=500 entries=25`）/
+  verify-only policy 45 / verify_report 12 / CI consolidation 12 tests PASS。
+- 実測性能（ms、p50/p95）:
+  Native cubic prove 21.267/28.270・verify 1.795/2.690、
+  WASI cubic prove 326.917/362.977・verify 24.648/29.063。全 4 回路は
+  `docs/engineering/zakura-evidence-122.md` §3 を参照。
+
+### 既知の制限・本番 blocker・未実施範囲
+
+1. **canonical VK/PK 永続 artifact は upstream blocker**: `zakura-halo2-proofs` 4.0.0 に
+   公開 VK/PK serialization がなく、`vk_digest` は同一 pinned upstream 4.0.0・同一
+   build/feature/target の fresh process 間では再現する（identity probe で確認）が
+   `Debug(vk.pinned())` 依存の framed binding であり canonical VK identity / 永続
+   VK/PK artifact ではない。永続 VK/PK 配布・cross-version stable identity・
+   prepared VK/PK cache・cold key load は production-blocked と明記し、ダミー artifact を
+   作らない。代替は compile-time 回路 + deterministic keygen + 独立 pin。
+2. **独立監査・第三者 KAT・cross-implementation**: 未実施。ローカルレビューと
+   self-generated regression のみ。本番・実資産用途は承認しない。
+3. **GitHub Actions / 外部環境**: Actions 実行・PR/merge・branch protection/ruleset・
+   Docker build・macOS arm64 実機・公開 release/tag/asset upload・第三者 consumer 実環境は
+   本 Issue の作業・完了条件外であり未実施。
+4. **ICP / Browser / JS / mobile**: #128 以降の受入範囲外。Bare Wasm は Build-only で
+   実行 PASS ではない。ICP verify-only は build/link closure のみで、実行は保証しない。
+   `0x2_0003` ICP は k=14 init 時間により blocked（代表経路 `0x2_0004`、ADR-0125）。
+5. **性能範囲**: 同一-source Native/WASI 計測は 4 circuits。WASI linear memory /
+   Wasmer RSS、MT/Udon/Bento ablation、external composite の正式 Native/WASI 比較、
+   range-u128/Merkle の同条件 WASI 計測は未計測。Rust FFI probe は Native 11 circuits。
+   MT/Udon/Bento は既定採用しない。
+6. **非対応・警告**: 汎用 lookup gadget は未提供（range は boolean decomposition）。
+   Poseidon arity 0..12 は旧 profile と同一 hash ではなく自動対応しない。circuit id 4 の
+   `domain_tag` は in-circuit 拘束されず認可境界に使えない。verify-only final wasm は
+   upstream `keygen_vk` の共有 `SynthesisBackend` 由来で `plonk::prover::AdviceWitness/
+   WitnessCollection` の generic helper を含む場合があるが、`create_proof` / `keygen_pk` /
+   `Prover` root / PK / prover RNG は含まれない（policy/report で確認）。
+
+### 完了判定
+
+ローカル Gate A（design/legacy isolation）、B（new profile/consumer/negative tests）、
+C（Ubuntu Native/WASI performance と Bare Wasm link）、D（ローカル差分・安全性レビューと
+evidence report）の実装・検証条件を満たした。上記の upstream blocker・未実施の外部検証・
+本番承認・公開 release は別責務であり、未実施を PASS としない。以降も experimental /
+production-blocked を維持する。

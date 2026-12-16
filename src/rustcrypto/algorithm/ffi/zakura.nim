@@ -68,6 +68,28 @@ proc zakuraParamsDigestRaw*(
   outLen: ptr csize_t,
 ): cint {.cdecl, importc: "rustcrypto_zakura_params_digest".}
 
+proc zakuraParamsArtifactRaw*(
+  k: uint32,
+  outBytes: ptr uint8,
+  outCap: csize_t,
+  outLen: ptr csize_t,
+): cint {.cdecl, importc: "rustcrypto_zakura_params_artifact".}
+
+proc zakuraParamsArtifactValidateRaw*(
+  input: ptr uint8,
+  inputLen: csize_t,
+  outDigest: ptr uint8,
+  outDigestCap: csize_t,
+  outDigestLen: ptr csize_t,
+): cint {.cdecl, importc: "rustcrypto_zakura_params_artifact_validate".}
+
+proc zakuraParamsArtifactLoadRaw*(
+  input: ptr uint8,
+  inputLen: csize_t,
+  expectedDigest: ptr uint8,
+  expectedDigestLen: csize_t,
+): cint {.cdecl, importc: "rustcrypto_zakura_params_artifact_load".}
+
 proc zakuraPrepareZeroChecksRaw*(handle: uint64): cint {.
   cdecl, importc: "rustcrypto_zakura_prepare_zero_checks".}
 
@@ -208,3 +230,4 @@ const
   ZakuraCapVerify* = 1'u32 shl 2
   ZakuraCapVerifyPinned* = 1'u32 shl 3
   ZakuraCapKeyArtifacts* = 1'u32 shl 4
+  ZakuraCapParamsArtifact* = 1'u32 shl 5

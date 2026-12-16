@@ -68,6 +68,9 @@ build_wasm_bundle legacy "full,bn254-legacy" legacy
 echo '==> Prepare opt-in Zakura wasm32-wasip1 bundle'
 build_wasm_bundle zakura "full,zakura" any
 
+echo '==> Prepare opt-in Zakura verify-only wasm32-wasip1 bundle'
+build_wasm_bundle zakura-verify-only "full,zakura-verify-only" any
+
 echo '==> Prepare opt-in Groth16/BLS12-381 prover wasm32-wasip1 bundle'
 build_wasm_bundle bls-prover "full,groth16-bls12381-prover" any
 
@@ -170,6 +173,14 @@ echo '==> Run opt-in Zakura WASI suite'
 bash ci/test_wasi.sh --source tests/wasi/zakura_suite.nim \
   --features full,zakura --profile-label zakura \
   --policy any --nim-define rustcryptoZakura \
+  --no-prepare-archives
+
+echo '==> Run opt-in Zakura verify-only WASI suite'
+bash ci/test_wasi.sh --source tests/wasi/zakura_verifyonly_suite.nim \
+  --features full,zakura-verify-only --profile-label zakura-verify-only \
+  --policy any --nim-define rustcryptoZakura \
+  --require-symbol rustcrypto_zakura_verify \
+  --require-symbol rustcrypto_zakura_verify_pinned \
   --no-prepare-archives
 
 echo '==> Run opt-in Groth16/BLS12-381 prover WASI suite'

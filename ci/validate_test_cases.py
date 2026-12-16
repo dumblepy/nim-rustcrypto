@@ -61,6 +61,8 @@ OPTIN = {
     "halo2_ipa_interop": (
         {"native", "wasi"}, {"legacy"}, "halo2_ipa_interop"),
     "zakura_suite": ({"native", "wasi"}, {"zakura"}, "zakura"),
+    "zakura_verifyonly_suite": (
+        {"native", "wasi"}, {"zakura-verify-only"}, "zakura_verifyonly"),
     "bulletproofs_suite": (
         {"native", "wasi"}, {"bulletproofs_r1cs"}, "bulletproofs"),
     "plonky3_app_suite": ({"native", "wasi"}, {"plonky3-app"}, "plonky3_app"),

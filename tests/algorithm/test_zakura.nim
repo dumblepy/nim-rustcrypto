@@ -32,6 +32,8 @@ suite "Zakura":
     check (info.capabilities and 2'u32) != 0'u32
     check (info.capabilities and 4'u32) != 0'u32
     check (info.capabilities and 8'u32) != 0'u32
+    # Strict public params artifacts are supported.
+    check (info.capabilities and ZakuraCapParamsArtifact) != 0'u32
     # Prepared key artifacts are not part of the first integration.
     check (info.capabilities and 16'u32) == 0'u32
 
@@ -142,6 +144,28 @@ suite "Zakura":
 
     # Params digests are deterministic across the typedesc and handle APIs.
     check keys.paramsDigest() == Zakura.paramsDigest(8)
+
+    # Public params artifact validates, pins and roundtrips to the params digest.
+    let artifact = Zakura.paramsArtifact(8)
+    check artifact.len > 64
+    let artifactDigest = Zakura.validateParamsArtifact(artifact)
+    check artifactDigest == keys.paramsDigest()
+    Zakura.loadParamsArtifact(artifact, artifactDigest)
+    var wrongArtifactDigest = artifactDigest.toBytes()
+    wrongArtifactDigest[0] = wrongArtifactDigest[0] xor 1'u8
+    expect ZakuraError:
+      Zakura.loadParamsArtifact(artifact, ZakuraDigest(wrongArtifactDigest))
+    var tamperedArtifact = artifact
+    tamperedArtifact[^1] = tamperedArtifact[^1] xor 1'u8
+    expect ZakuraError:
+      discard Zakura.validateParamsArtifact(tamperedArtifact)
+    expect ZakuraError:
+      Zakura.loadParamsArtifact(tamperedArtifact, artifactDigest)
+    let truncatedArtifact = artifact[0 ..< artifact.len - 1]
+    expect ZakuraError:
+      discard Zakura.validateParamsArtifact(truncatedArtifact)
+    expect ZakuraError:
+      Zakura.loadParamsArtifact(truncatedArtifact, artifactDigest)
     # Without the experimental orbits archive this is a documented no-op.
     check keys.prepareZeroChecks() == false
 

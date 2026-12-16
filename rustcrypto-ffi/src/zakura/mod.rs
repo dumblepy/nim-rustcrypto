@@ -92,7 +92,8 @@ impl ZakuraError {
 }
 
 pub use codec::{
-    CODEC_VERSION, INSTANCES_MAGIC, PARAMS_MAGIC, PK_DIGEST_MAGIC, PROOF_MAGIC, VK_DIGEST_MAGIC,
+    CODEC_VERSION, INSTANCES_MAGIC, PARAMS_ARTIFACT_MAGIC, PARAMS_MAGIC, PK_DIGEST_MAGIC,
+    PROOF_MAGIC, VK_DIGEST_MAGIC, params_artifact_body_len,
 };
 pub use external::{
     ApprovedCircuit, ExternalCircuitProfile, encode_external_instances, prepare_external,
@@ -100,11 +101,15 @@ pub use external::{
 };
 pub use profile::{
     CIRCUIT_CUBIC, CIRCUIT_MERKLE_MEMBERSHIP, CIRCUIT_POSEIDON_PREIMAGE, CIRCUIT_RANGE_U64,
-    CIRCUIT_RANGE_U128, CIRCUIT_VALUE_CONSERVATION, EXTERNAL_CIRCUIT_ID_BASE, MAX_K, MAX_PROOF_LEN,
-    MAX_WITNESS_LEN, MIN_K, PROFILE_VESTA_IPA,
+    CIRCUIT_RANGE_U128, CIRCUIT_VALUE_CONSERVATION, EXTERNAL_CIRCUIT_ID_BASE, MAX_K,
+    MAX_PARAMS_ARTIFACT_LEN, MAX_PROOF_LEN, MAX_WITNESS_LEN, MIN_K,
+    PARAMS_ARTIFACT_DERIVATION_REVISION, PARAMS_ARTIFACT_FORMAT_VERSION,
+    PARAMS_ARTIFACT_HEADER_LEN, PARAMS_ARTIFACT_UPSTREAM_ENCODING_VERSION, PROFILE_VESTA_IPA,
 };
 pub use registry::{
-    DigestKind, MAX_HANDLES, PreparedKeys, digest_for_handle, encode_builtin_instances,
-    params_digest, prepare, prepare_zero_checks, prepared, prove, release, validate_instances,
-    validate_proof, validate_vk_pinned, verify, verify_pinned,
+    DigestKind, MAX_HANDLES, MAX_PARAMS_CACHE, MAX_PARAMS_CACHE_BYTES, ParamsCacheStats,
+    PreparedKeys, digest_for_handle, encode_builtin_instances, load_params_artifact,
+    params_artifact, params_cache_stats, params_digest, prepare, prepare_zero_checks, prepared,
+    prove, release, validate_instances, validate_params_artifact, validate_proof,
+    validate_vk_pinned, verify, verify_pinned,
 };

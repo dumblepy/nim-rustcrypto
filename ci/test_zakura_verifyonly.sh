@@ -20,6 +20,13 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 crate_dir="$repo_root/rustcrypto-ffi"
+
+for tool in cargo rustc python3 nim; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    echo "FAIL: required tool not found on PATH: $tool" >&2
+    exit 1
+  fi
+done
 # Honor an explicit target dir so CI can avoid clobbering the normal release
 # staticlib.  Defaults to the normal crate target to reuse cached dependencies.
 cargo_target_dir="${ZAKURA_VERIFY_CARGO_TARGET_DIR:-${CARGO_TARGET_DIR:-$crate_dir/target}}"
@@ -87,6 +94,10 @@ for required in (
     "rustcrypto_zakura_verify",
     "rustcrypto_zakura_prove",
     "rustcrypto_zakura_verify_pinned",
+    "rustcrypto_zakura_params_digest",
+    "rustcrypto_zakura_params_artifact",
+    "rustcrypto_zakura_params_artifact_validate",
+    "rustcrypto_zakura_params_artifact_load",
 ):
     if required not in symbols:
         raise SystemExit(f"manifest zakura roots missing {required}")
@@ -134,5 +145,36 @@ echo "nm ok: no defined global create_proof/keygen_pk/Prover/prover symbols"
 
 # Record a short provenance line for CI logs.
 echo "zakura archive: $(wc -c < "$tmpdist/librust_crypto_ffi_zakura.a") bytes, $(wc -l < "$tmp/defined.syms") defined global symbols"
+
+echo "==> Build full,zakura-verify-only vendor bundle for Native suite ($native_target)"
+bash "$repo_root/ci/build_test_archives.sh" \
+  --target "$native_target" \
+  --profile release \
+  --features full,zakura-verify-only \
+  --profile-label zakura-verify-only \
+  --policy any
+
+native_suite="$repo_root/tests/wasi/zakura_verifyonly_suite.nim"
+[[ -f "$native_suite" ]] || fail "verify-only Native/WASI suite is missing: $native_suite"
+native_log="$tmp/zakura_verifyonly_native.log"
+
+echo "==> Run Native Zakura verify-only Nim suite"
+cd "$repo_root"
+if ! nim c -r --hints:off --warnings:off --path:src -d:release \
+    -d:rustcryptoZakura \
+    -d:rustCryptoProfile=zakura-verify-only \
+    -d:rustcryptoTestProfile=zakura-verify-only \
+    -d:rustcryptoTestEntrypoint=zakura_verifyonly_suite \
+    "$native_suite" 2>&1 | tee "$native_log"; then
+  fail "Native Zakura verify-only Nim suite failed"
+fi
+if ! python3 "$repo_root/ci/validate_test_cases.py" \
+    --target native --profile zakura-verify-only \
+    --entry zakura_verifyonly_suite --log "$native_log"; then
+  fail "Native Zakura verify-only case inventory validation failed"
+fi
+
+echo "==> Bare Wasm Zakura verify-only build/link closure"
+bash "$repo_root/ci/test_zakura_verifyonly_wasm.sh"
 
 echo "==> Zakura verify-only closure passed ($native_target)"

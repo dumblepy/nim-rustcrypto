@@ -725,7 +725,14 @@ def check_wasm(spec: dict, wasm_path: pathlib.Path | str, nm: pathlib.Path | str
     if not wasm_path.is_file() or wasm_path.stat().st_size == 0:
         raise ValueError(f"final wasm missing or empty: {wasm_path}")
     symbols = defined_symbols(nm, wasm_path, global_only=False)
-    found = hits(spec, symbols)
+    # Broad `archive_scoped_patterns` (for example the `prover` module token)
+    # are enforced only on the scheme archive.  Generic dependency code such as
+    # upstream keygen_vk's shared SynthesisBackend can legitimately contain
+    # helper symbols whose module path includes `prover`; high-confidence roots
+    # such as create_proof/keygen_pk remain forbidden in final modules.
+    scoped = set(spec.get("archive_scoped_patterns", []))
+    final_patterns = [p for p in spec.get("patterns", []) if p not in scoped]
+    found = _hits_patterns(final_patterns, symbols)
     if found:
         raise ValueError(f"forbidden symbols in final wasm: {_format_hits(found)}")
     roots = {symbol for symbol in symbols if symbol.startswith("rustcrypto_")}

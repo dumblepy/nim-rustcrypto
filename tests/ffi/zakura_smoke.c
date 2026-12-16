@@ -92,6 +92,14 @@ int main(void) {
     uint8_t wrong_out[ZAKURA_FIELD_LEN];
     uint8_t digest[ZAKURA_DIGEST_LEN];
     size_t digest_len = 0;
+    uint8_t params_digest[ZAKURA_DIGEST_LEN];
+    size_t params_digest_len = 0;
+    uint8_t artifact_digest[ZAKURA_DIGEST_LEN];
+    size_t artifact_digest_len = 0;
+    uint8_t wrong_params_digest[ZAKURA_DIGEST_LEN];
+    uint8_t *artifact = NULL;
+    size_t artifact_len = 0;
+    size_t artifact_written = 0;
     uint8_t *instances = NULL;
     uint8_t *wrong_instances = NULL;
     uint8_t *proof = NULL;
@@ -113,6 +121,8 @@ int main(void) {
     CHECK((profile.capabilities & ZAKURA_CAP_PROVE) != 0);
     CHECK((profile.capabilities & ZAKURA_CAP_VERIFY) != 0);
     CHECK((profile.capabilities & ZAKURA_CAP_VERIFY_PINNED) != 0);
+    CHECK((profile.capabilities & ZAKURA_CAP_PARAMS_ARTIFACT) != 0);
+    CHECK((profile.capabilities & ZAKURA_CAP_KEY_ARTIFACTS) == 0);
     CHECK(rustcrypto_zakura_field_len() == ZAKURA_FIELD_LEN);
     CHECK(rustcrypto_zakura_digest_len() == ZAKURA_DIGEST_LEN);
     CHECK(rustcrypto_zakura_circuit_count() >= ZAKURA_CIRCUIT_ARBITRARY_DEPTH_MERKLE);
@@ -206,19 +216,72 @@ int main(void) {
                      instances_len),
                  RUSTCRYPTO_OK);
 
-    /* 9. Upstream zero-check arming is opt-in: 1 armed, 0 declined. */
+    /* 9. Strict public params artifact: encode, validate, pin and load. */
+    artifact_len = 0;
+    CHECK_STATUS(rustcrypto_zakura_params_artifact(
+                     ZAKURA_MIN_K, NULL, 0, &artifact_len),
+                 RUSTCRYPTO_ERR_NULL_OUTPUT);
+    CHECK(artifact_len > 64u);
+    artifact = (uint8_t *)malloc(artifact_len);
+    CHECK(artifact != NULL);
+    artifact_written = 0;
+    CHECK_STATUS(rustcrypto_zakura_params_artifact(
+                     ZAKURA_MIN_K, artifact, artifact_len, &artifact_written),
+                 RUSTCRYPTO_OK);
+    CHECK(artifact_written == artifact_len);
+
+    artifact_digest_len = 0;
+    CHECK_STATUS(rustcrypto_zakura_params_artifact_validate(
+                     artifact, artifact_written, NULL, 0, &artifact_digest_len),
+                 RUSTCRYPTO_ERR_NULL_OUTPUT);
+    CHECK(artifact_digest_len == ZAKURA_DIGEST_LEN);
+    artifact_digest_len = 0;
+    CHECK_STATUS(rustcrypto_zakura_params_artifact_validate(
+                     artifact, artifact_written, artifact_digest,
+                     sizeof(artifact_digest), &artifact_digest_len),
+                 RUSTCRYPTO_OK);
+    CHECK(artifact_digest_len == ZAKURA_DIGEST_LEN);
+    memset(params_digest, 0, sizeof(params_digest));
+    params_digest_len = 0;
+    CHECK_STATUS(rustcrypto_zakura_handle_digest(
+                     handle, ZAKURA_DIGEST_KIND_PARAMS, params_digest,
+                     sizeof(params_digest), &params_digest_len),
+                 RUSTCRYPTO_OK);
+    CHECK(params_digest_len == ZAKURA_DIGEST_LEN);
+    CHECK(memcmp(artifact_digest, params_digest, ZAKURA_DIGEST_LEN) == 0);
+
+    CHECK_STATUS(rustcrypto_zakura_params_artifact_load(
+                     artifact, artifact_written, artifact_digest,
+                     artifact_digest_len),
+                 RUSTCRYPTO_OK);
+    memcpy(wrong_params_digest, artifact_digest, ZAKURA_DIGEST_LEN);
+    wrong_params_digest[0] ^= 0x01u;
+    CHECK_STATUS(rustcrypto_zakura_params_artifact_load(
+                     artifact, artifact_written, wrong_params_digest,
+                     ZAKURA_DIGEST_LEN),
+                 RUSTCRYPTO_ERR_INVALID_PARAMETER);
+
+    artifact[artifact_written - 1] ^= 0x01u;
+    CHECK(rustcrypto_zakura_params_artifact_validate(
+              artifact, artifact_written, digest, sizeof(digest),
+              &digest_len) != RUSTCRYPTO_OK);
+    CHECK(rustcrypto_zakura_params_artifact_load(
+              artifact, artifact_written, artifact_digest,
+              artifact_digest_len) != RUSTCRYPTO_OK);
+
+    /* 10. Upstream zero-check arming is opt-in: 1 armed, 0 declined. */
     status = rustcrypto_zakura_prepare_zero_checks(handle);
     CHECK(status == 0 || status == 1);
     printf("zakura smoke: prepare_zero_checks=%d\n", status);
 
-    /* 10. Explicit release makes the handle unusable. */
+    /* 11. Explicit release makes the handle unusable. */
     CHECK_STATUS(rustcrypto_zakura_release(handle), RUSTCRYPTO_OK);
     CHECK_STATUS(rustcrypto_zakura_verify(handle, proof, proof_len, instances,
                                           instances_len),
                  RUSTCRYPTO_ERR_INVALID_PARAMETER);
     handle = 0;
 
-    /* 11. Invalid arguments are rejected before keygen. */
+    /* 12. Invalid arguments are rejected before keygen. */
     CHECK_STATUS(rustcrypto_zakura_prepare(ZAKURA_CIRCUIT_CUBIC, 2u,
                                            ZAKURA_MIN_K, &bad_handle),
                  RUSTCRYPTO_ERR_VERSION_MISMATCH);
@@ -235,6 +298,7 @@ int main(void) {
     rc = 0;
 
 cleanup:
+    free(artifact);
     free(wrong_instances);
     free(instances);
     free(proof);

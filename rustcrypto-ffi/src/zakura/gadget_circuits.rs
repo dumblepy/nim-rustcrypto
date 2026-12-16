@@ -1480,4 +1480,478 @@ mod tests {
         assert_eq!(all[3].witness_len, NULLIFIER_WITNESS_LEN);
         assert_eq!(all[4].witness_len, ARBITRARY_DEPTH_MERKLE_WITNESS_LEN);
     }
+
+    // ------------------------------------------------------------------
+    // Additional positive/negative and secret-witness non-leak tests
+    // ------------------------------------------------------------------
+
+    #[test]
+    fn conditional_select_instance_exposes_only_selected_output() {
+        let a = field(3);
+        let b = field(7);
+        let mut witness = Vec::new();
+        witness.extend_from_slice(&super::super::codec::encode_field(a));
+        witness.extend_from_slice(&super::super::codec::encode_field(b));
+        witness.extend_from_slice(&super::super::codec::encode_field(Fp::ONE));
+        let circuit = decode_conditional_select(&witness).unwrap();
+        let instances = vec![vec![b]];
+        assert_eq!(instances.len(), 1);
+        assert_eq!(instances[0], vec![b]);
+        assert!(!instances[0].contains(&a));
+        assert!(!instances[0].contains(&Fp::ONE));
+        let prover = MockProver::run(8, &circuit, instances).unwrap();
+        assert_eq!(prover.verify(), Ok(()));
+    }
+
+    #[test]
+    fn equality_nonzero_rejects_wrong_inverse_for_equal_nonzero_pair() {
+        let a = field(5);
+        let circuit = EqualityNonzeroCircuit {
+            a: Value::known(a),
+            b: Value::known(a),
+            inv: Value::known(Fp::ZERO),
+        };
+        let prover = MockProver::run(8, &circuit, vec![vec![Fp::ONE, Fp::ONE]]).unwrap();
+        assert!(prover.verify().is_err());
+    }
+
+    #[test]
+    fn equality_nonzero_instance_exposes_only_flags() {
+        let a = field(5);
+        let b = field(6);
+        let inv = inverse(a);
+        let (circuit, is_equal, is_nonzero) = equality_circuit(a, b);
+        let instances = vec![vec![is_equal, is_nonzero]];
+        assert_eq!(instances.len(), 1);
+        assert_eq!(instances[0], vec![Fp::ZERO, Fp::ONE]);
+        assert!(!instances[0].contains(&a));
+        assert!(!instances[0].contains(&b));
+        assert!(!instances[0].contains(&inv));
+        let prover = MockProver::run(8, &circuit, instances).unwrap();
+        assert_eq!(prover.verify(), Ok(()));
+    }
+
+    #[test]
+    fn note_commitment_rejects_wrong_randomness_owner_amount_and_domain() {
+        let domain = field(42);
+        let amount = 123u64;
+        let owner = field(7);
+        let randomness = field(9);
+        let commitment = native_note_commitment(domain, amount, owner, randomness);
+
+        let wrong_randomness = NoteCommitmentCircuit {
+            amount: Value::known(amount),
+            owner: Value::known(owner),
+            randomness: Value::known(randomness + Fp::ONE),
+        };
+        let prover = MockProver::run(
+            8,
+            &wrong_randomness,
+            vec![vec![owner, domain, commitment]],
+        )
+        .unwrap();
+        assert!(prover.verify().is_err());
+
+        let wrong_owner = NoteCommitmentCircuit {
+            amount: Value::known(amount),
+            owner: Value::known(owner + Fp::ONE),
+            randomness: Value::known(randomness),
+        };
+        let prover = MockProver::run(8, &wrong_owner, vec![vec![owner, domain, commitment]])
+            .unwrap();
+        assert!(prover.verify().is_err());
+
+        let wrong_amount = NoteCommitmentCircuit {
+            amount: Value::known(amount + 1),
+            owner: Value::known(owner),
+            randomness: Value::known(randomness),
+        };
+        let prover = MockProver::run(8, &wrong_amount, vec![vec![owner, domain, commitment]])
+            .unwrap();
+        assert!(prover.verify().is_err());
+
+        let honest = NoteCommitmentCircuit {
+            amount: Value::known(amount),
+            owner: Value::known(owner),
+            randomness: Value::known(randomness),
+        };
+        let wrong_domain = MockProver::run(
+            8,
+            &honest,
+            vec![vec![owner, domain + Fp::ONE, commitment]],
+        )
+        .unwrap();
+        assert!(wrong_domain.verify().is_err());
+    }
+
+    #[test]
+    fn note_commitment_instances_expose_only_owner_domain_commitment() {
+        let domain = field(42);
+        let amount = 123u64;
+        let owner = field(7);
+        let randomness = field(9);
+        let commitment = native_note_commitment(domain, amount, owner, randomness);
+        let instances = vec![vec![owner, domain, commitment]];
+        assert_eq!(instances.len(), 1);
+        assert_eq!(instances[0], vec![owner, domain, commitment]);
+        let leaked_candidates = [
+            Fp::from(amount),
+            randomness,
+        ];
+        for secret in leaked_candidates {
+            if secret != owner && secret != domain && secret != commitment {
+                assert!(!instances[0].contains(&secret));
+            }
+        }
+        assert_ne!(randomness, owner);
+        assert_ne!(randomness, domain);
+        assert_ne!(randomness, commitment);
+    }
+
+    #[test]
+    fn nullifier_rejects_wrong_owner_secret_commitment_and_domain() {
+        let domain = field(3);
+        let commitment = field(11);
+        let owner_secret = field(13);
+        let nullifier = native_nullifier(domain, commitment, owner_secret);
+
+        let wrong_owner_secret = NullifierCircuit {
+            commitment: Value::known(commitment),
+            owner_secret: Value::known(owner_secret + Fp::ONE),
+        };
+        let prover = MockProver::run(
+            8,
+            &wrong_owner_secret,
+            vec![vec![domain, nullifier]],
+        )
+        .unwrap();
+        assert!(prover.verify().is_err());
+
+        let wrong_commitment = NullifierCircuit {
+            commitment: Value::known(commitment + Fp::ONE),
+            owner_secret: Value::known(owner_secret),
+        };
+        let prover =
+            MockProver::run(8, &wrong_commitment, vec![vec![domain, nullifier]]).unwrap();
+        assert!(prover.verify().is_err());
+
+        let honest = NullifierCircuit {
+            commitment: Value::known(commitment),
+            owner_secret: Value::known(owner_secret),
+        };
+        let wrong_domain = MockProver::run(
+            8,
+            &honest,
+            vec![vec![domain + Fp::ONE, nullifier]],
+        )
+        .unwrap();
+        assert!(wrong_domain.verify().is_err());
+    }
+
+    #[test]
+    fn nullifier_instance_exposes_only_domain_and_nullifier() {
+        let domain = field(3);
+        let commitment = field(11);
+        let owner_secret = field(13);
+        let nullifier = native_nullifier(domain, commitment, owner_secret);
+        let instances = vec![vec![domain, nullifier]];
+        assert_eq!(instances.len(), 1);
+        assert_eq!(instances[0], vec![domain, nullifier]);
+        assert!(!instances[0].contains(&owner_secret));
+        assert!(!instances[0].contains(&commitment));
+        assert_ne!(owner_secret, domain);
+        assert_ne!(owner_secret, nullifier);
+    }
+
+    #[test]
+    fn arbitrary_merkle_accepts_depth_one_and_max_depth_paths() {
+        let leaf = field(21);
+        let mut siblings = [Fp::ZERO; ARBITRARY_DEPTH_MERKLE_MAX_DEPTH];
+        let mut directions = [false; ARBITRARY_DEPTH_MERKLE_MAX_DEPTH];
+        for index in 0..ARBITRARY_DEPTH_MERKLE_MAX_DEPTH {
+            siblings[index] = field(index as u64 + 100);
+            directions[index] = index % 2 == 1;
+        }
+        for depth in [1u8, ARBITRARY_DEPTH_MERKLE_MAX_DEPTH as u8] {
+            let root = native_arbitrary_merkle_root(
+                leaf,
+                &siblings,
+                &directions,
+                usize::from(depth),
+            );
+            let witness = merkle_witness(depth, leaf, &siblings, &directions);
+            let circuit = decode_arbitrary_depth_merkle(&witness).unwrap();
+            let prover = MockProver::run(
+                11,
+                &circuit,
+                vec![vec![root, field(u64::from(depth))]],
+            )
+            .unwrap();
+            assert_eq!(prover.verify(), Ok(()), "depth {depth} must accept");
+        }
+    }
+
+    /// Test-only malicious arbitrary-depth Merkle synthesizer reusing
+    /// `ArbitraryDepthMerkleConfig` to inject a non-boolean raw direction bit
+    /// at one active level while keeping the depth flags and hash chain
+    /// otherwise consistent.
+    #[derive(Clone, Debug)]
+    struct MaliciousArbitraryDepthMerkleCircuit {
+        depth: Value<u8>,
+        leaf: Value<Fp>,
+        siblings: Value<[Fp; ARBITRARY_DEPTH_MERKLE_MAX_DEPTH]>,
+        directions: Value<[bool; ARBITRARY_DEPTH_MERKLE_MAX_DEPTH]>,
+        bad_level: usize,
+        bad_bit_raw: Fp,
+    }
+
+    impl Circuit<Fp> for MaliciousArbitraryDepthMerkleCircuit {
+        type Config = ArbitraryDepthMerkleConfig;
+        type FloorPlanner = SimpleFloorPlanner;
+
+        fn without_witnesses(&self) -> Self {
+            self.clone()
+        }
+
+        fn configure(meta: &mut ConstraintSystem<Fp>) -> Self::Config {
+            <ArbitraryDepthMerkleCircuit as Circuit<Fp>>::configure(meta)
+        }
+
+        fn synthesize(
+            &self,
+            config: Self::Config,
+            mut layouter: impl Layouter<Fp>,
+        ) -> Result<(), Error> {
+            let (active_cells, depth_cell) = layouter.assign_region(
+                || "malicious merkle depth flags",
+                |mut region| {
+                    config.s_active_start.enable(&mut region, 0)?;
+                    config.s_sum_start.enable(&mut region, 0)?;
+                    let mut running = Value::known(Fp::ZERO);
+                    let mut acc_cell =
+                        region.assign_advice(|| "acc_0", config.acc, 0, || running)?;
+                    let mut active_cells: Vec<AssignedCell<Fp, Fp>> =
+                        Vec::with_capacity(ARBITRARY_DEPTH_MERKLE_MAX_DEPTH);
+
+                    for level in 0..ARBITRARY_DEPTH_MERKLE_MAX_DEPTH {
+                        config.s_active_bool.enable(&mut region, level)?;
+                        if level + 1 < ARBITRARY_DEPTH_MERKLE_MAX_DEPTH {
+                            config.s_monotone.enable(&mut region, level)?;
+                        }
+                        config.s_sum_step.enable(&mut region, level)?;
+
+                        let is_active =
+                            self.depth.map(|depth| (level as u64) < u64::from(depth));
+                        let active_value =
+                            is_active.map(|active| if active { Fp::ONE } else { Fp::ZERO });
+                        let active_cell = region.assign_advice(
+                            || format!("active_{level}"),
+                            config.active,
+                            level,
+                            || active_value,
+                        )?;
+                        active_cells.push(active_cell);
+
+                        running =
+                            running.zip(active_value).map(|(sum, active)| sum + active);
+                        acc_cell = region.assign_advice(
+                            || format!("acc_{}", level + 1),
+                            config.acc,
+                            level + 1,
+                            || running,
+                        )?;
+                    }
+
+                    region.assign_advice(
+                        || "active_pad",
+                        config.active,
+                        ARBITRARY_DEPTH_MERKLE_MAX_DEPTH,
+                        || Value::known(Fp::ZERO),
+                    )?;
+
+                    Ok((active_cells, acc_cell))
+                },
+            )?;
+
+            layouter.constrain_instance(depth_cell.cell(), config.instance, 1)?;
+
+            let mut current = layouter.assign_region(
+                || "malicious merkle leaf",
+                |mut region| {
+                    region.assign_advice(|| "leaf", config.current, 0, || self.leaf)
+                },
+            )?;
+
+            let bad_level = self.bad_level;
+            let bad_bit_raw = self.bad_bit_raw;
+            for level in 0..ARBITRARY_DEPTH_MERKLE_MAX_DEPTH {
+                let (left_cell, right_cell) = layouter.assign_region(
+                    || format!("malicious merkle level {level}"),
+                    |mut region| {
+                        config.s_select.enable(&mut region, 0)?;
+                        current.copy_advice(
+                            || "current",
+                            &mut region,
+                            config.current,
+                            0,
+                        )?;
+                        active_cells[level].copy_advice(
+                            || "active",
+                            &mut region,
+                            config.active,
+                            0,
+                        )?;
+
+                        let is_active =
+                            self.depth.map(|depth| (level as u64) < u64::from(depth));
+                        let sibling_raw_value =
+                            self.siblings.map(|siblings| siblings[level]);
+                        let bit_raw_value = self.directions.map(|directions| {
+                            if level == bad_level {
+                                bad_bit_raw
+                            } else if directions[level] {
+                                Fp::ONE
+                            } else {
+                                Fp::ZERO
+                            }
+                        });
+                        region.assign_advice(
+                            || "sibling_raw",
+                            config.sibling_raw,
+                            0,
+                            || sibling_raw_value,
+                        )?;
+                        region.assign_advice(
+                            || "bit_raw",
+                            config.bit_raw,
+                            0,
+                            || bit_raw_value,
+                        )?;
+
+                        let sibling_value = sibling_raw_value
+                            .zip(is_active)
+                            .map(|(sibling, active)| {
+                                if active { sibling } else { Fp::ZERO }
+                            });
+                        region.assign_advice(
+                            || "sibling",
+                            config.sibling,
+                            0,
+                            || sibling_value,
+                        )?;
+                        let bit_value = bit_raw_value.zip(is_active).map(|(bit, active)| {
+                            if active { bit } else { Fp::ZERO }
+                        });
+                        region.assign_advice(|| "bit", config.bit, 0, || bit_value)?;
+
+                        let current_value = current.value().cloned();
+                        let pair = current_value.zip(sibling_value).zip(bit_value);
+                        let left_value = pair.map(|((current, sibling), bit)| {
+                            current + bit * (sibling - current)
+                        });
+                        let right_value = pair.map(|((current, sibling), bit)| {
+                            sibling + bit * (current - sibling)
+                        });
+                        let left_cell =
+                            region.assign_advice(|| "left", config.left, 0, || left_value)?;
+                        let right_cell =
+                            region.assign_advice(|| "right", config.right, 0, || right_value)?;
+                        Ok((left_cell, right_cell))
+                    },
+                )?;
+
+                let chip = Pow5Chip::<Fp, POSEIDON_WIDTH, POSEIDON_RATE>::construct(
+                    config.poseidon.clone(),
+                );
+                let hasher = Hash::<
+                    _,
+                    _,
+                    P128Pow5T3,
+                    ConstantLength<2>,
+                    POSEIDON_WIDTH,
+                    POSEIDON_RATE,
+                >::init(
+                    chip,
+                    layouter.namespace(|| format!("malicious merkle hash init {level}")),
+                )?;
+                current = hasher.hash(
+                    layouter.namespace(|| format!("malicious merkle hash {level}")),
+                    [left_cell, right_cell],
+                )?;
+            }
+
+            layouter.constrain_instance(current.cell(), config.instance, 0)
+        }
+    }
+
+    #[test]
+    fn arbitrary_merkle_constraint_rejects_non_boolean_direction() {
+        let leaf = field(21);
+        let depth = 1u8;
+        let bad_level = 0usize;
+        let mut siblings = [Fp::ZERO; ARBITRARY_DEPTH_MERKLE_MAX_DEPTH];
+        let directions = [false; ARBITRARY_DEPTH_MERKLE_MAX_DEPTH];
+        for (index, sibling) in siblings.iter_mut().enumerate() {
+            *sibling = field(index as u64 + 100);
+        }
+
+        let compute_root = |bad_bit_raw: Fp| {
+            let mut root = leaf;
+            for level in 0..ARBITRARY_DEPTH_MERKLE_MAX_DEPTH {
+                let active = level < usize::from(depth);
+                let sibling_raw = siblings[level];
+                let bit_raw = if level == bad_level {
+                    bad_bit_raw
+                } else if directions[level] {
+                    Fp::ONE
+                } else {
+                    Fp::ZERO
+                };
+                let sibling = if active { sibling_raw } else { Fp::ZERO };
+                let bit = if active { bit_raw } else { Fp::ZERO };
+                let left = root + bit * (sibling - root);
+                let right = sibling + bit * (root - sibling);
+                root = super::super::circuits::poseidon_preimage_digest([left, right]);
+            }
+            root
+        };
+
+        // Sanity: the malicious harness accepts a boolean raw bit.
+        let honest_root = compute_root(Fp::ONE);
+        let honest = MaliciousArbitraryDepthMerkleCircuit {
+            depth: Value::known(depth),
+            leaf: Value::known(leaf),
+            siblings: Value::known(siblings),
+            directions: Value::known(directions),
+            bad_level,
+            bad_bit_raw: Fp::ONE,
+        };
+        let honest_prover = MockProver::run(
+            11,
+            &honest,
+            vec![vec![honest_root, field(u64::from(depth))]],
+        )
+        .unwrap();
+        assert_eq!(honest_prover.verify(), Ok(()));
+
+        // Compute the root induced by the non-boolean raw bit so the public
+        // root and depth instances match; only the boolean gates reject.
+        let bad_bit_raw = field(2);
+        let root = compute_root(bad_bit_raw);
+        let circuit = MaliciousArbitraryDepthMerkleCircuit {
+            depth: Value::known(depth),
+            leaf: Value::known(leaf),
+            siblings: Value::known(siblings),
+            directions: Value::known(directions),
+            bad_level,
+            bad_bit_raw,
+        };
+        let prover = MockProver::run(
+            11,
+            &circuit,
+            vec![vec![root, field(u64::from(depth))]],
+        )
+        .unwrap();
+        assert!(prover.verify().is_err());
+    }
 }

@@ -795,6 +795,15 @@ class ArchiveAndWasmContract(unittest.TestCase):
         with self.assertRaises(ValueError):
             check_bundle(spec, bundle.manifest_path, bundle.tool)
         nm_map[bundle.manifest["archives"]["zakura"]["file"]]["defined"].pop()
+        # Generic upstream prover-module helper names in final wasm are allowed
+        # when reached via shared dependency code (for example keygen_vk's
+        # SynthesisBackend); high-confidence create_proof remains forbidden.
+        nm_map["probe.wasm"]["defined"].append(
+            "_RNv...halo2_proofs...plonk...prover...AdviceWitness"
+        )
+        bundle.set_nm(nm_map)
+        self.assertEqual(check_wasm(spec, wasm, bundle.tool), fingerprint(spec))
+        nm_map["probe.wasm"]["defined"].pop()
         nm_map["probe.wasm"]["defined"].append("_ZN12halo2_proofs6create_proofE")
         bundle.set_nm(nm_map)
         with self.assertRaises(ValueError):

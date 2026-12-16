@@ -5,12 +5,12 @@
 ## canonical Pasta `Fp` encoding, circuits, transcript and IPA verification;
 ## Nim only marshals bounded byte buffers.
 ##
-## **Scope:** the first integration is the Vesta/IPA profile with four reviewed
-## built-in circuits (cubic, private Poseidon preimage, u64 range, 2-in/2-out
-## value conservation).  Prepared keys live in process-local handles because
-## upstream `zakura-halo2-proofs` 4.0.0 has no public VK/PK wire format.  The
-## canonical key artifact format, browser WASM adapter, Udon/Bento adapters and
-## ICP verifier packaging are tracked in `docs/adr/ADR-0105-zakura.md`.
+## **Scope:** the Vesta/IPA profile with 11 reviewed built-in circuits
+## (cubic, Poseidon preimage, range lookup, Merkle, composite and note/nullifier
+## helpers).  Prepared keys live in process-local handles because upstream
+## `zakura-halo2-proofs` 4.0.0 has no public VK/PK wire format; public params
+## have a strict `RCZKURPS` artifact.  Browser WASM, Udon/Bento adapters and
+## ICP verifier packaging are tracked in `docs/adr/ADR-0127-zakura-pasta-migration.md`.
 ##
 ## **Not the BN254 Halo2 IPA API:** proofs, keys, fields and wire magic are not
 ## interchangeable with `rustcrypto/algorithm/halo2_ipa`.
@@ -79,6 +79,12 @@ const
   ZakuraMerkleDepth* = 32
   ZakuraMaxCircuitId* = 11'u32
   ZakuraExternalCircuitIdBase* = 0x1_0000'u32
+  ZakuraCapPrepare* = 1'u32 shl 0
+  ZakuraCapProve* = 1'u32 shl 1
+  ZakuraCapVerify* = 1'u32 shl 2
+  ZakuraCapVerifyPinned* = 1'u32 shl 3
+  ZakuraCapKeyArtifacts* = 1'u32 shl 4
+  ZakuraCapParamsArtifact* = 1'u32 shl 5
 
 proc statusName(status: cint): string =
   case status
@@ -236,6 +242,78 @@ proc paramsDigest*(Z: typedesc[Zakura], k: uint32): ZakuraDigest =
     )
   )
   ZakuraDigest(digest)
+
+proc paramsArtifact*(Z: typedesc[Zakura], k: uint32): seq[byte] =
+  ## Encodes the strict public params artifact (`RCZKURPS`) for `k`.
+  ##
+  ## The header is 64 bytes followed by the upstream `Params::write` body.
+  ## The returned bytes are public values and are caller-owned.
+  var length: csize_t
+  let first = zakuraParamsArtifactRaw(k, nil, 0, addr length)
+  if first != RustCryptoErrNullOutput:
+    checkStatus(first)
+  if length == 0:
+    raise newException(ZakuraError, "zakura: empty params artifact sizing")
+  var output = newSeq[byte](length)
+  var written: csize_t
+  checkStatus(
+    zakuraParamsArtifactRaw(
+      k, cast[ptr uint8](addr output[0]), length, addr written
+    )
+  )
+  if written == 0 or written > length:
+    raise newException(ZakuraError, "zakura: params artifact write mismatch")
+  output.setLen(written)
+  result = output
+
+proc validateParamsArtifact*(
+    Z: typedesc[Zakura], artifact: openArray[byte]
+): ZakuraDigest =
+  ## Strictly validates a public params artifact and returns its params digest.
+  var length: csize_t
+  let first = zakuraParamsArtifactValidateRaw(
+    if artifact.len == 0: nil else: cast[ptr uint8](unsafeAddr artifact[0]),
+    csize_t(artifact.len),
+    nil,
+    0,
+    addr length,
+  )
+  if first != RustCryptoErrNullOutput:
+    checkStatus(first)
+  if length != csize_t(ZakuraDigestLen):
+    raise newException(ZakuraError, "zakura: unexpected params digest length")
+  var digest: array[32, byte]
+  var written: csize_t
+  checkStatus(
+    zakuraParamsArtifactValidateRaw(
+      if artifact.len == 0: nil else: cast[ptr uint8](unsafeAddr artifact[0]),
+      csize_t(artifact.len),
+      cast[ptr uint8](addr digest[0]),
+      length,
+      addr written,
+    )
+  )
+  if written != csize_t(ZakuraDigestLen):
+    raise newException(ZakuraError, "zakura: params digest write mismatch")
+  ZakuraDigest(digest)
+
+proc loadParamsArtifact*(
+    Z: typedesc[Zakura],
+    artifact: openArray[byte],
+    expectedDigest: ZakuraDigest,
+) =
+  ## Strictly validates and pins a public params artifact into the cache.
+  ##
+  ## `expectedDigest` must come from an independently approved manifest.
+  let expected = expectedDigest.toBytes()
+  checkStatus(
+    zakuraParamsArtifactLoadRaw(
+      if artifact.len == 0: nil else: cast[ptr uint8](unsafeAddr artifact[0]),
+      csize_t(artifact.len),
+      cast[ptr uint8](unsafeAddr expected[0]),
+      csize_t(expected.len),
+    )
+  )
 
 proc encodeInstances*(
     Z: typedesc[Zakura],

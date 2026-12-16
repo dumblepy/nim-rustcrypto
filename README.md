@@ -143,8 +143,14 @@ no public key serialization. A C header is provided at
 separately published opt-in bundle. The namespace also provides gadget circuits
 (conditional select, equality/non-zero, note commitment, nullifier,
 arbitrary-depth Merkle) and a Rust compile-time `ApprovedCircuit` external
-adapter. See [Zakura docs](docs/zakura.md) and
-[ADR-0105](docs/adr/ADR-0105-zakura.md).
+adapter. Public params artifacts (`RCZKURPS`) support strict load/pin; persistent
+VK/PK artifacts remain blocked. See [Zakura docs](docs/zakura.md),
+[ADR-0105](docs/adr/ADR-0105-zakura.md), and
+[ADR-0127 / #122 migration docs](docs/adr/ADR-0127-zakura-pasta-migration.md)
+([capability audit](docs/engineering/zakura-capability-audit.md),
+[security review](docs/engineering/zakura-security-review.md),
+[migration guide](docs/engineering/zakura-migration-guide.md),
+[evidence](docs/engineering/zakura-evidence-122.md)).
 
 The same profile now exposes a reusable **`Poseidon2Chip`** (pass already-assigned
 cells, copy-constrain them, publish only caller-selected cells) and a compile-time
@@ -295,7 +301,7 @@ per-protocol guides. Per-primitive and per-protocol guides (English):
 - [Plonky2 / Goldilocks / FRI verifier](docs/plonky2.md)
 - [Halo2 KZG / BN254 verifier (PSE/Axiom SHPLONK profile)](docs/halo2-kzg.md)（deprecated legacy opt-in）
 - [Halo2 IPA / BN254 (transparent, no trusted setup; circuits, Poseidon gates, params, benchmarks; historical wasm/Browser/ICP records)](docs/halo2-ipa.md)（deprecated legacy opt-in）
-- [Zakura / Pasta transparent ZKP namespace (opt-in; Vesta IPA, Poseidon preimage, u64/u128 range, value conservation, depth-32/arbitrary-depth Merkle, conditional/equality, note commitment/nullifier, compile-time external circuits; experimental; preferred Pasta migration path)](docs/zakura.md) — [ADR-0105](docs/adr/ADR-0105-zakura.md), [native benchmark](docs/engineering/zakura-performance.md), [Udon PoC](docs/engineering/zakura-udon-poc.md), [Sinsemilla evaluation](docs/engineering/zakura-sinsemilla-evaluation.md)
+- [Zakura / Pasta transparent ZKP namespace (opt-in; Vesta IPA, Poseidon preimage, u64/u128 range, value conservation, depth-32/arbitrary-depth Merkle, conditional/equality, note commitment/nullifier, compile-time external circuits; experimental; preferred Pasta migration path)](docs/zakura.md) — [ADR-0105](docs/adr/ADR-0105-zakura.md), [ADR-0127 migration](docs/adr/ADR-0127-zakura-pasta-migration.md), [capability audit](docs/engineering/zakura-capability-audit.md), [security review](docs/engineering/zakura-security-review.md), [migration guide](docs/engineering/zakura-migration-guide.md), [evidence 122](docs/engineering/zakura-evidence-122.md), [native benchmark](docs/engineering/zakura-performance.md), [Udon PoC](docs/engineering/zakura-udon-poc.md), [Sinsemilla evaluation](docs/engineering/zakura-sinsemilla-evaluation.md)
 - [Plonky3 generic AIR framework / application profile / independent fixed v1 legacy package (experimental; Goldilocks, Poseidon2, Merkle/u128 AIRs, native benchmarks, real WASM gate; preferred Goldilocks migration path)](docs/plonky3.md) — [ADR-0108](docs/adr/ADR-0108-plonky3-air-framework-boundary.md), [ADR-0109](docs/adr/ADR-0109-plonky3-air-framework-ownership.md)
 - [ZKP verifier dependencies, licenses, and target matrix](docs/zkp-dependencies.md)
 - [Bulletproofs R1CS / Ristretto255 single experimental profile (u128 composite circuits)](docs/bulletproofs-r1cs.md) — [ADR](docs/adr/ADR-0095-bulletproofs-r1cs.md), [benchmarks](docs/engineering/benchmarks-bulletproofs-r1cs.md)

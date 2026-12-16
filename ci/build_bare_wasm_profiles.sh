@@ -196,5 +196,8 @@ python3 ci/wasm/verify_report.py \
   --require-symbol rustcrypto_zakura_u64_to_field \
   --require-symbol rustcrypto_zakura_field_to_u64
 
+echo '==> Run S3 Zakura verify-only build/link gate'
+bash ci/test_zakura_verifyonly_wasm.sh
+
 echo '==> Run Bare archive coverage for all applicable profiles'
 bash ci/test_bare_archive_coverage.sh

@@ -768,6 +768,7 @@ pub fn cubic_output(x: Fp) -> Fp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::zakura::codec::encode_field;
     use halo2_proofs::dev::MockProver;
 
     #[test]
@@ -780,5 +781,706 @@ mod tests {
         };
         let prover = MockProver::run(8, &circuit, vec![vec![out]]).unwrap();
         assert_eq!(prover.verify(), Ok(()));
+    }
+
+    #[test]
+    fn cubic_rejects_wrong_public_output_and_stale_output() {
+        let x = Fp::from(3);
+        let out = cubic_output(x);
+        let circuit = CubicCircuit {
+            x: Value::known(x),
+            out: Value::known(out),
+        };
+
+        let wrong_public = MockProver::run(8, &circuit, vec![vec![cubic_output(Fp::from(4))]])
+            .unwrap();
+        assert!(wrong_public.verify().is_err());
+
+        // Changing the private x while keeping the original public output must
+        // fail the cubic relation, proving the public output binds the secret.
+        let changed_secret = CubicCircuit {
+            x: Value::known(Fp::from(4)),
+            out: Value::known(out),
+        };
+        let stale_output =
+            MockProver::run(8, &changed_secret, vec![vec![out]]).unwrap();
+        assert!(stale_output.verify().is_err());
+    }
+
+    #[test]
+    fn cubic_instance_exposes_only_public_output() {
+        let x = Fp::from(3);
+        let out = cubic_output(x);
+        assert_ne!(x, out);
+        let circuit = decode_cubic(&encode_field(x)).unwrap();
+        let instances = vec![vec![out]];
+        assert_eq!(instances.len(), 1);
+        assert_eq!(instances[0], vec![out]);
+        assert!(!instances[0].contains(&x));
+        let prover = MockProver::run(8, &circuit, instances).unwrap();
+        assert_eq!(prover.verify(), Ok(()));
+
+        let bad_x = decode_cubic(&[0xff; FIELD_LEN]);
+        assert!(matches!(bad_x, Err(ZakuraError::InvalidFieldElement)));
+        assert!(matches!(
+            decode_cubic(&[0u8; FIELD_LEN - 1]),
+            Err(ZakuraError::InvalidLength)
+        ));
+    }
+
+    // ------------------------------------------------------------------
+    // Poseidon preimage
+    // ------------------------------------------------------------------
+
+    fn preimage_witness(preimage: [Fp; POSEIDON_PREIMAGE_LEN]) -> Vec<u8> {
+        let mut witness = Vec::with_capacity(POSEIDON_PREIMAGE_LEN * FIELD_LEN);
+        for value in preimage {
+            witness.extend_from_slice(&encode_field(value));
+        }
+        witness
+    }
+
+    #[test]
+    fn poseidon_preimage_honest_accepts_and_wrong_digest_rejects() {
+        let preimage = [Fp::from(7), Fp::from(11)];
+        let digest = poseidon_preimage_digest(preimage);
+        let witness = preimage_witness(preimage);
+        let circuit = decode_preimage(&witness).unwrap();
+
+        let honest = MockProver::run(8, &circuit, vec![vec![digest]]).unwrap();
+        assert_eq!(honest.verify(), Ok(()));
+
+        let wrong_digest =
+            MockProver::run(8, &circuit, vec![vec![digest + Fp::ONE]]).unwrap();
+        assert!(wrong_digest.verify().is_err());
+    }
+
+    #[test]
+    fn poseidon_preimage_changed_private_preimage_rejects_with_original_digest() {
+        let original = [Fp::from(7), Fp::from(11)];
+        let digest = poseidon_preimage_digest(original);
+        let changed = [Fp::from(7), Fp::from(12)];
+        assert_ne!(poseidon_preimage_digest(changed), digest);
+        let circuit = decode_preimage(&preimage_witness(changed)).unwrap();
+        let prover = MockProver::run(8, &circuit, vec![vec![digest]]).unwrap();
+        assert!(prover.verify().is_err());
+    }
+
+    #[test]
+    fn poseidon_preimage_instances_and_decode_reject_garbage() {
+        let preimage = [Fp::from(7), Fp::from(11)];
+        let digest = poseidon_preimage_digest(preimage);
+        let circuit = decode_preimage(&preimage_witness(preimage)).unwrap();
+        let prover = MockProver::run(8, &circuit, vec![vec![digest]]).unwrap();
+        assert_eq!(prover.verify(), Ok(()));
+        let instances = vec![vec![digest]];
+        assert_eq!(instances.len(), 1);
+        assert_eq!(instances[0], vec![digest]);
+        for secret in preimage {
+            assert_ne!(secret, digest);
+            assert!(!instances[0].contains(&secret));
+        }
+
+        let mut noncanonical_first = preimage_witness(preimage);
+        noncanonical_first[..FIELD_LEN].copy_from_slice(&[0xff; FIELD_LEN]);
+        assert!(matches!(
+            decode_preimage(&noncanonical_first),
+            Err(ZakuraError::InvalidFieldElement)
+        ));
+
+        let mut noncanonical_second = preimage_witness(preimage);
+        noncanonical_second[FIELD_LEN..].copy_from_slice(&[0xff; FIELD_LEN]);
+        assert!(matches!(
+            decode_preimage(&noncanonical_second),
+            Err(ZakuraError::InvalidFieldElement)
+        ));
+
+        assert!(matches!(
+            decode_preimage(&[0u8; 2 * FIELD_LEN - 1]),
+            Err(ZakuraError::InvalidLength)
+        ));
+        assert!(matches!(
+            decode_preimage(&[0u8; 2 * FIELD_LEN + 1]),
+            Err(ZakuraError::InvalidLength)
+        ));
+    }
+
+    // ------------------------------------------------------------------
+    // Range u64 / u128
+    // ------------------------------------------------------------------
+
+    fn u64_witness(value: u64) -> Vec<u8> {
+        value.to_le_bytes().to_vec()
+    }
+
+    fn u128_witness(value: u128) -> Vec<u8> {
+        value.to_le_bytes().to_vec()
+    }
+
+    #[test]
+    fn range_u64_boundary_values_accept_with_matching_public_amount() {
+        for amount in [0u64, 1, u64::MAX] {
+            let witness = u64_witness(amount);
+            let circuit = decode_range(&witness).unwrap();
+            let public = Fp::from(amount);
+            let prover = MockProver::run(8, &circuit, vec![vec![public]]).unwrap();
+            assert_eq!(prover.verify(), Ok(()), "amount {amount} must be in range");
+        }
+    }
+
+    #[test]
+    fn range_u64_rejects_public_amount_mismatch_and_bad_witness() {
+        let amount = 42u64;
+        let witness = u64_witness(amount);
+        let circuit = decode_range(&witness).unwrap();
+
+        let wrong_public = MockProver::run(8, &circuit, vec![vec![Fp::from(amount + 1)]])
+            .unwrap();
+        assert!(wrong_public.verify().is_err());
+
+        assert!(matches!(
+            decode_range(&witness[..witness.len() - 1]),
+            Err(ZakuraError::InvalidLength)
+        ));
+        assert!(matches!(
+            decode_range(&[0u8; 9]),
+            Err(ZakuraError::InvalidLength)
+        ));
+    }
+
+    /// Test-only malicious range synthesizer that reuses the production
+    /// `RangeU64Config` columns/gates but lets the witness supply arbitrary
+    /// bit and accumulator values (including non-boolean bits or a broken
+    /// accumulator step).  Canonical fixed weights are still assigned exactly
+    /// as `assign_bits` does, so this models advice-cell tampering against the
+    /// approved circuit rather than a different fixed-column circuit.
+    #[derive(Clone, Debug)]
+    struct MaliciousRangeCircuit {
+        bits: usize,
+        bit_values: Vec<Fp>,
+        acc_values: Vec<Fp>,
+    }
+
+    impl Default for MaliciousRangeCircuit {
+        fn default() -> Self {
+            Self {
+                bits: 64,
+                bit_values: Vec::new(),
+                acc_values: Vec::new(),
+            }
+        }
+    }
+
+    impl Circuit<Fp> for MaliciousRangeCircuit {
+        type Config = RangeU64Config;
+        type FloorPlanner = SimpleFloorPlanner;
+
+        fn without_witnesses(&self) -> Self {
+            self.clone()
+        }
+
+        fn configure(meta: &mut ConstraintSystem<Fp>) -> Self::Config {
+            <RangeU64Circuit as Circuit<Fp>>::configure(meta)
+        }
+
+        fn synthesize(
+            &self,
+            config: Self::Config,
+            mut layouter: impl Layouter<Fp>,
+        ) -> Result<(), Error> {
+            assert_eq!(self.bit_values.len(), self.bits);
+            assert_eq!(self.acc_values.len(), self.bits + 1);
+            let final_acc = layouter.assign_region(
+                || "malicious range",
+                |mut region| {
+                    config.s_start.enable(&mut region, 0)?;
+                    let mut acc_cell = region.assign_advice(
+                        || "acc_0",
+                        config.acc,
+                        0,
+                        || Value::known(self.acc_values[0]),
+                    )?;
+                    for i in 0..self.bits {
+                        let weight = Fp::from_u128(1u128 << i);
+                        region.assign_fixed(
+                            || format!("weight_{i}"),
+                            config.weight,
+                            i,
+                            || Value::known(weight),
+                        )?;
+                        region.assign_advice(
+                            || format!("bit_{i}"),
+                            config.bit,
+                            i,
+                            || Value::known(self.bit_values[i]),
+                        )?;
+                        config.s_bit.enable(&mut region, i)?;
+                        config.s_step.enable(&mut region, i)?;
+                        acc_cell = region.assign_advice(
+                            || format!("acc_{}", i + 1),
+                            config.acc,
+                            i + 1,
+                            || Value::known(self.acc_values[i + 1]),
+                        )?;
+                    }
+                    Ok(acc_cell)
+                },
+            )?;
+            layouter.constrain_instance(final_acc.cell(), config.instance, 0)
+        }
+    }
+
+    fn honest_range_bits(bits: usize, value: u128) -> (Vec<Fp>, Vec<Fp>) {
+        let mut bit_values = Vec::with_capacity(bits);
+        let mut acc_values = Vec::with_capacity(bits + 1);
+        let mut running = Fp::ZERO;
+        acc_values.push(running);
+        for i in 0..bits {
+            let is_one = (value >> i) & 1 == 1;
+            let bit = if is_one { Fp::ONE } else { Fp::ZERO };
+            bit_values.push(bit);
+            if is_one {
+                running += Fp::from_u128(1u128 << i);
+            }
+            acc_values.push(running);
+        }
+        (bit_values, acc_values)
+    }
+
+    #[test]
+    fn range_u64_constraint_rejects_non_boolean_bit() {
+        // Sanity: the malicious harness itself accepts an honest assignment.
+        let (honest_bits, honest_accs) = honest_range_bits(64, 2);
+        let honest = MaliciousRangeCircuit {
+            bits: 64,
+            bit_values: honest_bits,
+            acc_values: honest_accs,
+        };
+        let honest_prover =
+            MockProver::run(8, &honest, vec![vec![Fp::from(2)]]).unwrap();
+        assert_eq!(honest_prover.verify(), Ok(()));
+
+        // A non-boolean bit=2 at the least significant weight would satisfy
+        // the accumulator step gate (0 + 2*1 = 2) and the public instance if
+        // the boolean gate were absent.  Only the boolean gate rejects it.
+        let (mut bit_values, mut acc_values) = honest_range_bits(64, 0);
+        bit_values[0] = Fp::from(2);
+        for acc in acc_values.iter_mut().skip(1) {
+            *acc = Fp::from(2);
+        }
+        let circuit = MaliciousRangeCircuit {
+            bits: 64,
+            bit_values,
+            acc_values,
+        };
+        let prover = MockProver::run(8, &circuit, vec![vec![Fp::from(2)]]).unwrap();
+        assert!(prover.verify().is_err());
+    }
+
+    #[test]
+    fn range_u64_constraint_rejects_wrong_accumulator_step() {
+        // All bits are boolean and the final accumulator matches the public
+        // amount (2), but the first step jumps from 0 to 2 instead of 0 to 1.
+        let (bit_values, mut acc_values) = honest_range_bits(64, 1);
+        for acc in acc_values.iter_mut().skip(1) {
+            *acc = Fp::from(2);
+        }
+        assert_eq!(bit_values[0], Fp::ONE);
+        let circuit = MaliciousRangeCircuit {
+            bits: 64,
+            bit_values,
+            acc_values,
+        };
+        let prover = MockProver::run(8, &circuit, vec![vec![Fp::from(2)]]).unwrap();
+        assert!(prover.verify().is_err());
+    }
+
+    #[test]
+    fn range_u128_boundary_values_accept_with_matching_public_amount() {
+        let values = [0u128, 1, u128::from(u64::MAX), 1u128 << 64, u128::MAX];
+        for amount in values {
+            let witness = u128_witness(amount);
+            let circuit = decode_range_u128(&witness).unwrap();
+            let public = Fp::from_u128(amount);
+            let prover = MockProver::run(9, &circuit, vec![vec![public]]).unwrap();
+            assert_eq!(
+                prover.verify(),
+                Ok(()),
+                "u128 amount {amount} must be in range"
+            );
+        }
+    }
+
+    #[test]
+    fn range_u128_rejects_public_amount_mismatch_and_bad_witness() {
+        let amount = 1u128 << 64;
+        let witness = u128_witness(amount);
+        let circuit = decode_range_u128(&witness).unwrap();
+
+        let wrong_public = MockProver::run(
+            9,
+            &circuit,
+            vec![vec![Fp::from_u128(amount + 1)]],
+        )
+        .unwrap();
+        assert!(wrong_public.verify().is_err());
+
+        assert!(matches!(
+            decode_range_u128(&witness[..witness.len() - 1]),
+            Err(ZakuraError::InvalidLength)
+        ));
+        assert!(matches!(
+            decode_range_u128(&[0u8; 17]),
+            Err(ZakuraError::InvalidLength)
+        ));
+    }
+
+    #[test]
+    fn range_u128_constraint_rejects_non_boolean_bit_claiming_two_pow_128() {
+        // Sanity: the 128-step malicious harness accepts an honest assignment.
+        let (honest_bits, honest_accs) = honest_range_bits(128, 1u128 << 64);
+        let honest = MaliciousRangeCircuit {
+            bits: 128,
+            bit_values: honest_bits,
+            acc_values: honest_accs,
+        };
+        let honest_prover = MockProver::run(
+            9,
+            &honest,
+            vec![vec![Fp::from_u128(1u128 << 64)]],
+        )
+        .unwrap();
+        assert_eq!(honest_prover.verify(), Ok(()));
+
+        // 2^128 is a canonical Fp element (far below the Pasta Fp modulus),
+        // but it is not representable in a u128 witness encoding (max
+        // 2^128 - 1).  Encoding rejection alone therefore does not prove the
+        // range constraints; this adversarial synthesizer uses bit=2 at weight
+        // 2^127 so the running-sum step equals 2^128 and the public instance
+        // matches, leaving only the non-boolean constraint to reject it.
+        let two_pow_128 = Fp::from_u128(1u128 << 127) * Fp::from(2);
+        let (mut bit_values, mut acc_values) = honest_range_bits(128, 0);
+        bit_values[127] = Fp::from(2);
+        acc_values[128] = two_pow_128;
+        assert_eq!(acc_values[127], Fp::ZERO);
+        let circuit = MaliciousRangeCircuit {
+            bits: 128,
+            bit_values,
+            acc_values,
+        };
+        let prover = MockProver::run(9, &circuit, vec![vec![two_pow_128]]).unwrap();
+        assert!(prover.verify().is_err());
+    }
+
+    #[test]
+    fn range_u128_constraint_rejects_inconsistent_step_claiming_two_pow_128() {
+        // All bits are boolean (bit_127 = 1), the public instance is 2^128 and
+        // the final accumulator is 2^128, but the step from row 127 violates
+        // acc_next = acc_cur + bit * 2^127.  This rejects a 2^128 claim at the
+        // constraint level without relying on u128 witness encoding.
+        let two_pow_128 = Fp::from_u128(1u128 << 127) * Fp::from(2);
+        let (mut bit_values, mut acc_values) = honest_range_bits(128, 0);
+        bit_values[127] = Fp::ONE;
+        acc_values[128] = two_pow_128;
+        let circuit = MaliciousRangeCircuit {
+            bits: 128,
+            bit_values,
+            acc_values,
+        };
+        let prover = MockProver::run(9, &circuit, vec![vec![two_pow_128]]).unwrap();
+        assert!(prover.verify().is_err());
+    }
+
+    // ------------------------------------------------------------------
+    // Value conservation 2x2
+    // ------------------------------------------------------------------
+
+    fn value_conservation_witness(values: [u64; 4]) -> Vec<u8> {
+        let mut witness = Vec::with_capacity(4 * 8);
+        for value in values {
+            witness.extend_from_slice(&value.to_le_bytes());
+        }
+        witness
+    }
+
+    #[test]
+    fn value_conservation_accepts_balanced_2x2_and_hides_inputs() {
+        let values = [7u64, 11, 5, 13];
+        let total = 18u64;
+        let domain_tag = Fp::from(0x5a4b_3c2d);
+        let witness = value_conservation_witness(values);
+        let circuit = decode_value_conservation(&witness).unwrap();
+        let instances = vec![vec![Fp::from(total), domain_tag]];
+        assert_eq!(instances.len(), 1);
+        assert_eq!(instances[0].len(), 2);
+        assert_eq!(instances[0][0], Fp::from(total));
+        assert_eq!(instances[0][1], domain_tag);
+        for value in values {
+            let field_value = Fp::from(value);
+            assert_ne!(field_value, domain_tag);
+            if value != total {
+                assert!(!instances[0].contains(&field_value));
+            }
+        }
+        let prover = MockProver::run(9, &circuit, instances).unwrap();
+        assert_eq!(prover.verify(), Ok(()));
+    }
+
+    #[test]
+    fn value_conservation_rejects_out_sum_mismatch_and_public_total_mismatch() {
+        let domain_tag = Fp::from(0x5a4b_3c2d);
+
+        // 7 + 11 = 18 != 5 + 14 = 19, even though the public total matches
+        // 5 + 14, so the conservation gate rejects.
+        let inflated = decode_value_conservation(&value_conservation_witness([
+            7u64, 11, 5, 14,
+        ]))
+        .unwrap();
+        let inflated_prover = MockProver::run(9, &inflated, vec![vec![Fp::from(19), domain_tag]])
+            .unwrap();
+        assert!(inflated_prover.verify().is_err());
+
+        // Balanced witness but public total is inflated by one unit, so the
+        // public total binding rejects.
+        let balanced = decode_value_conservation(&value_conservation_witness([
+            7u64, 11, 5, 13,
+        ]))
+        .unwrap();
+        let wrong_total =
+            MockProver::run(9, &balanced, vec![vec![Fp::from(19), domain_tag]]).unwrap();
+        assert!(wrong_total.verify().is_err());
+
+        assert!(matches!(
+            decode_value_conservation(&[0u8; 31]),
+            Err(ZakuraError::InvalidLength)
+        ));
+    }
+
+    // ------------------------------------------------------------------
+    // Fixed-depth-32 Merkle membership
+    // ------------------------------------------------------------------
+
+    fn merkle32_witness(
+        leaf: Fp,
+        siblings: &[Fp; MERKLE_DEPTH],
+        directions: &[bool; MERKLE_DEPTH],
+    ) -> Vec<u8> {
+        let mut witness = Vec::with_capacity(FIELD_LEN + MERKLE_DEPTH * FIELD_LEN + MERKLE_DEPTH);
+        witness.extend_from_slice(&encode_field(leaf));
+        for sibling in siblings {
+            witness.extend_from_slice(&encode_field(*sibling));
+        }
+        witness.extend(directions.iter().map(|direction| u8::from(*direction)));
+        witness
+    }
+
+    #[test]
+    fn merkle32_accepts_left_and_right_direction_paths() {
+        let leaf = Fp::from(0x1234);
+        let mut siblings = [Fp::ZERO; MERKLE_DEPTH];
+        for (index, sibling) in siblings.iter_mut().enumerate() {
+            *sibling = Fp::from(index as u64 + 7);
+        }
+
+        let left_directions = [false; MERKLE_DEPTH];
+        let left_root = merkle_root(leaf, &siblings, &left_directions);
+        let left_circuit =
+            decode_merkle(&merkle32_witness(leaf, &siblings, &left_directions)).unwrap();
+        let left_prover = MockProver::run(11, &left_circuit, vec![vec![left_root]]).unwrap();
+        assert_eq!(left_prover.verify(), Ok(()));
+
+        let right_directions = [true; MERKLE_DEPTH];
+        let right_root = merkle_root(leaf, &siblings, &right_directions);
+        assert_ne!(left_root, right_root);
+        let right_circuit =
+            decode_merkle(&merkle32_witness(leaf, &siblings, &right_directions)).unwrap();
+        let right_prover =
+            MockProver::run(11, &right_circuit, vec![vec![right_root]]).unwrap();
+        assert_eq!(right_prover.verify(), Ok(()));
+    }
+
+    #[test]
+    fn merkle32_rejects_wrong_root_wrong_direction_and_hides_path() {
+        let leaf = Fp::from(0x1234);
+        let mut siblings = [Fp::ZERO; MERKLE_DEPTH];
+        let mut directions = [false; MERKLE_DEPTH];
+        for index in 0..MERKLE_DEPTH {
+            siblings[index] = Fp::from(index as u64 + 7);
+            directions[index] = index % 2 == 0;
+        }
+        let root = merkle_root(leaf, &siblings, &directions);
+        let witness = merkle32_witness(leaf, &siblings, &directions);
+        let circuit = decode_merkle(&witness).unwrap();
+
+        let instances = vec![vec![root]];
+        assert_eq!(instances.len(), 1);
+        assert_eq!(instances[0], vec![root]);
+        assert_ne!(leaf, root);
+        assert!(!instances[0].contains(&leaf));
+        for sibling in siblings {
+            assert!(!instances[0].contains(&sibling));
+        }
+
+        let wrong_root =
+            MockProver::run(11, &circuit, vec![vec![root + Fp::ONE]]).unwrap();
+        assert!(wrong_root.verify().is_err());
+
+        let mut bad_directions = directions;
+        bad_directions[0] = !bad_directions[0];
+        let bad_circuit =
+            decode_merkle(&merkle32_witness(leaf, &siblings, &bad_directions)).unwrap();
+        let wrong_direction =
+            MockProver::run(11, &bad_circuit, vec![vec![root]]).unwrap();
+        assert!(wrong_direction.verify().is_err());
+
+        let mut garbage = witness;
+        let last = garbage.len() - 1;
+        garbage[last] = 2;
+        assert!(matches!(
+            decode_merkle(&garbage),
+            Err(ZakuraError::InvalidWitness)
+        ));
+    }
+
+    /// Test-only malicious Merkle synthesizer reusing `MerkleConfig` to feed a
+    /// non-boolean Fp `bit` into the ordered-pair and boolean gates.  The
+    /// left/right advice values are assigned consistently with the non-boolean
+    /// bit so that the only violated constraint is the boolean gate.
+    #[derive(Clone, Debug, Default)]
+    struct MaliciousMerkleCircuit {
+        leaf: Value<Fp>,
+        siblings: Value<[Fp; MERKLE_DEPTH]>,
+        bits: Value<[Fp; MERKLE_DEPTH]>,
+    }
+
+    impl Circuit<Fp> for MaliciousMerkleCircuit {
+        type Config = MerkleConfig;
+        type FloorPlanner = SimpleFloorPlanner;
+
+        fn without_witnesses(&self) -> Self {
+            self.clone()
+        }
+
+        fn configure(meta: &mut ConstraintSystem<Fp>) -> Self::Config {
+            <MerkleMembershipCircuit as Circuit<Fp>>::configure(meta)
+        }
+
+        fn synthesize(
+            &self,
+            config: Self::Config,
+            mut layouter: impl Layouter<Fp>,
+        ) -> Result<(), Error> {
+            let mut current = layouter.assign_region(
+                || "malicious merkle leaf",
+                |mut region| {
+                    region.assign_advice(|| "leaf", config.current, 0, || self.leaf)
+                },
+            )?;
+
+            for level in 0..MERKLE_DEPTH {
+                let (left_cell, right_cell) = layouter.assign_region(
+                    || format!("malicious merkle level {level}"),
+                    |mut region| {
+                        config.s_select.enable(&mut region, 0)?;
+                        let _current_cell = current.copy_advice(
+                            || "current",
+                            &mut region,
+                            config.current,
+                            0,
+                        )?;
+                        let sibling_value = self.siblings.map(|siblings| siblings[level]);
+                        region.assign_advice(
+                            || "sibling",
+                            config.sibling,
+                            0,
+                            || sibling_value,
+                        )?;
+                        let bit_value = self.bits.map(|bits| bits[level]);
+                        region.assign_advice(|| "direction", config.bit, 0, || bit_value)?;
+                        let current_value = current.value().cloned();
+                        let pair_value = current_value.zip(sibling_value).zip(bit_value);
+                        let left_value = pair_value.map(|((current, sibling), bit)| {
+                            current + bit * (sibling - current)
+                        });
+                        let right_value = pair_value.map(|((current, sibling), bit)| {
+                            sibling + bit * (current - sibling)
+                        });
+                        let left_cell =
+                            region.assign_advice(|| "left", config.left, 0, || left_value)?;
+                        let right_cell =
+                            region.assign_advice(|| "right", config.right, 0, || right_value)?;
+                        Ok((left_cell, right_cell))
+                    },
+                )?;
+
+                let chip = Pow5Chip::<Fp, POSEIDON_WIDTH, POSEIDON_RATE>::construct(
+                    config.poseidon.clone(),
+                );
+                let hasher = Hash::<
+                    _,
+                    _,
+                    P128Pow5T3,
+                    ConstantLength<2>,
+                    POSEIDON_WIDTH,
+                    POSEIDON_RATE,
+                >::init(
+                    chip,
+                    layouter.namespace(|| format!("malicious merkle hash init {level}")),
+                )?;
+                current = hasher.hash(
+                    layouter.namespace(|| format!("malicious merkle hash {level}")),
+                    [left_cell, right_cell],
+                )?;
+            }
+
+            layouter.constrain_instance(current.cell(), config.instance, 0)
+        }
+    }
+
+    #[test]
+    fn merkle32_constraint_rejects_non_boolean_direction() {
+        let leaf = Fp::from(0x1234);
+        let mut siblings = [Fp::ZERO; MERKLE_DEPTH];
+        for (index, sibling) in siblings.iter_mut().enumerate() {
+            *sibling = Fp::from(index as u64 + 7);
+        }
+        let compute_root = |bits: &[Fp; MERKLE_DEPTH]| {
+            let mut root = leaf;
+            for level in 0..MERKLE_DEPTH {
+                let sibling = siblings[level];
+                let bit = bits[level];
+                let left = root + bit * (sibling - root);
+                let right = sibling + bit * (root - sibling);
+                root = poseidon_preimage_digest([left, right]);
+            }
+            root
+        };
+
+        // Sanity: the malicious harness accepts boolean bits.
+        let honest_bits = [Fp::ZERO; MERKLE_DEPTH];
+        let honest_root = compute_root(&honest_bits);
+        let honest = MaliciousMerkleCircuit {
+            leaf: Value::known(leaf),
+            siblings: Value::known(siblings),
+            bits: Value::known(honest_bits),
+        };
+        let honest_prover =
+            MockProver::run(11, &honest, vec![vec![honest_root]]).unwrap();
+        assert_eq!(honest_prover.verify(), Ok(()));
+
+        let mut bits = honest_bits;
+        bits[0] = Fp::from(2);
+
+        // Compute the root induced by the malicious non-boolean bit so that
+        // the public instance matches the final hash; only the boolean gate
+        // should reject the witness.
+        let root = compute_root(&bits);
+        let circuit = MaliciousMerkleCircuit {
+            leaf: Value::known(leaf),
+            siblings: Value::known(siblings),
+            bits: Value::known(bits),
+        };
+        let prover = MockProver::run(11, &circuit, vec![vec![root]]).unwrap();
+        assert!(prover.verify().is_err());
     }
 }

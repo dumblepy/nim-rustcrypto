@@ -1,7 +1,7 @@
 # Zakura dependency pin / SBOM note
 
-Status: 2026-12-08. This is a human-readable dependency record for the optional
-`zakura` namespace. The authoritative byte-level record is
+Status: 2026-12-16（#122 で target/params artifact/検証状況を更新）。This is a
+human-readable dependency record for the optional `zakura` namespace. The authoritative byte-level record is
 `rustcrypto-ffi/Cargo.lock`; this file does not replace a generated SBOM.
 
 ## Adopted crates (exact pins)
@@ -26,10 +26,9 @@ BN254 field/curve types.
 
 - Upstream `rust-version = 1.97` for the 4.0.0 crate set; this repository's
   toolchain is newer (verified with 1.99.1).
-- Native Linux x86_64: built, tested, and archive-split in CI.
-- `wasm32-unknown-unknown` / `wasm32-wasip1`: **compile check only** with
-  `--no-default-features --features zakura` (portable serial path). No wasm
-  archive, Browser Worker, or ICP build is distributed yet.
+- Native Linux x86_64: `ci/test_zakura.sh` / detail gates で built, tested, archive-split。
+- `wasm32-wasip1`: `full,zakura` と `full,zakura-verify-only` の archive を build/split/validate し、同一 Nim suite を Wasmer 7.6.0 で実行する（#128 S2）。
+- `wasm32-unknown-unknown`: `full,zakura`（prover）と `full,zakura-verify-only` の archive build/split、Nim consumer の final link/import/export/symbol closure を検証する（#128 S3、実行しない Build-only）。ICP / Browser 実行保証は含まない。
 - macOS arm64: not exercised for Zakura in this environment.
 
 ## Version selection
@@ -51,5 +50,5 @@ BN254 field/curve types.
 - License metadata is taken from crates.io/upstream manifests; a formal NOTICE
   bundle and generated SBOM are not yet produced.
 - The wrapper is experimental, unaudited, and must not be used for real assets.
-- `vkDigest` is an in-process pin derived from the upstream pinned-VK Debug
-  view; it is not a canonical persisted key artifact.
+- `params_artifact` (`RCZKURPS`) は strict/pinned load 可能な公開 params artifact（count 4 + 16 MiB LRU cache）を提供する。
+- `vkDigest` は pinned upstream 4.0.0・同一 build/target の fresh process 間で再現する framed identity だが、`Debug(vk.pinned())` 依存であり canonical VK wire / 永続 VK/PK artifact ではない。

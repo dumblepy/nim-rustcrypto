@@ -21,8 +21,9 @@ use super::circuits::{
 #[cfg(not(feature = "zakura-verify-only"))]
 use super::codec::encode_proof;
 use super::codec::{
-    EnvelopeHeader, PK_DIGEST_MAGIC, VK_DIGEST_MAGIC, digest_eq, parse_instances, parse_proof,
-    sha256, validate_instance_shape,
+    EnvelopeHeader, PARAMS_ARTIFACT_MAGIC, PARAMS_MAGIC, PK_DIGEST_MAGIC, VK_DIGEST_MAGIC,
+    digest_eq, params_artifact_body_len, parse_instances, parse_params_artifact_header, parse_proof,
+    put_u32, sha256, validate_instance_shape,
 };
 #[cfg(not(feature = "zakura-verify-only"))]
 use super::gadget_circuits::{
@@ -33,8 +34,10 @@ use super::profile::{
     CIRCUIT_ARBITRARY_DEPTH_MERKLE, CIRCUIT_CONDITIONAL_SELECT, CIRCUIT_CUBIC,
     CIRCUIT_EQUALITY_NONZERO, CIRCUIT_MERKLE_MEMBERSHIP, CIRCUIT_NOTE_COMMITMENT,
     CIRCUIT_NULLIFIER, CIRCUIT_POSEIDON_PREIMAGE, CIRCUIT_RANGE_U64, CIRCUIT_RANGE_U128,
-    CIRCUIT_VALUE_CONSERVATION, CircuitProfile, DIGEST_LEN, EXTERNAL_CIRCUIT_ID_BASE,
-    PROFILE_VESTA_IPA, profile_for,
+    CIRCUIT_VALUE_CONSERVATION, CircuitProfile, DIGEST_LEN, EXTERNAL_CIRCUIT_ID_BASE, MAX_K,
+    MIN_K, PARAMS_ARTIFACT_DERIVATION_REVISION, PARAMS_ARTIFACT_FORMAT_VERSION,
+    PARAMS_ARTIFACT_HEADER_LEN, PARAMS_ARTIFACT_UPSTREAM_ENCODING_VERSION, PROFILE_VESTA_IPA,
+    profile_for,
 };
 use halo2_proofs::pasta::Fp;
 use halo2_proofs::pasta::vesta::Affine as VestaAffine;
@@ -47,6 +50,7 @@ use halo2_proofs::poly::commitment::Params;
 use halo2_proofs::transcript::Blake2bWrite;
 use halo2_proofs::transcript::{Blake2bRead, Challenge255};
 use std::collections::HashMap;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 #[cfg(not(feature = "zakura-verify-only"))]
@@ -56,6 +60,17 @@ use zeroize::Zeroize;
 pub const MAX_HANDLES: usize = 64;
 /// Maximum number of cached deterministic params sets.
 pub const MAX_PARAMS_CACHE: usize = 4;
+/// Maximum total serialized bytes of cached deterministic params sets.
+pub const MAX_PARAMS_CACHE_BYTES: usize = 16 * 1024 * 1024;
+
+/// Snapshot of the bounded deterministic params cache.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ParamsCacheStats {
+    /// Number of cached params entries.
+    pub entries: usize,
+    /// Total serialized bytes of cached params entries.
+    pub bytes: usize,
+}
 
 pub(crate) type Curve = VestaAffine;
 
@@ -151,9 +166,104 @@ impl PreparedKeys {
     }
 }
 
-fn params_cache() -> &'static Mutex<HashMap<u32, Arc<Params<Curve>>>> {
-    static CACHE: OnceLock<Mutex<HashMap<u32, Arc<Params<Curve>>>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+struct CachedParams {
+    params: Arc<Params<Curve>>,
+    bytes: usize,
+    last_used: u64,
+}
+
+struct ParamsCache {
+    entries: HashMap<u32, CachedParams>,
+    bytes: usize,
+    tick: u64,
+}
+
+impl ParamsCache {
+    fn new() -> Self {
+        Self {
+            entries: HashMap::new(),
+            bytes: 0,
+            tick: 0,
+        }
+    }
+
+    fn next_tick(&mut self) -> u64 {
+        self.tick = self.tick.wrapping_add(1);
+        self.tick
+    }
+
+    fn get(&mut self, k: u32) -> Option<Arc<Params<Curve>>> {
+        let tick = self.next_tick();
+        let entry = self.entries.get_mut(&k)?;
+        entry.last_used = tick;
+        Some(Arc::clone(&entry.params))
+    }
+
+    fn stats(&self) -> ParamsCacheStats {
+        ParamsCacheStats {
+            entries: self.entries.len(),
+            bytes: self.bytes,
+        }
+    }
+
+    fn evict_lru(&mut self) {
+        let victim = self
+            .entries
+            .iter()
+            .min_by_key(|(_, entry)| entry.last_used)
+            .map(|(k, _)| *k);
+        if let Some(key) = victim {
+            if let Some(removed) = self.entries.remove(&key) {
+                self.bytes = self.bytes.saturating_sub(removed.bytes);
+            }
+        }
+    }
+
+    fn insert(
+        &mut self,
+        k: u32,
+        params: Arc<Params<Curve>>,
+        bytes: usize,
+    ) -> Arc<Params<Curve>> {
+        if bytes > MAX_PARAMS_CACHE_BYTES {
+            return params;
+        }
+        let tick = self.next_tick();
+        if let Some(existing) = self.entries.get_mut(&k) {
+            existing.last_used = tick;
+            return Arc::clone(&existing.params);
+        }
+        while !self.entries.is_empty()
+            && (self.entries.len() >= MAX_PARAMS_CACHE
+                || self.bytes.saturating_add(bytes) > MAX_PARAMS_CACHE_BYTES)
+        {
+            self.evict_lru();
+        }
+        let stored = Arc::clone(&params);
+        self.entries.insert(
+            k,
+            CachedParams {
+                params: stored,
+                bytes,
+                last_used: tick,
+            },
+        );
+        self.bytes = self.bytes.saturating_add(bytes);
+        params
+    }
+}
+
+fn params_cache() -> &'static Mutex<ParamsCache> {
+    static CACHE: OnceLock<Mutex<ParamsCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(ParamsCache::new()))
+}
+
+/// Returns the bounded deterministic params cache size snapshot.
+pub fn params_cache_stats() -> Result<ParamsCacheStats, ZakuraError> {
+    let cache = params_cache()
+        .lock()
+        .map_err(|_| ZakuraError::InternalError)?;
+    Ok(cache.stats())
 }
 
 fn handles() -> &'static Mutex<HashMap<u64, Arc<PreparedKeys>>> {
@@ -172,26 +282,28 @@ fn next_handle() -> u64 {
 }
 
 /// Returns deterministic params for `k`, caching a bounded number of sets.
+///
+/// The cache is bounded by both entry count and serialized bytes; entries are
+/// evicted least-recently-used.  Params are public and deterministically
+/// regenerable, so eviction has no security effect.
 pub fn params_for(k: u32) -> Result<Arc<Params<Curve>>, ZakuraError> {
-    if !(super::profile::MIN_K..=super::profile::MAX_K).contains(&k) {
+    if !(MIN_K..=MAX_K).contains(&k) {
         return Err(ZakuraError::InvalidParameter);
     }
+    {
+        let mut cache = params_cache()
+            .lock()
+            .map_err(|_| ZakuraError::InternalError)?;
+        if let Some(params) = cache.get(k) {
+            return Ok(params);
+        }
+    }
+    let params = Arc::new(Params::<Curve>::new(k));
+    let bytes = params_artifact_body_len(k)?;
     let mut cache = params_cache()
         .lock()
         .map_err(|_| ZakuraError::InternalError)?;
-    if let Some(params) = cache.get(&k) {
-        return Ok(Arc::clone(params));
-    }
-    let params = Arc::new(Params::<Curve>::new(k));
-    if cache.len() >= MAX_PARAMS_CACHE {
-        // Bounded eviction: drop an arbitrary entry.  Params are public and
-        // deterministically regenerable, so eviction has no security effect.
-        if let Some(evict) = cache.keys().next().copied() {
-            cache.remove(&evict);
-        }
-    }
-    cache.insert(k, Arc::clone(&params));
-    Ok(params)
+    Ok(cache.insert(k, params, bytes))
 }
 
 /// SHA-256 digest of the deterministic public params for `k`.
@@ -200,20 +312,106 @@ pub fn params_digest(k: u32) -> Result<[u8; DIGEST_LEN], ZakuraError> {
     params_digest_for(&params, k)
 }
 
+fn params_digest_from_body(k: u32, body: &[u8]) -> [u8; DIGEST_LEN] {
+    let mut input = Vec::with_capacity(PARAMS_MAGIC.len() + 4 + body.len());
+    input.extend_from_slice(PARAMS_MAGIC);
+    input.extend_from_slice(&k.to_be_bytes());
+    input.extend_from_slice(body);
+    sha256(&input)
+}
+
 /// Computes the deterministic params digest for already-loaded params.
 pub(crate) fn params_digest_for(
     params: &Params<Curve>,
     k: u32,
 ) -> Result<[u8; DIGEST_LEN], ZakuraError> {
-    let mut bytes = Vec::new();
-    bytes.extend_from_slice(&k.to_be_bytes());
+    let mut body = Vec::with_capacity(params_artifact_body_len(k)?);
     params
-        .write(&mut bytes)
+        .write(&mut body)
         .map_err(|_| ZakuraError::InvalidParameter)?;
-    let mut input = Vec::with_capacity(8 + bytes.len());
-    input.extend_from_slice(super::codec::PARAMS_MAGIC);
-    input.extend_from_slice(&bytes);
-    Ok(sha256(&input))
+    Ok(params_digest_from_body(k, &body))
+}
+
+/// Encodes the strict public params artifact for `k`.
+pub fn params_artifact(k: u32) -> Result<Vec<u8>, ZakuraError> {
+    let params = params_for(k)?;
+    let body_len = params_artifact_body_len(k)?;
+    let mut body = Vec::with_capacity(body_len);
+    params
+        .write(&mut body)
+        .map_err(|_| ZakuraError::InvalidCircuitData)?;
+    if body.len() != body_len {
+        return Err(ZakuraError::InvalidCircuitData);
+    }
+    let body_hash = sha256(&body);
+    let total_len = PARAMS_ARTIFACT_HEADER_LEN
+        .checked_add(body_len)
+        .ok_or(ZakuraError::InvalidCircuitData)?;
+    let mut out = Vec::with_capacity(total_len);
+    out.extend_from_slice(PARAMS_ARTIFACT_MAGIC);
+    put_u32(&mut out, PARAMS_ARTIFACT_FORMAT_VERSION);
+    put_u32(&mut out, PROFILE_VESTA_IPA);
+    put_u32(&mut out, PARAMS_ARTIFACT_DERIVATION_REVISION);
+    put_u32(&mut out, PARAMS_ARTIFACT_UPSTREAM_ENCODING_VERSION);
+    put_u32(&mut out, k);
+    put_u32(
+        &mut out,
+        u32::try_from(body_len).map_err(|_| ZakuraError::InvalidCircuitData)?,
+    );
+    out.extend_from_slice(&body_hash);
+    out.extend_from_slice(&body);
+    Ok(out)
+}
+
+fn parse_validated_params_artifact(
+    input: &[u8],
+) -> Result<(u32, [u8; DIGEST_LEN], Arc<Params<Curve>>), ZakuraError> {
+    let header = parse_params_artifact_header(input)?;
+    let mut reader = header.body;
+    let parsed = catch_unwind(AssertUnwindSafe(|| {
+        Params::<Curve>::read(&mut reader)
+    }))
+    .map_err(|_| ZakuraError::InvalidCircuitData)?
+    .map_err(|_| ZakuraError::InvalidCircuitData)?;
+    if !reader.is_empty() {
+        return Err(ZakuraError::InvalidCircuitData);
+    }
+    let mut canonical = Vec::with_capacity(header.body.len());
+    parsed
+        .write(&mut canonical)
+        .map_err(|_| ZakuraError::InvalidCircuitData)?;
+    if canonical.as_slice() != header.body {
+        return Err(ZakuraError::InvalidCircuitData);
+    }
+    let digest = params_digest_from_body(header.k, header.body);
+    Ok((header.k, digest, Arc::new(parsed)))
+}
+
+/// Strictly validates a public params artifact and returns its params digest.
+pub fn validate_params_artifact(input: &[u8]) -> Result<[u8; DIGEST_LEN], ZakuraError> {
+    let (_, digest, _) = parse_validated_params_artifact(input)?;
+    Ok(digest)
+}
+
+/// Strictly validates and pins a public params artifact, then caches it.
+///
+/// A wrong expected digest fails closed with [`ZakuraError::InvalidParameter`].
+pub fn load_params_artifact(
+    input: &[u8],
+    expected_params_digest: &[u8],
+) -> Result<[u8; DIGEST_LEN], ZakuraError> {
+    let (k, digest, params) = parse_validated_params_artifact(input)?;
+    if expected_params_digest.len() != DIGEST_LEN
+        || !digest_eq(&digest, expected_params_digest)
+    {
+        return Err(ZakuraError::InvalidParameter);
+    }
+    let bytes = params_artifact_body_len(k)?;
+    let mut cache = params_cache()
+        .lock()
+        .map_err(|_| ZakuraError::InternalError)?;
+    let _ = cache.insert(k, params, bytes);
+    Ok(digest)
 }
 
 pub(crate) fn compute_vk_digest(
@@ -494,134 +692,41 @@ pub fn prove(handle: u64, witness: &[u8], instances: &[u8]) -> Result<Vec<u8>, Z
             .pk
             .as_ref()
             .ok_or(ZakuraError::UnsupportedCapability)?;
+        let kind = circuit_kind(prepared.profile.circuit_id)?;
         let mut rng = new_rng()?;
         let mut transcript = Blake2bWrite::<Vec<u8>, Curve, Challenge255<Curve>>::init(Vec::new());
         let mut witness_copy = witness.to_vec();
-        let result = match circuit_kind(prepared.profile.circuit_id)? {
-            CircuitKind::Cubic => {
-                let circuit = decode_cubic(&witness_copy)?;
-                create_proof(
-                    &prepared.params,
-                    pk,
-                    &[circuit],
-                    &instance_sets,
-                    &mut rng,
-                    &mut transcript,
-                )
-            }
-            CircuitKind::PoseidonPreimage => {
-                let circuit = decode_preimage(&witness_copy)?;
-                create_proof(
-                    &prepared.params,
-                    pk,
-                    &[circuit],
-                    &instance_sets,
-                    &mut rng,
-                    &mut transcript,
-                )
-            }
-            CircuitKind::RangeU64 => {
-                let circuit = decode_range(&witness_copy)?;
-                create_proof(
-                    &prepared.params,
-                    pk,
-                    &[circuit],
-                    &instance_sets,
-                    &mut rng,
-                    &mut transcript,
-                )
-            }
-            CircuitKind::ValueConservation => {
-                let circuit = decode_value_conservation(&witness_copy)?;
-                create_proof(
-                    &prepared.params,
-                    pk,
-                    &[circuit],
-                    &instance_sets,
-                    &mut rng,
-                    &mut transcript,
-                )
-            }
-            CircuitKind::MerkleMembership => {
-                let circuit = decode_merkle(&witness_copy)?;
-                create_proof(
-                    &prepared.params,
-                    pk,
-                    &[circuit],
-                    &instance_sets,
-                    &mut rng,
-                    &mut transcript,
-                )
-            }
-            CircuitKind::RangeU128 => {
-                let circuit = decode_range_u128(&witness_copy)?;
-                create_proof(
-                    &prepared.params,
-                    pk,
-                    &[circuit],
-                    &instance_sets,
-                    &mut rng,
-                    &mut transcript,
-                )
-            }
-            CircuitKind::ConditionalSelect => {
-                let circuit = decode_conditional_select(&witness_copy)?;
-                create_proof(
-                    &prepared.params,
-                    pk,
-                    &[circuit],
-                    &instance_sets,
-                    &mut rng,
-                    &mut transcript,
-                )
-            }
-            CircuitKind::EqualityNonzero => {
-                let circuit = decode_equality_nonzero(&witness_copy)?;
-                create_proof(
-                    &prepared.params,
-                    pk,
-                    &[circuit],
-                    &instance_sets,
-                    &mut rng,
-                    &mut transcript,
-                )
-            }
-            CircuitKind::NoteCommitment => {
-                let circuit = decode_note_commitment(&witness_copy)?;
-                create_proof(
-                    &prepared.params,
-                    pk,
-                    &[circuit],
-                    &instance_sets,
-                    &mut rng,
-                    &mut transcript,
-                )
-            }
-            CircuitKind::Nullifier => {
-                let circuit = decode_nullifier(&witness_copy)?;
-                create_proof(
-                    &prepared.params,
-                    pk,
-                    &[circuit],
-                    &instance_sets,
-                    &mut rng,
-                    &mut transcript,
-                )
-            }
-            CircuitKind::ArbitraryDepthMerkle => {
-                let circuit = decode_arbitrary_depth_merkle(&witness_copy)?;
-                create_proof(
-                    &prepared.params,
-                    pk,
-                    &[circuit],
-                    &instance_sets,
-                    &mut rng,
-                    &mut transcript,
-                )
-            }
+        macro_rules! prove_decoded {
+            ($decoded:expr) => {
+                match $decoded {
+                    Ok(circuit) => create_proof(
+                        &prepared.params,
+                        pk,
+                        &[circuit],
+                        &instance_sets,
+                        &mut rng,
+                        &mut transcript,
+                    )
+                    .map_err(|_| ZakuraError::InvalidWitness),
+                    Err(error) => Err(error),
+                }
+            };
+        }
+        let result = match kind {
+            CircuitKind::Cubic => prove_decoded!(decode_cubic(&witness_copy)),
+            CircuitKind::PoseidonPreimage => prove_decoded!(decode_preimage(&witness_copy)),
+            CircuitKind::RangeU64 => prove_decoded!(decode_range(&witness_copy)),
+            CircuitKind::ValueConservation => prove_decoded!(decode_value_conservation(&witness_copy)),
+            CircuitKind::MerkleMembership => prove_decoded!(decode_merkle(&witness_copy)),
+            CircuitKind::RangeU128 => prove_decoded!(decode_range_u128(&witness_copy)),
+            CircuitKind::ConditionalSelect => prove_decoded!(decode_conditional_select(&witness_copy)),
+            CircuitKind::EqualityNonzero => prove_decoded!(decode_equality_nonzero(&witness_copy)),
+            CircuitKind::NoteCommitment => prove_decoded!(decode_note_commitment(&witness_copy)),
+            CircuitKind::Nullifier => prove_decoded!(decode_nullifier(&witness_copy)),
+            CircuitKind::ArbitraryDepthMerkle => prove_decoded!(decode_arbitrary_depth_merkle(&witness_copy)),
         };
         witness_copy.zeroize();
-        result.map_err(|_| ZakuraError::InvalidWitness)?;
+        result?;
         let proof = transcript.finalize();
         encode_proof(&header, &proof)
     }
@@ -1111,5 +1216,268 @@ mod tests {
         let wrong_k = encode_instances(&header, &[vec![cubic_output(x)]]).unwrap();
         assert!(verify(handle, &proof, &wrong_k).is_err());
         release(handle).unwrap();
+    }
+
+    fn rewrite_body_and_digest(artifact: &mut [u8], body: &[u8]) {
+        let body_start = PARAMS_ARTIFACT_HEADER_LEN;
+        artifact[body_start..].copy_from_slice(body);
+        let body_hash = crate::zakura::codec::sha256(body);
+        artifact[32..64].copy_from_slice(&body_hash);
+    }
+
+    #[test]
+    fn params_artifact_roundtrip_and_strict_corruptions() {
+        let k = 8u32;
+        let artifact = params_artifact(k).unwrap();
+        let body_len = params_artifact_body_len(k).unwrap();
+        assert_eq!(
+            body_len,
+            4 + (((1usize << k) * 2) + 2) * crate::zakura::profile::FIELD_LEN
+        );
+        assert_eq!(
+            artifact.len(),
+            PARAMS_ARTIFACT_HEADER_LEN + body_len
+        );
+        assert_eq!(&artifact[..8], PARAMS_ARTIFACT_MAGIC);
+        assert_eq!(u32::from_be_bytes(artifact[8..12].try_into().unwrap()), 1);
+        assert_eq!(u32::from_be_bytes(artifact[12..16].try_into().unwrap()), 1);
+        assert_eq!(u32::from_be_bytes(artifact[16..20].try_into().unwrap()), 1);
+        assert_eq!(u32::from_be_bytes(artifact[20..24].try_into().unwrap()), 1);
+        assert_eq!(
+            u32::from_be_bytes(artifact[24..28].try_into().unwrap()),
+            k
+        );
+        assert_eq!(
+            u32::from_be_bytes(artifact[28..32].try_into().unwrap()) as usize,
+            body_len
+        );
+
+        let digest = validate_params_artifact(&artifact).unwrap();
+        let expected = params_digest(k).unwrap();
+        assert_eq!(digest, expected);
+        assert_eq!(load_params_artifact(&artifact, &digest).unwrap(), expected);
+        let shared = params_for(k).unwrap();
+        assert!(Arc::ptr_eq(&shared, &params_for(k).unwrap()));
+
+        let mut wrong_digest = digest;
+        wrong_digest[0] ^= 1;
+        assert_eq!(
+            load_params_artifact(&artifact, &wrong_digest),
+            Err(ZakuraError::InvalidParameter)
+        );
+        assert_eq!(
+            load_params_artifact(&artifact, &digest[..DIGEST_LEN - 1]),
+            Err(ZakuraError::InvalidParameter)
+        );
+
+        let malformed = |mut bytes: Vec<u8>, start: usize, value: u32| {
+            bytes[start..start + 4].copy_from_slice(&value.to_be_bytes());
+            validate_params_artifact(&bytes)
+        };
+        let mut bad_magic = artifact.clone();
+        bad_magic[0] ^= 1;
+        assert_eq!(
+            validate_params_artifact(&bad_magic),
+            Err(ZakuraError::InvalidCircuitData)
+        );
+        assert_eq!(
+            malformed(artifact.clone(), 8, 2),
+            Err(ZakuraError::InvalidCircuitData)
+        );
+        assert_eq!(
+            malformed(artifact.clone(), 12, 2),
+            Err(ZakuraError::InvalidCircuitData)
+        );
+        assert_eq!(
+            malformed(artifact.clone(), 16, 2),
+            Err(ZakuraError::InvalidCircuitData)
+        );
+        assert_eq!(
+            malformed(artifact.clone(), 20, 2),
+            Err(ZakuraError::InvalidCircuitData)
+        );
+        assert_eq!(
+            malformed(artifact.clone(), 24, MIN_K - 1),
+            Err(ZakuraError::InvalidParameter)
+        );
+        assert_eq!(
+            malformed(artifact.clone(), 24, MAX_K + 1),
+            Err(ZakuraError::InvalidParameter)
+        );
+        assert_eq!(params_artifact(MIN_K - 1), Err(ZakuraError::InvalidParameter));
+        assert_eq!(params_artifact(MAX_K + 1), Err(ZakuraError::InvalidParameter));
+
+        assert_eq!(
+            malformed(artifact.clone(), 28, (body_len + 1) as u32),
+            Err(ZakuraError::InvalidCircuitData)
+        );
+        assert_eq!(
+            malformed(artifact.clone(), 28, 0),
+            Err(ZakuraError::InvalidCircuitData)
+        );
+
+        let mut bad_sha = artifact.clone();
+        bad_sha[32] ^= 1;
+        assert_eq!(
+            validate_params_artifact(&bad_sha),
+            Err(ZakuraError::InvalidCircuitData)
+        );
+
+        let mut trailing = artifact.clone();
+        trailing.push(0);
+        assert_eq!(
+            validate_params_artifact(&trailing),
+            Err(ZakuraError::InvalidCircuitData)
+        );
+        for cut in [
+            0usize,
+            1,
+            8,
+            PARAMS_ARTIFACT_HEADER_LEN - 1,
+            PARAMS_ARTIFACT_HEADER_LEN,
+            PARAMS_ARTIFACT_HEADER_LEN + 4,
+            artifact.len() - 1,
+        ] {
+            assert_eq!(
+                validate_params_artifact(&artifact[..cut]),
+                Err(ZakuraError::InvalidCircuitData),
+                "cut={cut}"
+            );
+        }
+
+        // Embedded body k mismatch with a valid outer header/hash.
+        let mut body = artifact[PARAMS_ARTIFACT_HEADER_LEN..].to_vec();
+        body[..4].copy_from_slice(&(k + 1).to_le_bytes());
+        let mut embedded_k = artifact.clone();
+        rewrite_body_and_digest(&mut embedded_k, &body);
+        assert_eq!(
+            validate_params_artifact(&embedded_k),
+            Err(ZakuraError::InvalidCircuitData)
+        );
+
+        // Corrupted point payload with a recomputed digest must fail
+        // `Params::read` or canonicality checks, never panic.
+        let mut tampered_body = artifact[PARAMS_ARTIFACT_HEADER_LEN..].to_vec();
+        for byte in &mut tampered_body[4..4 + crate::zakura::profile::FIELD_LEN] {
+            *byte = 0xff;
+        }
+        let mut noncanonical = artifact.clone();
+        rewrite_body_and_digest(&mut noncanonical, &tampered_body);
+        assert_eq!(
+            validate_params_artifact(&noncanonical),
+            Err(ZakuraError::InvalidCircuitData)
+        );
+        assert_eq!(
+            load_params_artifact(&noncanonical, &digest),
+            Err(ZakuraError::InvalidCircuitData)
+        );
+    }
+
+    #[test]
+    fn params_cache_evicts_by_count_and_lru() {
+        let params = params_for(8).unwrap();
+        let mut cache = ParamsCache::new();
+        let unit = 1024usize;
+        for k in 1..=4u32 {
+            let inserted = cache.insert(k, Arc::clone(&params), unit);
+            assert!(Arc::ptr_eq(&inserted, &params));
+        }
+        assert_eq!(cache.stats(), ParamsCacheStats { entries: 4, bytes: 4 * unit });
+        // Touch 1 so 2 is least recently used.
+        assert!(Arc::ptr_eq(&cache.get(1).unwrap(), &params));
+        cache.insert(5, Arc::clone(&params), unit);
+        assert_eq!(cache.stats(), ParamsCacheStats { entries: 4, bytes: 4 * unit });
+        assert!(cache.get(2).is_none());
+        assert!(cache.get(1).is_some());
+        assert!(cache.get(3).is_some());
+        assert!(cache.get(4).is_some());
+        assert!(cache.get(5).is_some());
+        // Re-inserting an existing key updates recency and keeps its Arc.
+        let before = cache.stats();
+        let existing = cache.insert(3, Arc::clone(&params), unit);
+        assert!(Arc::ptr_eq(&existing, &params));
+        assert_eq!(cache.stats(), before);
+        cache.insert(6, Arc::clone(&params), unit);
+        assert!(cache.get(1).is_none());
+        assert!(cache.get(4).is_some());
+    }
+
+    #[test]
+    fn params_cache_evicts_by_byte_cap() {
+        let params = params_for(8).unwrap();
+        let mut cache = ParamsCache::new();
+        let quarter = MAX_PARAMS_CACHE_BYTES / 4 + 1;
+        for k in 1..=3u32 {
+            cache.insert(k, Arc::clone(&params), quarter);
+        }
+        assert_eq!(cache.stats().entries, 3);
+        assert_eq!(cache.stats().bytes, 3 * quarter);
+        let _ = cache.get(1).unwrap();
+        cache.insert(4, Arc::clone(&params), quarter);
+        assert_eq!(cache.stats().entries, 3);
+        assert_eq!(cache.stats().bytes, 3 * quarter);
+        assert!(cache.get(2).is_none());
+        assert!(cache.get(1).is_some());
+
+        let oversized = MAX_PARAMS_CACHE_BYTES + 1;
+        let mut single = ParamsCache::new();
+        let returned = single.insert(9, Arc::clone(&params), oversized);
+        assert!(Arc::ptr_eq(&returned, &params));
+        assert_eq!(single.stats(), ParamsCacheStats { entries: 0, bytes: 0 });
+
+        let mut multi = ParamsCache::new();
+        let big = MAX_PARAMS_CACHE_BYTES / 2 + 1;
+        multi.insert(1, Arc::clone(&params), big);
+        multi.insert(2, Arc::clone(&params), big);
+        assert_eq!(multi.stats(), ParamsCacheStats { entries: 1, bytes: big });
+        assert!(multi.get(1).is_none());
+        assert!(Arc::ptr_eq(&multi.get(2).unwrap(), &params));
+    }
+
+    #[test]
+    fn params_cache_stats_and_arc_sharing() {
+        let before = params_cache_stats().unwrap();
+        assert!(before.entries <= MAX_PARAMS_CACHE);
+        assert!(before.bytes <= MAX_PARAMS_CACHE_BYTES);
+        let first = params_for(8).unwrap();
+        let second = params_for(8).unwrap();
+        assert!(Arc::ptr_eq(&first, &second));
+        let artifact = params_artifact(8).unwrap();
+        let digest = validate_params_artifact(&artifact).unwrap();
+        assert_eq!(load_params_artifact(&artifact, &digest).unwrap(), digest);
+        let third = params_for(8).unwrap();
+        assert!(Arc::ptr_eq(&first, &third));
+        let stats = params_cache_stats().unwrap();
+        assert!(stats.entries >= 1 && stats.entries <= MAX_PARAMS_CACHE);
+        assert!(stats.bytes >= params_artifact_body_len(8).unwrap());
+        assert!(stats.bytes <= MAX_PARAMS_CACHE_BYTES);
+    }
+
+    #[test]
+    fn concurrent_prepare_release_and_params_sharing() {
+        let baseline = params_for(8).unwrap();
+        let baseline_addr = Arc::as_ptr(&baseline) as usize;
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(move || {
+                    for _ in 0..2 {
+                        let params = params_for(8).unwrap();
+                        assert_eq!(Arc::as_ptr(&params) as usize, baseline_addr);
+                        let handle = prepare(CIRCUIT_CUBIC, 1, 8).unwrap();
+                        let vk_digest = digest_for_handle(handle, DigestKind::VerifyingKey).unwrap();
+                        assert_eq!(validate_vk_pinned(handle, &vk_digest), Ok(()));
+                        release(handle).unwrap();
+                        assert!(matches!(
+                            prepared(handle),
+                            Err(ZakuraError::InvalidHandle)
+                        ));
+                        assert_eq!(release(handle), Err(ZakuraError::InvalidHandle));
+                    }
+                });
+            }
+        });
+        let stats = params_cache_stats().unwrap();
+        assert!(stats.entries <= MAX_PARAMS_CACHE);
+        assert!(stats.bytes <= MAX_PARAMS_CACHE_BYTES);
     }
 }

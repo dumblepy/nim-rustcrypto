@@ -424,6 +424,7 @@ case "$suite_source" in
   "$repo_root"/tests/wasi/groth16_bls12381_suite.nim) formal_entry="groth16_bls12381_suite" ;;
   "$repo_root"/tests/wasi/groth16_bls12381_prover_suite.nim) formal_entry="groth16_bls12381_prover_suite" ;;
   "$repo_root"/tests/wasi/zakura_suite.nim) formal_entry="zakura_suite" ;;
+  "$repo_root"/tests/wasi/zakura_verifyonly_suite.nim) formal_entry="zakura_verifyonly_suite" ;;
   "$repo_root"/tests/wasi/bulletproofs_suite.nim) formal_entry="bulletproofs_suite" ;;
   "$repo_root"/tests/wasi/plonky3_app_suite.nim) formal_entry="plonky3_app_suite" ;;
   "$repo_root"/tests/wasi/plonky3_app_typed_suite.nim) formal_entry="plonky3_app_typed_suite" ;;

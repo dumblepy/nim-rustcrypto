@@ -507,6 +507,56 @@
       ]
     },
     {
+      "suite_id": "tests.wasi.zakura_verifyonly_suite",
+      "source": "tests/wasi/zakura_verifyonly_suite.nim",
+      "group": "zakura_verifyonly",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "zakura-verify-only"
+      ],
+      "cases": [
+        {
+          "case_id": "zakura_verifyonly.001",
+          "suite": "Zakura verify-only",
+          "test": "profile reports verify-only capability without prove",
+          "required": true
+        },
+        {
+          "case_id": "zakura_verifyonly.002",
+          "suite": "Zakura verify-only",
+          "test": "prepared verifier keys match pinned fixture identity",
+          "required": true
+        },
+        {
+          "case_id": "zakura_verifyonly.003",
+          "suite": "Zakura verify-only",
+          "test": "fixture proof verifies pinned and tampered proof is rejected",
+          "required": true
+        },
+        {
+          "case_id": "zakura_verifyonly.004",
+          "suite": "Zakura verify-only",
+          "test": "wrong public instances and wrong pinned digest are rejected",
+          "required": true
+        },
+        {
+          "case_id": "zakura_verifyonly.005",
+          "suite": "Zakura verify-only",
+          "test": "verify-only prove raises unsupported capability",
+          "required": true
+        },
+        {
+          "case_id": "zakura_verifyonly.006",
+          "suite": "Zakura verify-only",
+          "test": "params artifact validates and loads pinned",
+          "required": true
+        }
+      ]
+    },
+    {
       "suite_id": "tests.algorithm.test_plonky3_app",
       "source": "tests/algorithm/test_plonky3_app.nim",
       "group": "plonky3_app",

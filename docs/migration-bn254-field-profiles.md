@@ -224,6 +224,11 @@ digest が変わる。したがって、少なくとも次の値が変わる。
   混同しない。
 - Pasta IPA の採否・security は #122 と別評価。Poseidon `P128Pow5T3` の実装は
   Pasta IPA 全体の安全性を保証しない。
+- BN254 Halo2 IPA から Zakura/Pasta IPA への consumer 移行手順・回路対応・
+  params artifact・rollback policy は
+  [Zakura migration guide](engineering/zakura-migration-guide.md) と
+  [ADR-0127](adr/ADR-0127-zakura-pasta-migration.md) を参照する（experimental /
+  未監査。旧 proof / root / VK / PK / params の cast/reduce/再解釈は禁止）。
 
 ### BLS12-381 scalar（field profile 3）
 
@@ -292,6 +297,8 @@ BLS12-381 Fr 用に BN254 の round constants を modulus 変換  # 禁止: 独�
 ## 9. 関連
 
 - [v0.4.0 release notes](releases/v0.4.0.md)
+- [Zakura/Pasta migration guide](engineering/zakura-migration-guide.md) /
+  [ADR-0127](adr/ADR-0127-zakura-pasta-migration.md)
 - [ADR-0114](adr/ADR-0114-migration-priority.md) / [BN254 Stage C–D plan](engineering/bn254-stage-c-d-plan.md)
 - [ADR-0111](adr/ADR-0111-bn254-field-only-and-hash-profiles.md)
 - [field-profiles.md](field-profiles.md)

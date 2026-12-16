@@ -2,15 +2,21 @@
 //!
 //! This is intentionally a *measurement probe*, not a security or acceptance
 //! gate. It reports cold prepare (deterministic keygen), warm prove/verify for
-//! each built-in circuit, and proof sizes. Run with:
+//! each built-in circuit, and proof/public-instance sizes. Run with:
 //!
 //! ```bash
 //! cd rustcrypto-ffi
 //! cargo run --release --no-default-features --features zakura --example zakura_bench
 //! ```
 //!
-//! `ZAKURA_BENCH_RUNS` (default 5) controls warm iterations. The output is a
-//! table plus one JSON object per circuit on stdout.
+//! `ZAKURA_BENCH_RUNS` (default 5) controls measured warm iterations and
+//! `ZAKURA_BENCH_WARMUP` (default 2) controls warmup prove/verify iterations.
+//! Percentiles use the nearest-rank method over sorted samples:
+//! `rank = ceil(pct * n / 100)`, `index = max(0, min(n - 1, rank - 1))`.
+//! The output is a human table plus one JSON object per circuit on stdout.
+//! `params_artifact_bytes` is null because upstream zakura-halo2-proofs 4.0.0
+//! does not expose a public params wire format; params are identified by
+//! `params_digest`.
 
 use halo2_proofs::arithmetic::Field;
 use halo2_proofs::pasta::Fp;
@@ -43,23 +49,55 @@ fn instances_for(circuit_id: u32, k: u32, values: &[Fp]) -> Vec<u8> {
     encode_instances(&header, &[values.to_vec()]).expect("encode instances")
 }
 
-fn median(mut values: Vec<Duration>) -> Duration {
+fn percentile(mut values: Vec<Duration>, pct: usize) -> Duration {
+    assert!(!values.is_empty(), "percentile requires at least one sample");
+    assert!((1..=100).contains(&pct), "percentile must be in 1..=100");
     values.sort();
-    values[values.len() / 2]
+    let rank = (pct * values.len() + 99) / 100;
+    let index = rank.saturating_sub(1).min(values.len() - 1);
+    values[index]
+}
+
+fn min_duration(values: &[Duration]) -> Duration {
+    values
+        .iter()
+        .min()
+        .copied()
+        .expect("at least one sample")
+}
+
+fn max_duration(values: &[Duration]) -> Duration {
+    values
+        .iter()
+        .max()
+        .copied()
+        .expect("at least one sample")
+}
+
+fn ms(duration: Duration) -> f64 {
+    duration.as_secs_f64() * 1000.0
 }
 
 struct Measurement {
     circuit: &'static str,
     circuit_id: u32,
     k: u32,
+    warmup: usize,
+    runs: usize,
     prepare_ms: f64,
     prove_p50_ms: f64,
+    prove_p95_ms: f64,
     prove_min_ms: f64,
+    prove_max_ms: f64,
     verify_p50_ms: f64,
+    verify_p95_ms: f64,
     verify_min_ms: f64,
+    verify_max_ms: f64,
     proof_bytes: usize,
+    public_instances_bytes: usize,
     params_digest_hex: String,
     vk_digest_hex: String,
+    pk_digest_hex: String,
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -79,14 +117,21 @@ fn measure(
     witness: &[u8],
     instances: &[u8],
     runs: usize,
+    warmup: usize,
 ) -> Measurement {
     let start = Instant::now();
     let handle = prepare(circuit_id, 1, k).expect("prepare");
     let prepare_time = start.elapsed();
 
-    // Warm up once so the first proof does not include one-time caches.
-    let warmup = prove(handle, witness, instances).expect("warmup prove");
-    assert!(verify(handle, &warmup, instances).expect("warmup verify"));
+    // Warm up so measured samples do not include one-time caches.
+    for _ in 0..warmup {
+        let proof = prove(handle, witness, instances).expect("warmup prove");
+        assert!(!proof.is_empty(), "warmup proof must not be empty");
+        assert!(
+            verify(handle, &proof, instances).expect("warmup verify"),
+            "warmup proof must verify"
+        );
+    }
 
     let mut prove_times = Vec::with_capacity(runs);
     let mut verify_times = Vec::with_capacity(runs);
@@ -95,40 +140,41 @@ fn measure(
         let start = Instant::now();
         let proof = prove(handle, witness, instances).expect("prove");
         prove_times.push(start.elapsed());
+        assert!(!proof.is_empty(), "proof must not be empty");
         proof_len = proof.len();
         let start = Instant::now();
-        assert!(verify(handle, &proof, instances).expect("verify"));
+        assert!(
+            verify(handle, &proof, instances).expect("verify"),
+            "valid proof must verify"
+        );
         verify_times.push(start.elapsed());
     }
 
     let params_digest = digest_for_handle(handle, DigestKind::Params).expect("params digest");
     let vk_digest = digest_for_handle(handle, DigestKind::VerifyingKey).expect("vk digest");
+    let pk_digest = digest_for_handle(handle, DigestKind::ProvingKey).expect("pk digest");
     release(handle).expect("release");
 
     Measurement {
         circuit,
         circuit_id,
         k,
-        prepare_ms: prepare_time.as_secs_f64() * 1000.0,
-        prove_p50_ms: median(prove_times.clone()).as_secs_f64() * 1000.0,
-        prove_min_ms: prove_times
-            .iter()
-            .min()
-            .copied()
-            .unwrap_or_default()
-            .as_secs_f64()
-            * 1000.0,
-        verify_p50_ms: median(verify_times.clone()).as_secs_f64() * 1000.0,
-        verify_min_ms: verify_times
-            .iter()
-            .min()
-            .copied()
-            .unwrap_or_default()
-            .as_secs_f64()
-            * 1000.0,
+        warmup,
+        runs,
+        prepare_ms: ms(prepare_time),
+        prove_p50_ms: ms(percentile(prove_times.clone(), 50)),
+        prove_p95_ms: ms(percentile(prove_times.clone(), 95)),
+        prove_min_ms: ms(min_duration(&prove_times)),
+        prove_max_ms: ms(max_duration(&prove_times)),
+        verify_p50_ms: ms(percentile(verify_times.clone(), 50)),
+        verify_p95_ms: ms(percentile(verify_times.clone(), 95)),
+        verify_min_ms: ms(min_duration(&verify_times)),
+        verify_max_ms: ms(max_duration(&verify_times)),
         proof_bytes: proof_len,
+        public_instances_bytes: instances.len(),
         params_digest_hex: hex(&params_digest),
         vk_digest_hex: hex(&vk_digest),
+        pk_digest_hex: hex(&pk_digest),
     }
 }
 
@@ -138,6 +184,10 @@ fn main() {
         .and_then(|value| value.parse::<usize>().ok())
         .filter(|value| *value > 0)
         .unwrap_or(5);
+    let warmup = std::env::var("ZAKURA_BENCH_WARMUP")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(2);
 
     let mut results = Vec::new();
 
@@ -150,6 +200,7 @@ fn main() {
         &encode_field(x),
         &cubic_instances,
         runs,
+        warmup,
     ));
 
     let preimage = [Fp::from(7), Fp::from(11)];
@@ -166,6 +217,7 @@ fn main() {
         &preimage_witness,
         &preimage_instances,
         runs,
+        warmup,
     ));
 
     let amount = 1_234_567_890u64;
@@ -177,6 +229,7 @@ fn main() {
         &amount.to_le_bytes(),
         &range_instances,
         runs,
+        warmup,
     ));
 
     let range_u128 = (1u128 << 100) + 0x1234_5678;
@@ -188,6 +241,7 @@ fn main() {
         &range_u128.to_le_bytes(),
         &range_u128_instances,
         runs,
+        warmup,
     ));
 
     let values = [10u64, 20, 5, 25];
@@ -207,6 +261,7 @@ fn main() {
         &value_witness,
         &value_instances,
         runs,
+        warmup,
     ));
 
     let leaf = Fp::from(0x1234);
@@ -232,6 +287,7 @@ fn main() {
         &merkle_witness,
         &merkle_instances,
         runs,
+        warmup,
     ));
 
     let a = Fp::from(3);
@@ -248,6 +304,7 @@ fn main() {
         &conditional_witness,
         &conditional_instances,
         runs,
+        warmup,
     ));
 
     let eq_a = Fp::from(5);
@@ -265,6 +322,7 @@ fn main() {
         &equality_witness,
         &equality_instances,
         runs,
+        warmup,
     ));
 
     let note_domain = Fp::from(0x5a4b);
@@ -288,6 +346,7 @@ fn main() {
         &note_witness,
         &note_instances,
         runs,
+        warmup,
     ));
 
     let owner_secret = Fp::from(0xabcd);
@@ -302,6 +361,7 @@ fn main() {
         &nullifier_witness,
         &nullifier_instances,
         runs,
+        warmup,
     ));
 
     let arb_depth = 3usize;
@@ -335,35 +395,55 @@ fn main() {
         &arb_witness,
         &arb_instances,
         runs,
+        warmup,
     ));
 
     println!(
-        "{:<24} {:>4} {:>12} {:>12} {:>12} {:>10}",
-        "circuit", "k", "prepare_ms", "prove_p50", "verify_p50", "proof_B"
+        "{:<24} {:>4} {:>12} {:>12} {:>12} {:>12} {:>12} {:>10} {:>10}",
+        "circuit",
+        "k",
+        "prepare_ms",
+        "prove_p50",
+        "prove_p95",
+        "verify_p50",
+        "verify_p95",
+        "proof_B",
+        "public_B"
     );
     for result in &results {
         println!(
-            "{:<24} {:>4} {:>12.2} {:>12.2} {:>12.2} {:>10}",
+            "{:<24} {:>4} {:>12.2} {:>12.2} {:>12.2} {:>12.2} {:>12.2} {:>10} {:>10}",
             result.circuit,
             result.k,
             result.prepare_ms,
             result.prove_p50_ms,
+            result.prove_p95_ms,
             result.verify_p50_ms,
-            result.proof_bytes
+            result.verify_p95_ms,
+            result.proof_bytes,
+            result.public_instances_bytes
         );
         println!(
-            "  {{\"circuit\":\"{}\",\"circuit_id\":{},\"k\":{},\"prepare_ms\":{:.3},\"prove_p50_ms\":{:.3},\"prove_min_ms\":{:.3},\"verify_p50_ms\":{:.3},\"verify_min_ms\":{:.3},\"proof_bytes\":{},\"params_digest\":\"{}\",\"vk_digest\":\"{}\"}}",
+            "{{\"schema\":\"zakura-bench-122-v1\",\"record\":\"circuit\",\"target\":\"native-rust-probe\",\"scheme\":\"zakura-vesta-ipa\",\"profile\":\"vesta-ipa\",\"security_target_bits\":128,\"circuit\":\"{}\",\"circuit_id\":{},\"k\":{},\"warmup\":{},\"runs\":{},\"prepare_ms\":{:.3},\"prove_p50_ms\":{:.3},\"prove_p95_ms\":{:.3},\"prove_min_ms\":{:.3},\"prove_max_ms\":{:.3},\"verify_p50_ms\":{:.3},\"verify_p95_ms\":{:.3},\"verify_min_ms\":{:.3},\"verify_max_ms\":{:.3},\"proof_bytes\":{},\"public_instances_bytes\":{},\"params_artifact_bytes\":null,\"params_digest\":\"{}\",\"vk_digest\":\"{}\",\"pk_digest\":\"{}\"}}",
             result.circuit,
             result.circuit_id,
             result.k,
+            result.warmup,
+            result.runs,
             result.prepare_ms,
             result.prove_p50_ms,
+            result.prove_p95_ms,
             result.prove_min_ms,
+            result.prove_max_ms,
             result.verify_p50_ms,
+            result.verify_p95_ms,
             result.verify_min_ms,
+            result.verify_max_ms,
             result.proof_bytes,
+            result.public_instances_bytes,
             result.params_digest_hex,
-            result.vk_digest_hex
+            result.vk_digest_hex,
+            result.pk_digest_hex
         );
     }
 }

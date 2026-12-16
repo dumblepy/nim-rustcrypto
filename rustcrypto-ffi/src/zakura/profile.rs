@@ -69,6 +69,19 @@ pub const FIELD_LEN: usize = 32;
 /// SHA-256 digest length used for pinned artifact identities.
 pub const DIGEST_LEN: usize = 32;
 
+/// Public params artifact format version.
+pub const PARAMS_ARTIFACT_FORMAT_VERSION: u32 = 1;
+/// Deterministic `Params::new(k)` derivation revision.
+pub const PARAMS_ARTIFACT_DERIVATION_REVISION: u32 = 1;
+/// Upstream `Params::write` encoding version.
+pub const PARAMS_ARTIFACT_UPSTREAM_ENCODING_VERSION: u32 = 1;
+/// Public params artifact header length:
+/// magic (8) + 6 u32 BE fields (24) + sha256(body) (32).
+pub const PARAMS_ARTIFACT_HEADER_LEN: usize = 64;
+/// Maximum encoded public params artifact length (`k = MAX_K`).
+pub const MAX_PARAMS_ARTIFACT_LEN: usize =
+    PARAMS_ARTIFACT_HEADER_LEN + 4 + (((1usize << MAX_K) * 2) + 2) * FIELD_LEN;
+
 use super::gadget_circuits::{
     ARBITRARY_DEPTH_MERKLE_PROFILE, CONDITIONAL_SELECT_PROFILE, EQUALITY_NONZERO_PROFILE,
     NOTE_COMMITMENT_PROFILE, NULLIFIER_PROFILE,

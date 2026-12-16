@@ -12,6 +12,10 @@
 //!            | circuit_version u32 BE | k u32 BE | column_count u32 BE
 //!            | (value_count u32 BE | value[32] BE) * column_count
 //! params:    "RCZKURPA" | version u32 BE | k u32 BE | params bytes
+//! params artifact: "RCZKURPS" | format_version u32 BE
+//!                  | profile u32 BE | derivation_revision u32 BE
+//!                  | upstream_encoding_version u32 BE | k u32 BE
+//!                  | body_len u32 BE | sha256(body)[32] | body
 //! ```
 //!
 //! All integer fields are big-endian.  Decoders reject bad magic, unknown
@@ -20,8 +24,10 @@
 
 use super::ZakuraError;
 use super::profile::{
-    DIGEST_LEN, FIELD_LEN, MAX_INSTANCE_COLUMNS, MAX_INSTANCE_VALUES, MAX_PROOF_LEN,
-    MAX_WITNESS_LEN, PROFILE_VESTA_IPA,
+    DIGEST_LEN, FIELD_LEN, MAX_INSTANCE_COLUMNS, MAX_INSTANCE_VALUES, MAX_K, MAX_PARAMS_ARTIFACT_LEN,
+    MAX_PROOF_LEN, MAX_WITNESS_LEN, MIN_K, PARAMS_ARTIFACT_DERIVATION_REVISION,
+    PARAMS_ARTIFACT_FORMAT_VERSION, PARAMS_ARTIFACT_HEADER_LEN,
+    PARAMS_ARTIFACT_UPSTREAM_ENCODING_VERSION, PROFILE_VESTA_IPA,
 };
 use halo2_proofs::pasta::Fp;
 use halo2_proofs::pasta::group::ff::PrimeField;
@@ -32,6 +38,8 @@ pub const PROOF_MAGIC: &[u8; 8] = b"RCZKURPF";
 pub const INSTANCES_MAGIC: &[u8; 8] = b"RCZKURIN";
 /// Deterministic params envelope magic.
 pub const PARAMS_MAGIC: &[u8; 8] = b"RCZKURPA";
+/// Strict public params artifact magic.
+pub const PARAMS_ARTIFACT_MAGIC: &[u8; 8] = b"RCZKURPS";
 /// Pinned verifying-key digest domain separator.
 pub const VK_DIGEST_MAGIC: &[u8; 8] = b"RCZKURVK";
 /// Pinned proving-key digest domain separator.
@@ -340,6 +348,113 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// Exact upstream `Params::write` body length for `k`.
+///
+/// The encoded body is `k` as little-endian `u32` followed by
+/// `((1 << k) * 2 + 2)` compressed 32-byte points.
+pub fn params_artifact_body_len(k: u32) -> Result<usize, ZakuraError> {
+    if !(MIN_K..=MAX_K).contains(&k) {
+        return Err(ZakuraError::InvalidParameter);
+    }
+    let points = 1usize
+        .checked_shl(k)
+        .and_then(|n| n.checked_mul(2))
+        .and_then(|n| n.checked_add(2))
+        .ok_or(ZakuraError::InvalidParameter)?;
+    points
+        .checked_mul(FIELD_LEN)
+        .and_then(|bytes| bytes.checked_add(4))
+        .ok_or(ZakuraError::InvalidParameter)
+}
+
+/// Parsed, structurally validated public params artifact header.
+pub(crate) struct ParamsArtifactHeader<'a> {
+    pub k: u32,
+    pub body: &'a [u8],
+}
+
+/// Strictly parses the public params artifact envelope and body digest.
+///
+/// This validates all header fields, exact expected lengths, digest strength
+/// and the embedded upstream `k`, but leaves `Params::read` and canonicality
+/// to [`super::registry::validate_params_artifact`].
+pub(crate) fn parse_params_artifact_header(
+    input: &[u8],
+) -> Result<ParamsArtifactHeader<'_>, ZakuraError> {
+    if input.len() > MAX_PARAMS_ARTIFACT_LEN || input.len() < PARAMS_ARTIFACT_HEADER_LEN {
+        return Err(ZakuraError::InvalidCircuitData);
+    }
+    let mut reader = Reader::new(input);
+    let magic = reader
+        .take(8)
+        .map_err(|_| ZakuraError::InvalidCircuitData)?;
+    if magic != PARAMS_ARTIFACT_MAGIC {
+        return Err(ZakuraError::InvalidCircuitData);
+    }
+    let format_version = reader
+        .u32()
+        .map_err(|_| ZakuraError::InvalidCircuitData)?;
+    if format_version != PARAMS_ARTIFACT_FORMAT_VERSION {
+        return Err(ZakuraError::InvalidCircuitData);
+    }
+    let profile = reader
+        .u32()
+        .map_err(|_| ZakuraError::InvalidCircuitData)?;
+    if profile != PROFILE_VESTA_IPA {
+        return Err(ZakuraError::InvalidCircuitData);
+    }
+    let derivation_revision = reader
+        .u32()
+        .map_err(|_| ZakuraError::InvalidCircuitData)?;
+    if derivation_revision != PARAMS_ARTIFACT_DERIVATION_REVISION {
+        return Err(ZakuraError::InvalidCircuitData);
+    }
+    let upstream_encoding_version = reader
+        .u32()
+        .map_err(|_| ZakuraError::InvalidCircuitData)?;
+    if upstream_encoding_version != PARAMS_ARTIFACT_UPSTREAM_ENCODING_VERSION {
+        return Err(ZakuraError::InvalidCircuitData);
+    }
+    let k = reader.u32().map_err(|_| ZakuraError::InvalidCircuitData)?;
+    if !(MIN_K..=MAX_K).contains(&k) {
+        return Err(ZakuraError::InvalidParameter);
+    }
+    let body_len = reader.u32().map_err(|_| ZakuraError::InvalidCircuitData)? as usize;
+    let expected_body_len = params_artifact_body_len(k)?;
+    if body_len != expected_body_len {
+        return Err(ZakuraError::InvalidCircuitData);
+    }
+    let digest_bytes = reader
+        .take(DIGEST_LEN)
+        .map_err(|_| ZakuraError::InvalidCircuitData)?;
+    let mut body_sha256 = [0u8; DIGEST_LEN];
+    body_sha256.copy_from_slice(digest_bytes);
+    let total_len = PARAMS_ARTIFACT_HEADER_LEN
+        .checked_add(body_len)
+        .ok_or(ZakuraError::InvalidCircuitData)?;
+    if input.len() != total_len {
+        return Err(ZakuraError::InvalidCircuitData);
+    }
+    let body = reader
+        .take(body_len)
+        .map_err(|_| ZakuraError::InvalidCircuitData)?;
+    if !reader.is_empty() {
+        return Err(ZakuraError::InvalidCircuitData);
+    }
+    if !digest_eq(&body_sha256, &sha256(body)) {
+        return Err(ZakuraError::InvalidCircuitData);
+    }
+    let embedded_k = u32::from_le_bytes(
+        body[..4]
+            .try_into()
+            .map_err(|_| ZakuraError::InvalidCircuitData)?,
+    );
+    if embedded_k != k {
+        return Err(ZakuraError::InvalidCircuitData);
+    }
+    Ok(ParamsArtifactHeader { k, body })
+}
+
 /// Maximum witness length accepted by the wrapper.
 pub const fn max_witness_len() -> usize {
     MAX_WITNESS_LEN
@@ -435,5 +550,26 @@ mod tests {
         assert!(!digest_eq(&left, &[]));
         left[0] = 1;
         assert!(!digest_eq(&left, &right));
+    }
+
+    #[test]
+    fn params_artifact_body_and_length_bounds_are_exact() {
+        for k in MIN_K..=MAX_K {
+            let expected = 4 + (((1usize << k) * 2) + 2) * FIELD_LEN;
+            assert_eq!(params_artifact_body_len(k).unwrap(), expected);
+        }
+        assert_eq!(
+            params_artifact_body_len(MIN_K - 1),
+            Err(ZakuraError::InvalidParameter)
+        );
+        assert_eq!(
+            params_artifact_body_len(MAX_K + 1),
+            Err(ZakuraError::InvalidParameter)
+        );
+        assert_eq!(
+            MAX_PARAMS_ARTIFACT_LEN,
+            PARAMS_ARTIFACT_HEADER_LEN + params_artifact_body_len(MAX_K).unwrap()
+        );
+        assert_eq!(PARAMS_ARTIFACT_HEADER_LEN, 64);
     }
 }

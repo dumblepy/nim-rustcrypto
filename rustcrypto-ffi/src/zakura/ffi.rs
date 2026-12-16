@@ -7,8 +7,8 @@
 use super::ZakuraError;
 use super::codec::{decode_field, encode_field};
 use super::profile::{
-    CircuitProfile, DIGEST_LEN, FIELD_LEN, MAX_INSTANCE_VALUES, MAX_K, MAX_PROOF_LEN,
-    MAX_WITNESS_LEN, PROFILE_VESTA_IPA, builtin_profiles, profile_for,
+    CircuitProfile, DIGEST_LEN, FIELD_LEN, MAX_INSTANCE_VALUES, MAX_K, MAX_PARAMS_ARTIFACT_LEN,
+    MAX_PROOF_LEN, MAX_WITNESS_LEN, PROFILE_VESTA_IPA, builtin_profiles, profile_for,
 };
 use super::registry;
 use crate::{
@@ -32,6 +32,8 @@ pub const ZAKURA_CAP_VERIFY: u32 = 1 << 2;
 pub const ZAKURA_CAP_VERIFY_PINNED: u32 = 1 << 3;
 /// Prepared key artifacts are not available in the first integration.
 pub const ZAKURA_CAP_KEY_ARTIFACTS: u32 = 1 << 4;
+/// Strict public params artifact encode/validate/load capability.
+pub const ZAKURA_CAP_PARAMS_ARTIFACT: u32 = 1 << 5;
 
 /// Profile introspection structure (native-endian `u32` fields).
 #[repr(C)]
@@ -112,7 +114,8 @@ fn write_output(out: *mut u8, cap: usize, data: &[u8], out_len: *mut usize) -> c
 
 fn capabilities() -> u32 {
     #[allow(unused_mut)]
-    let mut caps = ZAKURA_CAP_PREPARE | ZAKURA_CAP_VERIFY | ZAKURA_CAP_VERIFY_PINNED;
+    let mut caps =
+        ZAKURA_CAP_PREPARE | ZAKURA_CAP_VERIFY | ZAKURA_CAP_VERIFY_PINNED | ZAKURA_CAP_PARAMS_ARTIFACT;
     #[cfg(not(feature = "zakura-verify-only"))]
     {
         caps |= ZAKURA_CAP_PROVE;
@@ -272,6 +275,68 @@ pub extern "C" fn rustcrypto_zakura_params_digest(
     guard(|| match registry::params_digest(k) {
         Ok(digest) => write_output(out, out_cap, &digest, out_len),
         Err(error) => error.status(),
+    })
+}
+
+/// Encodes the strict public params artifact for `k`.
+#[unsafe(no_mangle)]
+pub extern "C" fn rustcrypto_zakura_params_artifact(
+    k: u32,
+    out: *mut u8,
+    out_cap: usize,
+    out_len: *mut usize,
+) -> c_int {
+    guard(|| match registry::params_artifact(k) {
+        Ok(artifact) => write_output(out, out_cap, &artifact, out_len),
+        Err(error) => error.status(),
+    })
+}
+
+/// Strictly validates a public params artifact and writes its params digest.
+#[unsafe(no_mangle)]
+pub extern "C" fn rustcrypto_zakura_params_artifact_validate(
+    input: *const u8,
+    input_len: usize,
+    out_digest: *mut u8,
+    out_digest_cap: usize,
+    out_digest_len: *mut usize,
+) -> c_int {
+    guard(|| {
+        let input = match read_input(input, input_len, MAX_PARAMS_ARTIFACT_LEN) {
+            Ok(value) => value,
+            Err(status) => return status,
+        };
+        match registry::validate_params_artifact(input) {
+            Ok(digest) => write_output(out_digest, out_digest_cap, &digest, out_digest_len),
+            Err(error) => error.status(),
+        }
+    })
+}
+
+/// Strictly validates and pins a public params artifact into the cache.
+#[unsafe(no_mangle)]
+pub extern "C" fn rustcrypto_zakura_params_artifact_load(
+    input: *const u8,
+    input_len: usize,
+    expected_digest: *const u8,
+    expected_digest_len: usize,
+) -> c_int {
+    guard(|| {
+        if expected_digest_len != DIGEST_LEN {
+            return RUSTCRYPTO_ERR_INVALID_LENGTH;
+        }
+        let expected = match read_input(expected_digest, expected_digest_len, DIGEST_LEN) {
+            Ok(value) => value,
+            Err(status) => return status,
+        };
+        let input = match read_input(input, input_len, MAX_PARAMS_ARTIFACT_LEN) {
+            Ok(value) => value,
+            Err(status) => return status,
+        };
+        match registry::load_params_artifact(input, expected) {
+            Ok(_) => RUSTCRYPTO_OK,
+            Err(error) => error.status(),
+        }
     })
 }
 
@@ -1219,6 +1284,199 @@ mod tests {
         assert_eq!(
             rustcrypto_zakura_verify(1, core::ptr::null(), 1, core::ptr::null(), 0),
             RUSTCRYPTO_ERR_NULL_INPUT_WITH_DATA
+        );
+    }
+
+    #[test]
+    fn params_artifact_c_abi_roundtrip_and_negative_paths() {
+        let mut info = ZakuraProfileInfo {
+            profile_id: 0,
+            codec_version: 0,
+            min_k: 0,
+            max_k: 0,
+            max_witness_len: 0,
+            max_proof_len: 0,
+            capabilities: 0,
+        };
+        assert_eq!(rustcrypto_zakura_profile_info(&mut info), RUSTCRYPTO_OK);
+        assert_ne!(info.capabilities & ZAKURA_CAP_PARAMS_ARTIFACT, 0);
+        assert_eq!(info.capabilities & ZAKURA_CAP_KEY_ARTIFACTS, 0);
+
+        let mut len = 0usize;
+        assert_eq!(
+            rustcrypto_zakura_params_artifact(8, core::ptr::null_mut(), 0, &mut len),
+            RUSTCRYPTO_ERR_NULL_OUTPUT
+        );
+        assert!(len > super::super::profile::PARAMS_ARTIFACT_HEADER_LEN);
+        let mut artifact = vec![0u8; len];
+        let mut written = 0usize;
+        assert_eq!(
+            rustcrypto_zakura_params_artifact(8, artifact.as_mut_ptr(), artifact.len(), &mut written),
+            RUSTCRYPTO_OK
+        );
+        assert_eq!(written, len);
+        artifact.truncate(written);
+
+        let mut short = vec![0u8; len - 1];
+        let mut short_len = 0usize;
+        assert_eq!(
+            rustcrypto_zakura_params_artifact(
+                8,
+                short.as_mut_ptr(),
+                short.len(),
+                &mut short_len
+            ),
+            RUSTCRYPTO_ERR_OUTPUT_TOO_SHORT
+        );
+        assert_eq!(short_len, len);
+        assert_eq!(
+            rustcrypto_zakura_params_artifact(
+                7,
+                artifact.as_mut_ptr(),
+                artifact.len(),
+                &mut written
+            ),
+            crate::RUSTCRYPTO_ERR_INVALID_PARAMETER
+        );
+
+        let mut digest = [0u8; DIGEST_LEN];
+        let mut digest_len = 0usize;
+        assert_eq!(
+            rustcrypto_zakura_params_artifact_validate(
+                artifact.as_ptr(),
+                artifact.len(),
+                core::ptr::null_mut(),
+                0,
+                &mut digest_len
+            ),
+            RUSTCRYPTO_ERR_NULL_OUTPUT
+        );
+        assert_eq!(digest_len, DIGEST_LEN);
+        assert_eq!(
+            rustcrypto_zakura_params_artifact_validate(
+                artifact.as_ptr(),
+                artifact.len(),
+                digest.as_mut_ptr(),
+                digest.len(),
+                &mut digest_len
+            ),
+            RUSTCRYPTO_OK
+        );
+        assert_eq!(digest_len, DIGEST_LEN);
+        assert_eq!(digest, registry::params_digest(8).unwrap());
+
+        let mut tiny = [0u8; DIGEST_LEN - 1];
+        assert_eq!(
+            rustcrypto_zakura_params_artifact_validate(
+                artifact.as_ptr(),
+                artifact.len(),
+                tiny.as_mut_ptr(),
+                tiny.len(),
+                &mut digest_len
+            ),
+            RUSTCRYPTO_ERR_OUTPUT_TOO_SHORT
+        );
+        assert_eq!(
+            rustcrypto_zakura_params_artifact_validate(
+                core::ptr::null(),
+                1,
+                core::ptr::null_mut(),
+                0,
+                &mut digest_len
+            ),
+            RUSTCRYPTO_ERR_NULL_INPUT_WITH_DATA
+        );
+        assert_eq!(
+            rustcrypto_zakura_params_artifact_validate(
+                core::ptr::null(),
+                MAX_PARAMS_ARTIFACT_LEN + 1,
+                core::ptr::null_mut(),
+                0,
+                &mut digest_len
+            ),
+            RUSTCRYPTO_ERR_INVALID_LENGTH
+        );
+
+        let mut bad = artifact.clone();
+        bad[0] ^= 1;
+        assert_eq!(
+            rustcrypto_zakura_params_artifact_validate(
+                bad.as_ptr(),
+                bad.len(),
+                digest.as_mut_ptr(),
+                digest.len(),
+                &mut digest_len
+            ),
+            crate::RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA
+        );
+        let mut bad_k = artifact.clone();
+        bad_k[24..28].copy_from_slice(&7u32.to_be_bytes());
+        assert_eq!(
+            rustcrypto_zakura_params_artifact_validate(
+                bad_k.as_ptr(),
+                bad_k.len(),
+                digest.as_mut_ptr(),
+                digest.len(),
+                &mut digest_len
+            ),
+            crate::RUSTCRYPTO_ERR_INVALID_PARAMETER
+        );
+
+        assert_eq!(
+            rustcrypto_zakura_params_artifact_load(
+                artifact.as_ptr(),
+                artifact.len(),
+                digest.as_ptr(),
+                digest.len()
+            ),
+            RUSTCRYPTO_OK
+        );
+        let mut wrong = digest;
+        wrong[0] ^= 1;
+        assert_eq!(
+            rustcrypto_zakura_params_artifact_load(
+                artifact.as_ptr(),
+                artifact.len(),
+                wrong.as_ptr(),
+                wrong.len()
+            ),
+            crate::RUSTCRYPTO_ERR_INVALID_PARAMETER
+        );
+        assert_eq!(
+            rustcrypto_zakura_params_artifact_load(
+                artifact.as_ptr(),
+                artifact.len(),
+                digest.as_ptr(),
+                digest.len() - 1
+            ),
+            RUSTCRYPTO_ERR_INVALID_LENGTH
+        );
+        assert_eq!(
+            rustcrypto_zakura_params_artifact_load(
+                artifact.as_ptr(),
+                artifact.len(),
+                core::ptr::null(),
+                digest.len()
+            ),
+            RUSTCRYPTO_ERR_NULL_INPUT_WITH_DATA
+        );
+        assert_eq!(
+            rustcrypto_zakura_params_artifact_load(
+                core::ptr::null(),
+                1,
+                digest.as_ptr(),
+                digest.len()
+            ),
+            RUSTCRYPTO_ERR_NULL_INPUT_WITH_DATA
+        );
+        assert_eq!(
+            rustcrypto_zakura_params_artifact_load(
+                core::ptr::null(),
+                MAX_PARAMS_ARTIFACT_LEN + 1,
+                digest.as_ptr(),
+                digest.len()
+            ),
+            RUSTCRYPTO_ERR_INVALID_LENGTH
         );
     }
 }

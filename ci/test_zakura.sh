@@ -127,6 +127,9 @@ python3 "$repo_root/ci/validate_test_cases.py" --target native --profile zakura 
   --entry zakura_suite --log "$zakura_case_log"
 rm -f "$zakura_case_log"
 
+echo "==> Zakura cross-process artifact identity (emit/verify)"
+bash "$repo_root/ci/test_zakura_identity.sh"
+
 echo "==> External Zakura circuit runtime (P2 0x2_0003 / 0x2_0004)"
 bash "$repo_root/ci/test_zakura_external_runtime.sh"
 
