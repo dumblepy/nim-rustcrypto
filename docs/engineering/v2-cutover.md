@@ -1,5 +1,12 @@
 # Groth16 / BLS12-381 V2-CUTOVER — 実装・移行・再生成手順
 
+> **Historical / superseded（ADR-0126）:** 本書は旧テスト基盤・旧ランタイム時点の記録である。
+> 記載された Node / Node WASI / Chromium Worker / Playwright / wasm-bindgen /
+> PocketIC のコマンド・実行結果・測定値は歴史的証跡として保持し、現在のテスト実行経路や
+> 継続保証ではない。現在の手順は [test-platform-runbook.md](test-platform-runbook.md)、対応範囲は [wasi-capability-table](wasi-capability-table.md) を参照する。
+> Wasmer/WASI は Browser / Web Crypto / ICP host API / PocketIC の実行を保証しない。
+
+
 対象: `groth16_bls12381` を v2（`RCCIRB2` / `RCG16B2K` / `RCG16B2P` / `RCG16B2V`）
 のみに一本化し、revision 1（`RCCIRB1` / `RCG16B1K` / `RCG16B1P` / `RCG16B1V`）を
 後方互換なしで廃止する移行。

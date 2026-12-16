@@ -43,7 +43,8 @@ verifier 側は [groth16-bls12381.md](groth16-bls12381.md)、設計判断と未�
 - 既定の `full` / 標準 release bundle には含まれない。
 - Nim は `-d:rustcryptoGroth16Bls12381` に加えて
   `-d:rustcryptoGroth16Bls12381Prover` を指定する。`...ProverV2` define は削除された。
-  現状 umbrella は `not defined(wasm32)` のときだけ prover module を export する。
+  umbrella は `not defined(wasm32) or defined(rustcryptoWasi)` のときだけ prover module を
+  export する。`wasm32-unknown-unknown` は CSPRNG 不在のため fail closed（Bare Unsupported）。
 - system link flag は `-lm`。
 
 ```sh
@@ -163,9 +164,11 @@ revision 2 は hash capability を持つ。
 **実装状態（PRF）: IMPLEMENTED（experimental）。** opcode 9 と PRF gadget は
 Rust builder/parser/synthesis と canonical C ABI に統合済みで、T07/T08 PASS、
 T10 は単一 proof で estimated 21,808 / actual 21,212（core 実測）。Nim builder に
-`prf(domain, key, context)` がある。PRF T10 fixture は Node WASM / Chromium 158
-Worker / WASI / PocketIC でも PASS（Node prove 72,404 ms、PocketIC 326,844,556
-instructions、browser linear memory 89,325,568 B）。p50/p95 分布・mobile/desktop
+`prf(domain, key, context)` がある。PRF T10 fixture の Node WASM / Chromium 158
+Worker / WASI / PocketIC の PASS 記録（Node prove 72,404 ms、PocketIC 326,844,556
+instructions、browser linear memory 89,325,568 B）は **historical / superseded
+（ADR-0126）** であり、現在のテスト実行経路・継続保証ではない。Wasmer/WASI は
+Browser / Web Crypto / ICP host API の実行を保証しない。p50/p95 分布・mobile/desktop
 実機・mainnet ICP・第三者 KAT・外部監査は **NOT MEASURED / NONE**。単一 Fr 出力は
 約 `2^-127.5` で strict 128-bit ではない。HMAC-SHA-256 は比較 evidence のみで
 統合しない。32,768 constraints cap は不変。
@@ -354,8 +357,28 @@ cd /application
 nim c -r tests/algorithm/test_groth16_bls12381_prover.nim
 nim c -r tests/algorithm/test_groth16_bls12381.nim
 
-# wasm / WASI / ICP / browser の smoke（optional 依存が無い場合は NOT MEASURED）
+# Historical / superseded（ADR-0126）: 旧 gate は現在の wasm / WASI / ICP / browser
+# 実行保証ではない。現在の入口は test-platform-runbook.md を参照。
 bash ci/test_groth16_bls12381.sh
+```
+
+> 現在のテスト基盤では Groth16/BLS12-381 verifier/prover は capability table 上
+> Native / WASI とも Supported である。WASI prover は
+> `tests/wasi/groth16_bls12381_prover_suite.nim` が 21 tests PASS（entropy は
+> native `std/sysrand` / WASI `__wasi_random_get`、`wasm32-unknown-unknown` では
+> fail closed）。WASI verifier は `tests/wasi/groth16_bls12381_suite.nim` が
+> 15 tests PASS。Bare は prover が `wasm32-unknown-unknown` の CSPRNG 不在により
+> Unsupported、verifier が Build-only PASS（455,558 bytes、imports 0、必須 5 symbols、
+> forbidden 0、実行しない）である（`docs/engineering/wasi-capability-table.md`）。
+> Wasmer/WASI は Browser / Web Crypto / ICP host API の実行を保証しない。
+
+```sh
+# WASI（Wasmer 7.6.0 + WASI SDK 35）
+bash ci/test_wasi.sh --source tests/wasi/groth16_bls12381_prover_suite.nim \
+  --features full,groth16-bls12381-prover --profile-label bls-prover \
+  --policy any --timeout 600
+bash ci/test_wasi.sh --source tests/wasi/groth16_bls12381_suite.nim \
+  --features full,groth16-bls12381 --profile-label bls-verifier --policy any
 ```
 
 現状（v2-only 統合の進捗）:
@@ -368,7 +391,7 @@ bash ci/test_groth16_bls12381.sh
 | v2-only 統合後の Rust test | **NOT MEASURED** |
 | v2-only 統合後の Nim test | **NOT MEASURED** |
 | native setup/prove/verify benchmark（v2-only） | **NOT MEASURED**（旧 prepared-key の数値を流用しない） |
-| browser / wasm prover runtime | **NOT MEASURED**（wasm type check のみ） |
+| browser / wasm prover runtime | browser は **NOT MEASURED**（wasm type check のみ）。WASI prover は 21 tests PASS（WASI Supported） |
 | ICP / PocketIC verify | **NOT MEASURED** |
 | 本番 ceremony / 承認済み鍵 | **NONE** |
 | 独立監査 | **NONE** |

@@ -4,6 +4,7 @@
 ## tests exercise real files (fsync/rename paths), not mocks.
 
 import std/[algorithm, os, posix, strutils, unittest]
+import ../support/test_event_formatter
 
 import rustcrypto/algorithm/lean_xmss
 import rustcrypto/algorithm/ffi/lean_xmss
@@ -305,7 +306,7 @@ suite "leanXMSS cross-process reservation":
       for _ in 0 ..< 4:
         let pid = fork()
         if pid == 0:
-          var code = 0
+          var code: cint = 0
           try:
             let store = openStateStore(root)
             var childKey = LeanXmss.privateKeyFromSeed(seed, store)
@@ -313,8 +314,12 @@ suite "leanXMSS cross-process reservation":
             close(childKey)
           except CatchableError:
             code = 1
-          quit(code)
-        children.add(pid)
+          # A forked worker must not run the parent's inherited exit hooks
+          # (including the structured unittest summary) or flush its buffers.
+          posix.exitnow(code)
+        check pid > 0
+        if pid > 0:
+          children.add(pid)
 
       var successes = 0
       for pid in children:
@@ -336,7 +341,7 @@ suite "leanXMSS cross-process reservation":
       for index in 0 ..< ChildCount:
         let pid = fork()
         if pid == 0:
-          var code = 0
+          var code: cint = 0
           try:
             let store = openStateStore(root)
             var childKey = LeanXmss.privateKeyFromSeed(seed, store)
@@ -345,8 +350,12 @@ suite "leanXMSS cross-process reservation":
             close(childKey)
           except CatchableError:
             code = 1
-          quit(code)
-        children.add(pid)
+          # A forked worker must not run the parent's inherited exit hooks
+          # (including the structured unittest summary) or flush its buffers.
+          posix.exitnow(code)
+        check pid > 0
+        if pid > 0:
+          children.add(pid)
 
       var leaves: seq[int]
       for pid in children:

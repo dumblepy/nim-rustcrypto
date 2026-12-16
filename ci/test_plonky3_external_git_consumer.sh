@@ -13,7 +13,7 @@
 # builds with --locked. A second, separate target directory runs --offline.
 #
 # A local uncommitted branch is NOT a valid input for this gate. Use
-# ci/test_plonky3_fresh_air_consumer.sh / ci/test_plonky3_fresh_consumer_web.sh
+# ci/test_plonky3_fresh_air_consumer.sh
 # for the path-based development loop. This script fails closed when the SHA is
 # not publicly reachable.
 #

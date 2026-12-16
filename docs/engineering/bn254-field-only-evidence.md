@@ -1,5 +1,12 @@
 # BN254 field-only / hash profile evidence（2026-12-10）
 
+> **Historical / superseded（ADR-0126）:** 本書は旧テスト基盤・旧ランタイム時点の記録である。
+> 記載された Node / Node WASI / Chromium Worker / Playwright / wasm-bindgen /
+> PocketIC のコマンド・実行結果・測定値は歴史的証跡として保持し、現在のテスト実行経路や
+> 継続保証ではない。現在の手順は [test-platform-runbook.md](test-platform-runbook.md)、対応範囲は [wasi-capability-table](wasi-capability-table.md) を参照する。
+> Wasmer/WASI は Browser / Web Crypto / ICP host API / PocketIC の実行を保証しない。
+
+
 > **履歴記録（Branch 123、Stage C 前）:** 本文の 34 archives / default full 327 passed は
 > 当時の値。0.4.0 では BN254 archive は標準 bundle 外の opt-in であり、標準 bundle は
 > 24 algorithm + `common`（25 archive）。現行は

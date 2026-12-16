@@ -1,0 +1,881 @@
+{
+  "schema_version": 1,
+  "baseline": "c0953b8400578f52f5f11d3e9b965a1887a3712c",
+  "modules": [
+    {
+      "suite_id": "tests.algorithm.test_pbkdf2",
+      "source": "tests/algorithm/test_pbkdf2.nim",
+      "group": "algorithm",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "pbkdf2.001",
+          "suite": "pbkdf2",
+          "test": "high-level derive matches the known one-round vector",
+          "required": true
+        },
+        {
+          "case_id": "pbkdf2.002",
+          "suite": "pbkdf2",
+          "test": "high-level derive matches the known two-round vector",
+          "required": true
+        },
+        {
+          "case_id": "pbkdf2.003",
+          "suite": "pbkdf2",
+          "test": "high-level derive matches the longer RFC-style vector",
+          "required": true
+        },
+        {
+          "case_id": "pbkdf2.004",
+          "suite": "pbkdf2",
+          "test": "high-level derive accepts empty password and salt",
+          "required": true
+        },
+        {
+          "case_id": "pbkdf2.005",
+          "suite": "pbkdf2",
+          "test": "raw derive rejects zero iterations",
+          "required": true
+        },
+        {
+          "case_id": "pbkdf2.006",
+          "suite": "pbkdf2",
+          "test": "raw derive rejects short output buffers",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_pem",
+      "source": "tests/algorithm/test_pem.nim",
+      "group": "algorithm",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "pem.001",
+          "suite": "pem-rfc7468",
+          "test": "raw private key encodes to the RFC 7468 example",
+          "required": true
+        },
+        {
+          "case_id": "pem.002",
+          "suite": "pem-rfc7468",
+          "test": "raw private key decodes from the RFC 7468 example",
+          "required": true
+        },
+        {
+          "case_id": "pem.003",
+          "suite": "pem-rfc7468",
+          "test": "raw public key encodes to the RFC 7468 example",
+          "required": true
+        },
+        {
+          "case_id": "pem.004",
+          "suite": "pem-rfc7468",
+          "test": "raw public key decodes from the RFC 7468 example",
+          "required": true
+        },
+        {
+          "case_id": "pem.005",
+          "suite": "pem-rfc7468",
+          "test": "raw private key encoder rejects short output buffers",
+          "required": true
+        },
+        {
+          "case_id": "pem.006",
+          "suite": "pem-rfc7468",
+          "test": "raw public key encoder rejects short output buffers",
+          "required": true
+        },
+        {
+          "case_id": "pem.007",
+          "suite": "pem-rfc7468",
+          "test": "raw private key decoder rejects wrong label",
+          "required": true
+        },
+        {
+          "case_id": "pem.008",
+          "suite": "pem-rfc7468",
+          "test": "raw public key decoder rejects invalid base64",
+          "required": true
+        },
+        {
+          "case_id": "pem.009",
+          "suite": "pem-rfc7468",
+          "test": "raw private key decoder rejects short output buffers",
+          "required": true
+        },
+        {
+          "case_id": "pem.010",
+          "suite": "pem-rfc7468",
+          "test": "raw public key decoder rejects short output buffers",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_pkcs8",
+      "source": "tests/algorithm/test_pkcs8.nim",
+      "group": "algorithm",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "pkcs8.001",
+          "suite": "pkcs8",
+          "test": "raw private key encodes to the RFC 8410 example",
+          "required": true
+        },
+        {
+          "case_id": "pkcs8.002",
+          "suite": "pkcs8",
+          "test": "raw private key decodes from the RFC 8410 example",
+          "required": true
+        },
+        {
+          "case_id": "pkcs8.003",
+          "suite": "pkcs8",
+          "test": "raw public key encodes to the RFC 8410 example",
+          "required": true
+        },
+        {
+          "case_id": "pkcs8.004",
+          "suite": "pkcs8",
+          "test": "raw public key decodes from the RFC 8410 example",
+          "required": true
+        },
+        {
+          "case_id": "pkcs8.005",
+          "suite": "pkcs8",
+          "test": "raw private key encoder rejects short output buffers",
+          "required": true
+        },
+        {
+          "case_id": "pkcs8.006",
+          "suite": "pkcs8",
+          "test": "raw public key encoder rejects short output buffers",
+          "required": true
+        },
+        {
+          "case_id": "pkcs8.007",
+          "suite": "pkcs8",
+          "test": "raw private key decoder rejects malformed DER",
+          "required": true
+        },
+        {
+          "case_id": "pkcs8.008",
+          "suite": "pkcs8",
+          "test": "raw public key decoder rejects malformed DER",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_rsa",
+      "source": "tests/algorithm/test_rsa.nim",
+      "group": "algorithm",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "rsa.001",
+          "suite": "rsa",
+          "test": "private and public key DER normalize from the fixtures",
+          "required": true
+        },
+        {
+          "case_id": "rsa.002",
+          "suite": "rsa",
+          "test": "PSS signing and verification round-trip with the fixture key",
+          "required": true
+        },
+        {
+          "case_id": "rsa.003",
+          "suite": "rsa",
+          "test": "PKCS#1 v1.5 signing and verification round-trip with the fixture key",
+          "required": true
+        },
+        {
+          "case_id": "rsa.004",
+          "suite": "rsa",
+          "test": "OAEP encrypt and decrypt round-trip with and without labels",
+          "required": true
+        },
+        {
+          "case_id": "rsa.005",
+          "suite": "rsa",
+          "test": "PKCS#1 v1.5 encrypt and decrypt round-trip",
+          "required": true
+        },
+        {
+          "case_id": "rsa.006",
+          "suite": "rsa",
+          "test": "raw signing rejects short output buffers",
+          "required": true
+        },
+        {
+          "case_id": "rsa.007",
+          "suite": "rsa",
+          "test": "raw verification rejects tampered signatures",
+          "required": true
+        },
+        {
+          "case_id": "rsa.008",
+          "suite": "rsa",
+          "test": "raw decrypt rejects short output buffers",
+          "required": true
+        },
+        {
+          "case_id": "rsa.009",
+          "suite": "rsa",
+          "test": "marker type API round-trips",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_schnorr",
+      "source": "tests/algorithm/test_schnorr.nim",
+      "group": "algorithm",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "schnorr.001",
+          "suite": "schnorr",
+          "test": "public key derivation matches the expected x-only encoding",
+          "required": true
+        },
+        {
+          "case_id": "schnorr.002",
+          "suite": "schnorr",
+          "test": "random secret key can derive public key and sign",
+          "required": true
+        },
+        {
+          "case_id": "schnorr.003",
+          "suite": "schnorr",
+          "test": "sign and verify accept the message text",
+          "required": true
+        },
+        {
+          "case_id": "schnorr.004",
+          "suite": "schnorr",
+          "test": "raw signing accepts empty input via null pointer",
+          "required": true
+        },
+        {
+          "case_id": "schnorr.005",
+          "suite": "schnorr",
+          "test": "verify rejects a tampered signature",
+          "required": true
+        },
+        {
+          "case_id": "schnorr.006",
+          "suite": "schnorr",
+          "test": "raw sign rejects malformed inputs",
+          "required": true
+        },
+        {
+          "case_id": "schnorr.007",
+          "suite": "schnorr",
+          "test": "raw verify rejects malformed inputs",
+          "required": true
+        },
+        {
+          "case_id": "schnorr.008",
+          "suite": "schnorr",
+          "test": "marker type API round-trips",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_scrypt",
+      "source": "tests/algorithm/test_scrypt.nim",
+      "group": "algorithm",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "scrypt.001",
+          "suite": "scrypt",
+          "test": "high-level derive matches the empty-input RFC vector",
+          "required": true
+        },
+        {
+          "case_id": "scrypt.002",
+          "suite": "scrypt",
+          "test": "high-level derive matches the password and salt RFC vector",
+          "required": true
+        },
+        {
+          "case_id": "scrypt.003",
+          "suite": "scrypt",
+          "test": "high-level derive matches the longer RFC vector",
+          "required": true
+        },
+        {
+          "case_id": "scrypt.004",
+          "suite": "scrypt",
+          "test": "raw derive rejects non power of two N",
+          "required": true
+        },
+        {
+          "case_id": "scrypt.005",
+          "suite": "scrypt",
+          "test": "raw derive rejects short output buffers",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_secp256k1",
+      "source": "tests/algorithm/test_secp256k1.nim",
+      "group": "algorithm",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "secp256k1.001",
+          "suite": "secp256k1",
+          "test": "raw compressed public key derivation matches the known vector",
+          "required": true
+        },
+        {
+          "case_id": "secp256k1.002",
+          "suite": "secp256k1",
+          "test": "raw uncompressed public key derivation matches the known vector",
+          "required": true
+        },
+        {
+          "case_id": "secp256k1.003",
+          "suite": "secp256k1",
+          "test": "raw rejects null output",
+          "required": true
+        },
+        {
+          "case_id": "secp256k1.004",
+          "suite": "secp256k1",
+          "test": "raw rejects short output buffer",
+          "required": true
+        },
+        {
+          "case_id": "secp256k1.005",
+          "suite": "secp256k1",
+          "test": "raw rejects null input with data",
+          "required": true
+        },
+        {
+          "case_id": "secp256k1.006",
+          "suite": "secp256k1",
+          "test": "raw rejects invalid secret key",
+          "required": true
+        },
+        {
+          "case_id": "secp256k1.007",
+          "suite": "secp256k1",
+          "test": "raw rejects invalid public key format",
+          "required": true
+        },
+        {
+          "case_id": "secp256k1.008",
+          "suite": "secp256k1",
+          "test": "high-level compressed public key derivation matches the known vector",
+          "required": true
+        },
+        {
+          "case_id": "secp256k1.009",
+          "suite": "secp256k1",
+          "test": "high-level uncompressed public key derivation matches the known vector",
+          "required": true
+        },
+        {
+          "case_id": "secp256k1.010",
+          "suite": "secp256k1",
+          "test": "random secret key can derive a public key and sign",
+          "required": true
+        },
+        {
+          "case_id": "secp256k1.011",
+          "suite": "secp256k1",
+          "test": "raw ECDSA sign produces the known deterministic signature",
+          "required": true
+        },
+        {
+          "case_id": "secp256k1.012",
+          "suite": "secp256k1",
+          "test": "high-level ECDSA sign and verify accept the known vector",
+          "required": true
+        },
+        {
+          "case_id": "secp256k1.013",
+          "suite": "secp256k1",
+          "test": "recoverable signature stringifies as hex",
+          "required": true
+        },
+        {
+          "case_id": "secp256k1.014",
+          "suite": "secp256k1",
+          "test": "raw ECDSA verify rejects tampered signatures",
+          "required": true
+        },
+        {
+          "case_id": "secp256k1.015",
+          "suite": "secp256k1",
+          "test": "high-level ECDSA verify returns false for tampered signatures",
+          "required": true
+        },
+        {
+          "case_id": "secp256k1.016",
+          "suite": "secp256k1",
+          "test": "high-level rejects invalid secret key",
+          "required": true
+        },
+        {
+          "case_id": "secp256k1.017",
+          "suite": "secp256k1",
+          "test": "marker type API accepts message and digest inputs",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_secp256k1_ecdsa_der",
+      "source": "tests/algorithm/test_secp256k1_ecdsa_der.nim",
+      "group": "algorithm",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "secp256k1_ecdsa_der.001",
+          "suite": "secp256k1 ecdsa der",
+          "test": "raw sign produces the known deterministic signature",
+          "required": true
+        },
+        {
+          "case_id": "secp256k1_ecdsa_der.002",
+          "suite": "secp256k1 ecdsa der",
+          "test": "high-level sign and verify accept the known vector",
+          "required": true
+        },
+        {
+          "case_id": "secp256k1_ecdsa_der.003",
+          "suite": "secp256k1 ecdsa der",
+          "test": "raw verify rejects tampered signatures",
+          "required": true
+        },
+        {
+          "case_id": "secp256k1_ecdsa_der.004",
+          "suite": "secp256k1 ecdsa der",
+          "test": "high-level verify returns false for tampered signatures",
+          "required": true
+        },
+        {
+          "case_id": "secp256k1_ecdsa_der.005",
+          "suite": "secp256k1 ecdsa der",
+          "test": "raw signature converts to the known DER vector",
+          "required": true
+        },
+        {
+          "case_id": "secp256k1_ecdsa_der.006",
+          "suite": "secp256k1 ecdsa der",
+          "test": "high-level DER conversion round-trips the known vector",
+          "required": true
+        },
+        {
+          "case_id": "secp256k1_ecdsa_der.007",
+          "suite": "secp256k1 ecdsa der",
+          "test": "raw DER conversion rejects short output buffers",
+          "required": true
+        },
+        {
+          "case_id": "secp256k1_ecdsa_der.008",
+          "suite": "secp256k1 ecdsa der",
+          "test": "DER input rejects malformed signatures",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_sha256",
+      "source": "tests/algorithm/test_sha256.nim",
+      "group": "algorithm",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "sha256.001",
+          "suite": "sha256",
+          "test": "sha256 high-level abc matches the known vector",
+          "required": true
+        },
+        {
+          "case_id": "sha256.002",
+          "suite": "sha256",
+          "test": "sha256 high-level empty string matches the known vector",
+          "required": true
+        },
+        {
+          "case_id": "sha256.003",
+          "suite": "sha256",
+          "test": "sha256 raw accepts empty input via null pointer",
+          "required": true
+        },
+        {
+          "case_id": "sha256.004",
+          "suite": "sha256",
+          "test": "sha256 raw rejects null input when length is non-zero",
+          "required": true
+        },
+        {
+          "case_id": "sha256.005",
+          "suite": "sha256",
+          "test": "sha256 raw rejects null output",
+          "required": true
+        },
+        {
+          "case_id": "sha256.006",
+          "suite": "sha256",
+          "test": "sha256 raw rejects short output buffer",
+          "required": true
+        },
+        {
+          "case_id": "sha256.007",
+          "suite": "sha256",
+          "test": "raw SHA-256 sign matches the prehash signature",
+          "required": true
+        },
+        {
+          "case_id": "sha256.008",
+          "suite": "sha256",
+          "test": "high-level SHA-256 sign and verify accept the message text",
+          "required": true
+        },
+        {
+          "case_id": "sha256.009",
+          "suite": "sha256",
+          "test": "raw SHA-256 verify rejects tampering",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_sha3",
+      "source": "tests/algorithm/test_sha3.nim",
+      "group": "algorithm",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "sha3.001",
+          "suite": "sha3 and keccak",
+          "test": "sha3-256 high-level abc matches the known vector",
+          "required": true
+        },
+        {
+          "case_id": "sha3.002",
+          "suite": "sha3 and keccak",
+          "test": "sha3-256 high-level empty string matches the known vector",
+          "required": true
+        },
+        {
+          "case_id": "sha3.003",
+          "suite": "sha3 and keccak",
+          "test": "sha3-256 raw accepts empty input via null pointer",
+          "required": true
+        },
+        {
+          "case_id": "sha3.004",
+          "suite": "sha3 and keccak",
+          "test": "sha3-256 raw rejects null input when length is non-zero",
+          "required": true
+        },
+        {
+          "case_id": "sha3.005",
+          "suite": "sha3 and keccak",
+          "test": "sha3-256 raw rejects null output",
+          "required": true
+        },
+        {
+          "case_id": "sha3.006",
+          "suite": "sha3 and keccak",
+          "test": "sha3-256 raw rejects short output buffer",
+          "required": true
+        },
+        {
+          "case_id": "sha3.007",
+          "suite": "sha3 and keccak",
+          "test": "keccak-256 high-level abc matches the known vector",
+          "required": true
+        },
+        {
+          "case_id": "sha3.008",
+          "suite": "sha3 and keccak",
+          "test": "keccak-256 high-level empty string matches the known vector",
+          "required": true
+        },
+        {
+          "case_id": "sha3.009",
+          "suite": "sha3 and keccak",
+          "test": "keccak-256 raw accepts empty input via null pointer",
+          "required": true
+        },
+        {
+          "case_id": "sha3.010",
+          "suite": "sha3 and keccak",
+          "test": "keccak-256 raw rejects null input when length is non-zero",
+          "required": true
+        },
+        {
+          "case_id": "sha3.011",
+          "suite": "sha3 and keccak",
+          "test": "keccak-256 raw rejects null output",
+          "required": true
+        },
+        {
+          "case_id": "sha3.012",
+          "suite": "sha3 and keccak",
+          "test": "keccak-256 raw rejects short output buffer",
+          "required": true
+        },
+        {
+          "case_id": "sha3.013",
+          "suite": "sha3 and keccak",
+          "test": "raw SHA3-256 sign matches the prehash signature",
+          "required": true
+        },
+        {
+          "case_id": "sha3.014",
+          "suite": "sha3 and keccak",
+          "test": "raw Keccak-256 sign matches the prehash signature",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_x509",
+      "source": "tests/algorithm/test_x509.nim",
+      "group": "algorithm",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "x509.001",
+          "suite": "x509",
+          "test": "certificate validates and round-trips between PEM and DER",
+          "required": true
+        },
+        {
+          "case_id": "x509.002",
+          "suite": "x509",
+          "test": "certificate metadata is extracted from the fixture",
+          "required": true
+        },
+        {
+          "case_id": "x509.003",
+          "suite": "x509",
+          "test": "validate rejects malformed DER",
+          "required": true
+        },
+        {
+          "case_id": "x509.004",
+          "suite": "x509",
+          "test": "raw PEM decoder rejects short output buffers",
+          "required": true
+        },
+        {
+          "case_id": "x509.005",
+          "suite": "x509",
+          "test": "raw certificate-to-PEM encoder rejects short output buffers",
+          "required": true
+        },
+        {
+          "case_id": "x509.006",
+          "suite": "x509",
+          "test": "raw subject public key info extraction rejects short output buffers",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_hpke",
+      "source": "tests/algorithm/test_hpke.nim",
+      "group": "algorithm",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "hpke.001",
+          "suite": "RFC 9180 HPKE Base",
+          "test": "CFRG independent vector through Rust FFI",
+          "required": true
+        },
+        {
+          "case_id": "hpke.002",
+          "suite": "RFC 9180 HPKE Base",
+          "test": "roundtrip, randomness, empty plaintext",
+          "required": true
+        },
+        {
+          "case_id": "hpke.003",
+          "suite": "RFC 9180 HPKE Base",
+          "test": "tamper, wrong recipient, AAD, info, malformed keys",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.wasi.test_inventory",
+      "source": "tests/wasi/test_inventory.nim",
+      "group": "algorithm",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "inventory.001",
+          "suite": "shared test inventory",
+          "test": "shared root and suite inventories are non-empty and unique",
+          "required": true
+        },
+        {
+          "case_id": "inventory.002",
+          "suite": "shared test inventory",
+          "test": "empty or incomplete inventories are rejected",
+          "required": true
+        },
+        {
+          "case_id": "inventory.003",
+          "suite": "shared test inventory",
+          "test": "required root modules and suite names match the canonical inventory",
+          "required": true
+        },
+        {
+          "case_id": "inventory.004",
+          "suite": "shared test inventory",
+          "test": "capability statuses do not overclaim WASI or Bare support",
+          "required": true
+        },
+        {
+          "case_id": "inventory.005",
+          "suite": "shared test inventory",
+          "test": "current target is identified by the shared inventory",
+          "required": true
+        },
+        {
+          "case_id": "inventory.006",
+          "suite": "shared test inventory",
+          "test": "sha256 shared smoke KAT links FFI on both targets",
+          "required": true
+        }
+      ]
+    }
+  ]
+}

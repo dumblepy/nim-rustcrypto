@@ -23,14 +23,13 @@ worker.cancel();
 
 `sponge` は u32 の `domain` と canonical Goldilocks 要素の LE 連結 `message` を受け取り、`merkle` は 32 bytes ずつの `left` と `right` を受け取ります。成功時はいずれも `digest` を返します。バッファは証明入力と同じ転送規約に従います。
 
-## Chromium 試験
+## テスト基盤での扱い
 
-`wasm32-unknown-unknown`、`wasm-bindgen-cli 0.2.129`、Node.js と既存の Playwright 依存が必要です。Playwright は `web/groth16-prover` で `npm ci` と `npx playwright install chromium` を実行して準備します。
+このディレクトリの `client.mjs` と `worker.mjs` は外部 consumer 向けの
+未検証サンプル（untested sample）です。本リポジトリのテスト基盤では
+ビルド・実行しません。`worker.mjs` が import する `./pkg/plonky3_external_air_wasm.js`
+もテスト基盤では生成・同梱しません。利用する場合は外部 consumer 側で
+自身の環境に合わせて wasm-bindgen 出力を生成し、`pkg/` へ配置してください。
 
-```sh
-bash ci/test_plonky3_application_web.sh /tmp/plonky3-application-web
-```
-
-このコマンドは実 Chromium Worker で合成 Deposit/Spend の証明と完全検証、改変公開値、不正長、SHA-256 manifest、hash 既知解、キャンセル、Web Crypto 失敗を確認します。同じ証明を native Rust でも確認します。証明・公開値・manifest は `fixtures/` に保存します。秘密 witness は成果物に含めません。
-
-`worker-metrics.json` には WASM 初期化時間、Worker 内の経過時間、メッセージ往復時間、WASM 線形メモリーのバイト数を記録します。線形メモリーは Worker 内の WASM high-water に対応し、プロセス RSS や JS ヒープは含みません。反復数は `PLONKY3_BROWSER_REPETITIONS` で設定できます。生成した `runtime/` は test fixture export を省いた配布例です。実験用途に限定し、拡張機能とモバイル WebView の動作は未検証です。
+本リポジトリの検証経路は Native Nim、Wasmer 上の WASI、Bare Wasm の
+build/link 検証です（`docs/adr/ADR-0126-nim-centered-test-platform.md`）。

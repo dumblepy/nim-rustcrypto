@@ -1,5 +1,12 @@
 # ICP 実測結果（Halo2 IPA / verify-only canister）
 
+> **Historical / superseded（ADR-0126）:** 本書は旧テスト基盤・旧ランタイム時点の記録である。
+> 記載された Node / Node WASI / Chromium Worker / Playwright / wasm-bindgen /
+> PocketIC のコマンド・実行結果・測定値は歴史的証跡として保持し、現在のテスト実行経路や
+> 継続保証ではない。現在の手順は [test-platform-runbook.md](test-platform-runbook.md)、対応範囲は [wasi-capability-table](wasi-capability-table.md) を参照する。
+> Wasmer/WASI は Browser / Web Crypto / ICP host API / PocketIC の実行を保証しない。
+
+
 PocketIC 上での Halo2 IPA/BN254 verify-only canister の最終計測。
 数値は canister 内 `performance_counter` の verify 区間差分（instructions）と、
 PocketIC の update cycles 参考値。mainnet の cycle quote ではない。

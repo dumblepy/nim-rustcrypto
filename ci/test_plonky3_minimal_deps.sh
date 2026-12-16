@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
-# Audit the narrow Plonky3 browser-Worker dependency graph.
+# Audit the narrow Plonky3 minimal-feature dependency graph and wasm build.
 #
-# This script intentionally does NOT run the full browser Worker smoke
-# (ci/test_plonky3_application_web.sh owns that).  It proves the repeatable
-# dependency/size contract of the `minimal` feature:
+# This script proves the repeatable dependency/size contract of the `minimal`
+# feature:
 #   * the normal dependency tree for `plonky3,minimal` excludes heavy
 #     algorithm/prover crates,
 #   * the required shared/P3 crates are still present,
 #   * the graph stays below a small line-count budget,
-#   * the wasm-bindgen web package still builds and remains < 4 MiB,
-#   * a tiny Node smoke covers inspect/sponge and the public wasm exports.
+#   * the minimal wasm package still builds for wasm32-unknown-unknown and
+#     remains < 4 MiB.
 #
 # Usage: ci/test_plonky3_minimal_deps.sh [output-dir]
 set -euo pipefail
@@ -46,10 +45,6 @@ tree_file="$out/minimal-deps-tree.txt"
 packages_file="$out/minimal-packages.txt"
 environment_file="$out/environment.txt"
 
-# Remove only our own package output directories so a re-run cannot pass on
-# stale wasm/JS from an earlier graph.
-rm -rf "$out/pkg" "$out/pkg-node"
-
 passes=0
 failures=0
 skips=0
@@ -62,8 +57,6 @@ skip() { printf 'SKIP: %s\n' "$*" >>"$report"; skips=$((skips + 1)); }
 # ---------------------------------------------------------------------------
 rustc_version="$(rustc --version 2>&1 || true)"
 cargo_version="$(cargo --version 2>&1 || true)"
-wasm_bindgen_version="$(wasm-bindgen --version 2>&1 || true)"
-node_version="$(node --version 2>&1 || true)"
 uname_value="$(uname -a 2>&1 || true)"
 date_utc="$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>&1 || true)"
 installed_targets="$(rustup target list --installed 2>&1 || echo '(rustup unavailable)')"
@@ -77,8 +70,6 @@ installed_targets="$(rustup target list --installed 2>&1 || echo '(rustup unavai
   echo "uname=$uname_value"
   echo "rustc=$rustc_version"
   echo "cargo=$cargo_version"
-  echo "wasm-bindgen=$wasm_bindgen_version"
-  echo "node=$node_version"
   echo "installed_targets:"
   printf '%s\n' "$installed_targets" | sed 's/^/  /'
   echo
@@ -86,8 +77,6 @@ installed_targets="$(rustup target list --installed 2>&1 || echo '(rustup unavai
   echo "  report:   $report"
   echo "  tree:     $tree_file"
   echo "  packages: $packages_file"
-  echo "  web pkg:  $out/pkg"
-  echo "  node pkg: $out/pkg-node"
 } >"$environment_file"
 cat "$environment_file" >>"$report"
 
@@ -255,27 +244,12 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Minimal wasm package and size
+# Minimal wasm package and size (build-time only; no JS package generation)
 # ---------------------------------------------------------------------------
 wasm_manifest="$repo/examples/plonky3-external-air-wasm/Cargo.toml"
 wasm_package="plonky3_external_air_wasm"
 wasm_file="$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/${wasm_package}.wasm"
-web_pkg="$out/pkg"
 max_wasm_bytes=$((4 * 1024 * 1024))
-section_flags=()
-bindgen_ready=false
-
-if [[ "$wasm_bindgen_version" == "wasm-bindgen 0.2.129" ]]; then
-  pass "wasm-bindgen 0.2.129 is available"
-  bindgen_ready=true
-else
-  fail "wasm-bindgen 0.2.129 is required, found: ${wasm_bindgen_version:-unavailable}"
-fi
-
-if [[ "$bindgen_ready" == true ]] && wasm-bindgen --help 2>&1 | grep -q -- '--remove-name-section'; then
-  section_flags=(--remove-name-section --remove-producers-section)
-fi
-echo "wasm_bindgen_section_flags=${section_flags[*]:-none}" >>"$report"
 
 build_ok=false
 if (
@@ -288,118 +262,26 @@ if (
 else
   fail "minimal wasm package build failed (see cargo-build.log)"
   if grep -q 'cannot update the lock file' "$out/cargo-build.log"; then
-    echo "NOTE: --locked was blocked by a stale lock file, usually after a concurrent Cargo.toml edit. This audit did not modify the lock; update the owning Cargo.lock and re-run for size/smoke coverage." >>"$report"
+    echo "NOTE: --locked was blocked by a stale lock file, usually after a concurrent Cargo.toml edit. This audit did not modify the lock; update the owning Cargo.lock and re-run for size coverage." >>"$report"
   fi
 fi
 
-web_ok=false
-if [[ "$build_ok" == true && -f "$wasm_file" && "$bindgen_ready" == true ]]; then
-  if wasm-bindgen --target web --out-dir "$web_pkg" \
-    "${section_flags[@]}" "$wasm_file" >"$out/wasm-bindgen-web.log" 2>&1; then
-    web_ok=true
-    pass "wasm-bindgen --target web generated the minimal package"
-  else
-    fail "wasm-bindgen --target web failed (see wasm-bindgen-web.log)"
-  fi
-elif [[ "$build_ok" == true && ! -f "$wasm_file" ]]; then
-  fail "expected wasm artifact was not produced: $wasm_file"
-fi
-
-web_wasm="$web_pkg/${wasm_package}_bg.wasm"
-if [[ -f "$web_wasm" ]]; then
-  wasm_size="$(wc -c <"$web_wasm" | tr -d '[:space:]')"
+if [[ "$build_ok" == true && -f "$wasm_file" ]]; then
+  wasm_size="$(wc -c <"$wasm_file" | tr -d '[:space:]')"
   wasm_size_mib="$(awk -v bytes="$wasm_size" 'BEGIN { printf "%.3f", bytes / 1048576 }')"
   {
-    echo "web_wasm_bytes=$wasm_size"
-    echo "web_wasm_mib=$wasm_size_mib"
-    echo "web_wasm_size_limit_bytes=$max_wasm_bytes"
-    wc -c "$web_wasm" | sed 's/^/  /'
+    echo "wasm_bytes=$wasm_size"
+    echo "wasm_mib=$wasm_size_mib"
+    echo "wasm_size_limit_bytes=$max_wasm_bytes"
+    wc -c "$wasm_file" | sed 's/^/  /'
   } >>"$report"
   if ((wasm_size < max_wasm_bytes)); then
-    pass "minimal web wasm size $wasm_size bytes (${wasm_size_mib} MiB) is below 4 MiB"
+    pass "minimal wasm size $wasm_size bytes (${wasm_size_mib} MiB) is below 4 MiB"
   else
-    fail "minimal web wasm size $wasm_size bytes is not below 4 MiB"
+    fail "minimal wasm size $wasm_size bytes is not below 4 MiB"
   fi
-else
-  fail "minimal web _bg.wasm was not produced"
-fi
-
-# Generated wasm-bindgen bindings are the stable source for the exported API.
-# This check also works when the Node smoke below cannot run.
-if [[ "$web_ok" == true && -f "$web_pkg/${wasm_package}.d.ts" ]]; then
-  for export_name in inspect limits prove verify; do
-    if grep -qE "export function ${export_name}\\(" "$web_pkg/${wasm_package}.d.ts"; then
-      pass "web package exports function: $export_name"
-    else
-      fail "web package is missing exported function: $export_name"
-    fi
-  done
-else
-  skip "web package export check skipped because the web package was not generated"
-fi
-
-# ---------------------------------------------------------------------------
-# Optional tiny Node smoke (wasm-bindgen --target nodejs)
-# ---------------------------------------------------------------------------
-if [[ "$build_ok" == true && -f "$wasm_file" && "$bindgen_ready" == true ]] \
-  && command -v node >/dev/null 2>&1; then
-  node_pkg="$out/pkg-node"
-  if wasm-bindgen --target nodejs --out-dir "$node_pkg" \
-    "${section_flags[@]}" "$wasm_file" >"$out/wasm-bindgen-node.log" 2>&1; then
-    cat >"$out/node-smoke.cjs" <<'NODE_SMOKE'
-"use strict";
-
-const path = require("node:path");
-
-const package_dir = process.argv[2];
-const wasm = require(path.join(package_dir, "plonky3_external_air_wasm.js"));
-
-function asBytes(value, label) {
-  if (!(value instanceof Uint8Array)) {
-    throw new Error(`${label} did not return Uint8Array`);
-  }
-  return value;
-}
-
-for (const name of ["inspect", "limits", "prove", "verify", "sponge", "merkle"]) {
-  if (typeof wasm[name] !== "function") {
-    throw new Error(`missing wasm export: ${name}`);
-  }
-}
-
-const manifest32 = asBytes(wasm.inspect(3, 2), "inspect(3,2)");
-const manifest42 = asBytes(wasm.inspect(4, 2), "inspect(4,2)");
-if (manifest32.length === 0) throw new Error("inspect(3,2) returned an empty manifest");
-if (manifest42.length === 0) throw new Error("inspect(4,2) returned an empty manifest");
-
-const digest = asBytes(wasm.sponge(42, new Uint8Array(16)), "sponge(42,16)");
-if (digest.length !== 32) {
-  throw new Error(`sponge(42,16) returned ${digest.length} bytes, expected 32`);
-}
-
-const limits = wasm.limits(3, 2);
-if (limits == null || limits.length !== 3) {
-  throw new Error("limits(3,2) did not return three values");
-}
-
-console.log(
-  `node smoke: inspect(3,2)=${manifest32.length}B inspect(4,2)=${manifest42.length}B sponge=32B exports=ok`
-);
-NODE_SMOKE
-    if node "$out/node-smoke.cjs" "$node_pkg" >"$out/node-smoke.log" 2>&1; then
-      pass "Node smoke: inspect/sponge/manifest and wasm exports passed"
-    else
-      fail "Node smoke failed (see node-smoke.log)"
-    fi
-  else
-    fail "wasm-bindgen --target nodejs failed (see wasm-bindgen-node.log)"
-  fi
-elif [[ "$bindgen_ready" != true ]]; then
-  skip "Node smoke skipped because wasm-bindgen 0.2.129 is unavailable"
-elif ! command -v node >/dev/null 2>&1; then
-  skip "Node smoke skipped because node is unavailable"
-else
-  skip "Node smoke skipped because the wasm build did not complete"
+elif [[ "$build_ok" == true ]]; then
+  fail "expected wasm artifact was not produced: $wasm_file"
 fi
 
 # ---------------------------------------------------------------------------
@@ -432,7 +314,7 @@ if ((${#heavy_found[@]} > 0)); then
   printf '%s\n' "${heavy_found[@]}" | sort -u | sed 's/^/  /' >&2
 fi
 if [[ -n "${wasm_size:-}" ]]; then
-  echo "web wasm: ${wasm_size} bytes (${wasm_size_mib} MiB, limit $max_wasm_bytes)"
+  echo "minimal wasm: ${wasm_size} bytes (${wasm_size_mib} MiB, limit $max_wasm_bytes)"
 fi
 echo "PASS=$passes FAIL=$failures SKIP=$skips"
 

@@ -1,0 +1,10 @@
+# External Wasm import allowlist for the T06 Bare Wasm link probe.
+#
+# Format: one exact entry per line, `module::name` (no wildcards).
+# The probe uses only deterministic fixed-buffer crypto APIs and a freestanding
+# C support unit, so it must have ZERO external imports.  WASI, JS/wasm-bindgen
+# and host imports are therefore rejected by default.
+#
+# If a future profile genuinely needs a host/libc/entropy import, document the
+# exact `module::name`, the profile/target, and the reason here before adding
+# it.  Do not add wildcard or module-wide entries.

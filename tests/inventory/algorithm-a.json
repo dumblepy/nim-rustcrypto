@@ -1,0 +1,927 @@
+{
+  "schema_version": 1,
+  "baseline": "c0953b8400578f52f5f11d3e9b965a1887a3712c",
+  "modules": [
+    {
+      "suite_id": "tests.algorithm.test_aesgcm",
+      "source": "tests/algorithm/test_aesgcm.nim",
+      "group": "algorithm",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "aesgcm.001",
+          "suite": "aes-gcm",
+          "test": "raw encrypt matches the NIST vector",
+          "required": true
+        },
+        {
+          "case_id": "aesgcm.002",
+          "suite": "aes-gcm",
+          "test": "raw decrypt matches the NIST vector",
+          "required": true
+        },
+        {
+          "case_id": "aesgcm.003",
+          "suite": "aes-gcm",
+          "test": "raw decrypt rejects tampered tag",
+          "required": true
+        },
+        {
+          "case_id": "aesgcm.004",
+          "suite": "aes-gcm",
+          "test": "high-level encrypt and decrypt match the NIST vector",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_aesgcmsiv",
+      "source": "tests/algorithm/test_aesgcmsiv.nim",
+      "group": "algorithm",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "aesgcmsiv.001",
+          "suite": "aes-gcm-siv",
+          "test": "raw encrypt matches the RFC 8452 vector",
+          "required": true
+        },
+        {
+          "case_id": "aesgcmsiv.002",
+          "suite": "aes-gcm-siv",
+          "test": "raw decrypt matches the RFC 8452 vector",
+          "required": true
+        },
+        {
+          "case_id": "aesgcmsiv.003",
+          "suite": "aes-gcm-siv",
+          "test": "raw decrypt rejects tampered tag",
+          "required": true
+        },
+        {
+          "case_id": "aesgcmsiv.004",
+          "suite": "aes-gcm-siv",
+          "test": "high-level encrypt and decrypt match the RFC 8452 vector",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_argon2",
+      "source": "tests/algorithm/test_argon2.nim",
+      "group": "algorithm",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "argon2.001",
+          "suite": "argon2",
+          "test": "high-level derive matches the known Argon2id vector",
+          "required": true
+        },
+        {
+          "case_id": "argon2.002",
+          "suite": "argon2",
+          "test": "high-level hash matches the known PHC string",
+          "required": true
+        },
+        {
+          "case_id": "argon2.003",
+          "suite": "argon2",
+          "test": "high-level verify accepts the known PHC string",
+          "required": true
+        },
+        {
+          "case_id": "argon2.004",
+          "suite": "argon2",
+          "test": "high-level verify rejects the wrong password",
+          "required": true
+        },
+        {
+          "case_id": "argon2.005",
+          "suite": "argon2",
+          "test": "raw derive rejects short output buffers",
+          "required": true
+        },
+        {
+          "case_id": "argon2.006",
+          "suite": "argon2",
+          "test": "raw hash rejects short output buffers",
+          "required": true
+        },
+        {
+          "case_id": "argon2.007",
+          "suite": "argon2",
+          "test": "raw verify rejects malformed PHC strings",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_bcrypt",
+      "source": "tests/algorithm/test_bcrypt.nim",
+      "group": "algorithm",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "bcrypt.001",
+          "suite": "bcrypt",
+          "test": "marker type API hashes and verifies passwords",
+          "required": true
+        },
+        {
+          "case_id": "bcrypt.002",
+          "suite": "bcrypt",
+          "test": "verifies known bcrypt hashes",
+          "required": true
+        },
+        {
+          "case_id": "bcrypt.003",
+          "suite": "bcrypt",
+          "test": "rejects truncating passwords",
+          "required": true
+        },
+        {
+          "case_id": "bcrypt.004",
+          "suite": "bcrypt",
+          "test": "rejects invalid cost and malformed hashes",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_blake2",
+      "source": "tests/algorithm/test_blake2.nim",
+      "group": "algorithm",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "blake2.001",
+          "suite": "blake2",
+          "test": "raw blake2b-512 matches the RFC 7693 vector",
+          "required": true
+        },
+        {
+          "case_id": "blake2.002",
+          "suite": "blake2",
+          "test": "raw blake2s-256 matches the RFC 7693 vector",
+          "required": true
+        },
+        {
+          "case_id": "blake2.003",
+          "suite": "blake2",
+          "test": "raw blake2b-512 rejects short output buffers",
+          "required": true
+        },
+        {
+          "case_id": "blake2.004",
+          "suite": "blake2",
+          "test": "high-level blake2 APIs match the RFC 7693 vectors",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_chacha20poly1305",
+      "source": "tests/algorithm/test_chacha20poly1305.nim",
+      "group": "algorithm",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "chacha20poly1305.001",
+          "suite": "chacha20poly1305",
+          "test": "raw encrypt matches the RFC 8439 vector",
+          "required": true
+        },
+        {
+          "case_id": "chacha20poly1305.002",
+          "suite": "chacha20poly1305",
+          "test": "raw decrypt matches the RFC 8439 vector",
+          "required": true
+        },
+        {
+          "case_id": "chacha20poly1305.003",
+          "suite": "chacha20poly1305",
+          "test": "raw decrypt rejects tampered tag",
+          "required": true
+        },
+        {
+          "case_id": "chacha20poly1305.004",
+          "suite": "chacha20poly1305",
+          "test": "high-level encrypt and decrypt match the RFC 8439 vector",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_ed25519",
+      "source": "tests/algorithm/test_ed25519.nim",
+      "group": "algorithm",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "ed25519.001",
+          "suite": "ed25519",
+          "test": "public key derivation matches the RFC 8032 vector",
+          "required": true
+        },
+        {
+          "case_id": "ed25519.002",
+          "suite": "ed25519",
+          "test": "random secret key can derive public key and sign",
+          "required": true
+        },
+        {
+          "case_id": "ed25519.003",
+          "suite": "ed25519",
+          "test": "signing matches the RFC 8032 vector",
+          "required": true
+        },
+        {
+          "case_id": "ed25519.004",
+          "suite": "ed25519",
+          "test": "verify accepts the RFC 8032 vector",
+          "required": true
+        },
+        {
+          "case_id": "ed25519.005",
+          "suite": "ed25519",
+          "test": "high-level string scenario creates keys, signs, and verifies",
+          "required": true
+        },
+        {
+          "case_id": "ed25519.006",
+          "suite": "ed25519",
+          "test": "verify rejects a tampered signature",
+          "required": true
+        },
+        {
+          "case_id": "ed25519.007",
+          "suite": "ed25519",
+          "test": "raw public key derivation rejects short output buffers",
+          "required": true
+        },
+        {
+          "case_id": "ed25519.008",
+          "suite": "ed25519",
+          "test": "raw signing rejects short output buffers",
+          "required": true
+        },
+        {
+          "case_id": "ed25519.009",
+          "suite": "ed25519",
+          "test": "raw verification rejects malformed public keys",
+          "required": true
+        },
+        {
+          "case_id": "ed25519.010",
+          "suite": "ed25519",
+          "test": "marker type API round-trips",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_hkdf",
+      "source": "tests/algorithm/test_hkdf.nim",
+      "group": "algorithm",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "hkdf.001",
+          "suite": "hkdf",
+          "test": "raw extract matches RFC 5869 test case 1 PRK",
+          "required": true
+        },
+        {
+          "case_id": "hkdf.002",
+          "suite": "hkdf",
+          "test": "raw expand matches RFC 5869 test case 1 OKM",
+          "required": true
+        },
+        {
+          "case_id": "hkdf.003",
+          "suite": "hkdf",
+          "test": "raw derive accepts empty salt and info via null pointers",
+          "required": true
+        },
+        {
+          "case_id": "hkdf.004",
+          "suite": "hkdf",
+          "test": "high-level extract and expand match RFC 5869 test case 1",
+          "required": true
+        },
+        {
+          "case_id": "hkdf.005",
+          "suite": "hkdf",
+          "test": "high-level derive matches RFC 5869 test case 3",
+          "required": true
+        },
+        {
+          "case_id": "hkdf.006",
+          "suite": "hkdf",
+          "test": "raw extract rejects null output",
+          "required": true
+        },
+        {
+          "case_id": "hkdf.007",
+          "suite": "hkdf",
+          "test": "raw extract rejects short output buffer",
+          "required": true
+        },
+        {
+          "case_id": "hkdf.008",
+          "suite": "hkdf",
+          "test": "raw expand rejects short PRK",
+          "required": true
+        },
+        {
+          "case_id": "hkdf.009",
+          "suite": "hkdf",
+          "test": "raw derive rejects invalid length",
+          "required": true
+        },
+        {
+          "case_id": "hkdf.010",
+          "suite": "hkdf",
+          "test": "raw derive rejects null input with data",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_hmac",
+      "source": "tests/algorithm/test_hmac.nim",
+      "group": "algorithm",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "hmac.001",
+          "suite": "hmac",
+          "test": "raw accepts empty key and message via null pointers",
+          "required": true
+        },
+        {
+          "case_id": "hmac.002",
+          "suite": "hmac",
+          "test": "raw matches RFC 4231 test case 1",
+          "required": true
+        },
+        {
+          "case_id": "hmac.003",
+          "suite": "hmac",
+          "test": "high-level matches RFC 4231 test case 2",
+          "required": true
+        },
+        {
+          "case_id": "hmac.004",
+          "suite": "hmac",
+          "test": "raw rejects null output",
+          "required": true
+        },
+        {
+          "case_id": "hmac.005",
+          "suite": "hmac",
+          "test": "raw rejects short output buffer",
+          "required": true
+        },
+        {
+          "case_id": "hmac.006",
+          "suite": "hmac",
+          "test": "raw rejects null key when length is non-zero",
+          "required": true
+        },
+        {
+          "case_id": "hmac.007",
+          "suite": "hmac",
+          "test": "raw rejects null message when length is non-zero",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_p256",
+      "source": "tests/algorithm/test_p256.nim",
+      "group": "algorithm",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "p256.001",
+          "suite": "p256",
+          "test": "public key derivation matches the RFC 6979 vector",
+          "required": true
+        },
+        {
+          "case_id": "p256.002",
+          "suite": "p256",
+          "test": "random secret key can derive public key and sign",
+          "required": true
+        },
+        {
+          "case_id": "p256.003",
+          "suite": "p256",
+          "test": "signing matches the RFC 6979 vector",
+          "required": true
+        },
+        {
+          "case_id": "p256.004",
+          "suite": "p256",
+          "test": "verify accepts the RFC 6979 vector",
+          "required": true
+        },
+        {
+          "case_id": "p256.005",
+          "suite": "p256",
+          "test": "prehash signing matches the RFC 6979 vector",
+          "required": true
+        },
+        {
+          "case_id": "p256.006",
+          "suite": "p256",
+          "test": "prehash verification accepts the RFC 6979 vector",
+          "required": true
+        },
+        {
+          "case_id": "p256.007",
+          "suite": "p256",
+          "test": "public key SPKI round-trip preserves both encodings",
+          "required": true
+        },
+        {
+          "case_id": "p256.008",
+          "suite": "p256",
+          "test": "private key PKCS#8 round-trip preserves the raw scalar",
+          "required": true
+        },
+        {
+          "case_id": "p256.009",
+          "suite": "p256",
+          "test": "raw signing rejects short output buffers",
+          "required": true
+        },
+        {
+          "case_id": "p256.010",
+          "suite": "p256",
+          "test": "raw public key derivation rejects short output buffers",
+          "required": true
+        },
+        {
+          "case_id": "p256.011",
+          "suite": "p256",
+          "test": "raw public key decoder rejects malformed DER",
+          "required": true
+        },
+        {
+          "case_id": "p256.012",
+          "suite": "p256",
+          "test": "marker type API round-trips",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_bls",
+      "source": "tests/algorithm/test_bls.nim",
+      "group": "algorithm",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "bls.001",
+          "suite": "bls12-381",
+          "test": "privateKeyFromSeed deterministic",
+          "required": true
+        },
+        {
+          "case_id": "bls.002",
+          "suite": "bls12-381",
+          "test": "sign verify single message",
+          "required": true
+        },
+        {
+          "case_id": "bls.003",
+          "suite": "bls12-381",
+          "test": "aggregate verify two distinct messages",
+          "required": true
+        },
+        {
+          "case_id": "bls.004",
+          "suite": "bls12-381",
+          "test": "verify rejects duplicate messages in batch",
+          "required": true
+        },
+        {
+          "case_id": "bls.005",
+          "suite": "bls12-381",
+          "test": "aggregate empty raises",
+          "required": true
+        },
+        {
+          "case_id": "bls.006",
+          "suite": "bls12-381",
+          "test": "privateKeyFromSeed short raises",
+          "required": true
+        },
+        {
+          "case_id": "bls.007",
+          "suite": "bls12-381",
+          "test": "pairingEq generator relation",
+          "required": true
+        },
+        {
+          "case_id": "bls.008",
+          "suite": "bls12-381",
+          "test": "aug g1 hash and verify via FFI",
+          "required": true
+        },
+        {
+          "case_id": "bls.009",
+          "suite": "bls12-381",
+          "test": "aug g1 verify rejects wrong message",
+          "required": true
+        },
+        {
+          "case_id": "bls.010",
+          "suite": "bls12-381",
+          "test": "minimal pk size API unchanged",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_field_profile",
+      "source": "tests/algorithm/test_field_profile.nim",
+      "group": "algorithm",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "field_profile.001",
+          "suite": "field profile codec",
+          "test": "canonical lengths are profile specific",
+          "required": true
+        },
+        {
+          "case_id": "field_profile.002",
+          "suite": "field profile codec",
+          "test": "BN254 Fr accepts 0, 1, p-1 and rejects p/p+1",
+          "required": true
+        },
+        {
+          "case_id": "field_profile.003",
+          "suite": "field profile codec",
+          "test": "Pasta Fp accepts 0, 1, p-1 and rejects p/p+1",
+          "required": true
+        },
+        {
+          "case_id": "field_profile.004",
+          "suite": "field profile codec",
+          "test": "BLS12-381 scalar accepts 0, 1, p-1 and rejects p/p+1",
+          "required": true
+        },
+        {
+          "case_id": "field_profile.005",
+          "suite": "field profile codec",
+          "test": "32-byte profiles reject 31/33 byte encodings",
+          "required": true
+        },
+        {
+          "case_id": "field_profile.006",
+          "suite": "field profile codec",
+          "test": "Goldilocks is 8-byte little-endian",
+          "required": true
+        },
+        {
+          "case_id": "field_profile.007",
+          "suite": "field profile codec",
+          "test": "wrong field/profile is explicit, never reduced",
+          "required": true
+        },
+        {
+          "case_id": "field_profile.008",
+          "suite": "field profile codec",
+          "test": "unknown profile ids are unsupported",
+          "required": true
+        },
+        {
+          "case_id": "field_profile.009",
+          "suite": "field profile codec",
+          "test": "empty input is invalid length and never a null-input error",
+          "required": true
+        },
+        {
+          "case_id": "field_profile.010",
+          "suite": "field profile codec",
+          "test": "requireCanonical raises with profile and status",
+          "required": true
+        },
+        {
+          "case_id": "field_profile.011",
+          "suite": "field profile codec",
+          "test": "statusRaw matches the typed profile",
+          "required": true
+        },
+        {
+          "case_id": "field_profile.012",
+          "suite": "field profile codec",
+          "test": "profile names are stable",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_plonky2",
+      "source": "tests/algorithm/test_plonky2.nim",
+      "group": "algorithm",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "plonky2.001",
+          "suite": "plonky2 goldilocks",
+          "test": "fixture encodings are valid",
+          "required": true
+        },
+        {
+          "case_id": "plonky2.002",
+          "suite": "plonky2 goldilocks",
+          "test": "verifies both known proofs",
+          "required": true
+        },
+        {
+          "case_id": "plonky2.003",
+          "suite": "plonky2 goldilocks",
+          "test": "rejects mismatched verifier/common circuit data",
+          "required": true
+        },
+        {
+          "case_id": "plonky2.004",
+          "suite": "plonky2 goldilocks",
+          "test": "rejects a modified proof",
+          "required": true
+        },
+        {
+          "case_id": "plonky2.005",
+          "suite": "plonky2 goldilocks",
+          "test": "rejects truncated and empty blobs",
+          "required": true
+        },
+        {
+          "case_id": "plonky2.006",
+          "suite": "plonky2 goldilocks",
+          "test": "validate helpers return false for malformed values",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_p384",
+      "source": "tests/algorithm/test_p384.nim",
+      "group": "algorithm",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "p384.001",
+          "suite": "p384",
+          "test": "public key derivation matches the RFC 6979 vector",
+          "required": true
+        },
+        {
+          "case_id": "p384.002",
+          "suite": "p384",
+          "test": "random secret key can derive public key and sign",
+          "required": true
+        },
+        {
+          "case_id": "p384.003",
+          "suite": "p384",
+          "test": "signing matches the RFC 6979 vector",
+          "required": true
+        },
+        {
+          "case_id": "p384.004",
+          "suite": "p384",
+          "test": "verify accepts the RFC 6979 vector",
+          "required": true
+        },
+        {
+          "case_id": "p384.005",
+          "suite": "p384",
+          "test": "prehash signing matches the RFC 6979 vector",
+          "required": true
+        },
+        {
+          "case_id": "p384.006",
+          "suite": "p384",
+          "test": "prehash verification accepts the RFC 6979 vector",
+          "required": true
+        },
+        {
+          "case_id": "p384.007",
+          "suite": "p384",
+          "test": "public key SPKI round-trip preserves both encodings",
+          "required": true
+        },
+        {
+          "case_id": "p384.008",
+          "suite": "p384",
+          "test": "private key PKCS#8 round-trip preserves the raw scalar",
+          "required": true
+        },
+        {
+          "case_id": "p384.009",
+          "suite": "p384",
+          "test": "raw signing rejects short output buffers",
+          "required": true
+        },
+        {
+          "case_id": "p384.010",
+          "suite": "p384",
+          "test": "raw public key derivation rejects short output buffers",
+          "required": true
+        },
+        {
+          "case_id": "p384.011",
+          "suite": "p384",
+          "test": "raw public key decoder rejects malformed DER",
+          "required": true
+        },
+        {
+          "case_id": "p384.012",
+          "suite": "p384",
+          "test": "marker type API round-trips",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_passwordhash",
+      "source": "tests/algorithm/test_passwordhash.nim",
+      "group": "algorithm",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "passwordhash.001",
+          "suite": "password-hash",
+          "test": "high-level validate accepts known PHC strings",
+          "required": true
+        },
+        {
+          "case_id": "passwordhash.002",
+          "suite": "password-hash",
+          "test": "high-level canonicalize round-trips known PHC strings",
+          "required": true
+        },
+        {
+          "case_id": "passwordhash.003",
+          "suite": "password-hash",
+          "test": "high-level validate rejects malformed PHC strings",
+          "required": true
+        },
+        {
+          "case_id": "passwordhash.004",
+          "suite": "password-hash",
+          "test": "raw canonicalize rejects short output buffers",
+          "required": true
+        },
+        {
+          "case_id": "passwordhash.005",
+          "suite": "password-hash",
+          "test": "raw validate rejects malformed PHC strings",
+          "required": true
+        }
+      ]
+    }
+  ]
+}

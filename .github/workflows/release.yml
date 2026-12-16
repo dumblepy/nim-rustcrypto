@@ -17,26 +17,38 @@ permissions:
 jobs:
   build-release-asset-linux:
     runs-on: ubuntu-latest
+    env:
+      CC_wasm32_unknown_unknown: clang
+      CC_wasm32_wasip1: clang
 
     steps:
+      # runner context is available only after the job has been assigned a runner.
+      - name: Configure diagnostic artifact directories
+        shell: bash
+        run: |
+          printf '%s\n' "WASI_ARTIFACT_DIR=$RUNNER_TEMP/wasi-artifacts" >> "$GITHUB_ENV"
+          printf '%s\n' "NATIVE_ARTIFACT_DIR=$RUNNER_TEMP/native-artifacts-release-linux" >> "$GITHUB_ENV"
+          printf '%s\n' "BARE_ARTIFACT_DIR=$RUNNER_TEMP/bare-artifacts-release-linux" >> "$GITHUB_ENV"
+          printf '%s\n' "PROOF_INTEROP_ARTIFACT_DIR=$RUNNER_TEMP/interop-artifacts-release-linux" >> "$GITHUB_ENV"
+
       # ソースと履歴を取得し、タグ由来のリリース作成に必要な情報を揃える。
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      # Rust FFI をビルドするための toolchain を入れる。
+      # Rust FFI をビルドするための toolchain と wasm targets を入れる。
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Add Rust wasm target
-        run: rustup target add wasm32-unknown-unknown wasm32-wasip1
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.99.1"
+          targets: wasm32-unknown-unknown, wasm32-wasip1
 
       # Nim パッケージのテストとインストール検証に必要な Nim/Nimble を入れる。
       - name: Install Nim toolchain
         uses: jiro4989/setup-nim-action@v2
         with:
-          nim-version: "2.2.x"
+          nim-version: "2.2.12"
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       # runner 側の PATH 問題を早期に検出できるよう、利用する Nim/Nimble をログに残す。
@@ -58,6 +70,60 @@ jobs:
             VERSION="${GITHUB_REF_NAME#v}"
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      # wasm の object 分割と Bare Wasm 検証には llvm-nm / llvm-ar が必要。
+      - name: Install LLVM tools for per-algorithm archive splitting
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y llvm
+          llvm_bindir="$(llvm-config --bindir 2>/dev/null || true)"
+          if [ -z "$llvm_bindir" ]; then
+            llvm_nm="$(command -v llvm-nm || find /usr/lib/llvm-*/bin -type f -name llvm-nm | sort -V | tail -n 1)"
+            llvm_bindir="$(dirname "$llvm_nm")"
+          fi
+          test -x "$llvm_bindir/llvm-nm"
+          test -x "$llvm_bindir/llvm-ar"
+          echo "LLVM_BINDIR=$llvm_bindir" >> "$GITHUB_ENV"
+          echo "$llvm_bindir" >> "$GITHUB_PATH"
+
+      - name: Install pinned WASI SDK 35
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/wasi-sdk.tar.gz" \
+            https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-35/wasi-sdk-35.0-x86_64-linux.tar.gz
+          echo "92848e3c1e3ba924d88489232ab916af7e7ff143ae9dd5f0e437ee0ba4e88d72  $RUNNER_TEMP/wasi-sdk.tar.gz" \
+            | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/wasi-sdk"
+          tar -xzf "$RUNNER_TEMP/wasi-sdk.tar.gz" -C "$RUNNER_TEMP/wasi-sdk" --strip-components=1
+          rm -f "$RUNNER_TEMP/wasi-sdk.tar.gz"
+          echo "WASI_SDK_PATH=$RUNNER_TEMP/wasi-sdk" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/wasi-sdk/bin/clang" --version
+
+      - name: Install pinned Wasmer 7.6.0
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/wasmer.tar.gz" \
+            https://github.com/wasmerio/wasmer/releases/download/v7.6.0/wasmer-linux-amd64.tar.gz
+          echo "82f7efcd2af16a79498d2edde4ea1b6588440c88e7ec82560feea92f6fd5c417  $RUNNER_TEMP/wasmer.tar.gz" \
+            | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/wasmer"
+          tar -xzf "$RUNNER_TEMP/wasmer.tar.gz" -C "$RUNNER_TEMP/wasmer"
+          rm -f "$RUNNER_TEMP/wasmer.tar.gz"
+          echo "WASMER=$RUNNER_TEMP/wasmer/bin/wasmer" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/wasmer/bin/wasmer" --version
+
+      - name: Cache Cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-build-release-asset-linux-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-lean-zakura-legacy-field-only-features-standard-lean-sphincs-lean-xmss-lean-vm-zakura-bn254-legacy-bn254-field-only-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
+          restore-keys: |
+            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-build-release-asset-linux-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-lean-zakura-legacy-field-only-features-standard-lean-sphincs-lean-xmss-lean-vm-zakura-bn254-legacy-bn254-field-only-lock-
 
       # まず Rust 側のユニットテストを回して、リリース前提の健全性を確認する。
       - name: Run Rust tests
@@ -88,73 +154,32 @@ jobs:
       - name: Verify external Git consumer
         run: bash ci/test_plonky3_external_git_consumer.sh "${{ github.sha }}" "$RUNNER_TEMP/plonky3-git-consumer"
 
-      # fresh AIR の real WASM gate（headless Chromium）を release でも実行する。
-      - name: Install Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: "24"
-
-      - name: Install wasm-bindgen CLI
-        uses: taiki-e/install-action@v2
-        with:
-          tool: wasm-bindgen@0.2.129
-
-      - name: Install Playwright Chromium
-        working-directory: web/groth16-prover
-        run: |
-          npm ci
-          npx playwright install --with-deps chromium
-
-      - name: Test fresh AIR real WASM
-        run: bash ci/test_plonky3_fresh_consumer_web.sh "$RUNNER_TEMP/plonky3-fresh-wasm"
-
-      # 固定 v1 は独立 legacy package の regression として release でも検証する。
+      # 固定 v1 は独立 legacy package の native regression として release でも検証する。
       - name: Test fixed v1 legacy package
         env:
           PLONKY3_RUN_BENCHMARKS: "0"
         run: bash ci/test_plonky3.sh "$RUNNER_TEMP/plonky3-legacy"
 
-      # wasm の object 分割には llvm-nm / llvm-ar が必要。NM / AR を後続 step へ渡す。
-      - name: Install LLVM tools for per-algorithm archive splitting
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y llvm
-          llvm_bindir="$(llvm-config --bindir 2>/dev/null || true)"
-          if [ -z "$llvm_bindir" ]; then
-            llvm_nm="$(command -v llvm-nm || find /usr/lib/llvm-*/bin -type f -name llvm-nm | sort -V | tail -n 1)"
-            llvm_bindir="$(dirname "$llvm_nm")"
-          fi
-          test -x "$llvm_bindir/llvm-nm"
-          test -x "$llvm_bindir/llvm-ar"
-          echo "LLVM_BINDIR=$llvm_bindir" >> "$GITHUB_ENV"
-          echo "$llvm_bindir" >> "$GITHUB_PATH"
+      # S1 Native functional: source build -> per-algorithm bundles -> shared Nim suite.
+      - name: Run S1 Native gate (ci/test_native.sh)
+        run: bash ci/test_native.sh
 
-      # cargo の staging staticlib を target ごとに生成する。この集約 .a は
-      # 配布物には含めず、方式別 archive を切り出す入力としてのみ使う。
-      - name: Build Rust static libraries (staging)
-        run: |
-          set -euo pipefail
-          cd rustcrypto-ffi
-          cargo build --locked --release --lib
-          test -s target/release/librust_crypto_ffi.a
-          cargo build --locked --release --lib --target wasm32-unknown-unknown
-          test -s target/wasm32-unknown-unknown/release/librust_crypto_ffi.a
-          cargo build --locked --release --lib --target wasm32-wasip1
-          test -s target/wasm32-wasip1/release/librust_crypto_ffi.a
+      # S2 WASI functional: same shared Nim tests on wasm32-wasip1 + Wasmer.
+      - name: Run S2 WASI functional profiles and proof interop
+        run: bash ci/test_wasi_profiles.sh
 
-      # target ごとに方式別 .a + manifest.json を dist/<target>/release へ生成する。
-      - name: Build per-algorithm archives
-        run: |
-          set -euo pipefail
-          cd rustcrypto-ffi
-          export NM="$LLVM_BINDIR/llvm-nm"
-          export AR="$LLVM_BINDIR/llvm-ar"
-          for target in linux-x86_64 wasm32-unknown-unknown wasm32-wasip1; do
-            rm -rf "dist/$target/release"
-            python3 tools/build_archives.py --target "$target" --profile release
-          done
+      - name: Run S3 Bare Wasm build/link and archive coverage profiles
+        run: bash ci/build_bare_wasm_profiles.sh
+
+      - name: Run proof interop runner contract checks
+        run: bash ci/test_proof_interop_contract.sh
+
+      - name: Run fail-closed contract tests
+        run: bash ci/test_fail_closed_contract.sh
+
+      # M04a: required-features / feature-closure contract before publication.
+      - name: Run Cargo feature contract
+        run: bash ci/test_feature_contract.sh
 
       # 標準 release manifest に Plonky3 の固定 AIR / example / consumer archive が
       # 混入していないことを、staging 前に全 target で検査する。
@@ -193,8 +218,6 @@ jobs:
           )
 
       # Zakura も opt-in の別 bundle として公開する。標準 bundle には含めない。
-      # lean と同様に target ごとに独立した CARGO_TARGET_DIR を使い、生成した
-      # per-algorithm bundle を target 別 tar.gz + sha256 にする。
       - name: Build opt-in Zakura archives (native + wasm)
         shell: bash
         env:
@@ -251,8 +274,7 @@ jobs:
               "rustcrypto-ffi/dist/$target/release" "$target" "$VERSION" release standard
           done
 
-      # BN254 legacy / field-only は Stage C 以降も明示 opt-in の別 bundle として
-      # 公開する。標準 bundle には混ぜず、専用 asset 名で tar.gz + sha256 を作る。
+      # BN254 legacy / field-only は明示 opt-in の別 bundle として公開する。
       - name: Build opt-in BN254 legacy/field-only archives (native + wasm)
         shell: bash
         env:
@@ -312,6 +334,20 @@ jobs:
       - name: Run native unused-code archive split gate
         run: bash ci/test_archive_split.sh
 
+      # staging / listing / checksum 契約を実 bundle でも確認する。
+      - name: Run release archive staging gate (all Linux bundles)
+        env:
+          RUSTCRYPTO_STAGE_REAL_TARGETS: linux-x86_64 wasm32-unknown-unknown wasm32-wasip1
+          RUSTCRYPTO_STAGE_REQUIRE_REAL: "1"
+          RUSTCRYPTO_STAGE_POLICY: standard
+        run: bash ci/test_release_archive_staging.sh
+
+      # 隔離 Nimble 環境で passL なし link と standard bundle の BN254 隔離を確認する。
+      - name: Run isolated release consumer contract
+        # S1/S2/S3 already built all three standard bundles in this job.
+        # Do not rebuild the same distribution inputs after testing them.
+        run: bash ci/test_release_consumer.sh --no-prepare-archives
+
       # 生成物を Nim パッケージの vendor 配置へ同期し、同封物としても利用できることを確認する。
       - name: Sync Rust archive bundles to Nim vendor tree
         shell: bash
@@ -323,108 +359,9 @@ jobs:
             rm -rf "$dst"
             mkdir -p "$(dirname "$dst")"
             cp -a "$src" "$dst"
-            # 旧集約 archive が vendor tree に残っていると resolver が移行エラーにする。
             rm -f "src/rustcrypto/vendor/rustcrypto-ffi/$target/librust_crypto_ffi.a"
             find "src/rustcrypto/vendor/rustcrypto-ffi/$target" -maxdepth 1 -type f \
               -name 'librust_crypto_ffi-*.a' -delete
-          done
-
-      # 同封済みの静的アーカイブで Nim テストを回し、Rust 側の生成物とパッケージ配布形態を両方確認する。
-      - name: Run Nim tests
-        run: |
-          cd "$GITHUB_WORKSPACE"
-          nimble test -y
-
-      # 利用側プロジェクト相当の一時環境で、Nimble install 後に import とリンクが通ることを確認する。
-      - name: Verify Nimble consumer install
-        shell: bash
-        run: |
-          set -eu
-          consumer_dir="$(mktemp -d)"
-          package_dir="$GITHUB_WORKSPACE"
-          export NIMBLE_DIR="$consumer_dir/.nimble"
-          mkdir -p "$consumer_dir/app"
-          cd "$consumer_dir/app"
-          cat > consumer.nimble <<EOF
-          version = "0.1.0"
-          author = "CI"
-          description = "rustcrypto consumer smoke test"
-          license = "MIT"
-          srcDir = "."
-          bin = @["main"]
-          requires "nim >= 2.0.0"
-          EOF
-          cat > main.nim <<EOF
-          import rustcrypto/algorithm/sha256
-          import rustcrypto/algorithm/field_profile
-          import rustcrypto/algorithm/ffi
-
-          doAssert sha256Hex("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-
-          let zero: array[32, byte] = default(array[32, byte])
-          doAssert FieldProfile.validate(fpBn254FrLegacy, zero)
-          let goldilocks = [1'u8, 0, 0, 0, 0, 0, 0, 0]
-          doAssert FieldProfile.validate(fpGoldilocks, goldilocks)
-          doAssert FieldProfile.statusRaw(99'u32, zero) == fpsUnsupportedProfile
-
-          echo "verification: true"
-          EOF
-
-          # consumer 側が手動 passL / 旧 archive 名を持たないことを明示的に検査する。
-          if grep -Eq -- '(--passL|passL|rustCrypto[A-Za-z]*Archive|librust_crypto_ffi)' main.nim; then
-            echo "consumer must not use manual passL or a raw archive name" >&2
-            exit 1
-          fi
-
-          (cd "$package_dir" && nimble install -y)
-          printf '%s\n' 'requires "rustcrypto >= 0.1.0"' >> consumer.nimble
-          nimble c -y --hints:off --warnings:off -o:consumer main.nim
-          ./consumer | tee "$consumer_dir/consumer.out"
-          grep -qx 'verification: true' "$consumer_dir/consumer.out"
-
-          installed_dir="$(nimble path rustcrypto | tail -n 1)"
-          for target in linux-x86_64 wasm32-unknown-unknown wasm32-wasip1; do
-            installed_bundle="$installed_dir/rustcrypto/vendor/rustcrypto-ffi/$target/release"
-            test -s "$installed_bundle/manifest.json"
-            for archive in \
-              librust_crypto_ffi_sha256.a \
-              librust_crypto_ffi_field_profile.a \
-              librust_crypto_ffi_common.a; do
-              test -s "$installed_bundle/$archive"
-            done
-            for forbidden_archive in \
-              librust_crypto_ffi_bn254.a \
-              librust_crypto_ffi_bn254_field.a \
-              librust_crypto_ffi_poseidon.a \
-              librust_crypto_ffi_poseidon2.a \
-              librust_crypto_ffi_groth16.a \
-              librust_crypto_ffi_groth16_prover.a \
-              librust_crypto_ffi_plonk_bn254.a \
-              librust_crypto_ffi_halo2_kzg.a \
-              librust_crypto_ffi_halo2_ipa.a; do
-              test ! -e "$installed_bundle/$forbidden_archive"
-            done
-            python3 - "$installed_bundle/manifest.json" <<'PY'
-          import json
-          import pathlib
-          import sys
-
-          manifest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-          archives = set(manifest.get("archives", {}))
-          algorithms = set(manifest.get("algorithms", []))
-          forbidden = {
-              "bn254", "bn254_field", "poseidon", "poseidon2", "groth16",
-              "groth16_prover", "plonk_bn254", "halo2_kzg", "halo2_ipa",
-          }
-          bad = sorted(forbidden & (archives | algorithms))
-          if bad:
-              raise SystemExit(f"installed standard manifest contains BN254 archives: {bad}")
-          missing = sorted({"sha256", "field_profile", "common"} - archives)
-          if missing:
-              raise SystemExit(f"installed standard manifest is missing archives: {missing}")
-          PY
-            test ! -e "$installed_dir/rustcrypto/vendor/rustcrypto-ffi/$target/librust_crypto_ffi.a"
-            test ! -e "$installed_dir/rustcrypto/vendor/rustcrypto-ffi/$target/librust_crypto_ffi-$target.a"
           done
 
       # 追加で必要になるネイティブ静的ライブラリをログに残す。
@@ -481,6 +418,48 @@ jobs:
             rustcrypto-ffi/dist/rustcrypto-ffi-bn254-field-only-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz.sha256
           generate_release_notes: true
 
+      - name: Upload WASI artifacts (release)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-wasi-artifacts
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/wasi-artifacts/**
+
+      - name: Upload S1 Native diagnostic artifacts (release, linux, always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-native-artifacts-linux
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/native-artifacts-release-linux/**
+
+      - name: Upload S3 Bare diagnostic artifacts (release, linux, always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-bare-artifacts-linux
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/bare-artifacts-release-linux/**
+
+      - name: Upload proof interop diagnostic artifacts (release, linux, always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-interop-artifacts-linux
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/interop-artifacts-release-linux/**
+
+      - name: Upload Bare Wasm report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-bare-wasm-report
+          if-no-files-found: ignore
+          path: |
+            build/wasm/wasm32-unknown-unknown/**
+            build/wasm/archive-coverage/**
+
       # 失敗時にも release 前 boundary audit のレポート/ログを取得できるようにする。
       - name: Upload Plonky3 boundary logs (release, linux, always)
         if: always()
@@ -496,18 +475,26 @@ jobs:
     runs-on: macos-15
 
     steps:
+      # runner context is available only after the job has been assigned a runner.
+      - name: Configure diagnostic artifact directories
+        shell: bash
+        run: |
+          printf '%s\n' "NATIVE_ARTIFACT_DIR=$RUNNER_TEMP/native-artifacts-release-macos" >> "$GITHUB_ENV"
+
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.99.1"
 
       - name: Install Nim toolchain
         uses: jiro4989/setup-nim-action@v2
         with:
-          nim-version: "2.2.x"
+          nim-version: "2.2.12"
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Print Nim versions
@@ -545,21 +532,9 @@ jobs:
           echo "NM=$bindir/llvm-nm" >> "$GITHUB_ENV"
           echo "AR=$bindir/llvm-ar" >> "$GITHUB_ENV"
 
-      # wasm/wasi（blst の C ビルド）は Linux ジョブで生成する。macOS の clang は wasm32-unknown-unknown 非対応。
-      - name: Build Rust static library (Apple Silicon, staging)
-        run: |
-          cd rustcrypto-ffi
-          cargo build --locked --release --lib
-          test -s target/release/librust_crypto_ffi.a
-
-      - name: Build per-algorithm archives (macos-arm64)
-        run: |
-          cd rustcrypto-ffi
-          rm -rf dist/macos-arm64/release
-          python3 tools/build_archives.py \
-            --target macos-arm64 \
-            --profile release \
-            --staging target/release/librust_crypto_ffi.a
+      # S1 Native functional gate: macOS arm64 archive build/validate + shared Nim suite.
+      - name: Run S1 Native gate (ci/test_native.sh)
+        run: bash ci/test_native.sh
 
       - name: Audit Plonky3 framework boundary (macos-arm64)
         shell: bash
@@ -593,23 +568,12 @@ jobs:
           cd rustcrypto-ffi
           python3 tools/build_archives.py --target macos-arm64 --verify
 
-      - name: Sync Rust archive bundle to Nim vendor tree
-        shell: bash
-        run: |
-          set -euo pipefail
-          src="rustcrypto-ffi/dist/macos-arm64/release"
-          dst="src/rustcrypto/vendor/rustcrypto-ffi/macos-arm64/release"
-          rm -rf "$dst"
-          mkdir -p "$(dirname "$dst")"
-          cp -a "$src" "$dst"
-          rm -f "src/rustcrypto/vendor/rustcrypto-ffi/macos-arm64/librust_crypto_ffi.a"
-          find "src/rustcrypto/vendor/rustcrypto-ffi/macos-arm64" -maxdepth 1 -type f \
-            -name 'librust_crypto_ffi-*.a' -delete
-
-      - name: Run Nim tests
-        run: |
-          cd "$GITHUB_WORKSPACE"
-          nimble test -y
+      - name: Run release archive staging gate (macOS, standard policy)
+        env:
+          RUSTCRYPTO_STAGE_REAL_TARGETS: macos-arm64
+          RUSTCRYPTO_STAGE_REQUIRE_REAL: "1"
+          RUSTCRYPTO_STAGE_POLICY: standard
+        run: bash ci/test_release_archive_staging.sh
 
       - name: Verify Nimble consumer install (macOS arm64)
         shell: bash
@@ -784,3 +748,11 @@ jobs:
           if-no-files-found: ignore
           path: |
             ${{ runner.temp }}/plonky3-boundary-macos/**
+
+      - name: Upload S1 Native diagnostic artifacts (release, macOS, always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-native-artifacts-macos
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/native-artifacts-release-macos/**

@@ -13,7 +13,10 @@
 # XDG_CACHE_HOME point at temporary directories and are removed on exit.
 #
 # Usage:
-#   bash ci/test_release_consumer.sh
+#   bash ci/test_release_consumer.sh [--no-prepare-archives]
+#   --no-prepare-archives: reuse all three standard dist bundles produced in
+#   the same trusted CI workspace; missing/invalid bundles fail, no fallback.
+#   Standalone callers build from source by default.
 #
 # Optional:
 #   RUSTCRYPTO_RELEASE_CONSUMER_KEEP=1  keep the temporary work directory
@@ -21,6 +24,22 @@
 #
 # This performs no release publication and no independent audit.
 set -euo pipefail
+
+prepare_archives=1
+case "$#" in
+  0) ;;
+  1)
+    if [[ "$1" != "--no-prepare-archives" ]]; then
+      echo "usage: bash ci/test_release_consumer.sh [--no-prepare-archives]" >&2
+      exit 2
+    fi
+    prepare_archives=0
+    ;;
+  *)
+    echo "usage: bash ci/test_release_consumer.sh [--no-prepare-archives]" >&2
+    exit 2
+    ;;
+esac
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 rustcrypto_ffi_dir="$repo_root/rustcrypto-ffi"
@@ -135,13 +154,17 @@ fi
 export NM="$llvm_nm"
 export AR="$llvm_ar"
 
-echo "==> Build release staging static libraries"
-(
-  cd "$rustcrypto_ffi_dir"
-  cargo build --locked --release --lib
-  cargo build --locked --release --lib --target wasm32-unknown-unknown
-  cargo build --locked --release --lib --target wasm32-wasip1
-)
+if [[ "$prepare_archives" == "1" ]]; then
+  echo "==> Build release staging static libraries"
+  (
+    cd "$rustcrypto_ffi_dir"
+    cargo build --locked --release --lib
+    cargo build --locked --release --lib --target wasm32-unknown-unknown
+    cargo build --locked --release --lib --target wasm32-wasip1
+  )
+else
+  echo "==> Reuse same-workspace release bundles (strict validation, no fallback)"
+fi
 
 staging_for() {
   case "$1" in
@@ -153,19 +176,21 @@ staging_for() {
 }
 
 for target in "${target_ids[@]}"; do
-  staging="$(staging_for "$target")"
-  if [[ ! -s "$staging" ]]; then
-    echo "missing or empty staging staticlib: $staging" >&2
-    exit 1
+  if [[ "$prepare_archives" == "1" ]]; then
+    staging="$(staging_for "$target")"
+    if [[ ! -s "$staging" ]]; then
+      echo "missing or empty staging staticlib: $staging" >&2
+      exit 1
+    fi
+    echo "==> Split $target"
+    rm -rf "$rustcrypto_ffi_dir/dist/$target/release"
+    python3 "$rustcrypto_ffi_dir/tools/build_archives.py" \
+      --target "$target" \
+      --profile release \
+      --staging "$staging"
   fi
-  echo "==> Split $target"
-  rm -rf "$rustcrypto_ffi_dir/dist/$target/release"
-  python3 "$rustcrypto_ffi_dir/tools/build_archives.py" \
-    --target "$target" \
-    --profile release \
-    --staging "$staging"
   bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
-    "$rustcrypto_ffi_dir/dist/$target/release" "$target" "" release standard
+    "$rustcrypto_ffi_dir/dist/$target/release" "$target" "$version" release standard
 done
 
 echo "==> Sync archive bundles into package vendor path"

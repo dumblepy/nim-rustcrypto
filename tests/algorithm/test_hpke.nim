@@ -1,9 +1,10 @@
-import std/[unittest, json, strutils, os]
+import std/[unittest, json, strutils]
 import ../../src/rustcrypto
 
 proc unhex(s: string): seq[byte] =
   for i in countup(0, s.high, 2): result.add byte(parseHexInt(s[i .. i+1]))
-let vector = parseJson(readFile(currentSourcePath.parentDir.parentDir / "fixtures/hpke/base.json"))
+const HpkeFixture = staticRead("../fixtures/hpke/base.json")
+let vector = parseJson(HpkeFixture)
 proc secret(): HpkeSecretKey =
   let bytes = unhex(vector["skRm"].getStr)
   for i in 0..<32: result[i] = bytes[i]

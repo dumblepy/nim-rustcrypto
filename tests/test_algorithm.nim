@@ -1,3 +1,4 @@
+import ./support/test_event_formatter
 import ./algorithm/test_aesgcm
 import ./algorithm/test_aesgcmsiv
 import ./algorithm/test_argon2
@@ -23,8 +24,9 @@ when defined(rustcryptoBn254Legacy) or defined(rustcryptoBn254FieldOnly):
 when defined(rustcryptoBn254Legacy):
   import ./algorithm/test_plonk
 import ./algorithm/test_plonky2
-when defined(rustcryptoPlonky3):
-  import ./algorithm/test_plonky3
+# The legacy fixed-v1 `tests/algorithm/test_plonky3.nim` module was removed
+# with the legacy adapter (PR #109); Plonky3 application tests are separate
+# entrypoints (tests/algorithm/test_plonky3_app*.nim).
 when defined(rustcryptoBn254Legacy):
   import ./algorithm/test_halo2
   import ./algorithm/test_halo2_multi
@@ -54,3 +56,6 @@ when defined(rustcryptoLean):
   import ./algorithm/test_lean_sphincs
   import ./algorithm/test_lean_xmss
   import ./algorithm/test_lean_vm
+
+# Shared Native/WASI inventory and capability assertions.
+import ./wasi/test_inventory

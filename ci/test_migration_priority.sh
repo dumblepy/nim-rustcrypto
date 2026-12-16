@@ -30,9 +30,9 @@
 #     standard/legacy/field-only macOS assets with the same policy checks.
 #   * wasm32-unknown-unknown / wasm32-wasip1: normal+build feature closure is
 #     checked for each installed target (explicit SKIP recorded if absent).
-#   * ICP verify-only: not executed here (PocketIC/browser gates own runtime);
-#     this script statically checks that the legacy ICP scripts/examples do
-#     not rely on the default full bundle for BN254.
+#   * ICP verify-only: runtime execution is outside the Nim/WASI/Bare test
+#     platform; this script statically checks that legacy ICP examples do not
+#     rely on the default full bundle for BN254.
 #
 # Usage:
 #   ci/test_migration_priority.sh
@@ -493,7 +493,6 @@ legacy_scripts=(
   ci/test_halo2_ipa_msm_wasm.sh
   ci/test_halo2_lookup_probe.sh
   ci/test_poseidon2_halo2_wasm.sh
-  ci/test_groth16_web.sh
   ci/test_halo2_ipa_codec_robustness.sh
   ci/benchmarks_branch85.sh
   ci/benchmarks_branch88.sh
@@ -769,7 +768,7 @@ else
   echo "SKIP: profile KAT suites (set RUN_PROFILE_TESTS=1)"
 fi
 
-scope_icp="NOT EXECUTED HERE (runtime gates own PocketIC; opt-in metadata checked statically)"
+scope_icp="NOT EXECUTED HERE (ICP runtime is outside the Nim/WASI/Bare test platform; opt-in metadata checked statically)"
 scope_macos="NOT EXECUTED ON THIS HOST (release workflow validates standard/legacy/field-only macOS assets)"
 scope_summary="$(cat <<EOF
 BN254 migration priority (Stage C) verification scope

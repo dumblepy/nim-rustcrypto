@@ -15,7 +15,8 @@
 ##
 ## The profile is experimental and has not been independently audited.
 
-import std/[os, strutils]
+import std/[os, strutils, unittest]
+import ../../../tests/wasi/summary_formatter
 
 import rustcrypto/algorithm/plonky3_app
 import ./plonky3_app_example
@@ -85,8 +86,12 @@ template runCase(T: typedesc; name: string) =
 when not Plonky3AppProverEnabled:
   fail("this smoke requires a prover bundle (rustCryptoProfile=plonky3-app)")
 
-runCase(Plonky3SpendU128, "spend_u128")
-runCase(Plonky3SpendU128Prf, "spend_u128_prf")
-runCase(Plonky3PrfUnit, "prf_unit")
+suite "Plonky3 AIR PRF smoke":
+  test "spend_u128":
+    runCase(Plonky3SpendU128, "spend_u128")
+  test "spend_u128_prf":
+    runCase(Plonky3SpendU128Prf, "spend_u128_prf")
+  test "prf_unit":
+    runCase(Plonky3PrfUnit, "prf_unit")
 
 echo "nim-air-prf-smoke: PASS"

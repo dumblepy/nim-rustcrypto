@@ -6,6 +6,7 @@
 ## tests (and by the fresh-consumer Nim verifier).
 
 import unittest
+import ../support/test_event_formatter
 
 import rustcrypto/algorithm/ffi/types
 import rustcrypto/algorithm/plonky3_app

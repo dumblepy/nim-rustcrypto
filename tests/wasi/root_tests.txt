@@ -1,0 +1,9 @@
+# Root Nim test modules auto-discovered by `nimble test -y`.
+# Keep this list in sync with tests/test_*.nim; ci/test_native.sh compares the
+# compiled module set against this inventory so discovery cannot silently lose
+# a test module.
+tests/test_algorithm.nim
+tests/test_bitcoin.nim
+tests/test_ethereum.nim
+tests/test_jwt.nim
+tests/test_lightning.nim

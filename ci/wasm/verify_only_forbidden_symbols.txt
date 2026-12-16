@@ -1,0 +1,11 @@
+# Compatibility-only extra patterns for ci/build_wasm.sh --forbid-symbol-file.
+#
+# The authoritative scheme-specific policy is ci/wasm/verify_only_policy.py;
+# validate_wasm.py applies that policy from the manifest profile and records
+# its ID/fingerprint in report.json.  This file intentionally avoids Zakura's
+# public rustcrypto_zakura_prove root: Zakura verify-only keeps that C ABI root
+# and rejects internal create_proof/keygen_pk symbols in the policy instead.
+^rustcrypto_groth16_bls12381_(?:setup|prove|prepare|prepared|key|keygen|v2|random_cb)(?:_[A-Za-z0-9_]+)?$
+^rustcrypto_plonky3_app_prove$
+^rustcrypto_plonky3_prove$
+^rustcrypto_fresh_air_prove$

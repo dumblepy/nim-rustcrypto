@@ -1,5 +1,12 @@
 # H1/H2 `RCCIRB2` experimental product-side integration
 
+> **Historical / superseded（ADR-0126）:** 本書は旧テスト基盤・旧ランタイム時点の記録である。
+> 記載された Node / Node WASI / Chromium Worker / Playwright / wasm-bindgen /
+> PocketIC のコマンド・実行結果・測定値は歴史的証跡として保持し、現在のテスト実行経路や
+> 継続保証ではない。現在の手順は [test-platform-runbook.md](test-platform-runbook.md)、対応範囲は [wasi-capability-table](wasi-capability-table.md) を参照する。
+> Wasmer/WASI は Browser / Web Crypto / ICP host API / PocketIC の実行を保証しない。
+
+
 > **V2-CUTOVER 追記（2026-12-11）:** 本文は additive だった experimental 段階の
 > 履歴である。現在は [ADR-0118](../adr/ADR-0118-groth16-bls12381-v2-cutover.md)
 > により v2 が唯一の正規実装で、`_v2_*` C ABI、`CircuitV2` 名、

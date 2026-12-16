@@ -64,10 +64,9 @@ run_external_zakura_tests() {
   external_log=""
 }
 
-# TEST ONLY seam: `ci/test_strict_gate_contract.sh` exercises the exact
-# cargo|tee|parser wiring above without rebuilding the whole Zakura stack.
-# CI and the normal gates never set it; the production path below always runs
-# every step.
+# Historical test seam retained for manual validation of the cargo|tee|parser
+# wiring above. No workflow or current gate sets it; the production path below
+# always runs every step.
 if [[ "${ZAKURA_EXTERNAL_GUARD_CONTRACT_ONLY:-0}" == "1" ]]; then
   echo "==> [contract only] external Zakura circuit guard"
   run_external_zakura_tests
@@ -119,9 +118,14 @@ run_external_zakura_tests
 # and the ICP verify-only canister build in ci/test_zakura_external_runtime.sh.
 
 echo "==> Nim zakura integration tests"
+zakura_case_log="$(mktemp)"
 cd "$repo_root"
 nim c -r --hints:off --warnings:off --path:src -d:rustcryptoZakura \
-  tests/algorithm/test_zakura.nim
+  -d:rustcryptoTestProfile=zakura -d:rustcryptoTestEntrypoint=zakura_suite \
+  tests/algorithm/test_zakura.nim 2>&1 | tee "$zakura_case_log"
+python3 "$repo_root/ci/validate_test_cases.py" --target native --profile zakura \
+  --entry zakura_suite --log "$zakura_case_log"
+rm -f "$zakura_case_log"
 
 echo "==> External Zakura circuit runtime (P2 0x2_0003 / 0x2_0004)"
 bash "$repo_root/ci/test_zakura_external_runtime.sh"

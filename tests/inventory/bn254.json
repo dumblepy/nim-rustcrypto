@@ -1,0 +1,781 @@
+{
+  "schema_version": 1,
+  "baseline": "c0953b8400578f52f5f11d3e9b965a1887a3712c",
+  "modules": [
+    {
+      "suite_id": "tests.algorithm.test_bn254_field",
+      "source": "tests/algorithm/test_bn254_field.nim",
+      "group": "field",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "bn254_field.001",
+          "suite": "bn254 field-only",
+          "test": "accepts zero, one and p-1",
+          "required": true
+        },
+        {
+          "case_id": "bn254_field.002",
+          "suite": "bn254 field-only",
+          "test": "rejects p, p+1 and all-ff",
+          "required": true
+        },
+        {
+          "case_id": "bn254_field.003",
+          "suite": "bn254 field-only",
+          "test": "encoding is fixed at 32 bytes",
+          "required": true
+        },
+        {
+          "case_id": "bn254_field.004",
+          "suite": "bn254 field-only",
+          "test": "hex round trip",
+          "required": true
+        },
+        {
+          "case_id": "bn254_field.005",
+          "suite": "bn254 field-only",
+          "test": "field-only namespace accepts canonical values",
+          "required": true
+        },
+        {
+          "case_id": "bn254_field.006",
+          "suite": "bn254 field-only",
+          "test": "field profile metadata",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_poseidon",
+      "source": "tests/algorithm/test_poseidon.nim",
+      "group": "field",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "poseidon.001",
+          "suite": "poseidon bn254",
+          "test": "matches the documented light-poseidon (circom x5) vector",
+          "required": true
+        },
+        {
+          "case_id": "poseidon.002",
+          "suite": "poseidon bn254",
+          "test": "deterministic and arity/order separated",
+          "required": true
+        },
+        {
+          "case_id": "poseidon.003",
+          "suite": "poseidon bn254",
+          "test": "rejects empty and too many inputs",
+          "required": true
+        },
+        {
+          "case_id": "poseidon.004",
+          "suite": "poseidon bn254",
+          "test": "rejects non-canonical field elements",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_poseidon2",
+      "source": "tests/algorithm/test_poseidon2.nim",
+      "group": "field",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "poseidon2.001",
+          "suite": "poseidon2 bn254",
+          "test": "permutation KAT for the all-zero state",
+          "required": true
+        },
+        {
+          "case_id": "poseidon2.002",
+          "suite": "poseidon2 bn254",
+          "test": "permutation is deterministic and state-sensitive",
+          "required": true
+        },
+        {
+          "case_id": "poseidon2.003",
+          "suite": "poseidon2 bn254",
+          "test": "Noir hash KAT for n = 0..7",
+          "required": true
+        },
+        {
+          "case_id": "poseidon2.004",
+          "suite": "poseidon2 bn254",
+          "test": "empty input is valid and matches the zero permutation KAT",
+          "required": true
+        },
+        {
+          "case_id": "poseidon2.005",
+          "suite": "poseidon2 bn254",
+          "test": "sponge is deterministic and separates length, arity, and order",
+          "required": true
+        },
+        {
+          "case_id": "poseidon2.006",
+          "suite": "poseidon2 bn254",
+          "test": "accepts the maximum of 12 inputs",
+          "required": true
+        },
+        {
+          "case_id": "poseidon2.007",
+          "suite": "poseidon2 bn254",
+          "test": "rejects more than 12 inputs",
+          "required": true
+        },
+        {
+          "case_id": "poseidon2.008",
+          "suite": "poseidon2 bn254",
+          "test": "rejects non-canonical field elements",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_poseidon2_umbrella",
+      "source": "tests/algorithm/test_poseidon2_umbrella.nim",
+      "group": "field",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "poseidon2_umbrella.001",
+          "suite": "poseidon2 through the rustcrypto umbrella module",
+          "test": "constants are exported",
+          "required": true
+        },
+        {
+          "case_id": "poseidon2_umbrella.002",
+          "suite": "poseidon2 through the rustcrypto umbrella module",
+          "test": "permutation KAT via umbrella",
+          "required": true
+        },
+        {
+          "case_id": "poseidon2_umbrella.003",
+          "suite": "poseidon2 through the rustcrypto umbrella module",
+          "test": "Noir hash KAT for n = 0..3 via umbrella",
+          "required": true
+        },
+        {
+          "case_id": "poseidon2_umbrella.004",
+          "suite": "poseidon2 through the rustcrypto umbrella module",
+          "test": "rejects too many inputs via umbrella",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_bn254",
+      "source": "tests/algorithm/test_bn254.nim",
+      "group": "legacy",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "bn254.001",
+          "suite": "bn254",
+          "test": "fr accepts canonical values",
+          "required": true
+        },
+        {
+          "case_id": "bn254.002",
+          "suite": "bn254",
+          "test": "fr rejects modulus and larger values",
+          "required": true
+        },
+        {
+          "case_id": "bn254.003",
+          "suite": "bn254",
+          "test": "fr hex round trip",
+          "required": true
+        },
+        {
+          "case_id": "bn254.004",
+          "suite": "bn254",
+          "test": "g1 and g2 validation rejects garbage and accepts infinity",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_groth16",
+      "source": "tests/algorithm/test_groth16.nim",
+      "group": "legacy",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "groth16.001",
+          "suite": "groth16 bn254",
+          "test": "fixture encodings are valid",
+          "required": true
+        },
+        {
+          "case_id": "groth16.002",
+          "suite": "groth16 bn254",
+          "test": "verifies the known proof",
+          "required": true
+        },
+        {
+          "case_id": "groth16.003",
+          "suite": "groth16 bn254",
+          "test": "rejects a modified public input",
+          "required": true
+        },
+        {
+          "case_id": "groth16.004",
+          "suite": "groth16 bn254",
+          "test": "rejects a modified proof point",
+          "required": true
+        },
+        {
+          "case_id": "groth16.005",
+          "suite": "groth16 bn254",
+          "test": "rejects a modified verifying key",
+          "required": true
+        },
+        {
+          "case_id": "groth16.006",
+          "suite": "groth16 bn254",
+          "test": "rejects truncated, oversized, and empty inputs",
+          "required": true
+        },
+        {
+          "case_id": "groth16.007",
+          "suite": "groth16 bn254",
+          "test": "rejects wrong public input count",
+          "required": true
+        },
+        {
+          "case_id": "groth16.008",
+          "suite": "groth16 bn254",
+          "test": "rejects non-canonical public inputs",
+          "required": true
+        },
+        {
+          "case_id": "groth16.009",
+          "suite": "groth16 bn254",
+          "test": "validate helpers return false for malformed values",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_plonk",
+      "source": "tests/algorithm/test_plonk.nim",
+      "group": "legacy",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "plonk.001",
+          "suite": "plonk bn254 (genshi-core profile)",
+          "test": "fixture encodings are valid",
+          "required": true
+        },
+        {
+          "case_id": "plonk.002",
+          "suite": "plonk bn254 (genshi-core profile)",
+          "test": "verifies the known proof",
+          "required": true
+        },
+        {
+          "case_id": "plonk.003",
+          "suite": "plonk bn254 (genshi-core profile)",
+          "test": "rejects a modified public input",
+          "required": true
+        },
+        {
+          "case_id": "plonk.004",
+          "suite": "plonk bn254 (genshi-core profile)",
+          "test": "rejects a modified proof point",
+          "required": true
+        },
+        {
+          "case_id": "plonk.005",
+          "suite": "plonk bn254 (genshi-core profile)",
+          "test": "rejects a modified verifying key",
+          "required": true
+        },
+        {
+          "case_id": "plonk.006",
+          "suite": "plonk bn254 (genshi-core profile)",
+          "test": "rejects truncated, oversized, and empty inputs",
+          "required": true
+        },
+        {
+          "case_id": "plonk.007",
+          "suite": "plonk bn254 (genshi-core profile)",
+          "test": "rejects wrong public input count",
+          "required": true
+        },
+        {
+          "case_id": "plonk.008",
+          "suite": "plonk bn254 (genshi-core profile)",
+          "test": "rejects non-canonical public inputs",
+          "required": true
+        },
+        {
+          "case_id": "plonk.009",
+          "suite": "plonk bn254 (genshi-core profile)",
+          "test": "validate helpers return false for malformed values",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_halo2",
+      "source": "tests/algorithm/test_halo2.nim",
+      "group": "legacy",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "halo2.001",
+          "suite": "halo2 kzg bn254 (blake2b, shplonk)",
+          "test": "fixture encodings are valid",
+          "required": true
+        },
+        {
+          "case_id": "halo2.002",
+          "suite": "halo2 kzg bn254 (blake2b, shplonk)",
+          "test": "verifies the known proof",
+          "required": true
+        },
+        {
+          "case_id": "halo2.003",
+          "suite": "halo2 kzg bn254 (blake2b, shplonk)",
+          "test": "rejects a modified public instance",
+          "required": true
+        },
+        {
+          "case_id": "halo2.004",
+          "suite": "halo2 kzg bn254 (blake2b, shplonk)",
+          "test": "rejects a modified proof",
+          "required": true
+        },
+        {
+          "case_id": "halo2.005",
+          "suite": "halo2 kzg bn254 (blake2b, shplonk)",
+          "test": "rejects modified params",
+          "required": true
+        },
+        {
+          "case_id": "halo2.006",
+          "suite": "halo2 kzg bn254 (blake2b, shplonk)",
+          "test": "rejects truncated or oversized blobs",
+          "required": true
+        },
+        {
+          "case_id": "halo2.007",
+          "suite": "halo2 kzg bn254 (blake2b, shplonk)",
+          "test": "rejects mismatched instance column layout",
+          "required": true
+        },
+        {
+          "case_id": "halo2.008",
+          "suite": "halo2 kzg bn254 (blake2b, shplonk)",
+          "test": "rejects non-canonical instance values",
+          "required": true
+        },
+        {
+          "case_id": "halo2.009",
+          "suite": "halo2 kzg bn254 (blake2b, shplonk)",
+          "test": "validate helpers return false for malformed values",
+          "required": true
+        },
+        {
+          "case_id": "halo2.010",
+          "suite": "halo2 kzg bn254 (blake2b, shplonk)",
+          "test": "rejects a modified verifying key inside the protocol region",
+          "required": true
+        },
+        {
+          "case_id": "halo2.011",
+          "suite": "halo2 kzg bn254 (blake2b, shplonk)",
+          "test": "rejects a tampered SRS/params blob",
+          "required": true
+        },
+        {
+          "case_id": "halo2.012",
+          "suite": "halo2 kzg bn254 (blake2b, shplonk)",
+          "test": "raw verify rejects null pointers with non-zero lengths",
+          "required": true
+        },
+        {
+          "case_id": "halo2.013",
+          "suite": "halo2 kzg bn254 (blake2b, shplonk)",
+          "test": "raw validate helpers enforce null and zero-length contracts",
+          "required": true
+        },
+        {
+          "case_id": "halo2.014",
+          "suite": "halo2 kzg bn254 (blake2b, shplonk)",
+          "test": "raw verify rejects zero-length fields",
+          "required": true
+        },
+        {
+          "case_id": "halo2.015",
+          "suite": "halo2 kzg bn254 (blake2b, shplonk)",
+          "test": "repeated verification is stable",
+          "required": true
+        },
+        {
+          "case_id": "halo2.016",
+          "suite": "halo2 kzg bn254 (blake2b, shplonk)",
+          "test": "validate helpers reject short, truncated, and oversized inputs",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_halo2_multi",
+      "source": "tests/algorithm/test_halo2_multi.nim",
+      "group": "legacy",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "halo2_multi.001",
+          "suite": "halo2 kzg bn254 multi-instance-column fixture (blake2b, shplonk)",
+          "test": "fixture encodings are valid",
+          "required": true
+        },
+        {
+          "case_id": "halo2_multi.002",
+          "suite": "halo2 kzg bn254 multi-instance-column fixture (blake2b, shplonk)",
+          "test": "instances encode two columns with two values each",
+          "required": true
+        },
+        {
+          "case_id": "halo2_multi.003",
+          "suite": "halo2 kzg bn254 multi-instance-column fixture (blake2b, shplonk)",
+          "test": "verifies the known multi-instance proof",
+          "required": true
+        },
+        {
+          "case_id": "halo2_multi.004",
+          "suite": "halo2 kzg bn254 multi-instance-column fixture (blake2b, shplonk)",
+          "test": "rejects a modified public instance",
+          "required": true
+        },
+        {
+          "case_id": "halo2_multi.005",
+          "suite": "halo2 kzg bn254 multi-instance-column fixture (blake2b, shplonk)",
+          "test": "rejects a trailing proof byte",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_halo2_umbrella",
+      "source": "tests/algorithm/test_halo2_umbrella.nim",
+      "group": "legacy",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "halo2_umbrella.001",
+          "suite": "halo2 through the rustcrypto umbrella module",
+          "test": "Halo2KzgBn254 is exported and verifies the known proof",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_halo2_ipa",
+      "source": "tests/algorithm/test_halo2_ipa.nim",
+      "group": "legacy",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "halo2_ipa.001",
+          "suite": "halo2 ipa bn254 (transparent, no trusted setup)",
+          "test": "fixture encodings are valid and the proof verifies",
+          "required": true
+        },
+        {
+          "case_id": "halo2_ipa.002",
+          "suite": "halo2 ipa bn254 (transparent, no trusted setup)",
+          "test": "encodePublicInstances matches the committed wire format",
+          "required": true
+        },
+        {
+          "case_id": "halo2_ipa.003",
+          "suite": "halo2 ipa bn254 (transparent, no trusted setup)",
+          "test": "rejects a modified public instance",
+          "required": true
+        },
+        {
+          "case_id": "halo2_ipa.004",
+          "suite": "halo2 ipa bn254 (transparent, no trusted setup)",
+          "test": "rejects a modified or truncated proof",
+          "required": true
+        },
+        {
+          "case_id": "halo2_ipa.005",
+          "suite": "halo2 ipa bn254 (transparent, no trusted setup)",
+          "test": "rejects bad magic, wrong lengths, and empty blobs",
+          "required": true
+        },
+        {
+          "case_id": "halo2_ipa.006",
+          "suite": "halo2 ipa bn254 (transparent, no trusted setup)",
+          "test": "rejects a non-canonical Fr public instance",
+          "required": true
+        },
+        {
+          "case_id": "halo2_ipa.007",
+          "suite": "halo2 ipa bn254 (transparent, no trusted setup)",
+          "test": "canonical artifact magic is enforced",
+          "required": true
+        },
+        {
+          "case_id": "halo2_ipa.008",
+          "suite": "halo2 ipa bn254 (transparent, no trusted setup)",
+          "test": "reserved circuit id 2 is rejected",
+          "required": true
+        },
+        {
+          "case_id": "halo2_ipa.009",
+          "suite": "halo2 ipa bn254 (transparent, no trusted setup)",
+          "test": "prepare/prove/verify roundtrip",
+          "required": true
+        },
+        {
+          "case_id": "halo2_ipa.010",
+          "suite": "halo2 ipa bn254 (transparent, no trusted setup)",
+          "test": "poseidon2 fixture encodings are valid and the proof verifies",
+          "required": true
+        },
+        {
+          "case_id": "halo2_ipa.011",
+          "suite": "halo2 ipa bn254 (transparent, no trusted setup)",
+          "test": "poseidon2 pinned verification binds the approved VK",
+          "required": true
+        },
+        {
+          "case_id": "halo2_ipa.012",
+          "suite": "halo2 ipa bn254 (transparent, no trusted setup)",
+          "test": "encodePoseidon2HashInstances matches the fixture instances",
+          "required": true
+        },
+        {
+          "case_id": "halo2_ipa.013",
+          "suite": "halo2 ipa bn254 (transparent, no trusted setup)",
+          "test": "poseidon2 rejects a wrong digest and modified proof",
+          "required": true
+        },
+        {
+          "case_id": "halo2_ipa.014",
+          "suite": "halo2 ipa bn254 (transparent, no trusted setup)",
+          "test": "poseidon2 rejects non-canonical and wrong-shaped instances",
+          "required": true
+        },
+        {
+          "case_id": "halo2_ipa.015",
+          "suite": "halo2 ipa bn254 (transparent, no trusted setup)",
+          "test": "poseidon2 prepare/prove/verify roundtrip",
+          "required": true
+        },
+        {
+          "case_id": "halo2_ipa.016",
+          "suite": "halo2 ipa bn254 (transparent, no trusted setup)",
+          "test": "arbitrary arity circuit ids and minimum k",
+          "required": true
+        },
+        {
+          "case_id": "halo2_ipa.017",
+          "suite": "halo2 ipa bn254 (transparent, no trusted setup)",
+          "test": "encodePoseidon2HashInstances accepts 0..12 inputs",
+          "required": true
+        },
+        {
+          "case_id": "halo2_ipa.018",
+          "suite": "halo2 ipa bn254 (transparent, no trusted setup)",
+          "test": "arbitrary arity 12 fixture verifies",
+          "required": true
+        },
+        {
+          "case_id": "halo2_ipa.019",
+          "suite": "halo2 ipa bn254 (transparent, no trusted setup)",
+          "test": "arbitrary arity prepare/prove/verify roundtrip",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_halo2_ipa_umbrella",
+      "source": "tests/algorithm/test_halo2_ipa_umbrella.nim",
+      "group": "legacy",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "halo2_ipa_umbrella.001",
+          "suite": "halo2 ipa through the rustcrypto umbrella module",
+          "test": "constants are exported",
+          "required": true
+        },
+        {
+          "case_id": "halo2_ipa_umbrella.002",
+          "suite": "halo2 ipa through the rustcrypto umbrella module",
+          "test": "committed cubic fixture verifies through the umbrella export",
+          "required": true
+        },
+        {
+          "case_id": "halo2_ipa_umbrella.003",
+          "suite": "halo2 ipa through the rustcrypto umbrella module",
+          "test": "committed Poseidon2 fixture verifies through the umbrella export",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_zkp_scheme_separation",
+      "source": "tests/algorithm/test_zkp_scheme_separation.nim",
+      "group": "legacy",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "zkp_scheme_separation.001",
+          "suite": "zkp scheme separation",
+          "test": "Groth16 does not accept PLONK, Plonky2, or Halo2 proofs",
+          "required": true
+        },
+        {
+          "case_id": "zkp_scheme_separation.002",
+          "suite": "zkp scheme separation",
+          "test": "PLONK does not accept Groth16, Plonky2, or Halo2 proofs",
+          "required": true
+        },
+        {
+          "case_id": "zkp_scheme_separation.003",
+          "suite": "zkp scheme separation",
+          "test": "Plonky2 does not accept Groth16, PLONK, or Halo2 proofs",
+          "required": true
+        },
+        {
+          "case_id": "zkp_scheme_separation.004",
+          "suite": "zkp scheme separation",
+          "test": "Halo2 does not accept Groth16, PLONK, or Plonky2 proofs",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_groth16_prover",
+      "source": "tests/algorithm/test_groth16_prover.nim",
+      "group": "legacy-native",
+      "targets": [
+        "native"
+      ],
+      "profiles": [
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "groth16_prover.001",
+          "suite": "Groth16 prover",
+          "test": "native roundtrip through existing verifier",
+          "required": true
+        },
+        {
+          "case_id": "groth16_prover.002",
+          "suite": "Groth16 prover",
+          "test": "Poseidon witness commitment is constrained",
+          "required": true
+        },
+        {
+          "case_id": "groth16_prover.003",
+          "suite": "Groth16 prover",
+          "test": "builder validates bounds",
+          "required": true
+        },
+        {
+          "case_id": "groth16_prover.004",
+          "suite": "Groth16 prover",
+          "test": "caller-owned witness can be cleared",
+          "required": true
+        }
+      ]
+    }
+  ]
+}

@@ -21,6 +21,23 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 （回路 ID、wire format、鍵生成、証明生成・検証、VK pinning、params）は
 [`halo2-ipa.md`](halo2-ipa.md) を single source of truth とする。
 
+## テスト基盤 / 開発
+
+- [Nim 中心のテスト基盤 ADR-0126（Native + Wasmer/WASI + Bare Wasm build、JS テスト廃止）](adr/ADR-0126-nim-centered-test-platform.md)
+- [テストプラットフォーム runbook（固定ツールチェーン、ローカル実行、profile、fixture、障害診断、fail-closed）](engineering/test-platform-runbook.md)
+- [WASI capability table（Native / WASI / Bare の対応・非対応・代替検証）](engineering/wasi-capability-table.md)
+- [テスト移行表（T01 coverage mapping）](engineering/test-migration.md)
+- [テスト実行棚卸し（T01 inventory）](engineering/test-execution-inventory.md)
+
+正規のローカル入口は `nimble test -y`（Native、準備済み archive）、
+`nimble testWasi`（WASI。`ci/test_wasi.sh` を呼ぶ）、
+`nimble buildWasm`（Bare Wasm build/link 検証のみ。`ci/build_wasm.sh` を呼ぶ）である。
+CI の Native 入口は `ci/test_native.sh`、方式別 archive の
+生成・検証は `ci/build_test_archives.sh` を使う。WASI は Wasmer 7.6.0 + WASI SDK 35 を
+固定し、Node WASI は使わない。Wasmer/WASI の成功は Browser、Web Crypto、ICP host API、
+PocketIC の実行保証ではない（ADR-0126）。既存の experimental / NOT PRODUCTION /
+未監査の注意は維持される。
+
 ## リリース / 移行
 
 - [v0.4.0 release notes（breaking: BN254 legacy opt-in）](releases/v0.4.0.md)
@@ -125,8 +142,19 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 
 ## 設計記録 / 監査 / ベンチマーク
 
+旧 Browser/Node/ICP テストの実行記録は履歴として保持し、現在のテスト手順は
+[test-platform-runbook.md](engineering/test-platform-runbook.md) を参照する。
+
 実装時の最終計測・考察・監査記録は [`engineering/`](engineering) に置く。
 公開 API の正規ドキュメントではない。
+
+> **テスト基盤の履歴注記:** `engineering/` 配下の旧い JavaScript / Node WASI /
+> Chromium Worker / wasm-bindgen / PocketIC 実行記録・コマンド・件数は、記録時点の
+> 歴史的証跡であり、[ADR-0126](adr/ADR-0126-nim-centered-test-platform.md) により
+> 現在のテスト実行経路・継続保証としては superseded である。測定値は改変せず残す。
+> 現在の検証手順は [test-platform-runbook.md](engineering/test-platform-runbook.md)、
+> 対応範囲は [wasi-capability-table.md](engineering/wasi-capability-table.md) を参照する。
+> Wasmer/WASI は Browser / Web Crypto / ICP host API の実行を保証しない。
 
 - [Halo2 IPA / Poseidon2 最終性能結果](engineering/halo2-ipa-performance.md)
 - [Zakura native measurement probe](engineering/zakura-performance.md) / [cold/warm/k matrix](engineering/zakura-benchmark-matrix.md) / [dependency pin/SBOM note](engineering/zakura-dependencies.md)
@@ -138,7 +166,7 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [Groth16 prover 検証記録](engineering/misc/groth16-prover-validation.md)
 - [Groth16/BLS12-381 dependency / ABI / fixture inventory](engineering/groth16-bls12381-inventory.md)
 - [Groth16/BLS12-381 native development benchmark](engineering/groth16-bls12381-benchmark.md)
-- [Groth16/BLS12-381 browser/ICP target benchmark](engineering/groth16-bls12381-target-benchmark.md)
+- [Groth16/BLS12-381 browser/ICP target benchmark（historical / superseded by ADR-0126）](engineering/groth16-bls12381-target-benchmark.md)
 - [Groth16/BLS12-381 security review checklist（未実施）](engineering/groth16-bls12381-security-review.md)
 - [Groth16/BLS12-381 snarkjs/Circom 外部実装ベクトル](engineering/groth16-bls12381-snarkjs-vector.md)
 - [Groth16/R1CS → Plonky3 external AIR statement 移行ガイド](engineering/groth16-to-plonky3-migration.md)
@@ -176,8 +204,8 @@ trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の�
 - [Groth16/BLS12-381 prepared-key C ABI（handles / memory cap / concurrency）](engineering/groth16-prepared-key-ffi.md)
 - [Groth16/BLS12-381 prepared-key memory budget（estimated reservation）](engineering/groth16-prepared-key-memory.md)
 - [Groth16/BLS12-381 prepared-key Nim wrapper](engineering/groth16-prepared-key-nim.md)
-- [Browser Worker PK cache（WASM lifecycle / memory cap / timings）](engineering/browser-pk-cache.md)
-- [Browser / WASM prepared-key cache profiling（prepare / prove / linear memory, R10）](engineering/browser-pk-cache-profiling.md)
+- [Browser Worker PK cache（historical / superseded by ADR-0126; WASM lifecycle / memory cap / timings）](engineering/browser-pk-cache.md)
+- [Browser / WASM prepared-key cache profiling（historical / superseded by ADR-0126; prepare / prove / linear memory, R10）](engineering/browser-pk-cache-profiling.md)
 - [H1/H2: BLS Poseidon / Merkle32 R1CS gadget core](engineering/h1-bls-poseidon-gadget.md)
 - [H1/H2: RCCIRB2 experimental circuit IR / setup-prove integration](engineering/h1-h2-rccirb2-experimental.md)
 - [H1/H2: RCCIRB2 C ABI / archive ownership](engineering/h1-h2-rccirb2-c-abi.md)

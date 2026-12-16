@@ -321,6 +321,8 @@ PY
 
 nm_tool="$(find_nm)"
 [[ -n "$nm_tool" ]] || fail "nm/llvm-nm is required to inspect the archive"
+python3 "$repo_root/ci/wasm/verify_only_policy.py" --profile bls-verifier \
+  --native-minimal --manifest "$verifier_dist/manifest.json" --nm "$nm_tool"
 
 defined_symbols "$verifier_dist/librust_crypto_ffi_groth16_bls12381.a" \
   > "$tmp/nm-verifier-groth16-bls12381.txt"
@@ -637,10 +639,18 @@ run_in_repo sync-vendor.log \
 echo "==> Nim verifier/prover tests"
 run_in_repo nim-verifier.log \
   nim c -r --hints:off --warnings:off --path:src \
+  -d:rustcryptoTestProfile=bls-verifier \
+  -d:rustcryptoTestEntrypoint=groth16_bls12381_suite \
   tests/algorithm/test_groth16_bls12381.nim
 run_in_repo nim-prover.log \
   nim c -r --hints:off --warnings:off --path:src \
+  -d:rustcryptoTestProfile=bls-prover \
+  -d:rustcryptoTestEntrypoint=groth16_bls12381_prover_suite \
   tests/algorithm/test_groth16_bls12381_prover.nim
+python3 "$repo_root/ci/validate_test_cases.py" --target native --profile bls-verifier \
+  --entry groth16_bls12381_suite --log "$tmp/nim-verifier.log"
+python3 "$repo_root/ci/validate_test_cases.py" --target native --profile bls-prover \
+  --entry groth16_bls12381_prover_suite --log "$tmp/nim-prover.log"
 pass "Nim verifier/prover tests against the synced vendor bundle"
 
 echo "==> Groth16/BLS12-381 gate passed ($native_target)"

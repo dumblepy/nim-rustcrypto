@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
-# Plonky3 external-AIR application regression (native / Nim / Worker / PocketIC).
+# Plonky3 external-AIR application regression (native Nim / Rust / bundles).
 #
 # Usage: ci/test_plonky3_application.sh [output-dir]
 #
 # This is the application-profile sibling of ci/test_plonky3.sh. It exercises
-# the external AIR crate, generates the shared native/Browser/ICP fixtures, and
-# audits both the prover and verify-only application bundles. Optional browser
-# and PocketIC phases run only when their tooling is present; every discovered
-# skip is recorded in $OUT/report.txt instead of silently disappearing.
+# the external AIR crate, generates the shared native fixtures, runs the Nim
+# application suites, and audits both the prover and verify-only application
+# bundles.
 #
 # All generated reports/fixtures/binaries live under the output directory. The
 # existing ci/build_plonky3_application_bundle.sh keeps its own dist output by
@@ -60,8 +59,6 @@ write_env_value() {
   write_env_value rustc rustc --version
   write_env_value cargo cargo --version
   write_env_value nim nim --version
-  write_env_value node node --version
-  write_env_value wasm-bindgen wasm-bindgen --version
   echo "uname=$(uname -a)"
 } > "$out_dir/environment.txt"
 
@@ -274,9 +271,13 @@ if [[ -f "$nim_test" ]]; then
       nim c -r --hints:off --warnings:off --path:src \
       --path:examples/plonky3-external-air/nim \
       -d:rustCryptoProfile=plonky3-app \
+      -d:rustcryptoTestProfile=plonky3-app \
+      -d:rustcryptoTestEntrypoint=plonky3_app_suite \
       -o:"$out_dir/test_plonky3_app" \
       tests/algorithm/test_plonky3_app.nim
   ) 2>&1 | tee "$out_dir/nim-test.txt"
+  python3 "$repo_root/ci/validate_test_cases.py" --target native --profile plonky3-app \
+    --entry plonky3_app_suite --log "$out_dir/nim-test.txt"
   report_line "PASS nim-application"
 else
   echo "FAIL: tests/algorithm/test_plonky3_app.nim is required but missing." \
@@ -296,9 +297,13 @@ if [[ -f "$nim_typed_test" ]]; then
     nim c -r --hints:off --warnings:off --path:src \
       --path:examples/plonky3-external-air/nim \
       -d:rustCryptoProfile=plonky3-app \
+      -d:rustcryptoTestProfile=plonky3-app \
+      -d:rustcryptoTestEntrypoint=plonky3_app_typed_suite \
       -o:"$out_dir/test_plonky3_app_typed" \
       tests/algorithm/test_plonky3_app_typed.nim
   ) 2>&1 | tee "$out_dir/nim-typed-test.txt"
+  python3 "$repo_root/ci/validate_test_cases.py" --target native --profile plonky3-app \
+    --entry plonky3_app_typed_suite --log "$out_dir/nim-typed-test.txt"
   report_line "PASS nim-application-typed"
 else
   echo "FAIL: tests/algorithm/test_plonky3_app_typed.nim is required but missing." \
@@ -320,9 +325,13 @@ if [[ -f "$nim_air_prf_smoke" ]]; then
       nim c -r --hints:off --warnings:off --path:src \
       --path:examples/plonky3-external-air/nim \
       -d:rustCryptoProfile=plonky3-app \
+      -d:rustcryptoTestProfile=plonky3-app \
+      -d:rustcryptoTestEntrypoint=air_prf_smoke \
       -o:"$out_dir/test_plonky3_app_air_prf_smoke" \
       examples/plonky3-external-air/nim/air_prf_smoke.nim
   ) 2>&1 | tee "$out_dir/nim-air-prf-smoke.txt"
+  python3 "$repo_root/ci/validate_test_cases.py" --target native --profile plonky3-app \
+    --entry air_prf_smoke --log "$out_dir/nim-air-prf-smoke.txt"
   report_line "PASS nim-application-air-prf-smoke"
 else
   echo "FAIL: $nim_air_prf_smoke is required but missing." \
@@ -339,9 +348,13 @@ if [[ -f "$nim_provider_test" ]]; then
   (
     cd "$repo_root"
     nim c -r --hints:off --warnings:off --path:src \
+      -d:rustcryptoTestProfile=plonky3-app \
+      -d:rustcryptoTestEntrypoint=plonky3_app_provider_suite \
       -o:"$out_dir/test_plonky3_app_provider" \
       tests/algorithm/test_plonky3_app_provider.nim
   ) 2>&1 | tee "$out_dir/nim-provider-test.txt"
+  python3 "$repo_root/ci/validate_test_cases.py" --target native --profile plonky3-app \
+    --entry plonky3_app_provider_suite --log "$out_dir/nim-provider-test.txt"
   report_line "PASS nim-application-provider"
 else
   echo "FAIL: tests/algorithm/test_plonky3_app_provider.nim is required but missing." \
@@ -361,10 +374,14 @@ echo "==> Nim generic/example import coexistence"
   nim c -r --hints:off --warnings:off --path:src \
     --path:examples/plonky3-external-air/nim \
     -d:rustCryptoProfile=plonky3-app \
+    -d:rustcryptoTestProfile=plonky3-app \
+    -d:rustcryptoTestEntrypoint=plonky3_app_coexistence_suite \
     -o:"$out_dir/test_plonky3_app_coexistence" \
     tests/algorithm/test_plonky3_app_coexistence.nim
 ) 2>&1 | tee "$out_dir/nim-coexistence-test.txt"
-report_line "PASS nim-application-coexistence"
+python3 "$repo_root/ci/validate_test_cases.py" --target native --profile plonky3-app \
+    --entry plonky3_app_coexistence_suite --log "$out_dir/nim-coexistence-test.txt"
+  report_line "PASS nim-application-coexistence"
 
 # Explicit example provider; verify-only archive. The test asserts the prover
 # hook and raw prove declaration are absent at compile time.
@@ -378,6 +395,8 @@ echo "==> Nim verify-only capability"
     nim c -r --hints:off --warnings:off --path:src \
     --path:examples/plonky3-external-air/nim \
     -d:rustCryptoProfile=plonky3-app-verify-only \
+    -d:rustcryptoTestProfile=plonky3-app-verify-only \
+    -d:rustcryptoTestEntrypoint=plonky3_app_verify_only_suite \
     -o:"$out_dir/test_plonky3_app_verify_only" \
     tests/algorithm/test_plonky3_app_verify_only.nim
 ) 2>&1 | tee "$out_dir/nim-verify-only-test.txt"
@@ -388,7 +407,9 @@ if nm -g "$out_dir/test_plonky3_app_verify_only" \
   echo "FAIL: verify-only Nim binary references rustcrypto_plonky3_app_prove" >&2
   exit 1
 fi
-report_line "PASS nim-application-verify-only"
+python3 "$repo_root/ci/validate_test_cases.py" --target native --profile plonky3-app-verify-only \
+    --entry plonky3_app_verify_only_suite --log "$out_dir/nim-verify-only-test.txt"
+  report_line "PASS nim-application-verify-only"
 
 # Removed compatibility module paths, old type names and missing example
 # archive fail-closed checks.
@@ -400,20 +421,6 @@ cp "$out_dir/app-contracts/removed-nim-api-report.txt" \
 report_line "PASS nim-application-contracts"
 
 # ---------------------------------------------------------------------------
-# Optional real Worker smoke
-# ---------------------------------------------------------------------------
-if command -v wasm-bindgen >/dev/null 2>&1; then
-  echo "==> wasm32-unknown-unknown external AIR Worker"
-  bash "$repo_root/ci/test_plonky3_application_web.sh" "$out_dir/web" \
-    2>&1 | tee "$out_dir/web-log.txt"
-  report_line "PASS web-worker"
-else
-  echo "SKIP: wasm-bindgen is not installed; skipping ci/test_plonky3_application_web.sh" \
-    | tee "$out_dir/web-smoke.txt"
-  report_line "SKIP web-worker (wasm-bindgen missing)"
-fi
-
-# ---------------------------------------------------------------------------
 # Minimal dependency graph / wasm size audit
 # ---------------------------------------------------------------------------
 echo "==> Minimal dependency graph audit"
@@ -421,22 +428,6 @@ bash "$repo_root/ci/test_plonky3_minimal_deps.sh" "$out_dir/minimal-deps" \
   > "$out_dir/minimal-deps.log" 2>&1
 cp "$out_dir/minimal-deps/minimal-deps-report.txt" "$out_dir/minimal-deps-report.txt"
 report_line "PASS minimal-deps"
-
-# ---------------------------------------------------------------------------
-# Optional PocketIC canister smoke
-# ---------------------------------------------------------------------------
-pocket_ic="$repo_root/web/groth16-prover/node_modules/@dfinity/pic/pocket-ic"
-if [[ -x "$pocket_ic" ]]; then
-  echo "==> PocketIC external AIR verify-only canisters"
-  PLONKY3_IC_FIXTURES="$fixtures" \
-    bash "$repo_root/ci/test_plonky3_application_ic.sh" "$out_dir/ic" \
-    2>&1 | tee "$out_dir/ic-log.txt"
-  report_line "PASS ic-pocket-ic"
-else
-  echo "SKIP: $pocket_ic is not installed; skipping ci/test_plonky3_application_ic.sh" \
-    | tee "$out_dir/ic-smoke.txt"
-  report_line "SKIP ic-pocket-ic (PocketIC executable missing)"
-fi
 
 echo "==> Fresh consumer bundle install"
 bash "$repo_root/ci/test_plonky3_fresh_consumer.sh" "$out_dir/fresh-consumer" \
@@ -458,27 +449,6 @@ cp "$out_dir/fresh-air-consumer/fresh-air-consumer-report.txt" \
 report_line "PASS fresh-air-consumer"
 
 # ---------------------------------------------------------------------------
-# Real WASM execution for the independent fresh AIR
-# ---------------------------------------------------------------------------
-echo "==> Fresh AIR real WASM (headless Chromium)"
-if bash "$repo_root/ci/test_plonky3_fresh_consumer_web.sh" \
-  "$out_dir/fresh-consumer-web" > "$out_dir/fresh-consumer-web.log" 2>&1; then
-  if grep -q '^SKIP:' "$out_dir/fresh-consumer-web.log"; then
-    skip_reason="$(grep -m 1 '^SKIP:' "$out_dir/fresh-consumer-web.log")"
-    cat "$out_dir/fresh-consumer-web.log" | tee -a "$report"
-    report_line "SKIP fresh-consumer-wasm ($skip_reason)"
-  else
-    cp "$out_dir/fresh-consumer-web/fresh-consumer-web-report.txt" \
-      "$out_dir/fresh-consumer-web-report.txt"
-    report_line "PASS fresh-consumer-wasm"
-  fi
-else
-  cat "$out_dir/fresh-consumer-web.log" >&2
-  report_line "FAIL fresh-consumer-wasm"
-  exit 1
-fi
-
-# ---------------------------------------------------------------------------
 # External Git dependency consumer (published commit only)
 # ---------------------------------------------------------------------------
 git_consumer_sha="${PLONKY3_EXTERNAL_GIT_SHA:-${PLONKY3_GIT_CONSUMER_SHA:-}}"
@@ -496,7 +466,7 @@ if [[ -n "$git_consumer_sha" ]]; then
     exit 1
   fi
 else
-  echo "SKIP: external Git consumer requires a published full SHA; set PLONKY3_EXTERNAL_GIT_SHA. Local uncommitted work is covered by ci/test_plonky3_fresh_air_consumer.sh and ci/test_plonky3_fresh_consumer_web.sh." \
+  echo "SKIP: external Git consumer requires a published full SHA; set PLONKY3_EXTERNAL_GIT_SHA. Local uncommitted work is covered by ci/test_plonky3_fresh_air_consumer.sh." \
     | tee "$out_dir/external-git-consumer.log"
   report_line "SKIP external-git-consumer (PLONKY3_EXTERNAL_GIT_SHA not set; path-based fresh consumer tests used)"
 fi

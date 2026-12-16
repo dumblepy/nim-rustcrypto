@@ -12,6 +12,7 @@
 
 import std/os
 import unittest
+import ../support/test_event_formatter
 
 import "./utils"
 import "../../examples/plonky3-external-air/nim/plonky3_app_example"
@@ -527,7 +528,8 @@ suite "descriptor inspection":
 suite "fixture-backed verification":
   let fixtureDir = getEnv("PLONKY3_APP_FIXTURES")
   if fixtureDir.len == 0:
-    echo "SKIP: PLONKY3_APP_FIXTURES is unset; external AIR fixtures not run"
+    test "PLONKY3_APP_FIXTURES is required for fixture-backed verification":
+      check false
   else:
     test "deposit fixture verifies and tampering is rejected":
       let proof = bytesFromString(readFile(fixtureDir / "deposit.proof"))

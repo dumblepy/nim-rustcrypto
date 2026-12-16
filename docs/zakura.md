@@ -14,6 +14,15 @@
 > **BN254 と非互換。** 既存 Halo2 IPA / BN254（`Halo2IpaBn254`、`RCH2IP*`）とは
 > 曲線・体・transcript・鍵・proof・wire format のすべてが異なる。相互変換・
 > fallback・暗黙の切り替えは行わない。
+>
+> **テスト基盤の注記（ADR-0126）:** 本書の Node/WASM、wasm-bindgen、Browser Web
+> Worker、Playwright/Chromium、PocketIC/ICP のテスト手順・実行結果は、記録時点の
+> 歴史的証跡であり、現在のテスト実行経路・継続保証としては superseded である。
+> 現在の検証は Native Nim tests、Wasmer/WASI（11 tests PASS）、Bare Wasm
+> build/link validation only（Build-only PASS、75,210 bytes、imports 0、実行しない）で行う。
+> Wasmer/WASI は Browser / Web Crypto / ICP host API の実行を保証しない。現在の
+> 手順は [test-platform-runbook.md](engineering/test-platform-runbook.md)、対応は
+> [wasi-capability-table.md](engineering/wasi-capability-table.md) を参照する。
 
 ## 目次
 
@@ -659,10 +668,11 @@ nimble fetchRustFfiZakura
 # verify-only
 cargo build --locked --release --lib --features full,zakura-verify-only
 
-# wasm archive build/split/verify（compile/archive check。Browser Worker 実行ではない）
+# wasm archive build/split/verify（compile/archive check。現在の S3 は ci/build_wasm.sh）
 bash ci/test_zakura_wasm_archive.sh
 ZAKURA_WASM_TARGET=wasm32-wasip1 bash ci/test_zakura_wasm_archive.sh
 
+# Historical / superseded（ADR-0126）: 以下は旧 JS/Browser テスト経路であり現在の正規入口ではない
 # wasm-bindgen adapter + Node/WASM prove/verify smoke（Browser Worker 実行ではない）
 bash ci/test_zakura_web.sh
 
@@ -792,12 +802,15 @@ verify-only archive の prover symbol closure を確認する。ベンチマー�
    tampered proof / wrong instance の `false`、pinned digest 不一致の raise、
    release 後 handle の raise、`k=7` の拒否を確認する。
 9. **WASM**: `bash ci/test_zakura_wasm_archive.sh` で unknown-unknown / wasip1
-   の archive を build/split/verify（30 zakura roots）。`bash ci/test_zakura_web.sh`
-   は wasm-bindgen adapter を Node で実行し、cubic の prepare/prove/verify/
-   pinned verify と tamper 負例を確認する。`bash ci/test_zakura_browser.sh`
-   は Playwright/Chromium の **single-thread module Web Worker** で同じ
-   roundtrip と負例を確認する（COOP/COEP なし、SharedArrayBuffer なし）。
-   **MT Worker / threads / ICP ではない。**
+   の archive を build/split/verify（30 zakura roots）。これは旧記録の build/split
+   検証であり、現在の標準入口は Bare Wasm が `ci/build_wasm.sh`（build/link 検証
+   のみ）、WASI は `ci/test_wasi.sh` である。以下は **historical / superseded
+   （ADR-0126）**: 旧 `bash ci/test_zakura_web.sh` は wasm-bindgen adapter を Node で
+   実行し、cubic の prepare/prove/verify/pinned verify と tamper 負例を確認した。
+   旧 `bash ci/test_zakura_browser.sh` は Playwright/Chromium の **single-thread
+   module Web Worker** で同じ roundtrip と負例を確認した（COOP/COEP なし、
+   SharedArrayBuffer なし）。これらは現在のテスト実行経路・継続保証ではなく、
+   **MT Worker / threads / ICP でもない。**
 10. **分離**: `bash ci/test_zakura_isolation.sh` で minimal,zakura bundle が
     zakura/common のみを含み、BN254/Halo2/Groth16/Plonk/Plonky2 archive と
    foreign C ABI symbol を含まないことを確認する。

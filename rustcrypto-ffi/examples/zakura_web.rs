@@ -36,7 +36,8 @@
 //!   target/wasm32-unknown-unknown/release/examples/zakura_web.wasm
 //! ```
 //!
-//! `ci/test_zakura_web.sh` performs both steps and runs the Node smoke.
+//! The historical `ci/test_zakura_web.sh` runner was removed by ADR-0126.
+//! This source is retained as an example only and is outside the test platform.
 
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 mod wasm {

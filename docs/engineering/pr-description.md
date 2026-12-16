@@ -1,5 +1,12 @@
 # PR 説明案: #124 Poseidon/Merkle32/PRF gadget 移植と P1/P2/P3 target 統合
 
+> **Historical / superseded（ADR-0126）:** 本書は旧テスト基盤・旧ランタイム時点の記録である。
+> 記載された Node / Node WASI / Chromium Worker / Playwright / wasm-bindgen /
+> PocketIC のコマンド・実行結果・測定値は歴史的証跡として保持し、現在のテスト実行経路や
+> 継続保証ではない。現在の手順は [test-platform-runbook.md](test-platform-runbook.md)、対応範囲は [wasi-capability-table](wasi-capability-table.md) を参照する。
+> Wasmer/WASI は Browser / Web Crypto / ICP host API / PocketIC の実行を保証しない。
+
+
 状態: **LOCAL FIXES READY / NOT MERGE READY（PR #127 CI re-run pending）**。
 2026-12-14 の新しい CI 失敗（F01–F04）を受けて旧 PR READY は失効した。
 M01–M05 の local 修正・回帰は完了したが、M06 の新しい GitHub Actions run は

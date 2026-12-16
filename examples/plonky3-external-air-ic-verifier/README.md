@@ -5,12 +5,10 @@ archive bundle に静的リンクする。両方の canister で SHA-256 を呼�
 Nim の C 出力は freestanding の入口だけをリンクし、実行時は Rust の
 検証器と SHA-256 を同じ manifest の依存関係から解決する。
 
-リポジトリルートから次のコマンドを実行する。
-
-```bash
-(cd web/groth16-prover && npm ci)
-bash ci/test_plonky3_application_ic.sh /tmp/plonky3-ic
-```
+この canister example の Rust/Nim source は外部 consumer 向け参考として保持するが、
+ICP/PocketIC 実行テストは ADR-0126 で本リポジトリの必須保証から外した。
+旧手順の `ci/test_plonky3_application_ic.sh` と `web/groth16-prover` の JS 依存は
+削除済みである。
 
 既に生成した外部 AIR fixture を使用する場合は、そのディレクトリを
 `PLONKY3_IC_FIXTURES` に指定する。必要なファイルは `deposit.proof`、

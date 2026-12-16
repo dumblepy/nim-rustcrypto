@@ -17,7 +17,8 @@
 ## `HASH_PROFILE_AUX = 1`). A circuit supports exactly one hash profile; the
 ## builder never lets the caller select a different parameter set.
 
-import std/sysrand
+when not defined(wasm32):
+  import std/sysrand
 import ./ffi/types
 import ./ffi/groth16_bls12381
 import ./ffi/groth16_bls12381_prover
@@ -350,14 +351,23 @@ proc hostRandom(output: ptr uint8; length: csize_t): cint {.cdecl.} =
   try:
     if length != 32 or output == nil:
       return RustCryptoErrRandomFailed
-    var random = newSeq[byte](int(length))
-    defer:
-      if random.len > 0:
-        wipeSecret(addr random[0], csize_t(random.len))
-    if not urandom(random):
+    when defined(wasm32) and defined(rustcryptoWasi):
+      var bytes = urandomBytes[32]()
+      defer:
+        wipeSecret(addr bytes[0], csize_t(bytes.len))
+      copyMem(output, addr bytes[0], bytes.len)
+    elif defined(wasm32):
+      # wasm32-unknown-unknown has no OS/WASI CSPRNG available to this library.
       return RustCryptoErrRandomFailed
-    if random.len > 0:
-      copyMem(output, addr random[0], random.len)
+    else:
+      var random = newSeq[byte](int(length))
+      defer:
+        if random.len > 0:
+          wipeSecret(addr random[0], csize_t(random.len))
+      if not urandom(random):
+        return RustCryptoErrRandomFailed
+      if random.len > 0:
+        copyMem(output, addr random[0], random.len)
     RustCryptoOk
   except:
     RustCryptoErrRandomFailed

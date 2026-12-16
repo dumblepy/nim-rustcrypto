@@ -1,5 +1,12 @@
 # PRF secret handling（P1 / P2 / P3）
 
+> **Historical / superseded（ADR-0126）:** 本書は旧テスト基盤・旧ランタイム時点の記録である。
+> 記載された Node / Node WASI / Chromium Worker / Playwright / wasm-bindgen /
+> PocketIC のコマンド・実行結果・測定値は歴史的証跡として保持し、現在のテスト実行経路や
+> 継続保証ではない。現在の手順は [test-platform-runbook.md](test-platform-runbook.md)、対応範囲は [wasi-capability-table](wasi-capability-table.md) を参照する。
+> Wasmer/WASI は Browser / Web Crypto / ICP host API / PocketIC の実行を保証しない。
+
+
 Status: **experimental**. 本ドキュメントは PRF 鍵・entropy・zeroization の
 現状を記録する。暗号学的監査・第三者 KAT・production 承認ではない（Gate D）。
 資産の所有権、nullifier uniqueness、note encryption は **非目標**であり、

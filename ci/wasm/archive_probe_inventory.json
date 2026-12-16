@@ -1,0 +1,812 @@
+{
+  "schema_version": 1,
+  "target": "wasm32-unknown-unknown",
+  "probe_source": "ci/wasm/archive_probes.nim",
+  "common_archive": "common",
+  "principal_source": "rustcrypto-ffi/tools/archives.json and the built per-profile manifests",
+  "icf_alias_policy": "Representative roots are chosen from non-aliased FFI entry points whenever possible. A root that the linker folds via identical-code-folding must declare an icf_aliases entry with the surviving canonical symbol and a non-empty justification; the alias must be owned by the same archive. Unknown/missing roots fail closed.",
+  "known_icf_aliases": {
+    "bn254_field": [
+      {
+        "symbol": "rustcrypto_bn254_field_profile_id",
+        "canonical": "rustcrypto_bn254_field_codec_version",
+        "justification": "Both functions return the constant field-profile/codec version after ICF; existing S3 gate requires codec_version, and this inventory uses non-aliased fr_validate as the representative root."
+      }
+    ],
+    "groth16_bls12381": [
+      {
+        "symbol": "rustcrypto_groth16_bls12381_profile_id",
+        "canonical": "rustcrypto_groth16_bls12381_codec_version",
+        "justification": "Existing S3 gate observed profile_id folded into codec_version; this inventory uses non-aliased verify as the representative root."
+      }
+    ],
+    "zakura": [
+      {
+        "symbol": "rustcrypto_zakura_field_len",
+        "canonical": "rustcrypto_zakura_digest_len",
+        "justification": "Existing S3 gate observed field_len folded into digest_len; this inventory uses non-aliased verify as the representative root."
+      }
+    ]
+  },
+  "not_distributed_bare": {
+    "groth16_bls12381_prover": {
+      "status": "unsupported",
+      "reason": "Unknown-unknown has no CSPRNG; capability table marks Groth16 BLS prover Bare Unsupported. Distributed only for Native/WASI (bls-prover profile)."
+    },
+    "lean_sphincs": {
+      "status": "unsupported",
+      "reason": "Native-only; wasm32 excluded in Rust and tests require POSIX/temp filesystem."
+    },
+    "lean_xmss": {
+      "status": "unsupported",
+      "reason": "Native-only; wasm32 excluded in Rust and tests require POSIX/temp filesystem."
+    },
+    "lean_vm": {
+      "status": "unsupported",
+      "reason": "Native-only; wasm32 excluded in Rust and tests require POSIX/temp filesystem."
+    },
+    "plonky3": {
+      "status": "not_distributed",
+      "reason": "Fixed v1 Plonky3 compatibility archive belongs to the example package examples/plonky3-legacy-air; no current Bare distribution profile builds it. Stale dist/wasm32-unknown-unknown/plonky3 declares profile=release."
+    },
+    "plonky3_fresh_consumer": {
+      "status": "not_distributed",
+      "reason": "Consumer-owned example bundle (examples/plonky3-fresh-consumer). The helper script accepts wasm32-unknown-unknown for ad-hoc consumer builds, but no S3/Bare distribution profile or workflow produces or ships a Bare manifest for it; only Native/WASI consumer bundles are distributed. Current Bare Plonky3 coverage is plonky3-app and plonky3-app-verify-only with the plonky2 archive."
+    }
+  },
+  "profiles": {
+    "release": {
+      "status": "applicable",
+      "manifest_profile": "release",
+      "defines": [],
+      "archives": [
+        "aes_gcm",
+        "aes_gcm_siv",
+        "argon2",
+        "bcrypt",
+        "blake2",
+        "bls",
+        "chacha20poly1305",
+        "common",
+        "ed25519",
+        "field_profile",
+        "hkdf",
+        "hmac",
+        "hpke",
+        "p256",
+        "p384",
+        "password_hash",
+        "pbkdf2",
+        "plonky2",
+        "rsa",
+        "schnorr",
+        "scrypt",
+        "secp256k1",
+        "sha256",
+        "sha3",
+        "x509"
+      ],
+      "exempt": []
+    },
+    "legacy": {
+      "status": "applicable",
+      "manifest_profile": "legacy",
+      "defines": [
+        "rustcryptoBn254Legacy"
+      ],
+      "archives": [
+        "aes_gcm",
+        "aes_gcm_siv",
+        "argon2",
+        "bcrypt",
+        "blake2",
+        "bls",
+        "bn254",
+        "bn254_field",
+        "chacha20poly1305",
+        "common",
+        "ed25519",
+        "field_profile",
+        "groth16",
+        "groth16_prover",
+        "halo2_ipa",
+        "halo2_kzg",
+        "hkdf",
+        "hmac",
+        "hpke",
+        "p256",
+        "p384",
+        "password_hash",
+        "pbkdf2",
+        "plonk_bn254",
+        "plonky2",
+        "poseidon",
+        "poseidon2",
+        "rsa",
+        "schnorr",
+        "scrypt",
+        "secp256k1",
+        "sha256",
+        "sha3",
+        "x509"
+      ],
+      "exempt": []
+    },
+    "field-only": {
+      "status": "applicable",
+      "manifest_profile": "field-only",
+      "defines": [
+        "rustcryptoBn254FieldOnly"
+      ],
+      "archives": [
+        "aes_gcm",
+        "aes_gcm_siv",
+        "argon2",
+        "bcrypt",
+        "blake2",
+        "bls",
+        "bn254_field",
+        "chacha20poly1305",
+        "common",
+        "ed25519",
+        "field_profile",
+        "hkdf",
+        "hmac",
+        "hpke",
+        "p256",
+        "p384",
+        "password_hash",
+        "pbkdf2",
+        "plonky2",
+        "poseidon",
+        "poseidon2",
+        "rsa",
+        "schnorr",
+        "scrypt",
+        "secp256k1",
+        "sha256",
+        "sha3",
+        "x509"
+      ],
+      "exempt": []
+    },
+    "bls-verifier": {
+      "status": "applicable",
+      "manifest_profile": "bls-verifier",
+      "defines": [
+        "coverage_profile_bls_verifier"
+      ],
+      "archives": [
+        "aes_gcm",
+        "aes_gcm_siv",
+        "argon2",
+        "bcrypt",
+        "blake2",
+        "bls",
+        "chacha20poly1305",
+        "common",
+        "ed25519",
+        "field_profile",
+        "groth16_bls12381",
+        "hkdf",
+        "hmac",
+        "hpke",
+        "p256",
+        "p384",
+        "password_hash",
+        "pbkdf2",
+        "plonky2",
+        "rsa",
+        "schnorr",
+        "scrypt",
+        "secp256k1",
+        "sha256",
+        "sha3",
+        "x509"
+      ],
+      "exempt": []
+    },
+    "bulletproofs_r1cs": {
+      "status": "applicable",
+      "manifest_profile": "bulletproofs_r1cs",
+      "defines": [
+        "rustcryptoBulletproofsR1csPoc"
+      ],
+      "archives": [
+        "aes_gcm",
+        "aes_gcm_siv",
+        "argon2",
+        "bcrypt",
+        "blake2",
+        "bls",
+        "bulletproofs_r1cs",
+        "chacha20poly1305",
+        "common",
+        "ed25519",
+        "field_profile",
+        "hkdf",
+        "hmac",
+        "hpke",
+        "p256",
+        "p384",
+        "password_hash",
+        "pbkdf2",
+        "plonky2",
+        "rsa",
+        "schnorr",
+        "scrypt",
+        "secp256k1",
+        "sha256",
+        "sha3",
+        "x509"
+      ],
+      "exempt": []
+    },
+    "plonky3-app": {
+      "status": "applicable",
+      "manifest_profile": "plonky3-app",
+      "defines": [],
+      "archives": [
+        "aes_gcm",
+        "aes_gcm_siv",
+        "argon2",
+        "bcrypt",
+        "blake2",
+        "bls",
+        "chacha20poly1305",
+        "common",
+        "ed25519",
+        "field_profile",
+        "hkdf",
+        "hmac",
+        "hpke",
+        "p256",
+        "p384",
+        "password_hash",
+        "pbkdf2",
+        "plonky2",
+        "plonky3_app",
+        "rsa",
+        "schnorr",
+        "scrypt",
+        "secp256k1",
+        "sha256",
+        "sha3",
+        "x509"
+      ],
+      "exempt": []
+    },
+    "plonky3-app-verify-only": {
+      "status": "applicable",
+      "manifest_profile": "plonky3-app-verify-only",
+      "defines": [
+        "coverage_profile_plonky3_app_verify_only"
+      ],
+      "archives": [
+        "aes_gcm",
+        "aes_gcm_siv",
+        "argon2",
+        "bcrypt",
+        "blake2",
+        "bls",
+        "chacha20poly1305",
+        "common",
+        "ed25519",
+        "field_profile",
+        "hkdf",
+        "hmac",
+        "hpke",
+        "p256",
+        "p384",
+        "password_hash",
+        "pbkdf2",
+        "plonky2",
+        "plonky3_app",
+        "rsa",
+        "schnorr",
+        "scrypt",
+        "secp256k1",
+        "sha256",
+        "sha3",
+        "x509"
+      ],
+      "exempt": []
+    },
+    "zakura": {
+      "status": "applicable",
+      "manifest_profile": "zakura",
+      "defines": [
+        "rustcryptoZakura"
+      ],
+      "archives": [
+        "aes_gcm",
+        "aes_gcm_siv",
+        "argon2",
+        "bcrypt",
+        "blake2",
+        "bls",
+        "chacha20poly1305",
+        "common",
+        "ed25519",
+        "field_profile",
+        "hkdf",
+        "hmac",
+        "hpke",
+        "p256",
+        "p384",
+        "password_hash",
+        "pbkdf2",
+        "plonky2",
+        "rsa",
+        "schnorr",
+        "scrypt",
+        "secp256k1",
+        "sha256",
+        "sha3",
+        "x509",
+        "zakura"
+      ],
+      "exempt": []
+    },
+    "bls-prover": {
+      "status": "unsupported",
+      "manifest_profile": "bls-prover",
+      "reason": "Groth16/BLS12-381 prover (groth16_bls12381_prover) is Native/WASI only: hostRandom requires OS/WASI CSPRNG, and wasm32-unknown-unknown fails closed with RustCryptoErrRandomFailed. Bare is Unsupported in the capability table; no Bare manifest is distributed.",
+      "unsupported_archives": [
+        "groth16_bls12381_prover"
+      ]
+    },
+    "lean-pq": {
+      "status": "unsupported",
+      "manifest_profile": "lean-pq",
+      "reason": "leanSPHINCS/leanXMSS/leanVM are Native-only (excluded for wasm32 in Rust and require POSIX/temp filesystem in tests); WASI and Bare are Unsupported.",
+      "unsupported_archives": [
+        "lean_sphincs",
+        "lean_xmss",
+        "lean_vm"
+      ]
+    },
+    "plonky3": {
+      "status": "not_distributed",
+      "manifest_profile": "plonky3",
+      "reason": "No current wasm32-unknown-unknown/plonky3 bundle is produced by the distribution scripts. The fixed v1 Plonky3 compatibility package is an example package (examples/plonky3-legacy-air) and the stale dist/wasm32-unknown-unknown/plonky3 directory declares profile=release, so it is not an applicable Bare profile. Current Bare consumers use plonky3-app / plonky3-app-verify-only and the release plonky2 archive.",
+      "unsupported_archives": [
+        "plonky3"
+      ]
+    },
+    "plonky3-fresh-consumer": {
+      "status": "not_distributed",
+      "manifest_profile": "plonky3-fresh-consumer",
+      "reason": "No Bare wasm32-unknown-unknown distribution profile is produced by the repository workflows; the fresh-consumer example bundle is built for Native/WASI consumer tests only. Use plonky3-app/plonky3-app-verify-only for the shipped Bare Plonky3 application surface.",
+      "unsupported_archives": [
+        "plonky3_fresh_consumer"
+      ]
+    },
+    "plonky3-fresh-consumer-verify-only": {
+      "status": "not_distributed",
+      "manifest_profile": "plonky3-fresh-consumer-verify-only",
+      "reason": "No Bare wasm32-unknown-unknown distribution profile is produced by the repository workflows; the fresh-consumer example bundle is built for Native/WASI consumer tests only. Use plonky3-app/plonky3-app-verify-only for the shipped Bare Plonky3 application surface.",
+      "unsupported_archives": [
+        "plonky3_fresh_consumer"
+      ]
+    }
+  },
+  "archives": {
+    "sha256": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/sha256",
+      "define": "coverage_sha256",
+      "export": "nim_probe_archive_sha256",
+      "root": "rustcrypto_sha256",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "sha3": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/sha3",
+      "define": "coverage_sha3",
+      "export": "nim_probe_archive_sha3",
+      "root": "rustcrypto_sha3_256",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "blake2": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/blake2",
+      "define": "coverage_blake2",
+      "export": "nim_probe_archive_blake2",
+      "root": "rustcrypto_blake2b_512",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "hmac": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/hmac",
+      "define": "coverage_hmac",
+      "export": "nim_probe_archive_hmac",
+      "root": "rustcrypto_hmac_sha256",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "hkdf": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/hkdf",
+      "define": "coverage_hkdf",
+      "export": "nim_probe_archive_hkdf",
+      "root": "rustcrypto_hkdf_sha256_extract",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "pbkdf2": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/pbkdf2",
+      "define": "coverage_pbkdf2",
+      "export": "nim_probe_archive_pbkdf2",
+      "root": "rustcrypto_pbkdf2_hmac_sha256",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "scrypt": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/scrypt",
+      "define": "coverage_scrypt",
+      "export": "nim_probe_archive_scrypt",
+      "root": "rustcrypto_scrypt",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "argon2": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/argon2",
+      "define": "coverage_argon2",
+      "export": "nim_probe_archive_argon2",
+      "root": "rustcrypto_argon2id_derive",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "password_hash": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/passwordhash",
+      "define": "coverage_password_hash",
+      "export": "nim_probe_archive_password_hash",
+      "root": "rustcrypto_password_hash_validate",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "bcrypt": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/bcrypt",
+      "define": "coverage_bcrypt",
+      "export": "nim_probe_archive_bcrypt",
+      "root": "rustcrypto_bcrypt_validate_hash",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "aes_gcm": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/aesgcm",
+      "define": "coverage_aes_gcm",
+      "export": "nim_probe_archive_aes_gcm",
+      "root": "rustcrypto_aes256gcm_encrypt",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "aes_gcm_siv": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/aesgcmsiv",
+      "define": "coverage_aes_gcm_siv",
+      "export": "nim_probe_archive_aes_gcm_siv",
+      "root": "rustcrypto_aes256gcmsiv_encrypt",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "chacha20poly1305": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/chacha20poly1305",
+      "define": "coverage_chacha20poly1305",
+      "export": "nim_probe_archive_chacha20poly1305",
+      "root": "rustcrypto_chacha20poly1305_encrypt",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "secp256k1": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/secp256k1",
+      "define": "coverage_secp256k1",
+      "export": "nim_probe_archive_secp256k1",
+      "root": "rustcrypto_secp256k1_public_key_from_secret_key",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "schnorr": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/schnorr",
+      "define": "coverage_schnorr",
+      "export": "nim_probe_archive_schnorr",
+      "root": "rustcrypto_secp256k1_schnorr_public_key_from_secret_key",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "p256": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/p256",
+      "define": "coverage_p256",
+      "export": "nim_probe_archive_p256",
+      "root": "rustcrypto_p256_public_key_from_secret_key",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "p384": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/p384",
+      "define": "coverage_p384",
+      "export": "nim_probe_archive_p384",
+      "root": "rustcrypto_p384_public_key_from_secret_key",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "ed25519": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/ed25519",
+      "define": "coverage_ed25519",
+      "export": "nim_probe_archive_ed25519",
+      "root": "rustcrypto_ed25519_public_key_from_secret_key",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "rsa": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/rsa",
+      "define": "coverage_rsa",
+      "export": "nim_probe_archive_rsa",
+      "root": "rustcrypto_rsa_public_key_to_spki_der",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "hpke": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/hpke",
+      "define": "coverage_hpke",
+      "export": "nim_probe_archive_hpke",
+      "root": "rustcrypto_hpke_public_key",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "x509": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/x509",
+      "define": "coverage_x509",
+      "export": "nim_probe_archive_x509",
+      "root": "rustcrypto_x509_cert_validate_der",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "bls": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/bls",
+      "define": "coverage_bls",
+      "export": "nim_probe_archive_bls",
+      "root": "rustcrypto_bls12_381_g1_generator",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "field_profile": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/field_profile",
+      "define": "coverage_field_profile",
+      "export": "nim_probe_archive_field_profile",
+      "root": "rustcrypto_field_profile_validate",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "plonky2": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/plonky2",
+      "define": "coverage_plonky2",
+      "export": "nim_probe_archive_plonky2",
+      "root": "rustcrypto_plonky2_verify",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "bn254": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/bn254",
+      "define": "coverage_bn254",
+      "export": "nim_probe_archive_bn254",
+      "root": "rustcrypto_bn254_g1_validate",
+      "dependencies": [
+        "bn254_field",
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "bn254_field": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/bn254_field",
+      "define": "coverage_bn254_field",
+      "export": "nim_probe_archive_bn254_field",
+      "root": "rustcrypto_bn254_field_fr_validate",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "poseidon": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/poseidon",
+      "define": "coverage_poseidon",
+      "export": "nim_probe_archive_poseidon",
+      "root": "rustcrypto_poseidon_bn254_hash",
+      "dependencies": [
+        "bn254_field",
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "poseidon2": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/poseidon2",
+      "define": "coverage_poseidon2",
+      "export": "nim_probe_archive_poseidon2",
+      "root": "rustcrypto_poseidon2_bn254_hash",
+      "dependencies": [
+        "bn254_field",
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "groth16": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/groth16",
+      "define": "coverage_groth16",
+      "export": "nim_probe_archive_groth16",
+      "root": "rustcrypto_groth16_bn254_verify",
+      "dependencies": [
+        "bn254",
+        "bn254_field",
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "plonk_bn254": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/plonk",
+      "define": "coverage_plonk_bn254",
+      "export": "nim_probe_archive_plonk_bn254",
+      "root": "rustcrypto_plonk_bn254_verify",
+      "dependencies": [
+        "bn254",
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "halo2_kzg": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/halo2",
+      "define": "coverage_halo2_kzg",
+      "export": "nim_probe_archive_halo2_kzg",
+      "root": "rustcrypto_halo2_kzg_bn254_verify",
+      "dependencies": [
+        "bn254",
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "halo2_ipa": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/halo2_ipa",
+      "define": "coverage_halo2_ipa",
+      "export": "nim_probe_archive_halo2_ipa",
+      "root": "rustcrypto_halo2_ipa_bn254_verify",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "groth16_prover": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/ffi/groth16_prover",
+      "define": "coverage_groth16_prover",
+      "export": "nim_probe_archive_groth16_prover",
+      "root": "rustcrypto_groth16_bn254_setup",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": [],
+      "note": "Build-only raw C ABI legacy probe; BN254 prover is Native-only at the high-level WASI/Bare surface and is not executed."
+    },
+    "groth16_bls12381": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/groth16_bls12381",
+      "define": "coverage_groth16_bls12381",
+      "export": "nim_probe_archive_groth16_bls12381",
+      "root": "rustcrypto_groth16_bls12381_verify",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "zakura": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/zakura",
+      "define": "coverage_zakura",
+      "export": "nim_probe_archive_zakura",
+      "root": "rustcrypto_zakura_verify",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": []
+    },
+    "bulletproofs_r1cs": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/bulletproofs_r1cs",
+      "define": "coverage_bulletproofs_r1cs",
+      "export": "nim_probe_archive_bulletproofs_r1cs",
+      "root": "rustcrypto_bulletproofs_r1cs_validate",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": [],
+      "note": "Bare Wasm is import-free. The public prove/verify paths link OsRng/getrandom wasm-bindgen imports on wasm32-unknown-unknown, so the representative public API root is the structural validation entry point used by validateProof/validatePublicInputs/validateCommitments (kind 0/1/2)."
+    },
+    "plonky3_app": {
+      "probe": "ci/wasm/archive_probes.nim",
+      "public_api": "rustcrypto/algorithm/plonky3_app",
+      "define": "coverage_plonky3_app",
+      "export": "nim_probe_archive_plonky3_app",
+      "root": "rustcrypto_plonky3_app_verify",
+      "dependencies": [
+        "common"
+      ],
+      "icf_aliases": []
+    }
+  }
+}

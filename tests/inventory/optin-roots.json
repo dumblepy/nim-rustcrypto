@@ -1,0 +1,1407 @@
+{
+  "schema_version": 1,
+  "baseline": "c0953b8400578f52f5f11d3e9b965a1887a3712c",
+  "modules": [
+    {
+      "suite_id": "tests.test_bitcoin",
+      "source": "tests/test_bitcoin.nim",
+      "group": "roots",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "bitcoin.001",
+          "suite": "bitcoin",
+          "test": "message hash matches the Bitcoin Signed Message vector",
+          "required": true
+        },
+        {
+          "case_id": "bitcoin.002",
+          "suite": "bitcoin",
+          "test": "tagged hash matches the BIP340 style vector",
+          "required": true
+        },
+        {
+          "case_id": "bitcoin.003",
+          "suite": "bitcoin",
+          "test": "message signing and verification round-trip",
+          "required": true
+        },
+        {
+          "case_id": "bitcoin.004",
+          "suite": "bitcoin",
+          "test": "ECDSA digest signing and verification round-trip",
+          "required": true
+        },
+        {
+          "case_id": "bitcoin.005",
+          "suite": "bitcoin",
+          "test": "Taproot digest signing and verification round-trip",
+          "required": true
+        },
+        {
+          "case_id": "bitcoin.006",
+          "suite": "bitcoin",
+          "test": "marker type API round-trips",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.test_ethereum",
+      "source": "tests/test_ethereum.nim",
+      "group": "roots",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "ethereum.001",
+          "suite": "ethereum",
+          "test": "address derivation matches the keccak tail of the uncompressed public key",
+          "required": true
+        },
+        {
+          "case_id": "ethereum.002",
+          "suite": "ethereum",
+          "test": "personal message hashing matches the EIP-191 composition",
+          "required": true
+        },
+        {
+          "case_id": "ethereum.003",
+          "suite": "ethereum",
+          "test": "typed data hashing matches the EIP-712 composition",
+          "required": true
+        },
+        {
+          "case_id": "ethereum.004",
+          "suite": "ethereum",
+          "test": "personal message signing and verification round-trip",
+          "required": true
+        },
+        {
+          "case_id": "ethereum.005",
+          "suite": "ethereum",
+          "test": "typed data signing and verification round-trip",
+          "required": true
+        },
+        {
+          "case_id": "ethereum.006",
+          "suite": "ethereum",
+          "test": "marker type API round-trips",
+          "required": true
+        },
+        {
+          "case_id": "ethereum.007",
+          "suite": "ethereum",
+          "test": "stringification uses 0x-prefixed lowercase hex",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.test_jwt",
+      "source": "tests/test_jwt.nim",
+      "group": "roots",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "jwt.001",
+          "suite": "jwt",
+          "test": "random string secret can be converted to an oct JWK",
+          "required": true
+        },
+        {
+          "case_id": "jwt.002",
+          "suite": "jwt",
+          "test": "marker type API round-trips with JWKs",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.test_lightning",
+      "source": "tests/test_lightning.nim",
+      "group": "roots",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "release",
+        "debug",
+        "field-only",
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "lightning.001",
+          "suite": "lightning",
+          "test": "payment hash matches SHA-256 of the preimage",
+          "required": true
+        },
+        {
+          "case_id": "lightning.002",
+          "suite": "lightning",
+          "test": "node id matches the compressed secp256k1 public key",
+          "required": true
+        },
+        {
+          "case_id": "lightning.003",
+          "suite": "lightning",
+          "test": "invoice signing hash matches the BOLT 11 composition",
+          "required": true
+        },
+        {
+          "case_id": "lightning.004",
+          "suite": "lightning",
+          "test": "invoice signing and verification round-trip",
+          "required": true
+        },
+        {
+          "case_id": "lightning.005",
+          "suite": "lightning",
+          "test": "marker type API round-trips",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_groth16_bls12381",
+      "source": "tests/algorithm/test_groth16_bls12381.nim",
+      "group": "groth16_bls12381",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "bls-verifier"
+      ],
+      "cases": [
+        {
+          "case_id": "groth16_bls12381.001",
+          "suite": "groth16 bls12-381 verifier",
+          "test": "profile identity is reported by the linked archive",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381.002",
+          "suite": "groth16 bls12-381 verifier",
+          "test": "fixture is the canonical v2 profile",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381.003",
+          "suite": "groth16 bls12-381 verifier",
+          "test": "fixture encodings are valid",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381.004",
+          "suite": "groth16 bls12-381 verifier",
+          "test": "verifies the known proof",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381.005",
+          "suite": "groth16 bls12-381 verifier",
+          "test": "rejects the deleted revision-1 rccirb1 fixture",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381.006",
+          "suite": "groth16 bls12-381 verifier",
+          "test": "rejects the snarkjs/circom revision-1 vector",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381.007",
+          "suite": "groth16 bls12-381 verifier",
+          "test": "rejects a modified public input",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381.008",
+          "suite": "groth16 bls12-381 verifier",
+          "test": "rejects a modified proof point",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381.009",
+          "suite": "groth16 bls12-381 verifier",
+          "test": "rejects a modified verifying key",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381.010",
+          "suite": "groth16 bls12-381 verifier",
+          "test": "rejects wrong version and profile",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381.011",
+          "suite": "groth16 bls12-381 verifier",
+          "test": "rejects truncated, oversized, and empty inputs",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381.012",
+          "suite": "groth16 bls12-381 verifier",
+          "test": "rejects wrong public input count",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381.013",
+          "suite": "groth16 bls12-381 verifier",
+          "test": "rejects non-canonical public inputs",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381.014",
+          "suite": "groth16 bls12-381 verifier",
+          "test": "vk digest matches the proof binding",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381.015",
+          "suite": "groth16 bls12-381 verifier",
+          "test": "validate helpers return false for malformed values",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_groth16_bls12381_prover",
+      "source": "tests/algorithm/test_groth16_bls12381_prover.nim",
+      "group": "groth16_bls12381_prover",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "bls-prover"
+      ],
+      "cases": [
+        {
+          "case_id": "groth16_bls12381_prover.001",
+          "suite": "Groth16 BLS12-381 canonical prover",
+          "test": "square statement roundtrip through the canonical verifier",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381_prover.002",
+          "suite": "Groth16 BLS12-381 canonical prover",
+          "test": "Poseidon setup, prove and verify roundtrip",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381_prover.003",
+          "suite": "Groth16 BLS12-381 canonical prover",
+          "test": "Poseidon rejects a wrong public input and wrong witness",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381_prover.004",
+          "suite": "Groth16 BLS12-381 canonical prover",
+          "test": "proving key is bound to circuit, profile, revision and codec",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381_prover.005",
+          "suite": "Groth16 BLS12-381 canonical prover",
+          "test": "rejects non-canonical public inputs, witnesses and constants",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381_prover.006",
+          "suite": "Groth16 BLS12-381 canonical prover",
+          "test": "Merkle32 builder serialization and negative arity",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381_prover.007",
+          "suite": "Groth16 BLS12-381 canonical prover",
+          "test": "Merkle32 resource cap is enforced transactionally",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381_prover.008",
+          "suite": "Groth16 BLS12-381 canonical prover",
+          "test": "Merkle32 setup, prove and verify roundtrip",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381_prover.009",
+          "suite": "Groth16 BLS12-381 canonical prover",
+          "test": "PRF KAT roundtrip through the canonical verifier",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381_prover.010",
+          "suite": "Groth16 BLS12-381 canonical prover",
+          "test": "PRF 7-vector canonical KAT: expected public, real prove and verify",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381_prover.011",
+          "suite": "Groth16 BLS12-381 canonical prover",
+          "test": "Poseidon arity-2 KAT: 0, 1 and p-1 boundaries",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381_prover.012",
+          "suite": "Groth16 BLS12-381 canonical prover",
+          "test": "PRF rejects wrong output, key, domain and context",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381_prover.013",
+          "suite": "Groth16 BLS12-381 canonical prover",
+          "test": "PRF unknown tag, wrong arity and wrong profile are rejected",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381_prover.014",
+          "suite": "Groth16 BLS12-381 canonical prover",
+          "test": "PRF constraint cost accumulates and respects the resource cap",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381_prover.015",
+          "suite": "Groth16 BLS12-381 canonical prover",
+          "test": "revision-1 circuit bytes are rejected fail-closed",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381_prover.016",
+          "suite": "Groth16 BLS12-381 canonical prover",
+          "test": "builder validates bounds and failed calls are transactional",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381_prover.017",
+          "suite": "Groth16 BLS12-381 canonical prover",
+          "test": "caller-owned witness can be cleared",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381_prover.018",
+          "suite": "Groth16 BLS12-381 prepared proving key",
+          "test": "prepare, repeated prove, verify and single release",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381_prover.019",
+          "suite": "Groth16 BLS12-381 prepared proving key",
+          "test": "prepared prove validates inputs like the canonical prove",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381_prover.020",
+          "suite": "Groth16 BLS12-381 prepared proving key",
+          "test": "prepared key cap is 8 and release recovers capacity",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381_prover.021",
+          "suite": "Groth16 BLS12-381 prepared proving key",
+          "test": "wrong circuit, wrong key, invalid handle and clear",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_zakura",
+      "source": "tests/algorithm/test_zakura.nim",
+      "group": "zakura",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "zakura"
+      ],
+      "cases": [
+        {
+          "case_id": "zakura.001",
+          "suite": "Zakura",
+          "test": "profile and circuit shapes match the reviewed profile",
+          "required": true
+        },
+        {
+          "case_id": "zakura.002",
+          "suite": "Zakura",
+          "test": "cubic roundtrip at k=8 and tamper/negative paths",
+          "required": true
+        },
+        {
+          "case_id": "zakura.003",
+          "suite": "Zakura",
+          "test": "Poseidon preimage roundtrip at k=8",
+          "required": true
+        },
+        {
+          "case_id": "zakura.004",
+          "suite": "Zakura",
+          "test": "u64 range roundtrip at k=8",
+          "required": true
+        },
+        {
+          "case_id": "zakura.005",
+          "suite": "Zakura",
+          "test": "value conservation roundtrip at k=9",
+          "required": true
+        },
+        {
+          "case_id": "zakura.006",
+          "suite": "Zakura",
+          "test": "u128 range roundtrip at k=9",
+          "required": true
+        },
+        {
+          "case_id": "zakura.007",
+          "suite": "Zakura",
+          "test": "depth-32 Merkle membership roundtrip at k=11",
+          "required": true
+        },
+        {
+          "case_id": "zakura.008",
+          "suite": "Zakura",
+          "test": "conditional select and equality/nonzero roundtrip at k=8",
+          "required": true
+        },
+        {
+          "case_id": "zakura.009",
+          "suite": "Zakura",
+          "test": "note commitment and nullifier roundtrip at k=8",
+          "required": true
+        },
+        {
+          "case_id": "zakura.010",
+          "suite": "Zakura",
+          "test": "arbitrary-depth Merkle roundtrip at k=11",
+          "required": true
+        },
+        {
+          "case_id": "zakura.011",
+          "suite": "Zakura",
+          "test": "released handles raise and invalid k is rejected",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_plonky3_app",
+      "source": "tests/algorithm/test_plonky3_app.nim",
+      "group": "plonky3_app",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "plonky3-app"
+      ],
+      "cases": [
+        {
+          "case_id": "plonky3_app.001",
+          "suite": "application profile constants",
+          "test": "generic profile and transport constants",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app.002",
+          "suite": "application profile constants",
+          "test": "fixed example constants live in the example adapter",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app.003",
+          "suite": "application hash fixed digests",
+          "test": "HP-4 sponge domain 42 message [1] matches the fixed digest",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app.004",
+          "suite": "application hash fixed digests",
+          "test": "HP-4 merkle left [1,2,3,4] right [5,6,7,8] matches the fixed digest",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app.005",
+          "suite": "application hash fixed digests",
+          "test": "HP-4 sponge digest is bound to the application domain",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app.006",
+          "suite": "generic AIR identity handling",
+          "test": "arbitrary unregistered AIR id/revision is structurally accepted",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app.007",
+          "suite": "generic AIR identity handling",
+          "test": "retired application profile identities are rejected",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app.008",
+          "suite": "generic AIR identity handling",
+          "test": "example AIR identities still reject retired profile identities",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app.009",
+          "suite": "unknown AIR, revision and non-canonical inputs",
+          "test": "generic entry points do not pre-filter arbitrary identities",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app.010",
+          "suite": "unknown AIR, revision and non-canonical inputs",
+          "test": "non-canonical Goldilocks fields raise without a proof",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app.011",
+          "suite": "unknown AIR, revision and non-canonical inputs",
+          "test": "sponge and merkle reject non-canonical or wrong-length input",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app.012",
+          "suite": "unknown AIR, revision and non-canonical inputs",
+          "test": "empty and oversized inputs are rejected before FFI",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app.013",
+          "suite": "structural envelope validation",
+          "test": "empty, malformed and out-of-schema envelopes are rejected",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app.014",
+          "suite": "structural envelope validation",
+          "test": "well-formed header with an unknown descriptor is rejected",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app.015",
+          "suite": "RCP3PUB2 public-value encoding",
+          "test": "generic arbitrary AIR envelope has the exact 62-byte header",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app.016",
+          "suite": "RCP3PUB2 public-value encoding",
+          "test": "deposit envelope has the exact 62-byte header",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app.017",
+          "suite": "RCP3PUB2 public-value encoding",
+          "test": "spend envelope has the exact 62-byte header",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app.018",
+          "suite": "RCP3PUB2 public-value encoding",
+          "test": "generic overload encodes a bounded field list",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app.019",
+          "suite": "RCP3PUB2 public-value encoding",
+          "test": "wrong digest length is rejected",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app.020",
+          "suite": "RCP3PUB2 public-value encoding",
+          "test": "out-of-range field counts are rejected",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app.021",
+          "suite": "RCP3PUB2 public-value encoding",
+          "test": "non-canonical and non-u16 schema limbs are rejected",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app.022",
+          "suite": "descriptor inspection",
+          "test": "inspect returns the canonical manifest for both AIRs",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app.024",
+          "suite": "fixture-backed verification",
+          "test": "deposit fixture verifies and tampering is rejected",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app.025",
+          "suite": "fixture-backed verification",
+          "test": "spend fixture verifies and tampering is rejected",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app.026",
+          "suite": "fixture-backed verification",
+          "test": "deposit_v2 fixture verifies and tampering is rejected",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app.027",
+          "suite": "fixture-backed verification",
+          "test": "spend_v2 fixture verifies and tampering is rejected",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_plonky3_app_typed",
+      "source": "tests/algorithm/test_plonky3_app_typed.nim",
+      "group": "plonky3_app_typed",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "plonky3-app"
+      ],
+      "cases": [
+        {
+          "case_id": "plonky3_app_typed.001",
+          "suite": "typed status contract and constants",
+          "test": "new status codes are distinct from the legacy proof-format code",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_typed.002",
+          "suite": "typed status contract and constants",
+          "test": "rust introspection matches the Nim constants",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_typed.003",
+          "suite": "typed status contract and constants",
+          "test": "generic witness cap and example witness lengths are separate",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_typed.004",
+          "suite": "typed constructors validate canonical shape",
+          "test": "empty, oversized and malformed envelopes are rejected",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_typed.005",
+          "suite": "typed constructors validate canonical shape",
+          "test": "digest construction rejects wrong lengths and non-canonical limbs",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_typed.006",
+          "suite": "typed envelopes delegate without skipping checks",
+          "test": "canonical public envelopes round-trip through the typed wrapper",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_typed.007",
+          "suite": "typed envelopes delegate without skipping checks",
+          "test": "example canonical public envelopes keep their exact schema",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_typed.008",
+          "suite": "typed envelopes delegate without skipping checks",
+          "test": "canonical proof headers still require a valid body",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_typed.009",
+          "suite": "typed envelopes delegate without skipping checks",
+          "test": "example canonical proof headers still require a valid body",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_typed.010",
+          "suite": "typed prove validates inputs before the FFI call",
+          "test": "generic prove rejects empty, oversized and mismatched inputs",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_typed.011",
+          "suite": "typed prove validates inputs before the FFI call",
+          "test": "example prove rejects empty and wrong-size witnesses",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_typed.012",
+          "suite": "typed prove validates inputs before the FFI call",
+          "test": "generic example overloads enforce exact witness and public lengths",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_typed.013",
+          "suite": "typed prove validates inputs before the FFI call",
+          "test": "example prove rejects an envelope bound to another AIR",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_plonky3_app_provider",
+      "source": "tests/algorithm/test_plonky3_app_provider.nim",
+      "group": "plonky3_app_provider",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "plonky3-app"
+      ],
+      "cases": [
+        {
+          "case_id": "plonky3_app_provider.001",
+          "suite": "generic provider positive operations",
+          "test": "arbitrary AIR verify, validate and capabilities",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_provider.002",
+          "suite": "generic provider positive operations",
+          "test": "provider-owned proof cap is enforced before the FFI call",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_provider.003",
+          "suite": "provider cap and identity mismatches",
+          "test": "zero and header-only proof caps are rejected",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_provider.004",
+          "suite": "provider cap and identity mismatches",
+          "test": "global proof cap overflow is rejected, not clamped",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_provider.005",
+          "suite": "provider cap and identity mismatches",
+          "test": "csize_t values above int range are rejected before conversion",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_provider.006",
+          "suite": "provider cap and identity mismatches",
+          "test": "profile identity, header, digest and public-field caps are exact",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_provider.007",
+          "suite": "provider cap and identity mismatches",
+          "test": "abi mismatch rejects verification instead of trusting the caller",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_provider.008",
+          "suite": "optional provider capabilities",
+          "test": "prove, sponge and merkle are selected at compile time",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_provider.009",
+          "suite": "optional provider capabilities",
+          "test": "optional sponge and merkle hooks are reusable",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_plonky3_app_coexistence",
+      "source": "tests/algorithm/test_plonky3_app_coexistence.nim",
+      "group": "plonky3_app_coexistence",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "plonky3-app"
+      ],
+      "cases": [
+        {
+          "case_id": "plonky3_app_coexistence.001",
+          "suite": "generic and example modules coexist",
+          "test": "the typed adapter re-exports the single example provider",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_coexistence.002",
+          "suite": "generic and example modules coexist",
+          "test": "generic and typed example entry points share one link closure",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_coexistence.003",
+          "suite": "generic and example modules coexist",
+          "test": "example capabilities are exposed once through the provider",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_plonky3_app_verify_only",
+      "source": "tests/algorithm/test_plonky3_app_verify_only.nim",
+      "group": "plonky3_app_verify_only",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "plonky3-app-verify-only"
+      ],
+      "cases": [
+        {
+          "case_id": "plonky3_app_verify_only.001",
+          "suite": "verify-only example provider",
+          "test": "prove capability is absent",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_verify_only.002",
+          "suite": "verify-only example provider",
+          "test": "verification, inspection and validation use the verify-only archive",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.optin.test_bulletproofs_r1cs",
+      "source": "tests/optin/test_bulletproofs_r1cs.nim",
+      "group": "bulletproofs",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "bulletproofs_r1cs"
+      ],
+      "cases": [
+        {
+          "case_id": "bulletproofs_r1cs.001",
+          "suite": "Bulletproofs R1CS inspect",
+          "test": "composite metadata is canonical",
+          "required": true
+        },
+        {
+          "case_id": "bulletproofs_r1cs.002",
+          "suite": "Bulletproofs R1CS inspect",
+          "test": "range128 metadata and gate accounting",
+          "required": true
+        },
+        {
+          "case_id": "bulletproofs_r1cs.003",
+          "suite": "Bulletproofs R1CS inspect",
+          "test": "inspect.bin matches the approved circuit",
+          "required": true
+        },
+        {
+          "case_id": "bulletproofs_r1cs.004",
+          "suite": "Bulletproofs R1CS inspect",
+          "test": "old and malformed circuits are rejected",
+          "required": true
+        },
+        {
+          "case_id": "bulletproofs_r1cs.005",
+          "suite": "Bulletproofs R1CS proof envelopes",
+          "test": "native proof interoperability and independent commitments",
+          "required": true
+        },
+        {
+          "case_id": "bulletproofs_r1cs.006",
+          "suite": "Bulletproofs R1CS proof envelopes",
+          "test": "prove, roundtrip and buffer sizing",
+          "required": true
+        },
+        {
+          "case_id": "bulletproofs_r1cs.007",
+          "suite": "Bulletproofs R1CS proof envelopes",
+          "test": "range128 prove and optional native proof",
+          "required": true
+        },
+        {
+          "case_id": "bulletproofs_r1cs.008",
+          "suite": "Bulletproofs R1CS proof envelopes",
+          "test": "malformed and legacy proofs are rejected",
+          "required": true
+        },
+        {
+          "case_id": "bulletproofs_r1cs.009",
+          "suite": "Bulletproofs R1CS proof envelopes",
+          "test": "statement binding rejects tampered context, public and proof",
+          "required": true
+        },
+        {
+          "case_id": "bulletproofs_r1cs.010",
+          "suite": "Bulletproofs R1CS proof envelopes",
+          "test": "noncanonical public scalars are rejected",
+          "required": true
+        },
+        {
+          "case_id": "bulletproofs_r1cs.011",
+          "suite": "Bulletproofs R1CS proof envelopes",
+          "test": "invalid witness length raises a controlled error",
+          "required": true
+        },
+        {
+          "case_id": "bulletproofs_r1cs.012",
+          "suite": "Bulletproofs R1CS proof envelopes",
+          "test": "existing commitment openings can be re-proved",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.interop.groth16_bls12381_interop",
+      "source": "tests/interop/groth16_bls12381_interop.nim",
+      "group": "groth16_bls12381_interop",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "bls-verifier",
+        "bls-prover"
+      ],
+      "cases": [
+        {
+          "case_id": "groth16_bls12381_interop.001",
+          "suite": "Groth16 BLS12-381 proof exchange",
+          "test": "square",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381_interop.002",
+          "suite": "Groth16 BLS12-381 proof exchange",
+          "test": "poseidon",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381_interop.003",
+          "suite": "Groth16 BLS12-381 proof exchange",
+          "test": "merkle32",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bls12381_interop.004",
+          "suite": "Groth16 BLS12-381 proof exchange",
+          "test": "prf",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.interop.zakura_interop",
+      "source": "tests/interop/zakura_interop.nim",
+      "group": "zakura_interop",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "zakura"
+      ],
+      "cases": [
+        {
+          "case_id": "zakura_interop.001",
+          "suite": "Zakura proof exchange",
+          "test": "cubic",
+          "required": true
+        },
+        {
+          "case_id": "zakura_interop.002",
+          "suite": "Zakura proof exchange",
+          "test": "poseidon_preimage",
+          "required": true
+        },
+        {
+          "case_id": "zakura_interop.003",
+          "suite": "Zakura proof exchange",
+          "test": "value_conservation",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.interop.plonky3_app_interop",
+      "source": "tests/interop/plonky3_app_interop.nim",
+      "group": "plonky3_app_interop",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "plonky3-app",
+        "plonky3-app-verify-only"
+      ],
+      "cases": [
+        {
+          "case_id": "plonky3_app_interop.001",
+          "suite": "Plonky3 application proof exchange",
+          "test": "spend_u128",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_interop.002",
+          "suite": "Plonky3 application proof exchange",
+          "test": "spend_u128_prf",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_interop.003",
+          "suite": "Plonky3 application proof exchange",
+          "test": "prf_unit",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.interop.bulletproofs_r1cs_interop",
+      "source": "tests/interop/bulletproofs_r1cs_interop.nim",
+      "group": "bulletproofs_r1cs_interop",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "bulletproofs_r1cs"
+      ],
+      "cases": [
+        {
+          "case_id": "bulletproofs_r1cs_interop.001",
+          "suite": "Bulletproofs R1CS proof exchange",
+          "test": "composite",
+          "required": true
+        },
+        {
+          "case_id": "bulletproofs_r1cs_interop.002",
+          "suite": "Bulletproofs R1CS proof exchange",
+          "test": "range128",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.interop.groth16_bn254_interop",
+      "source": "tests/interop/groth16_bn254_interop.nim",
+      "group": "groth16_bn254_interop",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "groth16_bn254_interop.001",
+          "suite": "Groth16 BN254 proof exchange",
+          "test": "square",
+          "required": true
+        },
+        {
+          "case_id": "groth16_bn254_interop.002",
+          "suite": "Groth16 BN254 proof exchange",
+          "test": "poseidon",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.interop.halo2_ipa_interop",
+      "source": "tests/interop/halo2_ipa_interop.nim",
+      "group": "halo2_ipa_interop",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "legacy"
+      ],
+      "cases": [
+        {
+          "case_id": "halo2_ipa_interop.001",
+          "suite": "Halo2 IPA BN254 proof exchange",
+          "test": "cubic",
+          "required": true
+        },
+        {
+          "case_id": "halo2_ipa_interop.002",
+          "suite": "Halo2 IPA BN254 proof exchange",
+          "test": "poseidon2",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_lean_sphincs",
+      "source": "tests/algorithm/test_lean_sphincs.nim",
+      "group": "lean_sphincs",
+      "targets": [
+        "native"
+      ],
+      "profiles": [
+        "lean"
+      ],
+      "cases": [
+        {
+          "case_id": "lean_sphincs.001",
+          "suite": "leanSPHINCS",
+          "test": "sizes match the pinned profile",
+          "required": true
+        },
+        {
+          "case_id": "lean_sphincs.002",
+          "suite": "leanSPHINCS",
+          "test": "deterministic key from seed",
+          "required": true
+        },
+        {
+          "case_id": "lean_sphincs.003",
+          "suite": "leanSPHINCS",
+          "test": "sign and verify round trip",
+          "required": true
+        },
+        {
+          "case_id": "lean_sphincs.004",
+          "suite": "leanSPHINCS",
+          "test": "verify rejects a wrong message",
+          "required": true
+        },
+        {
+          "case_id": "lean_sphincs.005",
+          "suite": "leanSPHINCS",
+          "test": "verify rejects a tampered signature",
+          "required": true
+        },
+        {
+          "case_id": "lean_sphincs.006",
+          "suite": "leanSPHINCS",
+          "test": "toBytes and fromBytes round trip",
+          "required": true
+        },
+        {
+          "case_id": "lean_sphincs.007",
+          "suite": "leanSPHINCS",
+          "test": "hex helpers round trip",
+          "required": true
+        },
+        {
+          "case_id": "lean_sphincs.008",
+          "suite": "leanSPHINCS",
+          "test": "public key is stable across derivations",
+          "required": true
+        },
+        {
+          "case_id": "lean_sphincs.009",
+          "suite": "leanSPHINCS",
+          "test": "known-answer signature matches the pinned FFI fixture",
+          "required": true
+        },
+        {
+          "case_id": "lean_sphincs.010",
+          "suite": "leanSPHINCS",
+          "test": "generatePrivateKey is an alias of generateSecretKey",
+          "required": true
+        },
+        {
+          "case_id": "lean_sphincs.011",
+          "suite": "leanSPHINCS",
+          "test": "wrong message length raises ValueError instead of hashing",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_lean_xmss",
+      "source": "tests/algorithm/test_lean_xmss.nim",
+      "group": "lean_xmss",
+      "targets": [
+        "native"
+      ],
+      "profiles": [
+        "lean"
+      ],
+      "cases": [
+        {
+          "case_id": "lean_xmss.001",
+          "suite": "leanXMSS ABI sizes",
+          "test": "fixed lengths match the upstream profile",
+          "required": true
+        },
+        {
+          "case_id": "lean_xmss.002",
+          "suite": "leanXMSS durable state",
+          "test": "seed keygen, sequential auto signing, and persistence",
+          "required": true
+        },
+        {
+          "case_id": "lean_xmss.003",
+          "suite": "leanXMSS durable state",
+          "test": "explicit signAt, reuse rejection, and mode mixing",
+          "required": true
+        },
+        {
+          "case_id": "lean_xmss.004",
+          "suite": "leanXMSS durable state",
+          "test": "sequential mode rejects a later explicit index",
+          "required": true
+        },
+        {
+          "case_id": "lean_xmss.005",
+          "suite": "leanXMSS durable state",
+          "test": "wrong message, wrong key, and tampered signature",
+          "required": true
+        },
+        {
+          "case_id": "lean_xmss.006",
+          "suite": "leanXMSS durable state",
+          "test": "cache cold/warm round trip and mismatch rejection",
+          "required": true
+        },
+        {
+          "case_id": "lean_xmss.007",
+          "suite": "leanXMSS durable state",
+          "test": "crash before signing still consumes a reserved explicit leaf",
+          "required": true
+        },
+        {
+          "case_id": "lean_xmss.008",
+          "suite": "leanXMSS durable state",
+          "test": "auto mode exhaustion at 2^32 leaf indices",
+          "required": true
+        },
+        {
+          "case_id": "lean_xmss.009",
+          "suite": "leanXMSS durable state",
+          "test": "missing or malformed meta fails closed",
+          "required": true
+        },
+        {
+          "case_id": "lean_xmss.010",
+          "suite": "leanXMSS durable state",
+          "test": "close is idempotent",
+          "required": true
+        },
+        {
+          "case_id": "lean_xmss.011",
+          "suite": "leanXMSS cross-process reservation",
+          "test": "exactly one process reserves an explicit leaf",
+          "required": true
+        },
+        {
+          "case_id": "lean_xmss.012",
+          "suite": "leanXMSS cross-process reservation",
+          "test": "concurrent sequential signing gets distinct leaf indices",
+          "required": true
+        },
+        {
+          "case_id": "lean_xmss.013",
+          "suite": "leanXMSS rollback limitations",
+          "test": "full snapshot restore is documented as undetectable rollback",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_lean_vm",
+      "source": "tests/algorithm/test_lean_vm.nim",
+      "group": "lean_vm",
+      "targets": [
+        "native"
+      ],
+      "profiles": [
+        "lean"
+      ],
+      "cases": [
+        {
+          "case_id": "lean_vm.001",
+          "suite": "leanVM recursive aggregation",
+          "test": "setup, metadata and argument validation",
+          "required": true
+        },
+        {
+          "case_id": "lean_vm.002",
+          "suite": "leanVM recursive aggregation",
+          "test": "one leanSPHINCS claim end-to-end",
+          "required": true
+        },
+        {
+          "case_id": "lean_vm.003",
+          "suite": "leanVM recursive aggregation",
+          "test": "mixed leanXMSS and leanSPHINCS claims",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "examples.plonky3-external-air.nim.air_prf_smoke",
+      "source": "examples/plonky3-external-air/nim/air_prf_smoke.nim",
+      "group": "air_prf_smoke",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "plonky3-app"
+      ],
+      "cases": [
+        {
+          "case_id": "air_prf_smoke.001",
+          "suite": "Plonky3 AIR PRF smoke",
+          "test": "spend_u128",
+          "required": true
+        },
+        {
+          "case_id": "air_prf_smoke.002",
+          "suite": "Plonky3 AIR PRF smoke",
+          "test": "spend_u128_prf",
+          "required": true
+        },
+        {
+          "case_id": "air_prf_smoke.003",
+          "suite": "Plonky3 AIR PRF smoke",
+          "test": "prf_unit",
+          "required": true
+        }
+      ]
+    }
+  ]
+}

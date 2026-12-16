@@ -5,3 +5,5 @@
 vendor/
 .diff
 tmp.md
+build/
+__pycache__/

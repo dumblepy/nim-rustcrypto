@@ -1,5 +1,12 @@
 # Plonky3 application AIR: release / 引き渡し手順（experimental）
 
+> **Historical / superseded（ADR-0126）:** 本書は旧テスト基盤・旧ランタイム時点の記録である。
+> 記載された Node / Node WASI / Chromium Worker / Playwright / wasm-bindgen /
+> PocketIC のコマンド・実行結果・測定値は歴史的証跡として保持し、現在のテスト実行経路や
+> 継続保証ではない。現在の手順は [test-platform-runbook.md](test-platform-runbook.md)、対応範囲は [wasi-capability-table](wasi-capability-table.md) を参照する。
+> Wasmer/WASI は Browser / Web Crypto / ICP host API / PocketIC の実行を保証しない。
+
+
 > 状態: **experimental / production blocked**。独立監査、full-ZK 評価、実 Chromium
 > と PocketIC の測定、Wallet 実 6 AIR と台帳 E2E が揃うまで本番資産用途で
 > enable しない。自動 fallback（非 hiding / Groth16 / IPA 等）は行わない。

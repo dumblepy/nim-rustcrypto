@@ -5,7 +5,7 @@
 #
 # Branch 107 moved the fixed v1 AIRs, registry, envelopes, fixtures, examples
 # and C ABI out of rustcrypto-ffi. This script exercises the independent
-# examples/plonky3-legacy-air package and keeps the old native/WASI/web/Nim
+# examples/plonky3-legacy-air package and keeps the native/wasm-build/Nim
 # regressions by pointing them at the moved files. It does not enable a
 # `plonky3-legacy` feature in the library.
 #
@@ -82,10 +82,6 @@ PY
 legacy_has_verify_only=0
 if require_feature "$legacy_manifest" verify-only; then
   legacy_has_verify_only=1
-fi
-legacy_has_web=0
-if require_feature "$legacy_manifest" web; then
-  legacy_has_web=1
 fi
 
 {
@@ -223,34 +219,6 @@ CARGO_TARGET_DIR="$cargo_target" \
     --no-default-features --lib --target wasm32-wasip1
 test -s "$cargo_target/wasm32-unknown-unknown/release/libplonky3_legacy_air.a"
 test -s "$cargo_target/wasm32-wasip1/release/libplonky3_legacy_air.a"
-
-echo "==> WASI verifier smoke"
-CARGO_TARGET_DIR="$cargo_target" \
-  cargo build --locked --release --manifest-path "$legacy_manifest" \
-    --no-default-features --target wasm32-wasip1 --example plonky3_wasi
-node "$repo_root/ci/plonky3_wasi_smoke.mjs" \
-  "$cargo_target/wasm32-wasip1/release/examples/plonky3_wasi.wasm" \
-  "$legacy_dir/tests/fixtures/plonky3_v1.hex" \
-  | tee "$out_dir/wasi-smoke.txt"
-
-echo "==> wasm32-unknown-unknown legacy adapter smoke"
-if command -v wasm-bindgen >/dev/null 2>&1; then
-  if [[ "$legacy_has_web" != "1" ]]; then
-    fail_missing "legacy package has no web feature but plonky3_web example exists"
-  fi
-  CARGO_TARGET_DIR="$cargo_target" \
-    cargo build --locked --release --manifest-path "$legacy_manifest" \
-      --no-default-features --features web \
-      --target wasm32-unknown-unknown --example plonky3_web
-  wasm-bindgen --target nodejs --out-dir "$out_dir/web" \
-    "$cargo_target/wasm32-unknown-unknown/release/examples/plonky3_web.wasm"
-  node "$repo_root/ci/plonky3_web_smoke.cjs" "$out_dir/web" \
-    "$legacy_dir/tests/fixtures/plonky3_v1.hex" \
-    | tee "$out_dir/web-smoke.txt"
-else
-  echo "wasm-bindgen not installed; skipping the legacy wasm32 adapter smoke" \
-    | tee "$out_dir/web-smoke.txt"
-fi
 
 if [[ "$run_benchmarks" == "1" ]]; then
   echo "==> Legacy native benchmark"

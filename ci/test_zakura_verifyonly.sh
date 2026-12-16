@@ -65,6 +65,7 @@ tmpdist="$tmp/dist"
 python3 tools/build_archives.py \
   --target "$native_target" \
   --profile release \
+  --profile-label zakura-verify-only \
   --staging "$staging" \
   --allow-missing-roots \
   --output "$tmpdist"
@@ -97,6 +98,10 @@ PY
 echo "==> Assert the zakura archive defines no internal prover symbols"
 nm_tool="$(command -v llvm-nm || command -v nm || true)"
 [[ -n "$nm_tool" ]] || fail "nm/llvm-nm is required to inspect the archive"
+python3 "$repo_root/ci/wasm/verify_only_policy.py" \
+  --profile zakura-verify-only \
+  --manifest "$tmpdist/manifest.json" \
+  --nm "$nm_tool"
 "$nm_tool" -g "$tmpdist/librust_crypto_ffi_zakura.a" > "$tmp/zakura.nm"
 
 # Keep only defined symbols.  `nm` prints undefined references with a leading

@@ -2,6 +2,17 @@
 
 実装時点の最終計測と考察のアーカイブ。公開 API の正規ドキュメントではない。
 
+> **Historical / superseded 注記（2026-12-15、ADR-0126）:** このディレクトリの
+> 各文書に記載された Node.js / Node WASI / Chromium Worker / Playwright /
+> wasm-bindgen / PocketIC 実行のコマンド・結果・件数・性能値は、記録時点の
+> 歴史的証跡である。現在のテスト実行経路は
+> [ADR-0126](../adr/ADR-0126-nim-centered-test-platform.md) により Native Nim +
+> Wasmer/WASI + Bare Wasm build/link 検証へ再設計され、JS 実行テストは廃止された。
+> 旧コマンドを現在のテスト手順として再利用しない。測定値は改変せず残す。
+> 現在の手順は [test-platform-runbook.md](test-platform-runbook.md)、対応範囲は
+> [wasi-capability-table.md](wasi-capability-table.md) を参照する。
+> Wasmer/WASI は Browser / Web Crypto / ICP host API / PocketIC の実行を保証しない。
+
 > **0.4.0 Stage C 注記:** 過去の記録にある「default `full` は BN254 を含む」
 > 「34 archives」「327 passed（default full）」等は当時の履歴値である。0.4.0 では
 > `full` / 標準 bundle から BN254 9 archive を除外し、legacy / field-only は明示 opt-in

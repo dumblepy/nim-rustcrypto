@@ -1,5 +1,12 @@
 # S10c T-A01 — 必須 runtime/CI の fail closed 化
 
+> **Historical / superseded（ADR-0126）:** 本書は旧テスト基盤・旧ランタイム時点の記録である。
+> 記載された Node / Node WASI / Chromium Worker / Playwright / wasm-bindgen /
+> PocketIC のコマンド・実行結果・測定値は歴史的証跡として保持し、現在のテスト実行経路や
+> 継続保証ではない。現在の手順は [test-platform-runbook.md](test-platform-runbook.md)、対応範囲は [wasi-capability-table](wasi-capability-table.md) を参照する。
+> Wasmer/WASI は Browser / Web Crypto / ICP host API / PocketIC の実行を保証しない。
+
+
 状態: 実装済み（strict gate / contract test / workflow・Nimble 配線 / 文書）。
 対象: #124 の PR 用 runtime gate。実装・暗号 profile・circuit の変更ではない。
 

@@ -1,13 +1,14 @@
 //! Verify the Chromium Worker artifacts in the native registry, and run the
-//! same air/revision whitelist as a `wasm32-wasip1` verifier under Node WASI.
+//! same air/revision whitelist as a `wasm32-wasip1` verifier under WASI.
 //!
 //! Native mode reads the `<fixture>-{proof,expected,wrong,manifest}.bin` files
-//! produced by `web/plonky3-external-air/smoke.mjs`.
+//! produced by external fixtures.
 //!
 //! WASI mode reads one `<fixture>-proof.bin` (or `fixtures <dir>` output named
 //! `<fixture>.proof` with the matching `<fixture>.public`) and verifies it in
-//! the same fixed registry. `ci/test_plonky3_application_web.sh` asserts the
-//! `wasi <fixture>: PASS` line for AIR 6, 8 and 9.
+//! the same fixed registry. Historical Node/Chromium matrix scripts were
+//! removed by ADR-0126; Wasmer/WASI execution is owned by the Nim-centered
+//! test platform.
 
 use std::{env, fs, io, path::Path};
 

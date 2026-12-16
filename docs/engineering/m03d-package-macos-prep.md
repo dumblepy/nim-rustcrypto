@@ -1,5 +1,9 @@
 # M03d: Linux ローカル package 代替検証・macOS/Bash 3.2 準備
 
+> **Historical / superseded（ADR-0126）:** 本書の `test.sh` 実行記録は旧テスト
+> 基盤時点の証跡である。現在のローカル/CI 入口は
+> [test-platform-runbook.md](test-platform-runbook.md) を参照する。
+
 状態: **M03d は未完了（Docker / macOS 実機が未実行のため完了扱いにしない）**。
 本ドキュメントは M03d の Linux ローカル代替検証と macOS/Bash 3.2 の準備結果を
 記録するものであり、Docker package gate、macOS arm64 native gate、
