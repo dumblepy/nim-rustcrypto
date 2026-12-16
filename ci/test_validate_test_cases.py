@@ -180,12 +180,12 @@ class ValidatorTests(unittest.TestCase):
     def test_baseline_sets_and_explicit_scope(self):
         counts = (
             ("native", "release", "native-root", 240),
-            ("native", "field-only", "native-root", 262),
-            ("native", "legacy", "native-root", 336),
+            ("native", "field-only", "bn254_field_suite", 40),
+            ("native", "legacy", "bn254_legacy_suite", 114),
             ("wasi", "release", "shared_suite", 220),
             ("wasi", "release", "root_suite", 20),
-            ("wasi", "field-only", "bn254_field_suite", 242),
-            ("wasi", "legacy", "bn254_legacy_suite", 312),
+            ("wasi", "field-only", "bn254_field_suite", 40),
+            ("wasi", "legacy", "bn254_legacy_suite", 110),
             ("wasi", "bls-verifier", "groth16_bls12381_suite", 15),
             ("wasi", "bls-prover", "groth16_bls12381_prover_suite", 21),
             ("wasi", "bls-prover", "groth16_bls12381_interop", 4),
@@ -235,6 +235,16 @@ class ValidatorTests(unittest.TestCase):
         for target, profile, entry in (
             ("native", "release", "shared_suite"),  # wrong target
             ("wasi", "release", "native-root"),  # wrong target
+            ("native", "field-only", "native-root"),  # opt-in uses delta wrapper
+            ("native", "legacy", "native-root"),  # opt-in uses delta wrapper
+            ("wasi", "legacy", "native-root"),  # wrong target and profile
+            ("native", "field-only", "shared_suite"),  # wrong target
+            ("native", "release", "bn254_field_suite"),  # wrong profile
+            ("wasi", "release", "bn254_field_suite"),  # wrong profile
+            ("native", "field-only", "bn254_legacy_suite"),  # wrong profile
+            ("wasi", "field-only", "bn254_legacy_suite"),  # wrong profile
+            ("native", "release", "bn254_legacy_suite"),  # wrong profile
+            ("wasi", "release", "bn254_legacy_suite"),  # wrong profile
             ("wasi", "release", "groth16_bls12381_prover_suite"),  # wrong profile
             ("native", "release", "test_lean_sphincs"),  # lean is Native-only
             ("wasi", "release", "air_prf_smoke"),  # wrong profile
@@ -243,6 +253,100 @@ class ValidatorTests(unittest.TestCase):
             with self.subTest(target=target, profile=profile, entry=entry):
                 with self.assertRaises(ValueError):
                     groups_for(target, profile, entry)
+
+    def test_inventory_groups_keep_shared_sources_and_case_total(self):
+        modules = load_inventory_modules()
+        self.assertEqual(len(modules), 65)
+        sources = [module["source"] for module in modules]
+        self.assertEqual(len(sources), len(set(sources)))
+        self.assertEqual(sum(len(module["cases"]) for module in modules), 494)
+        group_cases = {}
+        for module in modules:
+            group_cases[module["group"]] = (
+                group_cases.get(module["group"], 0) + len(module["cases"])
+            )
+        self.assertEqual(group_cases["algorithm"], 202)
+        self.assertEqual(group_cases["field-profile"], 12)
+        self.assertEqual(group_cases["inventory"], 6)
+        self.assertEqual(group_cases["field"], 22)
+        self.assertEqual(group_cases["legacy"], 70)
+        self.assertEqual(group_cases["legacy-native"], 4)
+        self.assertEqual(group_cases["roots"], 20)
+
+        by_source = {module["source"]: module for module in modules}
+        cross_profile = {
+            "tests/algorithm/test_field_profile.nim",
+            "tests/wasi/test_inventory.nim",
+        }
+        for source in cross_profile:
+            self.assertEqual(
+                set(by_source[source]["profiles"]),
+                {"release", "debug", "field-only", "legacy"},
+            )
+        for source, module in by_source.items():
+            if source in cross_profile:
+                continue
+            if module["group"] in ("algorithm", "roots"):
+                self.assertEqual(set(module["profiles"]), {"release", "debug"})
+
+        # The delta wrappers must import the shared sources directly and must
+        # not fall back to re-running the aggregate test_algorithm module.
+        wrappers = {
+            "tests/wasi/bn254_field_suite.nim": (
+                "../algorithm/test_bn254_field", "../algorithm/test_poseidon",
+                "../algorithm/test_poseidon2", "../algorithm/test_poseidon2_umbrella",
+                "../algorithm/test_field_profile", "../wasi/test_inventory",
+            ),
+            "tests/wasi/bn254_legacy_suite.nim": (
+                "../algorithm/test_bn254_field", "../algorithm/test_poseidon",
+                "../algorithm/test_poseidon2", "../algorithm/test_poseidon2_umbrella",
+                "../algorithm/test_bn254", "../algorithm/test_groth16",
+                "../algorithm/test_plonk", "../algorithm/test_halo2",
+                "../algorithm/test_halo2_multi", "../algorithm/test_halo2_umbrella",
+                "../algorithm/test_halo2_ipa", "../algorithm/test_halo2_ipa_umbrella",
+                "../algorithm/test_zkp_scheme_separation",
+                "../algorithm/test_field_profile", "../wasi/test_inventory",
+                "../algorithm/test_groth16_prover",
+            ),
+        }
+        for wrapper, imports in wrappers.items():
+            text = (ROOT / wrapper).read_text(encoding="utf-8")
+            self.assertNotIn("import ../test_algorithm", text)
+            if wrapper.endswith("bn254_legacy_suite.nim"):
+                self.assertIn("when not defined(wasm32):", text)
+            for import_path in imports:
+                self.assertIn(f"import {import_path}", text)
+
+    def test_delta_records_and_native_only_contract(self):
+        native = read_expected_records("native", "field-only", "bn254_field_suite")
+        wasi = read_expected_records("wasi", "field-only", "bn254_field_suite")
+        self.assertEqual(len(native), 40)
+        self.assertEqual(set(native), set(wasi))
+        for records in (native, wasi):
+            suite_ids = {record["suite_id"] for record in records.values()}
+            self.assertIn("tests.algorithm.test_bn254_field", suite_ids)
+            self.assertIn("tests.algorithm.test_poseidon2", suite_ids)
+            self.assertIn("tests.algorithm.test_field_profile", suite_ids)
+            self.assertIn("tests.wasi.test_inventory", suite_ids)
+            self.assertNotIn("tests.algorithm.test_bn254", suite_ids)
+
+        legacy_native = read_expected_records("native", "legacy", "bn254_legacy_suite")
+        legacy_wasi = read_expected_records("wasi", "legacy", "bn254_legacy_suite")
+        self.assertEqual(len(legacy_native), 114)
+        self.assertEqual(len(legacy_wasi), 110)
+        self.assertEqual(
+            set(legacy_native) - set(legacy_wasi),
+            {f"groth16_prover.{index:03d}" for index in range(1, 5)},
+        )
+        for records in (legacy_native, legacy_wasi):
+            suite_ids = {record["suite_id"] for record in records.values()}
+            self.assertIn("tests.algorithm.test_bn254", suite_ids)
+            self.assertIn("tests.algorithm.test_groth16", suite_ids)
+            self.assertIn("tests.algorithm.test_plonk", suite_ids)
+            self.assertIn("tests.algorithm.test_halo2_ipa", suite_ids)
+            self.assertIn("tests.algorithm.test_zkp_scheme_separation", suite_ids)
+            self.assertIn("tests.algorithm.test_field_profile", suite_ids)
+            self.assertIn("tests.wasi.test_inventory", suite_ids)
 
     def test_inventory_schema_requires_new_fields(self):
         with TemporaryDirectory() as tmp:

@@ -131,8 +131,24 @@ T07 の所有で、本 T04 では触っていない。
 
 | Define | 読み込むテスト | 既定 | 備考 |
 |---|---|---|---|
-| `rustcryptoBn254Legacy` | `test_bn254`, `test_bn254_field`, `test_groth16`, `test_poseidon*`, `test_plonk`, `test_halo2*`, `test_zkp_scheme_separation`, `test_groth16_prover`（`not wasm32` のみ） | なし | Native opt-in。WASI は 312 tests PASS。Bare は Build-only（final link PASS、217,884 bytes、imports 0、`rustcrypto_bn254_g1_validate`） |
-| `rustcryptoBn254FieldOnly` | `test_bn254_field`, `test_poseidon*` | なし | Native opt-in。WASI は 242 tests PASS。Bare は Build-only（final link PASS、30,436 bytes、imports 0、`rustcrypto_bn254_field_fr_validate` / `rustcrypto_bn254_field_codec_version`） |
+| `rustcryptoBn254Legacy` | 共有 delta wrapper `tests/wasi/bn254_legacy_suite.nim` が `test_bn254`, `test_bn254_field`, `test_groth16`, `test_poseidon*`, `test_plonk`, `test_halo2*`, `test_zkp_scheme_separation`, cross-profile `test_field_profile` / `test_inventory`、`test_groth16_prover`（`not wasm32` のみ）を直接 import | なし | Native opt-in は `ci/test_native.sh`（`RUSTCRYPTO_TEST_PROFILE=legacy`）で同 wrapper を compile/run し 114 tests PASS。WASI は 110 tests PASS（prover の wasm 除外は明示維持）。Bare は Build-only（final link PASS、217,884 bytes、imports 0、`rustcrypto_bn254_g1_validate`） |
+| `rustcryptoBn254FieldOnly` | 共有 delta wrapper `tests/wasi/bn254_field_suite.nim` が `test_bn254_field`, `test_poseidon*`, cross-profile `test_field_profile` / `test_inventory` を直接 import（field 22 + field-profile 12 + inventory 6 = 40 cases） | なし | Native opt-in は `ci/test_native.sh`（`RUSTCRYPTO_TEST_PROFILE=field-only`）で同 wrapper を compile/run し 40 tests PASS。WASI は 40 tests PASS。Bare は Build-only（final link PASS、30,436 bytes、imports 0、`rustcrypto_bn254_field_fr_validate` / `rustcrypto_bn254_field_codec_version`） |
+
+**R10.5 profile delta 実行と代替証跡:** release/debug 標準では Native
+`native-root` 240 cases（algorithm 202 + field-profile 12 + inventory 6 + roots 20）と
+WASI `shared_suite` 220 cases（algorithm 202 + field-profile 12 + inventory 6）+
+`root_suite` 20 cases を実行し、両 target で同じ 240 cases を検証する。
+field-only/legacy は旧 `tests/test_algorithm.nim` 全再実行（Native 262/336、WASI 242/312）
+を廃止し、同じ共有 test source を直接 import する delta wrapper で
+field 22 + field-profile 12 + inventory 6 = 40 cases（Native/WASI）、
+legacy は field 22 + legacy 70 + field-profile 12 + inventory 6 + Native-only prover 4 =
+Native 114 / WASI 110 cases を検証する。代替証跡として、未変更の共通 algorithm 202 cases と
+cross-profile contract（field-profile 12 + inventory 6）は release 標準 240 cases で
+Native/WASI 両方に実行され、変更対象の BN254/Poseidon/Halo2/PLONK/separation と contract は
+delta wrapper が同一の共有 source（再実装なし）を使って同一 target/profile で検証する。
+未変更の root 4 modules（20 cases）も release 標準で検証する。inventory は
+65 modules / 494 cases を維持し、field-profile と inventory は cross-profile contract
+として release/debug/field-only/legacy の全 profile に適用する。
 | `rustcryptoPlonky3` | 旧 `test_plonky3.nim` は PR #109 で削除済み。壊れた死に import を T04 で削除しコメント化 | なし | 代替は `test_plonky3_app*.nim` の別 entrypoint（WASI/Bare は下記 capability table 参照） |
 | `rustcryptoLean` | `test_lean_sphincs`, `test_lean_xmss`, `test_lean_vm` | なし | Native-only。WASI/Bare 非対応 |
 
@@ -159,8 +175,8 @@ Bulletproofs R1CS は `bash ci/test_bulletproofs_wasi.sh`（WASI 12 tests PASS�
 | `hpke` | HPKE RFC 9180 Base | Supported | Supported | Build-only | `test_hpke.nim` を `staticRead` 化。3/3 が Wasmer で preopen なし PASS |
 | `jwt` | JWT/JWK marker API | Supported | Supported | Build-only | `tests/test_jwt.nim` 2/2 が Wasmer で PASS（RSA-PSS JWK 含む） |
 | `lean-pq` | leanSPHINCS / leanXMSS / leanVM（opt-in） | Supported | Unsupported | Unsupported | Rust が `not(target_arch = "wasm32")` で除外。tests は `std/posix` と temp directory I/O を使用。Native-only を維持し `ci/test_lean.sh` で検証 |
-| `bn254-legacy` | BN254 legacy opt-in（Groth16/PLONK/Halo2 BN254） | Supported | Supported | Build-only | Native は `ci/test_bn254_legacy_optin.sh`。WASI は `ci/test_wasi.sh --source tests/wasi/bn254_legacy_suite.nim --features full,bn254-legacy --profile-label legacy --policy legacy --nim-define rustcryptoBn254Legacy` で 312 tests PASS（prover の wasm 除外は明示維持）。Bare は `ci/build_test_archives.sh --target wasm32-unknown-unknown --features full,bn254-legacy --profile-label legacy --policy legacy`（34 archives / 159 roots）→ `ci/build_wasm.sh --profile legacy --out-dir build/wasm/wasm32-unknown-unknown/legacy --probe ci/wasm/bn254_legacy_probe.nim --nim-define rustcryptoBn254Legacy --export nim_probe_bn254_legacy --require-archive-id bn254 --require-archive-id bn254_field --require-archive-id common --require-symbol rustcrypto_bn254_g1_validate` で 217,884 bytes、imports 0、exports `memory` + `nim_probe_bn254_legacy`、必須 symbol `rustcrypto_bn254_g1_validate`、`verify_report.py` OK（実行しない） |
-| `bn254-field-only` | BN254 field-only + Poseidon/Poseidon2 | Supported | Supported | Build-only | Native は `ci/test_field_profiles.sh` / `RUSTCRYPTO_TEST_PROFILE=field-only ci/test_native.sh`（262 tests）。WASI は `ci/test_wasi.sh --source tests/wasi/bn254_field_suite.nim --features full,bn254-field-only --profile-label field-only --policy field-only --nim-define rustcryptoBn254FieldOnly` で 242 tests PASS。Bare は `ci/build_test_archives.sh --target wasm32-unknown-unknown --features full,bn254-field-only --profile-label field-only --policy field-only`（28 archives / 135 roots）→ `ci/build_wasm.sh --profile field-only --out-dir build/wasm/wasm32-unknown-unknown/bn254-field-only --probe ci/wasm/bn254_field_probe.nim --nim-define rustcryptoBn254FieldOnly --export nim_probe_bn254_field --require-archive-id bn254_field --require-archive-id common --require-symbol rustcrypto_bn254_field_fr_validate --require-symbol rustcrypto_bn254_field_codec_version` で 30,436 bytes、imports 0、必須 symbols `rustcrypto_bn254_field_fr_validate` + `rustcrypto_bn254_field_codec_version`、`verify_report.py` OK（実行しない）。`profile_id` は ICF alias のため最終 symbol table には `codec_version` のみ残る |
+| `bn254-legacy` | BN254 legacy opt-in（Groth16/PLONK/Halo2 BN254） | Supported | Supported | Build-only | Native は `ci/test_native.sh`（`RUSTCRYPTO_TEST_PROFILE=legacy`）で共有 delta wrapper `tests/wasi/bn254_legacy_suite.nim` を compile/run し 114 tests PASS（`ci/test_bn254_legacy_optin.sh` は bundle/consumer 契約を維持）。WASI は同じ delta wrapper を `ci/test_wasi.sh --source tests/wasi/bn254_legacy_suite.nim --features full,bn254-legacy --profile-label legacy --policy legacy --nim-define rustcryptoBn254Legacy` で 110 tests PASS（prover の wasm 除外は明示維持）。未変更の共通/root cases は release 標準 240 Native / 240 WASI cases が代替証跡。Bare は `ci/build_test_archives.sh --target wasm32-unknown-unknown --features full,bn254-legacy --profile-label legacy --policy legacy`（34 archives / 159 roots）→ `ci/build_wasm.sh --profile legacy --out-dir build/wasm/wasm32-unknown-unknown/legacy --probe ci/wasm/bn254_legacy_probe.nim --nim-define rustcryptoBn254Legacy --export nim_probe_bn254_legacy --require-archive-id bn254 --require-archive-id bn254_field --require-archive-id common --require-symbol rustcrypto_bn254_g1_validate` で 217,884 bytes、imports 0、exports `memory` + `nim_probe_bn254_legacy`、必須 symbol `rustcrypto_bn254_g1_validate`、`verify_report.py` OK（実行しない） |
+| `bn254-field-only` | BN254 field-only + Poseidon/Poseidon2 | Supported | Supported | Build-only | Native は `ci/test_field_profiles.sh` と `RUSTCRYPTO_TEST_PROFILE=field-only ci/test_native.sh` で共有 delta wrapper `tests/wasi/bn254_field_suite.nim` を compile/run し 40 tests PASS。WASI は同じ delta wrapper を `ci/test_wasi.sh --source tests/wasi/bn254_field_suite.nim --features full,bn254-field-only --profile-label field-only --policy field-only --nim-define rustcryptoBn254FieldOnly` で 40 tests PASS。未変更の共通/root cases は release 標準 240 Native / 240 WASI cases が代替証跡。Bare は `ci/build_test_archives.sh --target wasm32-unknown-unknown --features full,bn254-field-only --profile-label field-only --policy field-only`（28 archives / 135 roots）→ `ci/build_wasm.sh --profile field-only --out-dir build/wasm/wasm32-unknown-unknown/bn254-field-only --probe ci/wasm/bn254_field_probe.nim --nim-define rustcryptoBn254FieldOnly --export nim_probe_bn254_field --require-archive-id bn254_field --require-archive-id common --require-symbol rustcrypto_bn254_field_fr_validate --require-symbol rustcrypto_bn254_field_codec_version` で 30,436 bytes、imports 0、必須 symbols `rustcrypto_bn254_field_fr_validate` + `rustcrypto_bn254_field_codec_version`、`verify_report.py` OK（実行しない）。`profile_id` は ICF alias のため最終 symbol table には `codec_version` のみ残る |
 | `plonky3-app` | Generic external Plonky3 application AIR | Supported | Supported | Build-only | Native は `ci/test_plonky3_application.sh`。WASI は `bash ci/test_plonky3_app_wasi.sh` で fixtures 生成、wasm32-wasip1 prover/verify-only bundle 構築、`plonky3_app_suite` 26 / typed 13 / provider 9 / coexistence 3 / verify_only 2 / `air_prf_smoke` 3 tests が Wasmer 実行 PASS。Bare は `ci/build_wasm.sh`（`--probe ci/wasm/plonky3_app_probe.nim`、`--require-archive-id plonky3_app`/`common`、`--require-symbol` 5 件）で prover/verify-only の final link PASS、imports 0、verify-only prover symbol 0 |
 | `groth16-bls12381-verifier` | Groth16/BLS12-381 verifier v2 | Supported | Supported | Build-only | Native は `ci/test_groth16_bls12381.sh`。WASI は `ci/test_wasi.sh --source tests/wasi/groth16_bls12381_suite.nim --features full,groth16-bls12381 --profile-label bls-verifier --policy any` で 15 fixture tests PASS（Native と同じ fixture/negative 検証）。Bare は `ci/build_test_archives.sh --target wasm32-unknown-unknown --features full,groth16-bls12381 --profile-label bls-verifier --policy any` → `ci/build_wasm.sh --profile bls-verifier --out-dir build/wasm/wasm32-unknown-unknown/bls-verifier --probe ci/wasm/groth16_bls12381_verifier_probe.nim --export nim_probe_groth16_bls12381_verifier --require-archive-id groth16_bls12381 --require-archive-id common --require-symbol rustcrypto_groth16_bls12381_verify --require-symbol rustcrypto_groth16_bls12381_vk_validate --require-symbol rustcrypto_groth16_bls12381_proof_validate --require-symbol rustcrypto_groth16_bls12381_vk_digest --require-symbol rustcrypto_groth16_bls12381_codec_version --forbid-symbol-file ci/wasm/verify_only_forbidden_symbols.txt` で 455,558 bytes、imports 0、exports `memory` + `nim_probe_groth16_bls12381_verifier`、必須 5 symbols 検出、forbidden symbol hit 0、`verify_report.py` OK（実行しない）。`profile_id` は最終 symbol table で `codec_version` の ICF alias |
 | `groth16-bls12381-prover` | Groth16/BLS12-381 experimental prover | Supported | Supported | Unsupported | Native prover は既存 gate で維持。WASI は `bash ci/test_wasi.sh --source tests/wasi/groth16_bls12381_prover_suite.nim --features full,groth16-bls12381-prover --profile-label bls-prover --policy any --timeout 600` で 21 tests PASS。`hostRandom` は native で `std/sysrand`、wasm32-wasip1 で `common.urandomBytes` 経由の `__wasi_random_get`、wasm32-unknown-unknown では fail closed。umbrella は native または `defined(rustcryptoWasi)` で許可するため Bare は Unsupported |
@@ -177,10 +193,16 @@ Bulletproofs R1CS は `bash ci/test_bulletproofs_wasi.sh`（WASI 12 tests PASS�
 `ci/test_native.sh` 実行結果:
 
 - `ci/build_test_archives.sh` による source build → split → validate → vendor sync
-- `nimble test -y` exit 0
+- `nimble test -y` exit 0（release 標準 root discovery）
 - `test_native: PASS profile=release modules=6 suites=32 passed=240 failed=0`
 - `RUSTCRYPTO_TEST_PROFILE=field-only bash ci/test_native.sh`:
-  `PASS profile=field-only modules=6 suites=36 passed=262 failed=0`
+  共有 delta wrapper `tests/wasi/bn254_field_suite.nim` を compile/run し
+  `test inventory: PASS target=native profile=field-only entry=bn254_field_suite cases=40` /
+  `test_native: PASS profile=field-only entry=bn254_field_suite passed=40 failed=0`
+- `RUSTCRYPTO_TEST_PROFILE=legacy bash ci/test_native.sh`:
+  共有 delta wrapper `tests/wasi/bn254_legacy_suite.nim` を compile/run し
+  `test inventory: PASS target=native profile=legacy entry=bn254_legacy_suite cases=114` /
+  `test_native: PASS profile=legacy entry=bn254_legacy_suite passed=114 failed=0`
 
 ### WASI（S2）
 
@@ -195,9 +217,9 @@ Bulletproofs R1CS は `bash ci/test_bulletproofs_wasi.sh`（WASI 12 tests PASS�
 - `bash ci/test_wasi.sh --suite roots --no-prepare-archives`:
   `PASS roots: tests_executed=20 failures=0 wasmer_exit=0`
   （bitcoin 6 / ethereum 7 / jwt 2 / lightning 5）
-- opt-in profile:
-  - BN254 legacy: `PASS custom: tests_executed=312 failures=0 wasmer_exit=0`
-  - BN254 field-only: `PASS custom: tests_executed=242 failures=0 wasmer_exit=0`
+- opt-in profile（delta suite。未変更共通/root cases は release 標準 240 cases で代替）:
+  - BN254 legacy: `PASS custom: tests_executed=110 failures=0 wasmer_exit=0`（delta: field 22 + legacy 70 + field-profile 12 + inventory 6）
+  - BN254 field-only: `PASS custom: tests_executed=40 failures=0 wasmer_exit=0`（delta: field 22 + field-profile 12 + inventory 6）
   - Groth16/BLS12-381 verifier: `PASS custom: tests_executed=15 failures=0 wasmer_exit=0`
   - Groth16/BLS12-381 prover: `PASS custom: tests_executed=21 failures=0 wasmer_exit=0`
     （`bash ci/test_wasi.sh --source tests/wasi/groth16_bls12381_prover_suite.nim --features full,groth16-bls12381-prover --profile-label bls-prover --policy any --timeout 600`）

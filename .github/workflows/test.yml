@@ -20,21 +20,31 @@ jobs:
   # S1 Native functional gate: shared Nim unittest suite on Linux x86_64 for
   # the standard release bundle and the opt-in field-only profile.
   s1-native-linux:
-    name: S1 Native (Linux x86_64, ${{ matrix.profile }})
+    name: S1 Native (Linux x86_64, ${{ matrix.group }})
     runs-on: ubuntu-26.04
-    timeout-minutes: 60
+    timeout-minutes: 120
+    env:
+      CC_wasm32_unknown_unknown: clang
+      CC_wasm32_wasip1: clang
+      ZKP_RUST_WASM_TARGETS_INSTALLED: "1"
+      POSEIDON1_RUST_WASM_TARGETS_INSTALLED: "1"
+      POSEIDON2_RUST_WASM_TARGETS_INSTALLED: "1"
+      POSEIDON2_HALO2_RUST_WASM_TARGETS_INSTALLED: "1"
+      PLONKY3_EXTERNAL_GIT_SHA: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.git_consumer_sha || '' }}
     strategy:
       fail-fast: false
       matrix:
-        profile:
-          - release
-          - field-only
+        group:
+          - core
+          - zkp-a
+          - zkp-b
     steps:
       # runner context is available only after the job has been assigned a runner.
       - name: Configure diagnostic artifact directories
         shell: bash
         run: |
-          printf '%s\n' "NATIVE_ARTIFACT_DIR=$RUNNER_TEMP/native-artifacts-s1-linux-${{ matrix.profile }}" >> "$GITHUB_ENV"
+          printf '%s\n' "S1_PROFILE_ARTIFACT_DIR=$RUNNER_TEMP/ci-profile-artifacts-${{ matrix.group }}" >> "$GITHUB_ENV"
+          printf '%s\n' "CARGO_TARGET_DIR=$RUNNER_TEMP/s1-cargo-target-${{ matrix.group }}" >> "$GITHUB_ENV"
 
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -43,8 +53,9 @@ jobs:
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.99.1"
+          targets: wasm32-unknown-unknown, wasm32-wasip1
 
-      - name: Install LLVM tools for per-algorithm archive splitting
+      - name: Install LLVM tools for per-algorithm archive splitting and symbol checks
         run: rustup component add llvm-tools-preview
 
       - name: Install Nim toolchain
@@ -53,6 +64,11 @@ jobs:
           nim-version: "2.2.12"
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Cache Cargo registry
         uses: actions/cache@v4
         with:
@@ -60,22 +76,20 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-s1-native-linux-target-linux-x86_64-profile-${{ matrix.profile }}-features-${{ matrix.profile }}-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
+          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-s1-native-linux-target-linux-x86_64-profile-release-field-only-legacy-lean-zakura-halo2-poseidon-plonky3-bulletproofs-bls-features-standard-bn254-field-only-bn254-legacy-lean-sphincs-lean-xmss-lean-vm-zakura-groth16-bls12381-groth16-bls12381-prover-plonky3-app-bulletproofs-r1cs-poc-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
           restore-keys: |
-            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-s1-native-linux-target-linux-x86_64-profile-${{ matrix.profile }}-features-${{ matrix.profile }}-lock-
+            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-s1-native-linux-target-linux-x86_64-profile-release-field-only-legacy-lean-zakura-halo2-poseidon-plonky3-bulletproofs-bls-features-standard-bn254-field-only-bn254-legacy-lean-sphincs-lean-xmss-lean-vm-zakura-groth16-bls12381-groth16-bls12381-prover-plonky3-app-bulletproofs-r1cs-poc-lock-
 
-      - name: Run S1 Native gate (ci/test_native.sh)
-        env:
-          RUSTCRYPTO_TEST_PROFILE: ${{ matrix.profile }}
-        run: bash ci/test_native.sh
+      - name: Run consolidated S1 native profile group
+        run: bash ci/test_native_profiles.sh ${{ matrix.group }}
 
-      - name: Upload S1 Native diagnostic artifacts
+      - name: Upload S1 Native profile artifacts (always)
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: native-artifacts-s1-linux-${{ matrix.profile }}
+          name: native-artifacts-s1-linux-${{ matrix.group }}
           if-no-files-found: ignore
-          path: ${{ runner.temp }}/native-artifacts-s1-linux-${{ matrix.profile }}/**
+          path: ${{ runner.temp }}/ci-profile-artifacts-${{ matrix.group }}/**
 
   # S2 WASI functional gate: the same shared Nim tests compiled to
   # wasm32-wasip1 and executed with pinned WASI SDK 35 + Wasmer 7.6.0.
@@ -243,488 +257,28 @@ jobs:
           if-no-files-found: ignore
           path: ${{ runner.temp }}/bare-artifacts-s3/**
 
-  # 方式別 .a の生成・manifest 境界・native 未使用コード除去を 1 ジョブで検証する。
-  archive-split-native:
-    name: Rust FFI per-algorithm archives (native gate)
-    runs-on: ubuntu-26.04
-    timeout-minutes: 45
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: "1.99.1"
-
-      - name: Install Nim toolchain
-        uses: jiro4989/setup-nim-action@v2
-        with:
-          nim-version: "2.2.12"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Cache Cargo registry
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-archive-split-native-target-linux-x86_64-profile-release-field-only-legacy-features-standard-bn254-field-only-bn254-legacy-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
-          restore-keys: |
-            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-archive-split-native-target-linux-x86_64-profile-release-field-only-legacy-features-standard-bn254-field-only-bn254-legacy-lock-
-
-      - name: Build and check native per-algorithm archives
-        run: |
-          set -euo pipefail
-          cd rustcrypto-ffi
-          cargo build --locked --release --lib
-          python3 tools/build_archives.py --target linux-x86_64 --profile release
-          python3 tools/build_archives.py --target linux-x86_64 --profile release --check-only
-
-      - name: Run native unused-code archive split gate
-        run: ./ci/test_archive_split.sh
-
-      - name: Run BN254 field-only / field profile separation gate
-        run: ./ci/test_field_profiles.sh
-
-      - name: Run BN254 field-only C header / archive smoke
-        run: ./ci/test_field_profiles_c_header.sh
-
-      - name: Run Cargo feature contract (required-features + actual cargo check)
-        run: bash ci/test_feature_contract.sh
-
-      - name: Run BN254 legacy/field-only opt-in bundle gate
-        run: ./ci/test_bn254_legacy_optin.sh
-
-  # Isolated Nimble install and consumer contract against the standard bundles
-  # for all three targets.
-  release-consumer:
-    name: Release consumer isolated Nimble install (native)
-    runs-on: ubuntu-26.04
-    timeout-minutes: 60
-    env:
-      CC_wasm32_unknown_unknown: clang
-      CC_wasm32_wasip1: clang
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: "1.99.1"
-          targets: wasm32-unknown-unknown, wasm32-wasip1
-
-      - name: Install LLVM tools for per-algorithm archive splitting
-        run: rustup component add llvm-tools-preview
-
-      - name: Install Nim toolchain
-        uses: jiro4989/setup-nim-action@v2
-        with:
-          nim-version: "2.2.12"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Cache Cargo registry
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-release-consumer-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-features-standard-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
-          restore-keys: |
-            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-release-consumer-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-features-standard-lock-
-
-      - name: Run isolated release consumer contract
-        run: bash ci/test_release_consumer.sh
-
-      # Reuse the three fresh standard bundles produced by the consumer gate.
-      - name: Run release archive staging gate (all Linux bundles)
-        env:
-          RUSTCRYPTO_STAGE_REAL_TARGETS: linux-x86_64 wasm32-unknown-unknown wasm32-wasip1
-          RUSTCRYPTO_STAGE_REQUIRE_REAL: "1"
-          RUSTCRYPTO_STAGE_POLICY: standard
-        run: bash ci/test_release_archive_staging.sh
-
-  # Opt-in leanEthereum post-quantum surface (Native-only).
-  lean-pq:
-    name: leanSPHINCS / leanXMSS / leanVM (native gate, opt-in)
-    runs-on: ubuntu-26.04
-    timeout-minutes: 60
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: "1.99.1"
-
-      - name: Install Nim toolchain
-        uses: jiro4989/setup-nim-action@v2
-        with:
-          nim-version: "2.2.12"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Cache Cargo registry
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-lean-pq-target-linux-x86_64-profile-release-lean-features-full-lean-sphincs-lean-xmss-lean-vm-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
-          restore-keys: |
-            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-lean-pq-target-linux-x86_64-profile-release-lean-features-full-lean-sphincs-lean-xmss-lean-vm-lock-
-
-      - name: Build lean archives and run Rust/Nim integration tests
-        run: bash ci/test_lean.sh
-
-  # Opt-in Zakura/Pasta transparent ZKP surface (native + wasm archive builds).
-  zakura:
-    name: Zakura / Pasta transparent ZKP (native + wasm build, opt-in)
-    runs-on: ubuntu-26.04
-    timeout-minutes: 120
-    env:
-      CC_wasm32_unknown_unknown: clang
-      CC_wasm32_wasip1: clang
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: "1.99.1"
-          targets: wasm32-unknown-unknown, wasm32-wasip1
-
-      - name: Install LLVM tools for archive symbol checks
-        run: rustup component add llvm-tools-preview
-
-      - name: Install Nim toolchain
-        uses: jiro4989/setup-nim-action@v2
-        with:
-          nim-version: "2.2.12"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Cache Cargo registry
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zakura-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-features-full-zakura-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
-          restore-keys: |
-            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zakura-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-features-full-zakura-lock-
-
-      - name: Set shared Cargo build directory
-        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/zakura-cargo-target" >> "$GITHUB_ENV"
-
-      - name: Run Zakura native Rust/Nim tests
-        run: bash ci/test_zakura.sh
-
-      - name: Run Zakura external-circuit example
-        run: cd examples/zakura-external-circuit && cargo test --locked
-
-      - name: Run Zakura minimal archive isolation
-        run: bash ci/test_zakura_isolation.sh
-
-      - name: Run Zakura verify-only archive closure
-        run: bash ci/test_zakura_verifyonly.sh
-
-      - name: Run Zakura C header smoke
-        run: bash ci/test_zakura_c_header.sh
-
-      - name: Run Zakura standalone consumer smoke
-        run: bash ci/test_zakura_consumer.sh
-
-      - name: Stage Zakura release tarball
-        run: bash ci/test_zakura_release_tarball.sh
-
-      - name: Build Zakura wasm32-unknown-unknown archive
-        run: bash ci/test_zakura_wasm_archive.sh
-
-      - name: Build Zakura wasm32-wasip1 archive
-        run: ZAKURA_WASM_TARGET=wasm32-wasip1 bash ci/test_zakura_wasm_archive.sh
-
-  # default feature の native / wasm32 archive と Halo2 KZG + IPA の native smoke。
-  zkp-halo2:
-    name: ZKP Halo2 KZG / IPA (native + wasm archive)
-    runs-on: ubuntu-26.04
-    timeout-minutes: 60
-    env:
-      ZKP_RUST_WASM_TARGETS_INSTALLED: "1"
-      CC_wasm32_unknown_unknown: clang
-      CC_wasm32_wasip1: clang
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: "1.99.1"
-          targets: wasm32-unknown-unknown, wasm32-wasip1
-
-      - name: Install LLVM tools for archive symbol checks
-        run: rustup component add llvm-tools-preview
-
-      - name: Install Nim toolchain
-        uses: jiro4989/setup-nim-action@v2
-        with:
-          nim-version: "2.2.12"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Cache Cargo registry
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-halo2-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-features-default-halo2-kzg-halo2-ipa-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
-          restore-keys: |
-            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-halo2-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-features-default-halo2-kzg-halo2-ipa-lock-
-
-      - name: Set shared Cargo build directory
-        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/zkp-cargo-target" >> "$GITHUB_ENV"
-
-      - name: Test Halo2 KZG/BN254 archive and native fixture smoke
-        id: halo2
-        run: ./ci/test_halo2_wasm.sh "$RUNNER_TEMP/halo2-kzg-bn254"
-
-      - name: Upload Halo2 KZG/BN254 reports
-        if: ${{ !cancelled() && steps.halo2.outcome == 'success' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: halo2-kzg-bn254-smoke
-          path: |
-            ${{ runner.temp }}/halo2-kzg-bn254/environment.txt
-            ${{ runner.temp }}/halo2-kzg-bn254/symbols.txt
-
-      - name: Test Halo2 IPA/BN254 archive and native fixture smoke
-        id: halo2_ipa
-        if: ${{ !cancelled() }}
-        run: ./ci/test_halo2_ipa_wasm.sh "$RUNNER_TEMP/halo2-ipa-bn254"
-
-      - name: Upload Halo2 IPA/BN254 reports
-        if: ${{ !cancelled() && steps.halo2_ipa.outcome == 'success' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: halo2-ipa-bn254-smoke
-          path: |
-            ${{ runner.temp }}/halo2-ipa-bn254/environment.txt
-            ${{ runner.temp }}/halo2-ipa-bn254/symbols.txt
-
-  # Poseidon1/2 の native smoke と wasm archive / symbol / build 確認。
-  zkp-poseidon2:
-    name: ZKP Poseidon2 / Halo2 gate (native + wasm archive)
-    runs-on: ubuntu-26.04
-    timeout-minutes: 60
-    env:
-      ZKP_RUST_WASM_TARGETS_INSTALLED: "1"
-      POSEIDON2_RUST_WASM_TARGETS_INSTALLED: "1"
-      POSEIDON2_HALO2_RUST_WASM_TARGETS_INSTALLED: "1"
-      CC_wasm32_unknown_unknown: clang
-      CC_wasm32_wasip1: clang
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: "1.99.1"
-          targets: wasm32-unknown-unknown, wasm32-wasip1
-
-      - name: Install LLVM tools for archive symbol checks
-        run: rustup component add llvm-tools-preview
-
-      - name: Install Nim toolchain
-        uses: jiro4989/setup-nim-action@v2
-        with:
-          nim-version: "2.2.12"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Cache Cargo registry
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-poseidon2-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-features-default-poseidon1-poseidon2-halo2-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
-          restore-keys: |
-            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-poseidon2-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-features-default-poseidon1-poseidon2-halo2-lock-
-
-      - name: Set shared Cargo build directory
-        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/zkp-cargo-target" >> "$GITHUB_ENV"
-
-      - name: Test Poseidon2/BN254 archive and native smoke
-        id: poseidon2
-        run: ./ci/test_poseidon2_wasm.sh "$RUNNER_TEMP/poseidon2-bn254"
-
-      - name: Test Poseidon1/BN254 native and wasm build
-        id: poseidon1
-        run: ./ci/test_poseidon1_wasm.sh "$RUNNER_TEMP/poseidon1-bn254"
-
-      - name: Upload Poseidon2/BN254 reports
-        if: ${{ !cancelled() && steps.poseidon2.outcome == 'success' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: poseidon2-bn254-smoke
-          path: |
-            ${{ runner.temp }}/poseidon2-bn254/environment.txt
-            ${{ runner.temp }}/poseidon2-bn254/symbols.txt
-
-      - name: Test Poseidon2 Halo2 gate native smoke and wasm build
-        id: poseidon2_halo2_wasm
-        if: ${{ !cancelled() }}
-        run: ./ci/test_poseidon2_halo2_wasm.sh "$RUNNER_TEMP/poseidon2-halo2-wasm"
-
-      - name: Upload Poseidon2 Halo2 gate native report
-        if: ${{ !cancelled() && steps.poseidon2_halo2_wasm.outcome == 'success' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: poseidon2-halo2-gate-native
-          path: |
-            ${{ runner.temp }}/poseidon2-halo2-wasm/environment.txt
-            ${{ runner.temp }}/poseidon2-halo2-wasm/native.json
-
-  # Plonky3 fixed v1 legacy package regression (native Rust/Nim/build).
-  zkp-plonky3:
-    name: ZKP Plonky3 (native + wasm build + Nim)
-    runs-on: ubuntu-26.04
-    timeout-minutes: 60
-    env:
-      ZKP_RUST_WASM_TARGETS_INSTALLED: "1"
-      CC_wasm32_unknown_unknown: clang
-      CC_wasm32_wasip1: clang
-      PLONKY3_RUN_BENCHMARKS: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: "1.99.1"
-          targets: wasm32-unknown-unknown, wasm32-wasip1
-
-      - name: Install LLVM tools for archive symbol checks
-        run: rustup component add llvm-tools-preview
-
-      - name: Install Nim toolchain
-        uses: jiro4989/setup-nim-action@v2
-        with:
-          nim-version: "2.2.12"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Cache Cargo registry
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-plonky3-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-features-plonky3-legacy-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
-          restore-keys: |
-            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-plonky3-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-features-plonky3-legacy-lock-
-
-      - name: Set shared Cargo build directory
-        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/zkp-cargo-target" >> "$GITHUB_ENV"
-
-      - name: Audit Plonky3 framework boundary
-        id: plonky3_boundary
-        run: ./ci/test_plonky3_framework_boundary.sh "$RUNNER_TEMP/plonky3-boundary"
-
-      - name: Audit Plonky3 framework boundary (compat, Bash identity logged)
-        id: plonky3_boundary_compat
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "bash path: $(command -v bash)"
-          bash --version
-          if [ -x /bin/bash ]; then
-            /bin/bash --version
-          fi
-          echo "BASH_VERSION=${BASH_VERSION:-<unset>}"
-          uname -s
-          uname -m
-          PLONKY3_BOUNDARY_BASH="$(command -v bash)" \
-            ./ci/test_plonky3_framework_boundary_compat.sh "$RUNNER_TEMP/plonky3-boundary-compat"
-
-      - name: Audit removed Plonky3 Nim application API
-        run: ./ci/test_plonky3_removed_nim_api.sh "$RUNNER_TEMP/plonky3-removed-nim-api"
-
-      - name: Test external Git consumer (published SHA only)
-        id: plonky3_git_consumer
-        env:
-          PLONKY3_EXTERNAL_GIT_SHA: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.git_consumer_sha || '' }}
-        run: |
-          set -euo pipefail
-          if [ -z "${PLONKY3_EXTERNAL_GIT_SHA}" ]; then
-            echo "SKIP: set workflow_dispatch input git_consumer_sha to a published full commit SHA; local uncommitted work uses the path-based fresh consumer gates."
-            exit 0
-          fi
-          ./ci/test_plonky3_external_git_consumer.sh \
-            "$PLONKY3_EXTERNAL_GIT_SHA" "$RUNNER_TEMP/plonky3-git-consumer"
-
-      - name: Test Plonky3 transparent STARK legacy package
-        id: plonky3
-        run: ./ci/test_plonky3.sh "$RUNNER_TEMP/plonky3"
-
-      - name: Upload Plonky3 reports
-        if: ${{ !cancelled() && steps.plonky3.outcome == 'success' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: plonky3-branch91
-          if-no-files-found: ignore
-          path: |
-            ${{ runner.temp }}/plonky3/environment.txt
-            ${{ runner.temp }}/plonky3/archive-sha256.txt
-            ${{ runner.temp }}/plonky3/nim-test.txt
-            ${{ runner.temp }}/plonky3/symbols-wasm-prover.txt
-            ${{ runner.temp }}/plonky3/symbols-wasm-verify-only.txt
-            ${{ runner.temp }}/plonky3/symbols-prover.txt
-            ${{ runner.temp }}/plonky3/symbols-verify-only.txt
-            ${{ runner.temp }}/plonky3-boundary/framework-boundary-report.txt
-            ${{ runner.temp }}/plonky3-boundary/package-list.txt
-            ${{ runner.temp }}/plonky3-boundary/fixed-identity-scan.txt
-            ${{ runner.temp }}/plonky3-git-consumer/git-consumer-report.txt
-
-      - name: Upload Plonky3 benchmark reports
-        if: ${{ !cancelled() && steps.plonky3.outcome == 'success' && github.event_name == 'workflow_dispatch' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: plonky3-branch91-benchmarks
-          path: |
-            ${{ runner.temp }}/plonky3/native-bench.csv
-            ${{ runner.temp }}/plonky3/param-sweep.csv
-
-      - name: Upload Plonky3 boundary logs (always)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: plonky3-boundary-logs-ubuntu
-          if-no-files-found: ignore
-          path: |
-            ${{ runner.temp }}/plonky3-boundary/**
-            ${{ runner.temp }}/plonky3-boundary-compat/**
-
-  # Plonky3 external AIR application profile: native Rust/Nim and bundle
-  # contracts only.
-  zkp-plonky3-application:
-    name: ZKP Plonky3 external AIR application (native + Nim)
+  # Release/feature/archive/consumer/staging contract gate consolidated into
+  # one helper (R10.4/R10.7). The helper also runs the synthetic and real
+  # release archive staging checks and isolated release consumer for all three
+  # standard Linux bundles.
+  contract:
+    name: Contract (archive split, feature closure, consumer, staging)
     runs-on: ubuntu-26.04
     timeout-minutes: 90
     env:
-      ZKP_RUST_WASM_TARGETS_INSTALLED: "1"
       CC_wasm32_unknown_unknown: clang
       CC_wasm32_wasip1: clang
+      RUSTCRYPTO_STAGE_REAL_TARGETS: linux-x86_64 wasm32-unknown-unknown wasm32-wasip1
+      RUSTCRYPTO_STAGE_REQUIRE_REAL: "1"
+      RUSTCRYPTO_STAGE_POLICY: standard
     steps:
+      # runner context is available only after the job has been assigned a runner.
+      - name: Configure diagnostic artifact directories
+        shell: bash
+        run: |
+          printf '%s\n' "CONTRACT_ARTIFACT_DIR=$RUNNER_TEMP/ci-contract" >> "$GITHUB_ENV"
+          printf '%s\n' "CARGO_TARGET_DIR=$RUNNER_TEMP/contract-cargo-target" >> "$GITHUB_ENV"
+
       - name: Checkout repository
         uses: actions/checkout@v5
 
@@ -732,137 +286,9 @@ jobs:
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.99.1"
-          targets: wasm32-unknown-unknown, wasm32-wasip1
+          targets: wasm32-wasip1, wasm32-unknown-unknown
 
-      - name: Install LLVM tools for archive symbol checks
-        run: rustup component add llvm-tools-preview
-
-      - name: Install Nim toolchain
-        uses: jiro4989/setup-nim-action@v2
-        with:
-          nim-version: "2.2.12"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Cache Cargo registry
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-plonky3-application-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-plonky3-app-verify-only-features-plonky3-app-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
-          restore-keys: |
-            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-plonky3-application-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-plonky3-app-verify-only-features-plonky3-app-lock-
-
-      - name: Set shared Cargo build directory
-        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/zkp-cargo-target" >> "$GITHUB_ENV"
-
-      - name: Test Plonky3 external AIR application
-        id: plonky3_application
-        run: ./ci/test_plonky3_application.sh "$RUNNER_TEMP/plonky3-application"
-
-      - name: Audit removed Plonky3 Nim API (with example bundle)
-        run: ./ci/test_plonky3_removed_nim_api.sh "$RUNNER_TEMP/plonky3-removed-nim-api-app"
-
-      - name: Upload Plonky3 external AIR application reports
-        if: ${{ !cancelled() && steps.plonky3_application.outcome == 'success' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: plonky3-application
-          path: |
-            ${{ runner.temp }}/plonky3-application/environment.txt
-            ${{ runner.temp }}/plonky3-application/report.txt
-            ${{ runner.temp }}/plonky3-application/manifest-prover.json
-            ${{ runner.temp }}/plonky3-application/manifest-verify-only.json
-            ${{ runner.temp }}/plonky3-application/sha256-prover.txt
-            ${{ runner.temp }}/plonky3-application/sha256-verify-only.txt
-            ${{ runner.temp }}/plonky3-application/symbols-prover.txt
-            ${{ runner.temp }}/plonky3-application/symbols-verify-only.txt
-            ${{ runner.temp }}/plonky3-application/fixtures-sha256.txt
-            ${{ runner.temp }}/plonky3-application/nim-test.txt
-            ${{ runner.temp }}/plonky3-application/framework-boundary-report.txt
-            ${{ runner.temp }}/plonky3-application/fresh-consumer-report.txt
-            ${{ runner.temp }}/plonky3-application/external-git-consumer-report.txt
-            ${{ runner.temp }}/plonky3-application/tamper-report.txt
-            ${{ runner.temp }}/plonky3-application/minimal-deps-report.txt
-
-  # Bulletproofs R1CS native Rust/Nim/archive checks.
-  zkp-bulletproofs:
-    name: ZKP Bulletproofs R1CS (native Rust/Nim)
-    runs-on: ubuntu-26.04
-    timeout-minutes: 45
-    env:
-      ZKP_RUST_WASM_TARGETS_INSTALLED: "1"
-      CC_wasm32_unknown_unknown: clang
-      CC_wasm32_wasip1: clang
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: "1.99.1"
-          targets: wasm32-unknown-unknown, wasm32-wasip1
-
-      - name: Install Nim toolchain
-        uses: jiro4989/setup-nim-action@v2
-        with:
-          nim-version: "2.2.12"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Cache Cargo registry
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-bulletproofs-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-bulletproofs-r1cs-features-bulletproofs-r1cs-poc-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
-          restore-keys: |
-            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-bulletproofs-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-bulletproofs-r1cs-features-bulletproofs-r1cs-poc-lock-
-
-      - name: Set shared Cargo build directory
-        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/zkp-cargo-target" >> "$GITHUB_ENV"
-
-      - name: Test Bulletproofs R1CS native Rust/Nim/archive
-        id: bulletproofs
-        run: ./ci/test_bulletproofs_r1cs.sh "$RUNNER_TEMP/bulletproofs-r1cs"
-
-      - name: Upload Bulletproofs R1CS measurements
-        if: ${{ !cancelled() && steps.bulletproofs.outcome == 'success' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: bulletproofs-r1cs-poc-measurements
-          if-no-files-found: ignore
-          path: |
-            ${{ runner.temp }}/bulletproofs-r1cs/environment.txt
-            ${{ runner.temp }}/bulletproofs-r1cs/native-measurements.csv
-            ${{ runner.temp }}/bulletproofs-r1cs/native-rss.txt
-            ${{ runner.temp }}/bulletproofs-r1cs/sweep-capacity-11.csv
-            ${{ runner.temp }}/bulletproofs-r1cs/sweep-capacity-16.csv
-
-  # 実験的な Groth16/BLS12-381 profile。verifier-only を --no-default-features
-  # でビルドし、prover は full,groth16-bls12381-prover でローカル vendor へ
-  # 同期する。
-  zkp-groth16-bls12381:
-    name: ZKP Groth16 BLS12-381 experimental (native + WASM)
-    runs-on: ubuntu-26.04
-    timeout-minutes: 60
-    env:
-      CC_wasm32_unknown_unknown: clang
-      CC_wasm32_wasip1: clang
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: "1.99.1"
-          targets: wasm32-unknown-unknown, wasm32-wasip1
-
-      - name: Install LLVM tools for archive symbol checks
+      - name: Install LLVM tools for per-algorithm archive splitting and symbol checks
         run: rustup component add llvm-tools-preview
 
       - name: Install Nim toolchain
@@ -883,82 +309,22 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-groth16-bls12381-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-bls-verifier-bls-prover-features-groth16-bls12381-groth16-bls12381-prover-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
+          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-contract-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-legacy-field-only-bls-verifier-features-standard-bn254-legacy-bn254-field-only-groth16-bls12381-groth16-bls12381-prover-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
           restore-keys: |
-            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-groth16-bls12381-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-bls-verifier-bls-prover-features-groth16-bls12381-groth16-bls12381-prover-lock-
+            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-contract-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-legacy-field-only-bls-verifier-features-standard-bn254-legacy-bn254-field-only-groth16-bls12381-groth16-bls12381-prover-lock-
 
-      - name: Set shared Cargo build directory
-        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/groth16-bls12381-cargo-target" >> "$GITHUB_ENV"
+      - name: Run consolidated contract gate (ci/test_contract.sh)
+        run: bash ci/test_contract.sh
 
-      - name: Run migration priority gate (ADR-0114)
-        env:
-          RUN_PROFILE_TESTS: "1"
-        run: |
-          set -euo pipefail
-          log="$RUNNER_TEMP/migration-priority.log"
-          bash ci/test_migration_priority.sh 2>&1 | tee "$log"
-          suites="$(grep -cE '^test result: ok\. [1-9][0-9]* passed' "$log" || true)"
-          suites="${suites:-0}"
-          echo "profile KAT suites with non-zero passed count: $suites"
-          if [ "$suites" -lt 3 ]; then
-            echo "expected 3 non-zero profile KAT suite results (Goldilocks/Pasta/BLS); see $log" >&2
-            exit 1
-          fi
-
-      - name: Run H0d Neptune Poseidon PoC (ADR-0116)
-        run: cd examples/bls12381-hash-poc && cargo test --locked
-
-      - name: Run H3 HMAC-SHA-256 PoC (ADR-0116)
-        run: cd examples/hmac-sha256-poc && cargo test --locked
-
-      - name: Run Groth16/BLS12-381 isolation and test gate
-        env:
-          GROTH16_BLS12381_REPORT_DIR: ${{ runner.temp }}/groth16-bls12381
-        run: bash ci/test_groth16_bls12381.sh
-
-      - name: Upload Groth16/BLS12-381 reports
+      - name: Upload contract artifacts (always)
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: groth16-bls12381
+          name: contract-artifacts
           if-no-files-found: ignore
-          path: ${{ runner.temp }}/groth16-bls12381/**
-
-  # vendored halo2-axiom の警告ゼロを確認する lint。ビルドのみで実行を伴わないため独立ジョブ。
-  zkp-halo2-axiom-lint:
-    name: ZKP vendored halo2-axiom warnings
-    runs-on: ubuntu-26.04
-    timeout-minutes: 30
-    env:
-      ZKP_RUST_WASM_TARGETS_INSTALLED: "1"
-      CC_wasm32_unknown_unknown: clang
-      CC_wasm32_wasip1: clang
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: "1.99.1"
-          targets: wasm32-unknown-unknown, wasm32-wasip1
-
-      - name: Cache Cargo registry
-        uses: actions/cache@v4
-        with:
           path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-halo2-axiom-lint-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-features-default-halo2-axiom-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
-          restore-keys: |
-            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-halo2-axiom-lint-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-features-default-halo2-axiom-lock-
-
-      - name: Set shared Cargo build directory
-        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/zkp-cargo-target" >> "$GITHUB_ENV"
-
-      - name: Check vendored halo2-axiom builds without warnings
-        run: ./ci/check_halo2_axiom_warnings.sh
+            ${{ runner.temp }}/ci-contract/**
+            build/ci-contract/**
 
   # 測定専用ジョブ。合否判定を持たないため PR ゲートでは実行しない。
   zkp-benchmarks:

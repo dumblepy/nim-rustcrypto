@@ -36,8 +36,21 @@
 #   --timeout SECONDS      Wasmer run timeout (default: 60)
 #   --no-prepare-archives  use the already-synced vendor bundle after full
 #                          manifest/checksum/resolver validation
+#   --require-prepared-identity
+#                          require and validate the prepared-bundle identity
+#                          sidecar (outside the bundle) for target/profile/
+#                          features/package version/source revision/Cargo.lock/
+#                          toolchain/manifest/archive hashes.  Also enabled by
+#                          RUSTCRYPTO_REQUIRE_PREPARED_IDENTITY=1.  Default
+#                          standalone --no-prepare-archives remains opt-in for
+#                          identity enforcement.
 #
 # Environment:
+#   RUSTCRYPTO_REQUIRE_PREPARED_IDENTITY
+#                          1 to require prepared-bundle identity validation
+#   RUSTCRYPTO_PREPARED_IDENTITY_ROOT
+#                          override identity sidecar root (default
+#                          rustcrypto-ffi/dist/.build-identity)
 #   WASI_SDK_PATH          default /opt/wasi-sdk
 #   WASMER                 default `wasmer` on PATH
 #   NIM                    default `nim` on PATH
@@ -72,6 +85,7 @@ timeout_seconds="${WASI_TIMEOUT:-60}"
 prepare_archives="${WASI_PREPARE_ARCHIVES:-1}"
 stack_size="${WASI_STACK_SIZE:-1048576}"
 contract_only=0
+require_prepared_identity="${RUSTCRYPTO_REQUIRE_PREPARED_IDENTITY:-0}"
 
 # Initialize diagnostic/artifact state before any failure can occur.
 work_root=""
@@ -93,6 +107,7 @@ usage: bash ci/test_wasi.sh [--suite algorithm|roots|smoke|exec-smoke|failure] [
        [--profile-label LABEL] [--policy any|standard|legacy|field-only]
        [--nim-define NAME] [--require-symbol NAME] [--env KEY=VALUE]
        [--app-arg VALUE] [--timeout SECONDS] [--no-prepare-archives]
+       [--require-prepared-identity]
 USAGE
 }
 
@@ -155,6 +170,8 @@ while [[ $# -gt 0 ]]; do
       timeout_seconds="$2"; shift 2 ;;
     --no-prepare-archives)
       prepare_archives=0; shift ;;
+    --require-prepared-identity)
+      require_prepared_identity=1; shift ;;
     -h|--help)
       usage; exit 0 ;;
     *)
@@ -172,6 +189,10 @@ fi
 case "$profile" in
   release|debug) ;;
   *) usage; fail "unsupported profile: $profile" ;;
+esac
+case "$require_prepared_identity" in
+  0|1) ;;
+  *) fail "RUSTCRYPTO_REQUIRE_PREPARED_IDENTITY must be 0 or 1: $require_prepared_identity" ;;
 esac
 case "$policy" in
   any|standard|legacy|field-only) ;;
@@ -320,6 +341,28 @@ echo "==> validating wasm32-wasip1 manifest and checksums"
 if ! bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
     "$bundle_dir" wasm32-wasip1 "$cargo_version" "$profile_label" "$policy"; then
   fail "wasm32-wasip1 manifest validation failed"
+fi
+
+if [[ "$require_prepared_identity" -eq 1 ]]; then
+  echo "==> validating prepared bundle identity (strict)"
+  prepared_helper="$repo_root/ci/lib/prepared_bundle.py"
+  if [[ ! -f "$prepared_helper" ]]; then
+    fail "prepared bundle helper is missing: $prepared_helper"
+  fi
+  prepared_args=(
+    "$prepared_helper" verify
+    --repo-root "$repo_root"
+    --bundle "$bundle_dir"
+    --target wasm32-wasip1
+    --profile "$profile"
+    --profile-label "$profile_label"
+    --features "$features"
+    --policy "$policy"
+    --package-version "$cargo_version"
+  )
+  if ! python3 "${prepared_args[@]}"; then
+    fail "prepared bundle identity validation failed for wasm32-wasip1/$profile_label"
+  fi
 fi
 
 link_table="$(

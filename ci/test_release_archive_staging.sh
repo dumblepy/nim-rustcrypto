@@ -24,6 +24,18 @@
 #                                  absent
 #   RUSTCRYPTO_STAGE_POLICY        policy for real-bundle smoke (default any;
 #                                  CI standard bundle uses standard)
+#   RUSTCRYPTO_STAGE_SKIP_SYNTHETIC
+#                                  set to 1 to skip the synthetic regression
+#                                  cases and run only real-bundle staging.
+#                                  Valid only with RUSTCRYPTO_STAGE_REQUIRE_REAL=1
+#                                  and a non-empty RUSTCRYPTO_STAGE_REAL_TARGETS.
+#   RUSTCRYPTO_STAGE_SYNTHETIC_TARGET
+#                                  override the synthetic fixture target
+#                                  (default: host-specific linux-x86_64 or
+#                                  macos-arm64).
+#   RUSTCRYPTO_STAGE_REAL_DIST_ROOT
+#                                  optional dist root for real-bundle smoke
+#                                  (default: <repo>/rustcrypto-ffi/dist).
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -32,6 +44,51 @@ case "$stage_policy" in
   any|standard|legacy|field-only) ;;
   *)
     echo "release archive staging tests: invalid RUSTCRYPTO_STAGE_POLICY: $stage_policy" >&2
+    exit 1
+    ;;
+esac
+
+skip_synthetic="${RUSTCRYPTO_STAGE_SKIP_SYNTHETIC:-0}"
+case "$skip_synthetic" in
+  0|1) ;;
+  *)
+    echo "release archive staging tests: invalid RUSTCRYPTO_STAGE_SKIP_SYNTHETIC: $skip_synthetic (expected 0 or 1)" >&2
+    exit 1
+    ;;
+esac
+if [[ "$skip_synthetic" == "1" ]]; then
+  if [[ "${RUSTCRYPTO_STAGE_REQUIRE_REAL:-0}" != "1" || -z "${RUSTCRYPTO_STAGE_REAL_TARGETS:-}" ]]; then
+    echo "release archive staging tests: RUSTCRYPTO_STAGE_SKIP_SYNTHETIC=1 requires RUSTCRYPTO_STAGE_REQUIRE_REAL=1 and non-empty RUSTCRYPTO_STAGE_REAL_TARGETS" >&2
+    exit 1
+  fi
+fi
+
+if [[ -n "${RUSTCRYPTO_STAGE_REAL_TARGETS:-}" ]]; then
+  for requested_target in $RUSTCRYPTO_STAGE_REAL_TARGETS; do
+    case "$requested_target" in
+      linux-x86_64|wasm32-unknown-unknown|wasm32-wasip1|macos-arm64) ;;
+      *)
+        echo "release archive staging tests: unsupported target in RUSTCRYPTO_STAGE_REAL_TARGETS: $requested_target" >&2
+        exit 1
+        ;;
+    esac
+  done
+fi
+
+host_os="$(uname -s)"
+host_arch="$(uname -m)"
+if [[ -n "${RUSTCRYPTO_STAGE_SYNTHETIC_TARGET:-}" ]]; then
+  fixture_target="$RUSTCRYPTO_STAGE_SYNTHETIC_TARGET"
+else
+  case "${host_os}/${host_arch}" in
+    Darwin/arm64) fixture_target="macos-arm64" ;;
+    *) fixture_target="linux-x86_64" ;;
+  esac
+fi
+case "$fixture_target" in
+  linux-x86_64|wasm32-unknown-unknown|wasm32-wasip1|macos-arm64) ;;
+  *)
+    echo "release archive staging tests: invalid RUSTCRYPTO_STAGE_SYNTHETIC_TARGET: $fixture_target" >&2
     exit 1
     ;;
 esac
@@ -248,7 +305,6 @@ if __name__ == "__main__":
     main()
 PY
 
-fixture_target="linux-x86_64"
 fixture_version="9.9.9"
 
 new_small_bundle() {
@@ -742,7 +798,7 @@ case_successful_staging() {
 # ---------------------------------------------------------------------------
 case_real_bundle_smoke() {
   local case_name="real-bundle-smoke"
-  local dist_root="$repo_root/rustcrypto-ffi/dist"
+  local dist_root="${RUSTCRYPTO_STAGE_REAL_DIST_ROOT:-$repo_root/rustcrypto-ffi/dist}"
   local require_real="${RUSTCRYPTO_STAGE_REQUIRE_REAL:-0}"
   local requested_targets="${RUSTCRYPTO_STAGE_REAL_TARGETS:-}"
   local targets=""
@@ -774,6 +830,7 @@ case_real_bundle_smoke() {
   fi
 
   local ran=0
+  local staged_targets=""
   for target in $targets; do
     if [[ ! -f "$dist_root/$target/release/manifest.json" ]]; then
       continue
@@ -793,6 +850,8 @@ case_real_bundle_smoke() {
     fi
     verify_staged_artifact "$case_name-$target" "$tdist" "$target" "$release_version"
     ran=$((ran + 1))
+    staged_targets="$staged_targets $target"
+    echo "staging real: target=$target version=$release_version policy=$stage_policy result=staged"
   done
 
   if [[ "$require_real" == "1" && "$ran" -eq 0 ]]; then
@@ -802,6 +861,7 @@ case_real_bundle_smoke() {
     echo "real bundle smoke: no real release bundles under $dist_root; skipping" >&2
     pass_case "$case_name (skipped: no real bundles)"
   else
+    echo "staging summary: synthetic=$synthetic_state real_staged=$ran real_targets=$staged_targets"
     pass_case "$case_name"
   fi
 }
@@ -882,26 +942,35 @@ case_invalid_arguments() {
   pass_case "$case_name"
 }
 
-prepare_big_fixture
-case_manifest_first_many_entries
-case_manifest_last
-case_missing_manifest
-case_old_aggregate_archive
-case_lookalike_manifest_name
-case_truncated_tarball
-case_grep_inspection_failure
-case_manifest_grep_failure
-case_target_named_legacy_archive
-case_symlink_member_rejected
-case_missing_declared_archive
-case_checksum_mismatch
-case_extra_entry
-case_duplicate_entry
-case_checksum_generation_failure
-case_stale_outputs_removed
-case_successful_staging
-case_policy_staging
+if [[ "$skip_synthetic" == "1" ]]; then
+  synthetic_state="skipped"
+  echo "staging regression: synthetic=skipped reason=RUSTCRYPTO_STAGE_SKIP_SYNTHETIC=1 real_targets=${RUSTCRYPTO_STAGE_REAL_TARGETS}"
+else
+  synthetic_state="executed"
+  echo "staging regression: synthetic=executed target=$fixture_target real_targets=${RUSTCRYPTO_STAGE_REAL_TARGETS:-auto}"
+  prepare_big_fixture
+  case_manifest_first_many_entries
+  case_manifest_last
+  case_missing_manifest
+  case_old_aggregate_archive
+  case_lookalike_manifest_name
+  case_truncated_tarball
+  case_grep_inspection_failure
+  case_manifest_grep_failure
+  case_target_named_legacy_archive
+  case_symlink_member_rejected
+  case_missing_declared_archive
+  case_checksum_mismatch
+  case_extra_entry
+  case_duplicate_entry
+  case_checksum_generation_failure
+  case_stale_outputs_removed
+  case_successful_staging
+  case_policy_staging
+fi
 case_real_bundle_smoke
-case_invalid_arguments
+if [[ "$skip_synthetic" != "1" ]]; then
+  case_invalid_arguments
+fi
 
-echo "release archive staging tests passed"
+echo "release archive staging tests passed (synthetic=$synthetic_state)"

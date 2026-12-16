@@ -88,6 +88,18 @@ if ! python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) e
   echo "FAIL: python3 >= 3.11 is required for tomllib" >&2
   exit 2
 fi
+if [[ "$mode" == "full" ]]; then
+  for tool in cargo rustc; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+      echo "FAIL: $tool is required for the full feature contract" >&2
+      exit 2
+    fi
+  done
+  cargo_target_dir="${CARGO_TARGET_DIR:-$crate_dir/target}"
+  mkdir -p "$cargo_target_dir"
+  cargo_target_dir="$(cd "$cargo_target_dir" && pwd)"
+  export CARGO_TARGET_DIR="$cargo_target_dir"
+fi
 
 python3 - "$mode" "$manifest" "$crate_dir" <<'PY'
 """Fail-closed Cargo feature contract for the M02/M03 regressions."""

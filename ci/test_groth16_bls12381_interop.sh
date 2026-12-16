@@ -4,11 +4,25 @@ set -euo pipefail
 umask 077
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
+reuse_prepared="${PROOF_INTEROP_REUSE_PREPARED:-0}"
+case "$reuse_prepared" in
+  0|1) ;;
+  *) echo "test_groth16_bls12381_interop: PROOF_INTEROP_REUSE_PREPARED must be 0 or 1" >&2; exit 1 ;;
+esac
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) native_target=linux-x86_64 ;;
   Darwin-arm64) native_target=macos-arm64 ;;
   *) echo "unsupported native target" >&2; exit 1 ;;
 esac
+prepared_helper="$repo_root/ci/lib/prepared_bundle.py"
+if [[ "$reuse_prepared" == "1" ]]; then
+  export PROOF_INTEROP_REUSE_PREPARED=1
+  export RUSTCRYPTO_REQUIRE_PREPARED_IDENTITY=1
+  [[ -f "$prepared_helper" ]] || {
+    echo "test_groth16_bls12381_interop: missing prepared bundle helper: $prepared_helper" >&2
+    exit 1
+  }
+fi
 source "$repo_root/ci/lib/test_toolchain.sh"
 source "$repo_root/ci/lib/test_artifacts.sh"
 if [[ "${PROOF_INTEROP_EMBEDDED:-0}" == "1" ]]; then
@@ -48,12 +62,23 @@ test_artifact_add_file "native-verifier.log" "$work/native-verifier.log" || exit
 mkdir "$work/native" "$work/wasi"
 driver=tests/interop/groth16_bls12381_interop.nim
 
+verify_prepared_bundle() {
+  local target="$1" profile_label="$2" features="$3" policy="$4"
+  python3 "$prepared_helper" verify \
+    --repo-root "$repo_root" --resolve-bundle \
+    --target "$target" --profile release --profile-label "$profile_label" \
+    --features "$features" --policy "$policy"
+}
+
 build_native() {
   local profile="$1" features="$2" output="$3"
   shift 3
   test_artifact_set_phase archive || exit 1
   bash ci/build_test_archives.sh --target "$native_target" \
     --features "$features" --profile-label "$profile" --policy any
+  if [[ "$reuse_prepared" == "1" ]]; then
+    verify_prepared_bundle "$native_target" "$profile" "$features" any
+  fi
   test_artifact_set_phase compile || exit 1
   nim c -d:release "--nimcache:$work/cache-$profile" --path:src \
     "-d:rustCryptoProfile=$profile" "-d:rustcryptoTestProfile=$profile" \
@@ -116,20 +141,34 @@ python3 ci/validate_test_cases.py --target native --profile bls-prover \
 seal_exchange native "$work/native"
 
 echo "==> WASI producer"
+wasi_reuse_args=()
+if [[ "$reuse_prepared" == "1" ]]; then
+  verify_prepared_bundle wasm32-wasip1 bls-prover \
+    full,groth16-bls12381-prover any
+  wasi_reuse_args=(--no-prepare-archives --require-prepared-identity)
+fi
 WASI_PREOPEN="$work/wasi:/exchange" bash ci/test_wasi.sh --source "$driver" \
   --features full,groth16-bls12381-prover --profile-label bls-prover \
   --policy any --nim-define rustcryptoInteropProducer --app-arg /exchange \
   --require-symbol rustcrypto_groth16_bls12381_prove \
   --require-symbol rustcrypto_groth16_bls12381_prepared_prove \
-  --require-symbol rustcrypto_groth16_bls12381_verify --timeout 600
+  --require-symbol rustcrypto_groth16_bls12381_verify --timeout 600 \
+  ${wasi_reuse_args[@]+"${wasi_reuse_args[@]}"}
 seal_exchange wasi "$work/wasi"
 
 echo "==> Native-produced proofs verified by WASI verifier-only"
 check_exchange native "$work/native"
+wasi_verify_reuse_args=()
+if [[ "$reuse_prepared" == "1" ]]; then
+  verify_prepared_bundle wasm32-wasip1 bls-verifier \
+    full,groth16-bls12381 any
+  wasi_verify_reuse_args=(--no-prepare-archives --require-prepared-identity)
+fi
 WASI_PREOPEN="$work/native:/exchange" bash ci/test_wasi.sh --source "$driver" \
   --features full,groth16-bls12381 --profile-label bls-verifier \
   --policy any --app-arg /exchange \
-  --require-symbol rustcrypto_groth16_bls12381_verify --timeout 600
+  --require-symbol rustcrypto_groth16_bls12381_verify --timeout 600 \
+  ${wasi_verify_reuse_args[@]+"${wasi_verify_reuse_args[@]}"}
 check_exchange native "$work/native"
 printf 'direction=native->wasi\ncases=4\n' > "$work/direction-native-to-wasi.txt"
 test_artifact_set_phase summary || exit 1

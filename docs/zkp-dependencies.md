@@ -110,7 +110,7 @@ Halo2 IPA/BN254）は標準 bundle に含まれず、明示 opt-in（`full,bn254
 | Groth16/BN254 (legacy opt-in) | build + test | build + test | build | build |
 | PLONK/BN254 (genshi, legacy opt-in) | build + test | build + test | build | build |
 | Plonky2 | build + test | build + test | build | build |
-| Halo2 KZG/BN254 (legacy opt-in) | build + test | build + test | build; Bare Build-only (bn254-legacy final link, 実行しない) | build + test (BN254 legacy 312 tests) |
+| Halo2 KZG/BN254 (legacy opt-in) | build + test (BN254 legacy delta 114 tests) | build + test | build; Bare Build-only (bn254-legacy final link, 実行しない) | build + test (R10.5 BN254 legacy delta 110 tests; common release 240 cases cover unchanged assertions) |
 | Groth16/BLS12-381 (optional) | build + test (verifier/prover) | NOT MEASURED | verifier: Build-only (455,558 bytes, imports 0) / prover: Unsupported (CSPRNG 不在) | build + test (verifier 15 / prover 21 tests) |
 
 "build" means the Rust staticlib compiles. For Halo2, the committed v1 fixture was also
@@ -384,8 +384,9 @@ development container (2026-11-27):
 - `nimble test -y`: includes the 16 Nim tests for IPA.
 - 旧 `ci/test_halo2_ipa_wasm.sh`（historical / superseded by ADR-0126）: native,
   `wasm32-wasip1`, and `wasm32-unknown-unknown` を Node WASI / Node `WebAssembly` で
-  verify した記録。current status は capability table の通り WASI Supported（BN254 legacy
-  312 tests PASS）、Bare は Build-only（bn254-legacy final link PASS、実行しない）。
+  verify した記録。current status は capability table の通り WASI Supported（R10.5
+  BN254 legacy delta WASI 110 tests / Native 114 tests PASS、共通 release 240 Native/WASI
+  cases が未変更分を代替）、Bare は Build-only（bn254-legacy final link PASS、実行しない）。
   The unknown-target
   module has host imports from unrelated code paths, so the smoke replaces every
   function import with a throwing stub; verification still succeeds, confirming
