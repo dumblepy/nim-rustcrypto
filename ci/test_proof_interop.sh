@@ -48,6 +48,18 @@ case "$profile" in
     exit 1 ;;
 esac
 
+reuse_prepared="${PROOF_INTEROP_REUSE_PREPARED:-0}"
+case "$reuse_prepared" in
+  0|1) ;;
+  *)
+    echo "test_proof_interop: PROOF_INTEROP_REUSE_PREPARED must be 0 or 1" >&2
+    exit 1 ;;
+esac
+if [[ "$reuse_prepared" == "1" ]]; then
+  export PROOF_INTEROP_REUSE_PREPARED=1
+  export RUSTCRYPTO_REQUIRE_PREPARED_IDENTITY=1
+fi
+
 if [[ "$profile" == "bls" || "$profile" == "bls-prover" ]]; then
   exec bash "$repo_root/ci/test_groth16_bls12381_interop.sh"
 fi
@@ -78,12 +90,20 @@ test_artifact_install_exit_trap cleanup_interop || {
   exit 1
 }
 
-wasi_validate_toolchain
-llvm_nm="$WASI_SDK_PATH/bin/llvm-nm"
-[[ -x "$llvm_nm" ]] || wasi_fail "WASI SDK llvm-nm is missing: $llvm_nm"
-for tool in timeout python3 cargo rustc; do
-  wasi_require_command "$tool"
-done
+if [[ "$selftest" -eq 1 ]]; then
+  # The contract selftest exercises in-shell exchange/runner helpers only and
+  # must run without a real WASI SDK / Wasmer / Cargo / Rust toolchain.
+  for tool in timeout python3; do
+    wasi_require_command "$tool"
+  done
+else
+  wasi_validate_toolchain
+  llvm_nm="$WASI_SDK_PATH/bin/llvm-nm"
+  [[ -x "$llvm_nm" ]] || wasi_fail "WASI SDK llvm-nm is missing: $llvm_nm"
+  for tool in timeout python3 cargo rustc; do
+    wasi_require_command "$tool"
+  done
+fi
 
 temp_base="${TMPDIR:-/tmp/opencode}"
 mkdir -p "$temp_base"
@@ -107,7 +127,7 @@ prepare_artifact_log() {
   [[ -n "${TEST_ARTIFACT_ROOT:-}" && -n "$work" && -d "$work" ]] || return 0
   local f rel
   local out="$work/interop.log"
-  {
+  if ! {
     echo "=== proof interop diagnostics ==="
     while IFS= read -r f; do
       [[ -n "$f" ]] || continue
@@ -120,9 +140,13 @@ prepare_artifact_log() {
         *) continue ;;
       esac
       echo "--- $rel ---"
-      cat "$f" 2>/dev/null || true
+      if ! cat "$f" 2>/dev/null; then
+        echo "test_proof_interop: WARN: failed to read diagnostic log $rel" >&2
+      fi
     done < <(find "$work" -maxdepth 3 -type f \( -name '*.log' -o -name '*.stdout' -o -name '*.stderr' \) 2>/dev/null | sort)
-  } > "$out" 2>/dev/null || true
+  } > "$out" 2>/dev/null; then
+    echo "test_proof_interop: WARN: failed to collect diagnostic log" >&2
+  fi
   return 0
 }
 
@@ -132,6 +156,41 @@ fail() {
   TEST_ARTIFACT_RUN_EXIT=1
   prepare_artifact_log
   exit 1
+}
+
+prepared_helper="$repo_root/ci/lib/prepared_bundle.py"
+if [[ "$reuse_prepared" == "1" && ! -f "$prepared_helper" ]]; then
+  fail "prepared bundle helper is missing: $prepared_helper"
+fi
+
+verify_prepared_bundle() {
+  local target="$1" profile_label="$2" features="$3" policy="$4"
+  if ! python3 "$prepared_helper" verify \
+      --repo-root "$repo_root" --resolve-bundle \
+      --target "$target" --profile release --profile-label "$profile_label" \
+      --features "$features" --policy "$policy"; then
+    fail "prepared bundle identity validation failed for $target/$profile_label"
+  fi
+}
+
+native_prepared_dir="$work/native-prepared"
+mkdir -p "$native_prepared_dir"
+prepare_native_bundle() {
+  local label="$1" features="$2" policy="$3"
+  local marker="$native_prepared_dir/$label.done"
+  if [[ ! -f "$marker" ]]; then
+    local log="$work/native-archive-$label.log"
+    if ! bash ci/build_test_archives.sh --target "$native_target" \
+        --features "$features" --profile-label "$label" --policy "$policy" \
+        >"$log" 2>&1; then
+      cat "$log" >&2
+      fail "native archive build failed for $label"
+    fi
+    touch "$marker"
+  fi
+  if [[ "$reuse_prepared" == "1" ]]; then
+    verify_prepared_bundle "$native_target" "$label" "$features" "$policy"
+  fi
 }
 
 test_artifact_set_phase interop || fail "failed to set artifact phase"
@@ -284,11 +343,15 @@ run_native() {
     status=$?
   fi
   if [[ "$status" -eq 124 || "$status" -eq 137 ]]; then
-    cat "$log" >&2 || true
+    if [[ -r "$log" ]]; then
+      cat "$log" >&2
+    fi
     fail "native interop timed out after ${timeout_seconds}s: $bin"
   fi
   if [[ "$status" -ne 0 ]]; then
-    cat "$log" >&2 || true
+    if [[ -r "$log" ]]; then
+      cat "$log" >&2
+    fi
     fail "native interop failed with exit status $status: $bin"
   fi
   [[ -s "$log" ]] || fail "native interop produced an empty test log: $log"
@@ -320,13 +383,21 @@ run_wasi_process() {
     status=$?
   fi
   if [[ "$status" -eq 124 || "$status" -eq 137 ]]; then
-    cat "$stdout_log" >&2 || true
-    cat "$stderr_log" >&2 || true
+    if [[ -r "$stdout_log" ]]; then
+      cat "$stdout_log" >&2
+    fi
+    if [[ -r "$stderr_log" ]]; then
+      cat "$stderr_log" >&2
+    fi
     fail "WASI interop timed out after ${timeout_seconds}s: $wasm"
   fi
   if [[ "$status" -ne 0 ]]; then
-    cat "$stdout_log" >&2 || true
-    cat "$stderr_log" >&2 || true
+    if [[ -r "$stdout_log" ]]; then
+      cat "$stdout_log" >&2
+    fi
+    if [[ -r "$stderr_log" ]]; then
+      cat "$stderr_log" >&2
+    fi
     fail "WASI interop failed with exit status $status: $wasm"
   fi
   [[ -s "$stdout_log" ]] || fail "WASI interop produced an empty stdout test log: $wasm"
@@ -469,12 +540,14 @@ run_zakura() {
   )
 
   echo "==> [zakura] building source archives"
-  bash ci/build_test_archives.sh --target "$native_target" \
-    --features full,zakura --profile-label zakura --policy any \
-    >"$pdir/archive-native.log" 2>&1 || { cat "$pdir/archive-native.log" >&2; fail "zakura native archive build failed"; }
-  bash ci/build_test_archives.sh --target wasm32-wasip1 \
-    --features full,zakura --profile-label zakura --policy any \
-    >"$pdir/archive-wasi.log" 2>&1 || { cat "$pdir/archive-wasi.log" >&2; fail "zakura WASI archive build failed"; }
+  prepare_native_bundle zakura full,zakura any
+  if [[ "$reuse_prepared" == "1" ]]; then
+    verify_prepared_bundle wasm32-wasip1 zakura full,zakura any
+  else
+    bash ci/build_test_archives.sh --target wasm32-wasip1 \
+      --features full,zakura --profile-label zakura --policy any \
+      >"$pdir/archive-wasi.log" 2>&1 || { cat "$pdir/archive-wasi.log" >&2; fail "zakura WASI archive build failed"; }
+  fi
 
   build_native "$pdir/native-producer" zakura "$entry" "$driver" \
     -d:rustcryptoZakura -d:rustcryptoInteropProducer
@@ -529,28 +602,51 @@ run_plonky3_app() {
     prf_unit.proof prf_unit.public
   )
 
-  echo "==> [plonky3-app] generating shared fixtures"
-  (
-    cd "$repo_root/rustcrypto-ffi"
-    cargo run --locked --release \
-      --manifest-path "$repo_root/examples/plonky3-external-air/Cargo.toml" \
-      --example fixtures -- "$pdir/fixtures" "$pdir/witnesses"
-  ) >"$pdir/fixtures.log" 2>&1 || { cat "$pdir/fixtures.log" >&2; fail "Plonky3 fixture generation failed"; }
+  if [[ "$reuse_prepared" == "1" ]]; then
+    shared_fixtures="${RUSTCRYPTO_PLONKY3_SHARED_FIXTURES:-}"
+    shared_witnesses="${RUSTCRYPTO_PLONKY3_SHARED_WITNESSES:-}"
+    [[ -n "$shared_fixtures" && -d "$shared_fixtures" ]] || \
+      fail "RUSTCRYPTO_PLONKY3_SHARED_FIXTURES is required for reuse mode"
+    [[ -n "$shared_witnesses" && -d "$shared_witnesses" ]] || \
+      fail "RUSTCRYPTO_PLONKY3_SHARED_WITNESSES is required for reuse mode"
+    echo "==> [plonky3-app] reusing shared fixtures"
+    for name in spend_u128 spend_u128_prf prf_unit; do
+      [[ -s "$shared_fixtures/$name.public" ]] || fail "missing shared Plonky3 public fixture: $name"
+      [[ -s "$shared_witnesses/$name.witness" ]] || fail "missing shared Plonky3 witness fixture: $name"
+      cp "$shared_fixtures/$name.public" "$pdir/fixtures/$name.public"
+      cp "$shared_witnesses/$name.witness" "$pdir/witnesses/$name.witness"
+    done
+  else
+    echo "==> [plonky3-app] generating shared fixtures"
+    (
+      cd "$repo_root/rustcrypto-ffi"
+      cargo run --locked --release \
+        --manifest-path "$repo_root/examples/plonky3-external-air/Cargo.toml" \
+        --example fixtures -- "$pdir/fixtures" "$pdir/witnesses"
+    ) >"$pdir/fixtures.log" 2>&1 || { cat "$pdir/fixtures.log" >&2; fail "Plonky3 fixture generation failed"; }
+  fi
   for name in spend_u128 spend_u128_prf prf_unit; do
     [[ -s "$pdir/fixtures/$name.public" ]] || fail "missing Plonky3 public fixture: $name"
     [[ -s "$pdir/witnesses/$name.witness" ]] || fail "missing Plonky3 witness fixture: $name"
     cp "$pdir/fixtures/$name.public" "$pdir/fixtures-public/$name.public"
   done
 
-  echo "==> [plonky3-app] building prover and verify-only bundles"
+  echo "==> [plonky3-app] building native prover and verify-only bundles"
   bash ci/build_plonky3_example_bundle.sh "$native_target" prover \
     >"$pdir/bundle-native-prover.log" 2>&1 || { cat "$pdir/bundle-native-prover.log" >&2; fail "plonky3 native prover bundle build failed"; }
   bash ci/build_plonky3_example_bundle.sh "$native_target" verify-only \
     >"$pdir/bundle-native-verify.log" 2>&1 || { cat "$pdir/bundle-native-verify.log" >&2; fail "plonky3 native verify-only bundle build failed"; }
-  bash ci/build_plonky3_example_bundle.sh wasm32-wasip1 prover \
-    >"$pdir/bundle-wasi-prover.log" 2>&1 || { cat "$pdir/bundle-wasi-prover.log" >&2; fail "plonky3 WASI prover bundle build failed"; }
-  bash ci/build_plonky3_example_bundle.sh wasm32-wasip1 verify-only \
-    >"$pdir/bundle-wasi-verify.log" 2>&1 || { cat "$pdir/bundle-wasi-verify.log" >&2; fail "plonky3 WASI verify-only bundle build failed"; }
+  if [[ "$reuse_prepared" == "1" ]]; then
+    echo "==> [plonky3-app] reusing prepared WASI prover and verify-only bundles"
+    verify_prepared_bundle wasm32-wasip1 plonky3-app "" any
+    verify_prepared_bundle wasm32-wasip1 plonky3-app-verify-only verify-only any
+  else
+    echo "==> [plonky3-app] building WASI prover and verify-only bundles"
+    bash ci/build_plonky3_example_bundle.sh wasm32-wasip1 prover \
+      >"$pdir/bundle-wasi-prover.log" 2>&1 || { cat "$pdir/bundle-wasi-prover.log" >&2; fail "plonky3 WASI prover bundle build failed"; }
+    bash ci/build_plonky3_example_bundle.sh wasm32-wasip1 verify-only \
+      >"$pdir/bundle-wasi-verify.log" 2>&1 || { cat "$pdir/bundle-wasi-verify.log" >&2; fail "plonky3 WASI verify-only bundle build failed"; }
+  fi
 
   local extra=(--path:examples/plonky3-external-air/nim)
   build_native "$pdir/native-producer" plonky3-app "$entry" "$driver" \
@@ -610,21 +706,38 @@ run_bulletproofs_r1cs() {
   local entry="bulletproofs_r1cs_interop"
   local files=(composite.proof range128.proof)
 
-  echo "==> [bulletproofs-r1cs] generating shared fixtures"
-  local cargo_target_dir="${CARGO_TARGET_DIR:-$repo_root/rustcrypto-ffi/target}"
-  mkdir -p "$cargo_target_dir"
-  (
-    cd "$repo_root/rustcrypto-ffi"
-    CARGO_TARGET_DIR="$cargo_target_dir" cargo build --locked --release \
-      --features bulletproofs-r1cs-poc --lib --example bulletproofs_r1cs_interop
-  ) >"$pdir/cargo-build.log" 2>&1 || { cat "$pdir/cargo-build.log" >&2; fail "Bulletproofs fixture build failed"; }
-  local interop="$cargo_target_dir/release/examples/bulletproofs_r1cs_interop"
-  [[ -x "$interop" ]] || fail "missing Bulletproofs fixture generator: $interop"
-  "$interop" fixture "$pdir/fixtures-producer" >"$pdir/fixtures.log" 2>&1 || \
-    { cat "$pdir/fixtures.log" >&2; fail "Bulletproofs fixture generation failed"; }
-  for required in circuit.bin public.bin witness.bin context.bin native.bin \
-      range128.bin range128-public.bin range128-witness.bin \
-      range128-context.bin range128-native.bin; do
+  local required_fixtures=(
+    circuit.bin public.bin witness.bin context.bin native.bin
+    range128.bin range128-public.bin range128-witness.bin
+    range128-context.bin range128-native.bin
+  )
+  if [[ "$reuse_prepared" == "1" ]]; then
+    local shared_fixtures="${RUSTCRYPTO_BULLETPROOFS_SHARED_FIXTURES:-}"
+    [[ -n "$shared_fixtures" && -d "$shared_fixtures" ]] || \
+      fail "RUSTCRYPTO_BULLETPROOFS_SHARED_FIXTURES is required for reuse mode"
+    echo "==> [bulletproofs-r1cs] reusing shared fixtures"
+    local fixture_name
+    for fixture_name in "${required_fixtures[@]}"; do
+      [[ -f "$shared_fixtures/$fixture_name" ]] || \
+        fail "missing shared Bulletproofs fixture: $fixture_name"
+      cp "$shared_fixtures/$fixture_name" "$pdir/fixtures-producer/$fixture_name"
+    done
+  else
+    echo "==> [bulletproofs-r1cs] generating shared fixtures"
+    local cargo_target_dir="${CARGO_TARGET_DIR:-$repo_root/rustcrypto-ffi/target}"
+    mkdir -p "$cargo_target_dir"
+    (
+      cd "$repo_root/rustcrypto-ffi"
+      CARGO_TARGET_DIR="$cargo_target_dir" cargo build --locked --release \
+        --features bulletproofs-r1cs-poc --lib --example bulletproofs_r1cs_interop
+    ) >"$pdir/cargo-build.log" 2>&1 || { cat "$pdir/cargo-build.log" >&2; fail "Bulletproofs fixture build failed"; }
+    local interop="$cargo_target_dir/release/examples/bulletproofs_r1cs_interop"
+    [[ -x "$interop" ]] || fail "missing Bulletproofs fixture generator: $interop"
+    "$interop" fixture "$pdir/fixtures-producer" >"$pdir/fixtures.log" 2>&1 || \
+      { cat "$pdir/fixtures.log" >&2; fail "Bulletproofs fixture generation failed"; }
+  fi
+  local required nonempty
+  for required in "${required_fixtures[@]}"; do
     [[ -f "$pdir/fixtures-producer/$required" ]] || \
       fail "missing Bulletproofs fixture: $required"
   done
@@ -640,12 +753,16 @@ run_bulletproofs_r1cs() {
     cp "$pdir/fixtures-producer/$public_file" "$pdir/fixtures-public/$public_file"
   done
 
-  bash ci/build_test_archives.sh --target "$native_target" \
-    --features full,bulletproofs-r1cs-poc --profile-label bulletproofs_r1cs --policy any \
-    >"$pdir/archive-native.log" 2>&1 || { cat "$pdir/archive-native.log" >&2; fail "bulletproofs native archive build failed"; }
-  bash ci/build_test_archives.sh --target wasm32-wasip1 \
-    --features full,bulletproofs-r1cs-poc --profile-label bulletproofs_r1cs --policy any \
-    >"$pdir/archive-wasi.log" 2>&1 || { cat "$pdir/archive-wasi.log" >&2; fail "bulletproofs WASI archive build failed"; }
+  echo "==> [bulletproofs-r1cs] building source archives"
+  prepare_native_bundle bulletproofs_r1cs full,bulletproofs-r1cs-poc any
+  if [[ "$reuse_prepared" == "1" ]]; then
+    verify_prepared_bundle wasm32-wasip1 bulletproofs_r1cs \
+      full,bulletproofs-r1cs-poc any
+  else
+    bash ci/build_test_archives.sh --target wasm32-wasip1 \
+      --features full,bulletproofs-r1cs-poc --profile-label bulletproofs_r1cs --policy any \
+      >"$pdir/archive-wasi.log" 2>&1 || { cat "$pdir/archive-wasi.log" >&2; fail "bulletproofs WASI archive build failed"; }
+  fi
 
   build_native "$pdir/native-producer" bulletproofs_r1cs "$entry" "$driver" \
     -d:rustcryptoBulletproofsR1csPoc -d:rustcryptoInteropProducer
@@ -705,12 +822,14 @@ run_groth16_bn254() {
   )
 
   echo "==> [groth16-bn254] building source archives"
-  bash ci/build_test_archives.sh --target "$native_target" \
-    --features full,bn254-legacy --profile-label legacy --policy legacy \
-    >"$pdir/archive-native.log" 2>&1 || { cat "$pdir/archive-native.log" >&2; fail "BN254 legacy native archive build failed"; }
-  bash ci/build_test_archives.sh --target wasm32-wasip1 \
-    --features full,bn254-legacy --profile-label legacy --policy legacy \
-    >"$pdir/archive-wasi.log" 2>&1 || { cat "$pdir/archive-wasi.log" >&2; fail "BN254 legacy WASI archive build failed"; }
+  prepare_native_bundle legacy full,bn254-legacy legacy
+  if [[ "$reuse_prepared" == "1" ]]; then
+    verify_prepared_bundle wasm32-wasip1 legacy full,bn254-legacy legacy
+  else
+    bash ci/build_test_archives.sh --target wasm32-wasip1 \
+      --features full,bn254-legacy --profile-label legacy --policy legacy \
+      >"$pdir/archive-wasi.log" 2>&1 || { cat "$pdir/archive-wasi.log" >&2; fail "BN254 legacy WASI archive build failed"; }
+  fi
 
   build_native "$pdir/native-producer" legacy "$entry" "$driver" \
     -d:rustcryptoBn254Legacy -d:rustcryptoInteropProducer
@@ -747,12 +866,14 @@ run_halo2_ipa() {
   )
 
   echo "==> [halo2-ipa] building source archives"
-  bash ci/build_test_archives.sh --target "$native_target" \
-    --features full,bn254-legacy --profile-label legacy --policy legacy \
-    >"$pdir/archive-native.log" 2>&1 || { cat "$pdir/archive-native.log" >&2; fail "Halo2 IPA native archive build failed"; }
-  bash ci/build_test_archives.sh --target wasm32-wasip1 \
-    --features full,bn254-legacy --profile-label legacy --policy legacy \
-    >"$pdir/archive-wasi.log" 2>&1 || { cat "$pdir/archive-wasi.log" >&2; fail "Halo2 IPA WASI archive build failed"; }
+  prepare_native_bundle legacy full,bn254-legacy legacy
+  if [[ "$reuse_prepared" == "1" ]]; then
+    verify_prepared_bundle wasm32-wasip1 legacy full,bn254-legacy legacy
+  else
+    bash ci/build_test_archives.sh --target wasm32-wasip1 \
+      --features full,bn254-legacy --profile-label legacy --policy legacy \
+      >"$pdir/archive-wasi.log" 2>&1 || { cat "$pdir/archive-wasi.log" >&2; fail "Halo2 IPA WASI archive build failed"; }
+  fi
 
   build_native "$pdir/native-producer" legacy "$entry" "$driver" \
     -d:rustcryptoBn254Legacy -d:rustcryptoInteropProducer

@@ -26,9 +26,16 @@ host_os="$(uname -s)"
 host_arch="$(uname -m)"
 
 if [[ "$host_os" != "Linux" || "$host_arch" != "x86_64" ]]; then
-  echo "archive split gate: skipping (requires Linux x86_64 native linking; found ${host_os}/${host_arch})" >&2
-  exit 0
+  echo "archive split gate: requires Linux x86_64 native linking (found ${host_os}/${host_arch})" >&2
+  exit 1
 fi
+
+for tool in cargo rustc python3 nim; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    echo "archive split gate: required tool not found on PATH: $tool" >&2
+    exit 1
+  fi
+done
 
 cargo_target_dir="${CARGO_TARGET_DIR:-$repo_root/rustcrypto-ffi/target}"
 mkdir -p "$cargo_target_dir"
@@ -99,8 +106,7 @@ find_nm() {
   return 1
 }
 
-nm_tool="$(find_nm || true)"
-if [[ -z "$nm_tool" ]]; then
+if ! nm_tool="$(find_nm)"; then
   echo "archive split gate: nm or llvm-nm is required" >&2
   exit 1
 fi
@@ -129,15 +135,20 @@ build_consumer() {
   )
 }
 
+defined_symbols() {
+  local executable="$1"
+  "$nm_tool" -g --defined-only "$executable" | awk 'NF > 0 {print $NF}'
+}
+
 assert_has_symbol() {
   local executable="$1"
   local symbol="$2"
-  if ! "$nm_tool" -g --defined-only "$executable" \
-    | awk '{print $NF}' | grep -qx "$symbol"; then
+  local symbols
+  symbols="$(defined_symbols "$executable")"
+  if ! grep -qx "$symbol" <<<"$symbols"; then
     echo "archive split gate: $executable is missing defined symbol $symbol" >&2
     echo "--- rustcrypto symbols in $executable ---" >&2
-    "$nm_tool" -g --defined-only "$executable" \
-      | awk '{print $NF}' | grep '^rustcrypto_' | sort -u >&2 || true
+    printf '%s\n' "$symbols" | awk '/^rustcrypto_/' | sort -u >&2
     exit 1
   fi
 }
@@ -145,10 +156,9 @@ assert_has_symbol() {
 assert_forbidden_absent() {
   local executable="$1"
   local offenders
-  offenders="$("$nm_tool" -g --defined-only "$executable" \
-    | awk '{print $NF}' \
-    | grep -E '^rustcrypto_(rsa|bls12|bn254|halo2|groth16|plonk_|plonky2_|poseidon|secp256k1)' \
-    | sort -u || true)"
+  offenders="$(defined_symbols "$executable" \
+    | awk '/^rustcrypto_(rsa|bls12|bn254|halo2|groth16|plonk_|plonky2_|poseidon|secp256k1)/' \
+    | sort -u)"
   if [[ -n "$offenders" ]]; then
     echo "archive split gate: $executable retained unrelated rustcrypto symbols:" >&2
     printf '  %s\n' $offenders >&2

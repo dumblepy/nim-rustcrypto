@@ -12,9 +12,7 @@
       ],
       "profiles": [
         "release",
-        "debug",
-        "field-only",
-        "legacy"
+        "debug"
       ],
       "cases": [
         {
@@ -65,9 +63,7 @@
       ],
       "profiles": [
         "release",
-        "debug",
-        "field-only",
-        "legacy"
+        "debug"
       ],
       "cases": [
         {
@@ -124,9 +120,7 @@
       ],
       "profiles": [
         "release",
-        "debug",
-        "field-only",
-        "legacy"
+        "debug"
       ],
       "cases": [
         {
@@ -153,9 +147,7 @@
       ],
       "profiles": [
         "release",
-        "debug",
-        "field-only",
-        "legacy"
+        "debug"
       ],
       "cases": [
         {

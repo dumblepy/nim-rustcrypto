@@ -8,6 +8,8 @@
 #   RUSTCRYPTO_TEST_PROFILE   release (default), field-only, or legacy.
 #                             Non-release profiles are opt-in and require the
 #                             matching per-algorithm archives.
+#   NATIVE_TIMEOUT            optional positive timeout in seconds for running
+#                             the opt-in delta suite binary.
 #
 # Behavior:
 #   * Fails closed on missing tools, archives, manifests, or Nim resolver
@@ -15,9 +17,15 @@
 #   * If ci/build_test_archives.sh exists, builds the required native vendor
 #     bundle from source first. Otherwise validates the already-present vendor
 #     bundle (never falls back to an aggregate .a archive).
-#   * Runs `nimble test -y` and requires the same root modules and required
-#     suites recorded in tests/wasi/root_tests.txt and
-#     tests/wasi/default_suites.txt; zero tests or zero suites is a failure.
+#   * release/default runs `nimble test -y` and requires the root modules and
+#     required suites recorded in tests/wasi/root_tests.txt and
+#     tests/wasi/default_suites.txt (native-root, 240 cases).
+#   * field-only/legacy compile and run the shared delta wrappers
+#     tests/wasi/bn254_field_suite.nim / bn254_legacy_suite.nim directly
+#     instead of re-running unchanged common suites through nimble discovery.
+#   * Every profile validates its structured test events against
+#     tests/inventory/*.json; zero tests, skipped/missing/extra cases or
+#     nonzero compile/run exits are failures.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -79,11 +87,6 @@ if ! command -v sha256sum >/dev/null 2>&1 && ! command -v shasum >/dev/null 2>&1
 fi
 [[ -f "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" ]] || \
   fail "bundle validator is missing: ci/validate_rustcrypto_ffi_bundle.sh"
-for inventory_file in \
-  "$repo_root/tests/wasi/root_tests.txt" \
-  "$repo_root/tests/wasi/default_suites.txt"; do
-  [[ -s "$inventory_file" ]] || fail "shared test inventory is missing or empty: $inventory_file"
-done
 
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) native_target="linux-x86_64" ;;
@@ -104,7 +107,9 @@ build_profile="release"
 profile_label="$profile"
 policy="standard"
 build_extra=()
-nim_args=()
+test_defines=()
+profile_entry="native-root"
+delta_source=""
 case "$profile" in
   release|default)
     profile_label="release"
@@ -113,20 +118,38 @@ case "$profile" in
     profile_label="field-only"
     policy="field-only"
     build_extra+=(--features "full,bn254-field-only")
-    nim_args+=("-d:rustcryptoBn254FieldOnly" "-d:rustCryptoProfile=field-only")
+    profile_entry="bn254_field_suite"
+    delta_source="tests/wasi/bn254_field_suite.nim"
+    test_defines+=("-d:rustcryptoBn254FieldOnly" "-d:rustCryptoProfile=field-only")
     ;;
   legacy)
     profile_label="legacy"
     policy="legacy"
     build_extra+=(--no-default-features --features "full,bn254-legacy")
-    nim_args+=("-d:rustcryptoBn254Legacy" "-d:rustCryptoProfile=legacy")
+    profile_entry="bn254_legacy_suite"
+    delta_source="tests/wasi/bn254_legacy_suite.nim"
+    test_defines+=("-d:rustcryptoBn254Legacy" "-d:rustCryptoProfile=legacy")
     ;;
   *)
     fail "unsupported RUSTCRYPTO_TEST_PROFILE: $profile (expected release, field-only, or legacy)"
     ;;
 esac
-nim_args+=("-d:rustcryptoTestProfile=$profile_label" "-d:rustcryptoTestEntrypoint=native-root")
+test_defines+=("-d:rustcryptoTestProfile=$profile_label" "-d:rustcryptoTestEntrypoint=$profile_entry")
 TEST_ARTIFACT_PROFILE="$profile_label"
+TEST_ARTIFACT_ENTRYPOINT="$profile_entry"
+TEST_ARTIFACT_SUITE="$profile_entry"
+if [[ "$profile_entry" == "native-root" ]]; then
+  TEST_ARTIFACT_SOURCE="nimble test -y"
+  for inventory_file in \
+    "$repo_root/tests/wasi/root_tests.txt" \
+    "$repo_root/tests/wasi/default_suites.txt"; do
+    [[ -s "$inventory_file" ]] || fail "shared test inventory is missing or empty: $inventory_file"
+  done
+else
+  TEST_ARTIFACT_SOURCE="$delta_source"
+  [[ -f "$repo_root/$delta_source" ]] || \
+    fail "native delta suite source is missing: $delta_source"
+fi
 
 bundle_dir="$repo_root/src/rustcrypto/vendor/rustcrypto-ffi/$native_target/$profile_label"
 manifest_path="$bundle_dir/manifest.json"
@@ -139,8 +162,10 @@ mkdir -p "$temp_base" || fail "failed to create temporary base directory: $temp_
 work_root="$(mktemp -d "$temp_base/rustcrypto-native-test.XXXXXX")" || \
   fail "failed to create temporary workspace under: $temp_base"
 TEST_ARTIFACT_WORK_DIR="$work_root"
-test_artifact_add_file "nimble-test.log" "$work_root/nimble-test.log" || \
-  fail "failed to register nimble test log for artifacts"
+if [[ "$profile_entry" == "native-root" ]]; then
+  test_artifact_add_file "nimble-test.log" "$work_root/nimble-test.log" || \
+    fail "failed to register nimble test log for artifacts"
+fi
 
 test_artifact_set_phase archive
 build_script="$repo_root/ci/build_test_archives.sh"
@@ -215,18 +240,73 @@ case "$sha256_line" in
     ;;
 esac
 
-test_artifact_set_phase compile
-log "running nimble test -y ${nim_args[*]:-}"
-if [[ ${#nim_args[@]} -gt 0 ]]; then
-  nimble_test_args=(test -y "${nim_args[@]}")
+if [[ "$profile_entry" == "native-root" ]]; then
+  test_artifact_set_phase compile
+  log "running nimble test -y ${test_defines[*]:-}"
+  if [[ ${#test_defines[@]} -gt 0 ]]; then
+    nimble_test_args=(test -y "${test_defines[@]}")
+  else
+    nimble_test_args=(test -y)
+  fi
+  test_log="$work_root/nimble-test.log"
+  if (cd "$repo_root" && nimble "${nimble_test_args[@]}") >"$test_log" 2>&1; then
+    run_status=0
+  else
+    run_status=$?
+  fi
 else
-  nimble_test_args=(test -y)
-fi
-test_log="$work_root/nimble-test.log"
-if (cd "$repo_root" && nimble "${nimble_test_args[@]}") >"$test_log" 2>&1; then
-  run_status=0
-else
-  run_status=$?
+  test_artifact_set_phase compile
+  log "compiling native delta suite $delta_source (profile=$profile_label entry=$profile_entry)"
+  delta_binary="$work_root/$profile_entry"
+  compile_log="$work_root/compile.log"
+  compile_cmd=(
+    nim c --hints:off --warnings:off
+    "--path:$repo_root/src"
+    "--nimcache:$work_root/nimcache"
+    "-o:$delta_binary"
+  )
+  compile_cmd+=("${test_defines[@]}")
+  compile_cmd+=("$repo_root/$delta_source")
+  if (cd "$repo_root" && "${compile_cmd[@]}") >"$compile_log" 2>&1; then
+    compile_status=0
+  else
+    compile_status=$?
+  fi
+  if [[ "$compile_status" -ne 0 ]]; then
+    cat "$compile_log" >&2
+    fail "native delta compile failed ($profile_label/$profile_entry)"
+  fi
+
+  test_artifact_set_phase run
+  log "running native delta suite $profile_entry"
+  test_log="$work_root/stdout.log"
+  run_cmd=("$delta_binary")
+  if [[ -n "${NATIVE_TIMEOUT:-}" ]]; then
+    if ! [[ "$NATIVE_TIMEOUT" =~ ^[1-9][0-9]*$ ]]; then
+      fail "NATIVE_TIMEOUT must be a positive integer number of seconds: $NATIVE_TIMEOUT"
+    fi
+    command -v timeout >/dev/null 2>&1 || \
+      fail "timeout command is required when NATIVE_TIMEOUT is set"
+    TEST_ARTIFACT_TIMEOUT_SECONDS="$NATIVE_TIMEOUT"
+    if timeout --kill-after=5 "${NATIVE_TIMEOUT}s" \
+        "${run_cmd[@]}" >"$test_log" 2>&1; then
+      run_status=0
+    else
+      run_status=$?
+    fi
+    if [[ "$run_status" -eq 124 || "$run_status" -eq 137 ]]; then
+      TEST_ARTIFACT_TIMED_OUT=1
+      TEST_ARTIFACT_RUN_EXIT="$run_status"
+      cat "$test_log" >&2
+      fail "native delta suite timed out after ${NATIVE_TIMEOUT}s"
+    fi
+  else
+    if "${run_cmd[@]}" >"$test_log" 2>&1; then
+      run_status=0
+    else
+      run_status=$?
+    fi
+  fi
 fi
 TEST_ARTIFACT_RUN_EXIT="$run_status"
 if [[ -f "$test_log" ]]; then
@@ -239,11 +319,15 @@ if [[ -f "$test_log" ]]; then
 fi
 if [[ "$run_status" -ne 0 ]]; then
   cat "$test_log" >&2
-  fail "nimble test failed"
+  if [[ "$profile_entry" == "native-root" ]]; then
+    fail "nimble test failed"
+  fi
+  fail "native delta suite failed ($profile_label/$profile_entry)"
 fi
 cat "$test_log"
 
 test_artifact_set_phase summary
+if [[ "$profile_entry" == "native-root" ]]; then
 log "verifying non-empty execution and shared test inventory coverage"
 if ! python3 - "$test_log" "$repo_root" "$repo_root/tests/wasi/root_tests.txt" \
   "$repo_root/tests/wasi/default_suites.txt" "$profile_label" <<'PY'
@@ -323,10 +407,18 @@ PY
 then
   fail "native test log inventory validation failed"
 fi
+else
+  log "validating native delta suite case inventory ($profile_entry)"
+fi
 
 if ! python3 "$repo_root/ci/validate_test_cases.py" --target native --profile "$profile_label" \
-    --entry native-root --log "$test_log"; then
+    --entry "$profile_entry" --log "$test_log"; then
   fail "native case inventory validation failed"
+fi
+if [[ "$profile_entry" != "native-root" ]]; then
+  printf 'test_native: PASS profile=%s entry=%s passed=%s failed=%s\n' \
+    "$profile_label" "$profile_entry" \
+    "${TEST_ARTIFACT_TESTS_EXECUTED:-unknown}" "${TEST_ARTIFACT_TESTS_FAILED:-unknown}"
 fi
 
 TEST_ARTIFACT_UNEXECUTED="0"

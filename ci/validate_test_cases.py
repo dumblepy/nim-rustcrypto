@@ -77,12 +77,11 @@ OPTIN = {
         {"native", "wasi"}, {"plonky3-app"}, "air_prf_smoke"),
 }
 ENTRY_SPECS = {
-    "native-root": (
-        {"native"}, {"release", "debug", "field-only", "legacy"}),
+    "native-root": ({"native"}, {"release", "debug"}),
     "shared_suite": ({"wasi"}, {"release", "debug"}),
     "root_suite": ({"wasi"}, {"release", "debug"}),
-    "bn254_field_suite": ({"wasi"}, {"field-only"}),
-    "bn254_legacy_suite": ({"wasi"}, {"legacy"}),
+    "bn254_field_suite": ({"native", "wasi"}, {"field-only"}),
+    "bn254_legacy_suite": ({"native", "wasi"}, {"legacy"}),
     "test_lean_sphincs": ({"native"}, {"lean"}),
     "test_lean_xmss": ({"native"}, {"lean"}),
     "test_lean_vm": ({"native"}, {"lean"}),
@@ -106,23 +105,21 @@ def groups_for(target, profile, entry):
     if profile not in profiles:
         raise ValueError(f"{entry}: wrong profile {profile!r} (allowed: {sorted(profiles)})")
     if entry == "native-root":
-        groups = {"algorithm", "roots"}
-        if profile in ("field-only", "legacy"):
-            groups.add("field")
-        if profile == "legacy":
-            groups.add("legacy")
-            if target == "native":
-                groups.add("legacy-native")
-        return groups
-    if entry in ("shared_suite", "bn254_field_suite", "bn254_legacy_suite"):
-        groups = {"algorithm"}
-        if profile in ("field-only", "legacy"):
-            groups.add("field")
-        if profile == "legacy":
-            groups.add("legacy")
-        return groups
+        # Release/debug standard run: unchanged common algorithm modules plus
+        # the root modules and cross-profile contracts. Opt-in BN254 profiles
+        # use the delta wrappers instead of re-running this common set.
+        return {"algorithm", "field-profile", "inventory", "roots"}
+    if entry == "shared_suite":
+        return {"algorithm", "field-profile", "inventory"}
     if entry == "root_suite":
         return {"roots"}
+    if entry == "bn254_field_suite":
+        return {"field", "field-profile", "inventory"}
+    if entry == "bn254_legacy_suite":
+        groups = {"field", "legacy", "field-profile", "inventory"}
+        if target == "native":
+            groups.add("legacy-native")
+        return groups
     if entry in ("test_lean_sphincs", "test_lean_xmss", "test_lean_vm"):
         return {entry.removeprefix("test_")}
     if entry in OPTIN:

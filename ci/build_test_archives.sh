@@ -194,6 +194,12 @@ final_output="$dist_parent/$profile_label"
 vendor_dir="$repo_root/src/rustcrypto/vendor/rustcrypto-ffi/$target/$profile_label"
 cache_base="${XDG_CACHE_HOME:-$HOME/.cache}/rustcrypto/ffi/v$nimble_version"
 cache_dir="$cache_base/$target/$profile_label"
+prepared_helper="$repo_root/ci/lib/prepared_bundle.py"
+[[ -f "$prepared_helper" ]] || die "prepared bundle helper is missing: $prepared_helper"
+identity_file="$(
+  python3 "$prepared_helper" identity-path --repo-root "$repo_root" \
+    --target "$target" --profile-label "$profile_label"
+)" || die "failed to resolve prepared bundle identity path"
 
 staging_archive=""
 if [[ -n "$cargo_triple" ]]; then
@@ -240,8 +246,11 @@ else
     fi
   done
 fi
-# Never leave a stale bundle that could masquerade as this build's output.
+# Never leave a stale bundle or stale identity sidecar that could masquerade
+# as this build's output.  The sidecar lives outside the distributed bundle
+# directory so tar/listing/staging never see it.
 rm -rf "$final_output" "$vendor_dir" "$cache_dir"
+rm -f "$identity_file"
 mkdir -p "$dist_parent"
 
 echo "==> cargo build --locked $profile${cargo_triple:+ --target $cargo_triple} --lib ${features:+--features $features}"
@@ -359,6 +368,29 @@ NIM
       die "target-scoped bundle sync failed for $target/$profile_label"
     fi
   fi
+fi
+
+# Record the prepared-bundle identity only after the bundle has been fully
+# validated (and synced when --no-sync was not requested).  --no-sync still
+# records identity for the validated dist bundle.
+echo "==> recording prepared-bundle identity"
+prepare_record_args=(
+  "$prepared_helper" record
+  --repo-root "$repo_root"
+  --bundle "$final_output"
+  --target "$target"
+  --profile "$profile"
+  --profile-label "$profile_label"
+  --features "$features"
+  --policy "$policy"
+  --package-version "$nimble_version"
+  --identity "$identity_file"
+)
+if [[ "$no_default_features" -eq 1 ]]; then
+  prepare_record_args+=(--no-default-features)
+fi
+if ! python3 "${prepare_record_args[@]}"; then
+  die "failed to record prepared-bundle identity for $target/$profile_label"
 fi
 
 echo "built archives: $final_output"

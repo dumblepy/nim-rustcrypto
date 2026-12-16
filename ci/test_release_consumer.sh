@@ -15,8 +15,11 @@
 # Usage:
 #   bash ci/test_release_consumer.sh [--no-prepare-archives]
 #   --no-prepare-archives: reuse all three standard dist bundles produced in
-#   the same trusted CI workspace; missing/invalid bundles fail, no fallback.
-#   Standalone callers build from source by default.
+#   the same trusted CI workspace; requires strict prepared-bundle identity
+#   validation for every target/profile/features/version against the current
+#   checkout (missing/stale/wrong-profile/tampered identity or bundle fails),
+#   with no fallback or rebuild.  Standalone callers build from source by
+#   default and record the prepared-bundle identities after validation.
 #
 # Optional:
 #   RUSTCRYPTO_RELEASE_CONSUMER_KEEP=1  keep the temporary work directory
@@ -51,6 +54,12 @@ export CARGO_TARGET_DIR="$cargo_target_dir"
 version="$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$repo_root/rustcrypto.nimble" | head -n 1)"
 if [[ -z "$version" ]]; then
   echo "failed to read rustcrypto version from rustcrypto.nimble" >&2
+  exit 1
+fi
+
+prepared_helper="$repo_root/ci/lib/prepared_bundle.py"
+if [[ ! -f "$prepared_helper" ]]; then
+  echo "missing prepared bundle helper: $prepared_helper" >&2
   exit 1
 fi
 
@@ -104,23 +113,39 @@ find_llvm_tool() {
       return
     fi
   done
-  local sysroot
-  sysroot="$(rustc --print sysroot 2>/dev/null || true)"
+  local sysroot="" found="" candidate_found="" distro=""
+  if ! sysroot="$(rustc --print sysroot 2>/dev/null)"; then
+    sysroot=""
+  fi
   if [[ -n "$sysroot" ]]; then
-    local found
-    found="$(find "$sysroot" -type f -name "$base" 2>/dev/null | head -n 1 || true)"
+    while IFS= read -r candidate_found; do
+      if [[ -n "$candidate_found" ]]; then
+        found="$candidate_found"
+        break
+      fi
+    done < <(find "$sysroot" -type f -name "$base" 2>/dev/null | sort)
     if [[ -n "$found" ]]; then
       printf '%s\n' "$found"
       return
     fi
   fi
-  local distro
-  distro="$(find /usr/lib/llvm-*/bin -type f -name "$base" 2>/dev/null | sort -V | tail -n 1 || true)"
+  while IFS= read -r candidate_found; do
+    if [[ -n "$candidate_found" ]]; then
+      distro="$candidate_found"
+    fi
+  done < <(find /usr/lib/llvm-*/bin -type f -name "$base" 2>/dev/null | sort -V)
   if [[ -n "$distro" ]]; then
     printf '%s\n' "$distro"
     return
   fi
   return 1
+}
+
+find_llvm_tool_optional() {
+  local result=""
+  if result="$(find_llvm_tool "$1")"; then
+    printf '%s\n' "$result"
+  fi
 }
 
 echo "==> Release consumer check (rustcrypto $version)"
@@ -138,13 +163,13 @@ if command -v rustup >/dev/null 2>&1; then
   done
 fi
 
-llvm_nm="$(find_llvm_tool llvm-nm || true)"
-llvm_ar="$(find_llvm_tool llvm-ar || true)"
+llvm_nm="$(find_llvm_tool_optional llvm-nm)"
+llvm_ar="$(find_llvm_tool_optional llvm-ar)"
 if [[ -z "$llvm_nm" || -z "$llvm_ar" ]] && command -v rustup >/dev/null 2>&1; then
   echo "==> Installing rustup llvm-tools-preview for wasm archive splitting"
   rustup component add llvm-tools-preview
-  llvm_nm="$(find_llvm_tool llvm-nm || true)"
-  llvm_ar="$(find_llvm_tool llvm-ar || true)"
+  llvm_nm="$(find_llvm_tool_optional llvm-nm)"
+  llvm_ar="$(find_llvm_tool_optional llvm-ar)"
 fi
 if [[ -z "$llvm_nm" || -z "$llvm_ar" ]]; then
   echo "llvm-nm and llvm-ar are required to split wasm archives;" >&2
@@ -155,6 +180,13 @@ export NM="$llvm_nm"
 export AR="$llvm_ar"
 
 if [[ "$prepare_archives" == "1" ]]; then
+  for target in "${target_ids[@]}"; do
+    identity_file="$(
+      python3 "$prepared_helper" identity-path --repo-root "$repo_root" \
+        --target "$target" --profile-label release
+    )"
+    rm -f "$identity_file"
+  done
   echo "==> Build release staging static libraries"
   (
     cd "$rustcrypto_ffi_dir"
@@ -163,7 +195,7 @@ if [[ "$prepare_archives" == "1" ]]; then
     cargo build --locked --release --lib --target wasm32-wasip1
   )
 else
-  echo "==> Reuse same-workspace release bundles (strict validation, no fallback)"
+  echo "==> Reuse same-workspace release bundles (strict identity validation, no fallback)"
 fi
 
 staging_for() {
@@ -176,6 +208,7 @@ staging_for() {
 }
 
 for target in "${target_ids[@]}"; do
+  bundle="$rustcrypto_ffi_dir/dist/$target/release"
   if [[ "$prepare_archives" == "1" ]]; then
     staging="$(staging_for "$target")"
     if [[ ! -s "$staging" ]]; then
@@ -183,14 +216,37 @@ for target in "${target_ids[@]}"; do
       exit 1
     fi
     echo "==> Split $target"
-    rm -rf "$rustcrypto_ffi_dir/dist/$target/release"
+    rm -rf "$bundle"
     python3 "$rustcrypto_ffi_dir/tools/build_archives.py" \
       --target "$target" \
       --profile release \
       --staging "$staging"
+  else
+    echo "==> Validate prepared-bundle identity for $target/release"
+    python3 "$prepared_helper" verify \
+      --repo-root "$repo_root" \
+      --bundle "$bundle" \
+      --target "$target" \
+      --profile release \
+      --profile-label release \
+      --features "" \
+      --policy standard \
+      --package-version "$version"
   fi
   bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
-    "$rustcrypto_ffi_dir/dist/$target/release" "$target" "$version" release standard
+    "$bundle" "$target" "$version" release standard
+  if [[ "$prepare_archives" == "1" ]]; then
+    echo "==> Record prepared-bundle identity for $target/release"
+    python3 "$prepared_helper" record \
+      --repo-root "$repo_root" \
+      --bundle "$bundle" \
+      --target "$target" \
+      --profile release \
+      --profile-label release \
+      --features "" \
+      --policy standard \
+      --package-version "$version"
+  fi
 done
 
 echo "==> Sync archive bundles into package vendor path"
@@ -245,9 +301,17 @@ fi
 
 echo "==> Install rustcrypto into isolated Nimble directory"
 # Nimble 0.24.1 rejects `nimble install /path` as an unsatisfiable path
-# dependency, so install the local package from its own directory.
+# dependency, so install the local package from its own directory.  Stage only
+# the package source tree (nimble manifest + src/, including the validated
+# vendor bundles) so local `target/` build outputs are never copied into
+# Nimble's buildtemp; the install still executes the package's own
+# rustcrypto.nimble `before install` offline bundle validation.
+nimble_package="$work_root/package"
+mkdir -p "$nimble_package"
+cp "$repo_root/rustcrypto.nimble" "$nimble_package/rustcrypto.nimble"
+cp -a "$repo_root/src" "$nimble_package/src"
 (
-  cd "$repo_root"
+  cd "$nimble_package"
   NIMBLE_DIR="$isolated_nimble" \
     XDG_CACHE_HOME="$isolated_cache" \
     nimble install "${nimble_install_args[@]}"
@@ -391,25 +455,15 @@ if grep -Eq -- '(--passL|passL|rustCrypto[A-Za-z]*Archive|librust_crypto_ffi)' \
   exit 1
 fi
 
-consumer_built=0
 echo "==> Build consumer with isolated Nimble dependency resolution"
-if (
+if ! (
   cd "$consumer_dir"
   NIMBLE_DIR="$isolated_nimble" \
     XDG_CACHE_HOME="$isolated_cache" \
     nimble c -y --offline --hints:off --warnings:off -o:consumer main.nim
 ); then
-  consumer_built=1
-else
-  echo "nimble c did not resolve the installed package; falling back to explicit --path" >&2
-fi
-
-if [[ "$consumer_built" != "1" ]]; then
-  (
-    cd "$consumer_dir"
-    XDG_CACHE_HOME="$isolated_cache" \
-      nim c --hints:off --warnings:off --path:"$installed_pkg" -o:consumer main.nim
-  )
+  echo "nimble c failed to resolve the installed package; failing closed without explicit --path fallback" >&2
+  exit 1
 fi
 
 if [[ ! -x "$consumer_dir/consumer" ]]; then

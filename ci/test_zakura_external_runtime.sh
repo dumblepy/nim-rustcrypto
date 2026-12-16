@@ -102,8 +102,16 @@ echo "consumer roots: $roots"
 
 vendor="$repo_root/src/rustcrypto/vendor/rustcrypto-ffi/$native_target/release"
 if compgen -G "$vendor/librust_crypto_ffi_*.a" >/dev/null; then
-  leaked="$(nm -g --defined-only "$vendor"/librust_crypto_ffi_*.a 2>/dev/null \
-    | grep -c 'zakura_external_prf_' || true)"
+  if ! nm_output="$(nm -g --defined-only "$vendor"/librust_crypto_ffi_*.a)"; then
+    fail "nm failed while scanning core archives for consumer symbols"
+  fi
+  grep_status=0
+  leaked="$(grep -c 'zakura_external_prf_' <<<"$nm_output")" || grep_status=$?
+  if [[ "$grep_status" -eq 1 ]]; then
+    leaked=0
+  elif [[ "$grep_status" -ne 0 ]]; then
+    fail "grep failed while scanning core archives for consumer symbols (exit $grep_status)"
+  fi
   [[ "$leaked" == "0" ]] || {
     echo "core archive contains consumer external-circuit symbols" >&2
     exit 1
