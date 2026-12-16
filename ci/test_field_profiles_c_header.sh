@@ -6,6 +6,12 @@
 #
 # Usage:
 #   bash ci/test_field_profiles_c_header.sh
+#
+# Environment:
+#   CARGO_TARGET_DIR                  shared Cargo target directory
+#   RUSTCRYPTO_FIELD_ONLY_REBUILD=1   rebuild even when an existing bundle
+#                                     validates strictly
+#   CC / CXX                          explicit host C / C++ compilers
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -13,14 +19,18 @@ host_os="$(uname -s)"
 host_arch="$(uname -m)"
 
 if [[ "$host_os" != "Linux" || "$host_arch" != "x86_64" ]]; then
-  echo "field profiles C header gate: skipping (requires Linux x86_64; found ${host_os}/${host_arch})" >&2
-  exit 0
+  echo "field profiles C header gate: requires Linux x86_64 (found ${host_os}/${host_arch})" >&2
+  exit 1
 fi
 
 fail() {
   echo "field profiles C header gate: $*" >&2
   exit 1
 }
+
+for tool in cargo rustc python3; do
+  command -v "$tool" >/dev/null 2>&1 || fail "required tool not found on PATH: $tool"
+done
 
 find_cc() {
   if [[ -n "${CC:-}" ]] && command -v "$CC" >/dev/null 2>&1; then
@@ -50,10 +60,12 @@ find_cxx() {
   return 1
 }
 
-cc_bin="$(find_cc || true)"
-[[ -n "$cc_bin" ]] || fail "no C compiler found (tried cc, clang, gcc)"
-cxx_bin="$(find_cxx || true)"
-[[ -n "$cxx_bin" ]] || fail "no C++ compiler found (tried c++, clang++, g++)"
+if ! cc_bin="$(find_cc)"; then
+  fail "no C compiler found (tried cc, clang, gcc)"
+fi
+if ! cxx_bin="$(find_cxx)"; then
+  fail "no C++ compiler found (tried c++, clang++, g++)"
+fi
 
 crate_dir="$repo_root/rustcrypto-ffi"
 cargo_target_dir="${CARGO_TARGET_DIR:-$crate_dir/target}"
@@ -146,17 +158,20 @@ find_nm() {
   return 1
 }
 
-nm_tool="$(find_nm || true)"
-[[ -n "$nm_tool" ]] || fail "nm or llvm-nm is required"
+if ! nm_tool="$(find_nm)"; then
+  fail "nm or llvm-nm is required"
+fi
 
 defined_symbols() {
-  "$nm_tool" -g --defined-only "$1" 2>/dev/null | awk 'NF > 0 {print $NF}'
+  "$nm_tool" -g --defined-only "$1" | awk 'NF > 0 {print $NF}'
 }
 
 assert_has_symbol() {
   local binary_path="$1"
   local symbol="$2"
-  if ! defined_symbols "$binary_path" | grep -qx "$symbol"; then
+  local symbols
+  symbols="$(defined_symbols "$binary_path")"
+  if ! grep -qx "$symbol" <<<"$symbols"; then
     fail "$binary_path is missing defined symbol $symbol"
   fi
 }
@@ -164,7 +179,9 @@ assert_has_symbol() {
 assert_no_symbol() {
   local binary_path="$1"
   local symbol="$2"
-  if defined_symbols "$binary_path" | grep -qx "$symbol"; then
+  local symbols
+  symbols="$(defined_symbols "$binary_path")"
+  if grep -qx "$symbol" <<<"$symbols"; then
     fail "$binary_path must not define symbol $symbol"
   fi
 }
@@ -173,7 +190,7 @@ assert_no_prefix() {
   local binary_path="$1"
   local prefix="$2"
   local offenders
-  offenders="$(defined_symbols "$binary_path" | grep -E "^${prefix}" || true)"
+  offenders="$(defined_symbols "$binary_path" | awk -v prefix="$prefix" 'index($0, prefix) == 1')"
   if [[ -n "$offenders" ]]; then
     fail "$binary_path contains forbidden ${prefix}* symbols: $(echo "$offenders" | tr '\n' ' ')"
   fi

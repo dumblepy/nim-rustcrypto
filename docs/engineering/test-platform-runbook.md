@@ -183,7 +183,7 @@ bash ci/test_wasi.sh --suite algorithm
 # root Nim suite（実測: 20 tests PASS）
 bash ci/test_wasi.sh --suite roots --no-prepare-archives
 
-# opt-in profile（実測: BN254 legacy 312 / field-only 242 / BLS12-381 verifier 15 /
+# opt-in profile（R10.5 delta: BN254 legacy 110 / field-only 40 / BLS12-381 verifier 15 /
 #   BLS12-381 prover 21 / Zakura 11 / Bulletproofs R1CS 12 tests PASS）
 bash ci/test_wasi.sh --source tests/wasi/bn254_legacy_suite.nim \
   --features full,bn254-legacy --profile-label legacy \
@@ -605,15 +605,17 @@ bash ci/test_bare_archive_coverage.sh
 - 2026-12-15 実測: inventory は 65 modules / 494 cases、`audit_test_entrypoints.py`
   は `PASS modules=65 cases=494 entries=24`。`ci/wasm/test_verify_only_policy.py` 43 tests /
   `ci/wasm/test_verify_report.py` 12 tests / `ci/wasm/test_archive_coverage.py` 17 tests PASS。
-- Native: `ci/test_native.sh` は release 240 tests（32 suites）/ field-only 262 tests
-  （36 suites）PASS、structured validator は各 240 / 262 cases PASS。
+- Native: `ci/test_native.sh` は release 240 cases（`native-root`: algorithm 202 +
+  field-profile 12 + inventory 6 + roots 20）、field-only delta 40 cases
+  （`bn254_field_suite`）、legacy delta 114 cases（`bn254_legacy_suite`）PASS。
   WASI: `nimble testWasi` は algorithm 220 tests / roots 20 tests PASS。
-- WASI opt-in 再検証: Bulletproofs R1CS 12 / Plonky3 application（26/13/9/3/2 と
-  AIR 6/8/9 smoke 3）/ Zakura 11 / Groth16/BLS verifier 15 / prover 21 /
-  BN254 legacy 312 / field-only 242 tests がすべて failures=0、structured validator PASS。
-- `ci/test_fail_closed_contract.sh` は 32 項目すべて PASS（toolchain/verify_report/
-  proof interop/artifact 契約、missing tool/target/fixture、timeout、strict validator の
-  SKIP/改ざん/重複/欠落/件数偽装、Bare link 等）。
+- WASI opt-in 再検証（R10.5 delta 適用後）: Bulletproofs R1CS 12 / Plonky3 application
+  （26/13/9/3/2 と AIR 6/8/9 smoke 3）/ Zakura 11 / Groth16/BLS verifier 15 / prover 21 /
+  BN254 legacy 110 / field-only 40 tests がすべて failures=0、structured validator PASS。
+- `ci/test_fail_closed_contract.sh` は 35 項目すべて PASS（toolchain/verify_report/
+  proof interop/artifact 契約、CI 集約・contract cleanup・prepared bundle identity 契約、
+  missing tool/target/fixture、timeout、strict validator の SKIP/改ざん/重複/欠落/件数偽装、
+  Bare link 等。2026-12-16 ローカル実測）。
 - `ci/test_proof_interop.sh --profile all` は実装済み 6 profile（BLS12-381、Zakura、
   Plonky3 application、Bulletproofs R1CS、BN254 legacy Groth16 は Native→WASI のみ、
   Halo2 IPA）を実行し、11 方向・延べ 30 case の validator ログと negative 検査が PASS。
@@ -643,8 +645,9 @@ bash ci/test_bare_archive_coverage.sh
 
 ### CI 集約（#128 T08 / R10、2026-12-16 追補）
 
-- PR と release は `bash ci/test_wasi_profiles.sh`（全 S2 suite と proof interop）および `bash ci/build_bare_wasm_profiles.sh`（全 S3 profile の build/link/report/coverage、実行なし）を共用する。個別 profile のデバッグ入口は従来どおり。
-- Docker PR job は image build/start、Native SHA-256 KAT、WASI SHA-256 KAT smoke、always cleanup に限定する。全 S1/S2/S3 と fail-closed は専用 job で維持する。
-- PR の isolated release consumer job で生成した Linux/native と両 wasm の standard bundle をそのまま実 staging 検査する（3 target 必須）。release Linux job は同一 workspace の S1/S2/S3 生成済み standard dist bundle を `ci/test_release_consumer.sh --no-prepare-archives` で再利用し、target/profile/version/policy/checksum validation と隔離インストールを継続する。単独実行時は従来どおり source build。別 run・外部 release/cache からの流用や欠落時の fallback は禁止。
-- fail-closed contract の正常ランナー検査は専用 SHA-256 smoke とし、正式な共通 algorithm/root suite は S2 で必須実行する。異常系は維持する。
-- `python3 ci/test_ci_consolidation.py` は toolchain 不要の静的配線検証。最終的な CI 集約は R10（ブランチルール）に従い、実機検証を完了してから旧 job の撤去と required check 移行を行う。
+- PR の通常実行は 6 logical jobs（`s1-native-linux` matrix `core`/`zkp-a`/`zkp-b`、`macos-arm64-smoke`、`s2-wasi`、`s3-bare-wasm`、`contract`、`linux-x86_64-docker-compose`）に集約し、手動 `zkp-benchmarks` は workflow_dispatch 専用のまま維持する。旧独立 job（archive-split-native / release-consumer / lean-pq / zakura / zkp-*）は `ci/test_native_profiles.sh` と `ci/test_contract.sh` に移管した。旧→新対応・assertion 分類・未測定項目は [`ci-consolidation-ledger.md`](ci-consolidation-ledger.md) を参照する。
+- S1 は `ci/test_native_profiles.sh` を共有し、native-only 指定（`--native-only`）で Halo2/Poseidon の native fixture smoke を実行しつつ旧 wasm build-only は S2/S3 に委譲する。Zakura の旧 wasm archive build-only は S2 WASI suite + S3 zakura profile/coverage + release 3 target archive 契約で置換する。
+- S2 は `ci/test_wasi_profiles.sh`、S3 は `ci/build_bare_wasm_profiles.sh` を PR/release で共用する。S2 は profile ごとの wasm32-wasip1 bundle を一度だけ build/split/validate して `ci/lib/prepared_bundle.py` の identity sidecar（bundle 外）を記録し、機能 suite・proof interop・Plonky3/Bulletproofs fixture を strict 検証付きで再利用する。release Linux は S1/S2/S3 が生成した standard 3 target bundle を `ci/test_release_consumer.sh --no-prepare-archives` と `ci/verify_release_dist_identity.sh` で検証し、最終 tarball と pre-staging archive のバイト一致を確認する。
+- Contract job は `ci/test_contract.sh` で archive split、field profiles、C header、feature contract、BN254 opt-in、halo2-axiom warnings、Plonky3 boundary compat、isolated release consumer、3 Linux target の実 staging を 1 回の順序付き gate として実行する。Docker PR job は image build/start、Native SHA-256 KAT、WASI SHA-256 KAT smoke、always cleanup のみを必須とし、フル S1/S2/S3/fail-closed/staging を再実行しない。
+- `ci/test_release_archive_staging.sh` は既定で synthetic 回帰を維持し、`RUSTCRYPTO_STAGE_SKIP_SYNTHETIC=1` を `RUSTCRYPTO_STAGE_REQUIRE_REAL=1` かつ明示 target 指定時のみ許可する（不正組合せは staging 前に fail closed）。synthetic target は Linux/macOS の OS 別既定と上書きに対応する。
+- 静的契約テストは `python3 ci/test_ci_consolidation.py`、`python3 ci/test_contract_cleanup.py`、`bash ci/test_prepared_bundle_contract.sh`。GitHub Actions 実実行・actionlint・Docker 実機・macOS 実機・branch protection/ruleset 更新はこの環境では未実施のため、ledger / branch rule に blocker として記録する。旧 job 撤去に伴う required check 名の移行は管理者確認後に実施する。

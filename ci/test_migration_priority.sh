@@ -519,8 +519,15 @@ grep -q 'rustcryptoBn254FieldOnly' "$repo_root/ci/test_field_profiles.sh" \
   || fail "test_field_profiles.sh must use -d:rustcryptoBn254FieldOnly"
 grep -q 'rustcryptoBn254Legacy' "$repo_root/ci/test_bn254_legacy_optin.sh" \
   || fail "test_bn254_legacy_optin.sh must use -d:rustcryptoBn254Legacy"
-grep -q 'test_bn254_legacy_optin.sh' "$repo_root/.github/workflows/test.yml" \
-  || fail "test workflow must wire the explicit BN254 opt-in gate"
+if ! grep -q 'test_bn254_legacy_optin.sh' "$repo_root/.github/workflows/test.yml"; then
+  # R10.4 consolidates the opt-in contract gates into ci/test_contract.sh.
+  grep -q 'ci/test_contract.sh' "$repo_root/.github/workflows/test.yml" \
+    || fail "test workflow must wire the contract gate (ci/test_contract.sh)"
+  [[ -f "$repo_root/ci/test_contract.sh" ]] \
+    || fail "test_contract.sh is missing"
+  grep -q 'test_bn254_legacy_optin.sh' "$repo_root/ci/test_contract.sh" \
+    || fail "ci/test_contract.sh must wire the explicit BN254 opt-in gate"
+fi
 for needle in 'bn254-legacy' 'bn254-field-only'; do
   grep -q "$needle" "$repo_root/.github/workflows/release.yml" \
     || fail "release workflow must build/upload the $needle opt-in bundle"

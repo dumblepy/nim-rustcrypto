@@ -47,6 +47,7 @@ TEST_WASI_FORMAL_SOURCE_RE = re.compile(
     r"tests/interop/groth16_bls12381_interop\.nim)"
 )
 LEAN_SOURCE_RE = re.compile(r"tests/algorithm/test_lean_[A-Za-z0-9_]+\.nim")
+NATIVE_ENTRY_RE = re.compile(r'profile_entry="([A-Za-z0-9_.-]+)"')
 LITERAL_ENTRY_RE = re.compile(r"--entry[ \t]+[\"']?([A-Za-z0-9_.-]+)")
 SOURCE_OPTION_RE = re.compile(r"--source[ \t]+[\"']?([^\"'\s\\]+)")
 SUITE_TEST_RE = re.compile(r'\b(?:suite|test)[ \t]+"')
@@ -188,7 +189,8 @@ def audit(root=ROOT):
         dynamic_entry = (
             "--entry \"$(basename" in text or
             "--entry \"$test_entry\"" in text or
-            "--entry \"$formal_entry\"" in text
+            "--entry \"$formal_entry\"" in text or
+            "--entry \"$profile_entry\"" in text
         )
         if dynamic_entry:
             dynamic_sources = set()
@@ -196,6 +198,8 @@ def audit(root=ROOT):
                 dynamic_sources = set(TEST_WASI_FORMAL_SOURCE_RE.findall(text))
             elif script_rel == "ci/test_lean.sh":
                 dynamic_sources = set(LEAN_SOURCE_RE.findall(text))
+            elif script_rel == "ci/test_native.sh":
+                dynamic_sources = set(NATIVE_ENTRY_RE.findall(text))
             else:
                 errors.append(f"unexpected dynamic --entry in runner: {script_rel}")
             if not dynamic_sources:

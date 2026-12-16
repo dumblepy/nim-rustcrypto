@@ -82,6 +82,15 @@ fi
 expect_pass "CI scenario consolidation and coverage wiring" \
   python3 "$repo_root/ci/test_ci_consolidation.py"
 
+expect_pass "contract cleanup and staging policy static checks" \
+  python3 "$repo_root/ci/test_contract_cleanup.py"
+
+expect_pass "prepared bundle identity and release distribution contract" \
+  bash "$repo_root/ci/test_prepared_bundle_contract.sh"
+
+expect_pass "proof interop runner fail-closed contract" \
+  bash "$repo_root/ci/test_proof_interop_contract.sh"
+
 expect_pass "checked-in case inventory and missing/skip/duplicate contract" \
   python3 "$repo_root/ci/test_validate_test_cases.py"
 
@@ -301,17 +310,29 @@ expect_fail "unexpected host import fails validation" \
   --nm "$nm_tool"
 
 # --- Static fail-closed hygiene ---------------------------------------------
-if grep -nE '\|\|[[:space:]]*true|set[[:space:]]+\+e' \
-    "$repo_root/ci/test_native.sh" \
-    "$repo_root/ci/test_wasi.sh" \
-    "$repo_root/ci/test_plonky3_app_wasi.sh" \
-    "$repo_root/ci/test_bulletproofs_wasi.sh" \
-    "$repo_root/ci/build_wasm.sh" \
-    "$repo_root/ci/build_test_archives.sh" \
-    "$repo_root/ci/lib/wasi_toolchain.sh" >"$tmp/hygiene.log" 2>&1; then
+hygiene_scripts=(
+  "$repo_root/ci/test_native.sh"
+  "$repo_root/ci/test_wasi.sh"
+  "$repo_root/ci/test_plonky3_app_wasi.sh"
+  "$repo_root/ci/test_bulletproofs_wasi.sh"
+  "$repo_root/ci/build_wasm.sh"
+  "$repo_root/ci/build_test_archives.sh"
+  "$repo_root/ci/lib/wasi_toolchain.sh"
+  "$repo_root/ci/test_native_profiles.sh"
+  "$repo_root/ci/test_wasi_profiles.sh"
+  "$repo_root/ci/build_bare_wasm_profiles.sh"
+  "$repo_root/ci/test_contract.sh"
+)
+hygiene_status=0
+grep -nE '\|\|[[:space:]]*true|set[[:space:]]+\+e' \
+  "${hygiene_scripts[@]}" >"$tmp/hygiene.log" 2>&1 || hygiene_status=$?
+if [[ "$hygiene_status" -eq 0 ]]; then
   cat "$tmp/hygiene.log" >&2
   fail "new gate scripts contain forbidden failure-swallowing patterns"
+elif [[ "$hygiene_status" -ne 1 ]]; then
+  cat "$tmp/hygiene.log" >&2
+  fail "static hygiene scan failed (grep exit $hygiene_status)"
 fi
-echo "PASS static hygiene: no || true / set +e in new gate scripts"
+echo "PASS static hygiene: no failure-swallowing patterns in new gate scripts"
 
 echo "ALL FAIL-CLOSED CONTRACT TESTS PASSED"

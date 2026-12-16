@@ -12,9 +12,7 @@
       ],
       "profiles": [
         "release",
-        "debug",
-        "field-only",
-        "legacy"
+        "debug"
       ],
       "cases": [
         {
@@ -65,9 +63,7 @@
       ],
       "profiles": [
         "release",
-        "debug",
-        "field-only",
-        "legacy"
+        "debug"
       ],
       "cases": [
         {
@@ -142,9 +138,7 @@
       ],
       "profiles": [
         "release",
-        "debug",
-        "field-only",
-        "legacy"
+        "debug"
       ],
       "cases": [
         {
@@ -207,9 +201,7 @@
       ],
       "profiles": [
         "release",
-        "debug",
-        "field-only",
-        "legacy"
+        "debug"
       ],
       "cases": [
         {
@@ -278,9 +270,7 @@
       ],
       "profiles": [
         "release",
-        "debug",
-        "field-only",
-        "legacy"
+        "debug"
       ],
       "cases": [
         {
@@ -343,9 +333,7 @@
       ],
       "profiles": [
         "release",
-        "debug",
-        "field-only",
-        "legacy"
+        "debug"
       ],
       "cases": [
         {
@@ -390,9 +378,7 @@
       ],
       "profiles": [
         "release",
-        "debug",
-        "field-only",
-        "legacy"
+        "debug"
       ],
       "cases": [
         {
@@ -509,9 +495,7 @@
       ],
       "profiles": [
         "release",
-        "debug",
-        "field-only",
-        "legacy"
+        "debug"
       ],
       "cases": [
         {
@@ -574,9 +558,7 @@
       ],
       "profiles": [
         "release",
-        "debug",
-        "field-only",
-        "legacy"
+        "debug"
       ],
       "cases": [
         {
@@ -645,9 +627,7 @@
       ],
       "profiles": [
         "release",
-        "debug",
-        "field-only",
-        "legacy"
+        "debug"
       ],
       "cases": [
         {
@@ -746,9 +726,7 @@
       ],
       "profiles": [
         "release",
-        "debug",
-        "field-only",
-        "legacy"
+        "debug"
       ],
       "cases": [
         {
@@ -799,9 +777,7 @@
       ],
       "profiles": [
         "release",
-        "debug",
-        "field-only",
-        "legacy"
+        "debug"
       ],
       "cases": [
         {
@@ -827,7 +803,7 @@
     {
       "suite_id": "tests.wasi.test_inventory",
       "source": "tests/wasi/test_inventory.nim",
-      "group": "algorithm",
+      "group": "inventory",
       "targets": [
         "native",
         "wasi"

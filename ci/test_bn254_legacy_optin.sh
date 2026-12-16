@@ -24,6 +24,13 @@
 # Environment:
 #   CARGO_TARGET_DIR                              Cargo target dir to reuse
 #   RUSTCRYPTO_BN254_OPTIN_FORCE_REBUILD=1        force both opt-in builds
+#   RUSTCRYPTO_BN254_OPTIN_REUSE_FIELD_ONLY=1     reuse an existing strictly
+#                                                 validated field-only bundle
+#                                                 produced earlier in the same
+#                                                 job; missing/invalid fails,
+#                                                 never falls back to a build.
+#                                                 Default still builds both
+#                                                 profiles from source.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -31,8 +38,8 @@ host_os="$(uname -s)"
 host_arch="$(uname -m)"
 
 if [[ "$host_os" != "Linux" || "$host_arch" != "x86_64" ]]; then
-  echo "BN254 opt-in gate: skipping (requires Linux x86_64 native linking; found ${host_os}/${host_arch})" >&2
-  exit 0
+  echo "BN254 opt-in gate: requires Linux x86_64 native linking (found ${host_os}/${host_arch})" >&2
+  exit 1
 fi
 
 fail() {
@@ -44,9 +51,15 @@ pass() {
   echo "PASS: BN254 opt-in: $*"
 }
 
-for tool in cargo python3 nim nm; do
+for tool in cargo rustc python3 nim nm; do
   command -v "$tool" >/dev/null 2>&1 || fail "$tool is required"
 done
+
+reuse_field_only="${RUSTCRYPTO_BN254_OPTIN_REUSE_FIELD_ONLY:-0}"
+case "$reuse_field_only" in
+  0|1) ;;
+  *) fail "invalid RUSTCRYPTO_BN254_OPTIN_REUSE_FIELD_ONLY: $reuse_field_only (expected 0 or 1)" ;;
+esac
 
 crate_dir="$repo_root/rustcrypto-ffi"
 cargo_target_dir="${CARGO_TARGET_DIR:-$crate_dir/target}"
@@ -63,22 +76,28 @@ tmp="$(mktemp -d "$tmp_base/rustcrypto-bn254-optin.XXXXXX")"
 
 legacy_dir="$crate_dir/dist/linux-x86_64/legacy"
 field_dir="$crate_dir/dist/linux-x86_64/field-only"
+field_dir_created=0
 cleanup() {
   local status=$?
   rm -rf "$tmp"
-  rm -rf "$legacy_dir" "$field_dir"
+  rm -rf "$legacy_dir"
+  if [[ "$field_dir_created" == "1" ]]; then
+    rm -rf "$field_dir"
+  fi
   exit "$status"
 }
 trap cleanup EXIT
 
 defined_symbols() {
-  nm -g --defined-only "$1" 2>/dev/null | awk 'NF > 0 {print $NF}'
+  nm -g --defined-only "$1" | awk 'NF > 0 {print $NF}'
 }
 
 assert_has_symbol() {
   local archive="$1"
   local symbol="$2"
-  if ! defined_symbols "$archive" | grep -qx "$symbol"; then
+  local symbols
+  symbols="$(defined_symbols "$archive")"
+  if ! grep -qx "$symbol" <<<"$symbols"; then
     fail "$archive is missing defined symbol $symbol"
   fi
 }
@@ -86,7 +105,9 @@ assert_has_symbol() {
 assert_has_symbol_prefix() {
   local archive="$1"
   local prefix="$2"
-  if ! defined_symbols "$archive" | grep -q "^${prefix}"; then
+  local symbols
+  symbols="$(defined_symbols "$archive")"
+  if ! grep -q "^${prefix}" <<<"$symbols"; then
     fail "$archive is missing defined symbol prefix $prefix"
   fi
 }
@@ -95,7 +116,7 @@ assert_no_symbol_prefix() {
   local binary="$1"
   local prefix="$2"
   local offenders
-  offenders="$(defined_symbols "$binary" | grep -E "^${prefix}" || true)"
+  offenders="$(defined_symbols "$binary" | awk -v prefix="$prefix" 'index($0, prefix) == 1')"
   if [[ -n "$offenders" ]]; then
     fail "$binary contains forbidden ${prefix}* symbols: $(echo "$offenders" | tr '\n' ' ')"
   fi
@@ -241,23 +262,48 @@ echo "==> Running Nim legacy curve KAT (test_bn254) under legacy profile"
 )
 pass "legacy curve KAT passed under -d:rustcryptoBn254Legacy"
 
-echo "==> Building field-only opt-in bundle (full,bn254-field-only)"
-(
-  cd "$crate_dir"
-  cargo build --locked --release --lib --features full,bn254-field-only
-  staging="$cargo_target_dir/release/librust_crypto_ffi.a"
-  [[ -s "$staging" ]] || {
-    echo "missing field-only staging staticlib: $staging" >&2
-    exit 1
-  }
-  rm -rf "$field_dir"
-  python3 tools/build_archives.py \
-    --target linux-x86_64 \
-    --profile release \
-    --staging "$staging" \
-    --output "$field_dir" \
-    --profile-label field-only
-)
+field_bundle_strictly_valid() {
+  [[ -f "$field_dir/manifest.json" ]] || return 1
+  bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
+    "$field_dir" linux-x86_64 "$version" field-only field-only >/dev/null 2>&1 || return 1
+  manifest_has_ids "$field_dir/manifest.json" "${field_ids[@]}" field_profile common \
+    >/dev/null 2>&1 || return 1
+  local required_id
+  for required_id in bn254_field poseidon poseidon2 field_profile common; do
+    [[ -s "$field_dir/librust_crypto_ffi_${required_id}.a" ]] || return 1
+  done
+  local forbidden_id
+  for forbidden_id in bn254 groth16 groth16_prover plonk_bn254 halo2_kzg halo2_ipa; do
+    [[ ! -e "$field_dir/librust_crypto_ffi_${forbidden_id}.a" ]] || return 1
+  done
+  return 0
+}
+
+if [[ "$reuse_field_only" == "1" ]]; then
+  echo "==> Reusing strictly validated field-only opt-in bundle"
+  if ! field_bundle_strictly_valid; then
+    fail "RUSTCRYPTO_BN254_OPTIN_REUSE_FIELD_ONLY=1 but valid field-only bundle is missing or invalid: $field_dir"
+  fi
+else
+  echo "==> Building field-only opt-in bundle (full,bn254-field-only)"
+  field_dir_created=1
+  (
+    cd "$crate_dir"
+    cargo build --locked --release --lib --features full,bn254-field-only
+    staging="$cargo_target_dir/release/librust_crypto_ffi.a"
+    [[ -s "$staging" ]] || {
+      echo "missing field-only staging staticlib: $staging" >&2
+      exit 1
+    }
+    rm -rf "$field_dir"
+    python3 tools/build_archives.py \
+      --target linux-x86_64 \
+      --profile release \
+      --staging "$staging" \
+      --output "$field_dir" \
+      --profile-label field-only
+  )
+fi
 bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
   "$field_dir" linux-x86_64 "$version" field-only field-only
 manifest_has_ids "$field_dir/manifest.json" "${field_ids[@]}" field_profile common

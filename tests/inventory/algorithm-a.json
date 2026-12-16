@@ -12,9 +12,7 @@
       ],
       "profiles": [
         "release",
-        "debug",
-        "field-only",
-        "legacy"
+        "debug"
       ],
       "cases": [
         {
@@ -53,9 +51,7 @@
       ],
       "profiles": [
         "release",
-        "debug",
-        "field-only",
-        "legacy"
+        "debug"
       ],
       "cases": [
         {
@@ -94,9 +90,7 @@
       ],
       "profiles": [
         "release",
-        "debug",
-        "field-only",
-        "legacy"
+        "debug"
       ],
       "cases": [
         {
@@ -153,9 +147,7 @@
       ],
       "profiles": [
         "release",
-        "debug",
-        "field-only",
-        "legacy"
+        "debug"
       ],
       "cases": [
         {
@@ -194,9 +186,7 @@
       ],
       "profiles": [
         "release",
-        "debug",
-        "field-only",
-        "legacy"
+        "debug"
       ],
       "cases": [
         {
@@ -235,9 +225,7 @@
       ],
       "profiles": [
         "release",
-        "debug",
-        "field-only",
-        "legacy"
+        "debug"
       ],
       "cases": [
         {
@@ -276,9 +264,7 @@
       ],
       "profiles": [
         "release",
-        "debug",
-        "field-only",
-        "legacy"
+        "debug"
       ],
       "cases": [
         {
@@ -353,9 +339,7 @@
       ],
       "profiles": [
         "release",
-        "debug",
-        "field-only",
-        "legacy"
+        "debug"
       ],
       "cases": [
         {
@@ -430,9 +414,7 @@
       ],
       "profiles": [
         "release",
-        "debug",
-        "field-only",
-        "legacy"
+        "debug"
       ],
       "cases": [
         {
@@ -489,9 +471,7 @@
       ],
       "profiles": [
         "release",
-        "debug",
-        "field-only",
-        "legacy"
+        "debug"
       ],
       "cases": [
         {
@@ -578,9 +558,7 @@
       ],
       "profiles": [
         "release",
-        "debug",
-        "field-only",
-        "legacy"
+        "debug"
       ],
       "cases": [
         {
@@ -648,7 +626,7 @@
     {
       "suite_id": "tests.algorithm.test_field_profile",
       "source": "tests/algorithm/test_field_profile.nim",
-      "group": "algorithm",
+      "group": "field-profile",
       "targets": [
         "native",
         "wasi"
@@ -744,9 +722,7 @@
       ],
       "profiles": [
         "release",
-        "debug",
-        "field-only",
-        "legacy"
+        "debug"
       ],
       "cases": [
         {
@@ -797,9 +773,7 @@
       ],
       "profiles": [
         "release",
-        "debug",
-        "field-only",
-        "legacy"
+        "debug"
       ],
       "cases": [
         {
@@ -886,9 +860,7 @@
       ],
       "profiles": [
         "release",
-        "debug",
-        "field-only",
-        "legacy"
+        "debug"
       ],
       "cases": [
         {
