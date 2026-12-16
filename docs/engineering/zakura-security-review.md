@@ -278,7 +278,7 @@ field として decode・shape 検査されるだけで、ゲートに constrain
     - `canonical_field_helpers_and_digest_eq`
     - `valid_envelopes_stay_within_bounds_under_mutation`
     - `truncated_envelopes_are_rejected_at_every_boundary`
-- [x] **組み込み 11 回路 / tamper / pin / handle / binding（Rust）**
+- [x] **組み込み 11 回路（基準時点の履歴。現行 12 回路と T13–T19 は §16）/ tamper / pin / handle / binding（Rust）**
   - `rustcrypto-ffi/src/zakura/registry.rs` tests:
     `cubic_roundtrip`, `poseidon_preimage_roundtrip`, `range_u64_roundtrip`,
     `value_conservation_roundtrip`, `range_u128_roundtrip`,
@@ -299,9 +299,9 @@ field として decode・shape 検査されるだけで、ゲートに constrain
     `unsupported_circuit_and_bad_arguments_are_rejected`
   - `tests/ffi/zakura_smoke.c`（`ci/test_zakura_c_header.sh`）
 - [x] **Nim 公開 API 正負 / lifecycle / k 範囲**
-  - `tests/algorithm/test_zakura.nim`（11 回路 roundtrip、tamper proof /
-    wrong instance、pinned digest 不一致、release 後 handle、二重 release、
-    `k=7` 拒否）
+  - `tests/algorithm/test_zakura.nim`（全12 回路 roundtrip。当時記録は 11 回路。
+    tamper proof / wrong instance、pinned digest 不一致、release 後 handle、
+    二重 release、`k=7` 拒否）
   - `tests/wasi/zakura_suite.nim`（Native と同一 suite を WASI で実行）
 - [x] **Native↔WASI fresh proof 相互検証と negative**
   - `tests/interop/zakura_interop.nim`（cubic / Poseidon2 preimage /
@@ -435,3 +435,59 @@ field として decode・shape 検査されるだけで、ゲートに constrain
 - **残 blocker**: canonical VK/PK 永続 artifact（upstream 4.0.0 に serialization なし）、第三者監査・
   第三者 KAT・cross-implementation、production 承認、公開 release、Browser/JS/ICP/mobile 実行は
   引き続き blocked / 対象外。既存の security review §13 の制限は維持される。
+
+## 16. T13–T19 追加実装のローカルレビュー追補（2026-12-16）
+
+本節は §1–§15（基準時点の履歴）に追加された T13–T19 のローカルレビューである。第三者監査では
+なく、未監査・experimental / production-blocked は不変。T20 の文書整合は evidence §10 を参照する。
+
+- **Proof transcript trailing fail-closed（T14）:** built-in / external / verify-only の共通
+  snapshot verifier が `CountingReader` で upstream transcript payload の全消費を確認する。
+  envelope の長さと `proof_len` を正しく更新した内部 trailing payload でも、暗号学的 verify は
+  成功とみなされず `verify` / `verifyPinned` は false、raw FFI は status 8
+  `VERIFICATION_FAILED` を返す。`validateProof` は envelope 構造のみを検査するため成功し得る
+  ことを文書化し、malformed envelope の個別 status と区別する。既存 proof wire/framing、
+  VK/params pin、独立 public inputs、codec version は変更しない。
+- **WASI entropy failure execution（T15）:** `ci/test_zakura_entropy_fault.sh` は Native と
+  wasm32-wasip1（Wasmer 7.6.0）で cfg(test) の seed 取得失敗 seam から 3 entropy failure
+  tests を実行し、`RANDOM_FAILED` (19)、proof 非生成、output/out_len 不変、固定 seed/時刻
+  fallback 不在、正常復旧を確認する。verify-only 3 tests は entropy 非要求と `prove` の
+  `UNSUPPORTED_PROFILE` (27) を確認する。3 target の製品 / verify-only archive に test-only
+  hook symbol が含まれないことを nm/llvm-nm で確認した。注入は WASI host syscall 自体の
+  障害ではなく seed 取得 seam の失敗であり、production FFI/環境変数 backdoor は追加しない。
+- **verify-only all12 / external policy 非拡大（T16）:** 全12 built-in の public fixture
+  （60 files + manifest、witness/PK/secret なし）を独立 pin し、Native/WASI 共通 suite 9 cases で
+  manifest identity、prepare、pinned verify、wrong instance/VK/params、tamper、T14 trailing、
+  stale handle、prove 拒否、release、wrong-profile を検査する。external 3 profile は専用
+  consumer で Native/WASI 各 63 checks（15 ABI roots、prove 3 は status 27 stub）を確認し、
+  core archive に consumer-owned root を混入させない。Bare は built-in 19 roots / 1,819,567 bytes
+  と external 3 profile の final link のみ（実行しない）。verify-only policy の既存 allowlist は
+  緩和せず、forbidden token（`SecretWitness` / `new_prover_rng` / `prover_rng` / `random_cb`、
+  uppercase `Prover`）を追加し、scoped `prover` 規則を final wasm に整合させた。upstream
+  `keygen_vk` helper と compiler drop-glue 1 symbol は PK 生成/prover root ではないものとして
+  区別し、`create_proof` / `keygen_pk` / PK / secret RNG 不在を確認する。
+- **Native thread modes（T17）:** Native default は upstream multicore / rayon global pool を
+  維持し、single-worker control は `RAYON_NUM_THREADS=1`（観測 OS threads 2/3/5/9 for
+  1/2/4/default）。strict serial Native は CLI 選択不可で、一時 manifest 検証（復元済み）の
+  compile/build/threads 1 を製品機能にしない。新 feature/profile 分離、Cargo.toml/Cargo.lock の
+  変更、upstream fork/unsafe patch、JS threads は導入しない。WASI は serial、Bare は
+  build/link-only。cross-mode interop 両方向と tamper reject、digest/proof bytes 一致を確認した。
+- **weighted budget と poison / RAII / lock order（T19）:** `DEFAULT_RESOURCE_BUDGET_UNITS =
+  1024` units、`k_weight=1<<(k-8)`、prepared prover 4x / verify-only 1x、transient params 1x、
+  in-flight prove 2x / verify 1x。checked overflow / 超過は `RESOURCE_LIMIT` (28) で高価な処理
+  （params decode/validate/load/serialize、keygen、prove/verify）の前に拒否する。64-handle
+  上限と params cache count 4 / 16 MiB serialized-body cap は別上限のまま。permit は keygen 前に
+  取得して `PreparedKeys` 最後の `Arc` まで保持し、release は lookup のみ無効化、error/unwind/
+  panic は RAII 解放、in-flight prove/verify permit も Drop で解放する。budget mutex は crypto 中
+  に保持せず固定 lock order で取得し、poison は fail closed、満杯時は待機しない。before/after
+  lifecycle は Native 49,044 KiB / Wasmer 191,108 KiB / 629 pages（68 records exit 0）を記録したが、
+  scope 差があり、直近 k=14 budget 拒否が高価な処理を起動しないこと・k=13 built-in / k=14 external
+  単発が既定 budget で成功することを確認した。budget units は RSS 保証ではなく allocator abort /
+  OS OOM / guest grow trap を捕捉しない。
+- **heavy k=14 opt-in / 残 blocker（T18）:** k=14 external 2 profile は重い opt-in profile と
+  位置付け、T18 phase / CircuitCost / MockProver / orbits / formal candidate 結果と 5s 参考値超過理由を
+  ADR-0129 に記録した。既存 `min_k=14` 契約・ID/version/digest/fixture・WASI serial・orbits 既定
+  不採用・Udon/Bento PoC 隔離は不変。canonical VK/PK 永続 artifact（upstream blocker）、第三者監査・
+  KAT・cross-implementation、production 承認、Browser/JS/ICP/mobile 実行（Bare は build/link-only）、
+  T12 KAT の承認範囲が Pasta Poseidon arity 2 のみで note/nullifier 別 arity と外部 PRF を承認しない
+  こと、既存 §13 の制限は引き続き不変である。

@@ -355,6 +355,24 @@ proc mutateBe32(source: seq[byte]; offset: int; value: uint32): seq[byte] =
   result[offset + 2] = byte((value shr 8) and 0xff'u32)
   result[offset + 3] = byte(value and 0xff'u32)
 
+proc appendInternalTrailing(payload: seq[byte]; extra: byte): seq[byte] =
+  ## Appends a byte inside the transcript payload and updates `proof_len` so
+  ## the outer envelope remains structurally canonical.
+  if payload.len < 32 or asString(payload[0 ..< 8]) != "RCZKURPF":
+    raise newException(ValueError, "invalid proof envelope magic or header")
+  let proofLen =
+    (int(payload[28]) shl 24) or (int(payload[29]) shl 16) or
+    (int(payload[30]) shl 8) or int(payload[31])
+  if 32 + proofLen != payload.len:
+    raise newException(ValueError, "proof envelope length mismatch")
+  result = payload
+  result.add extra
+  let newLen = uint32(proofLen + 1)
+  result[28] = byte((newLen shr 24) and 0xff'u32)
+  result[29] = byte((newLen shr 16) and 0xff'u32)
+  result[30] = byte((newLen shr 8) and 0xff'u32)
+  result[31] = byte(newLen and 0xff'u32)
+
 proc wrongKeyFor(
     circuit: ZakuraCircuit;
     k: uint32,
@@ -402,6 +420,14 @@ when defined(rustcryptoInteropProducer):
     var tamperedBytes = proof.bytes
     tamperedBytes[^1] = tamperedBytes[^1] xor 1'u8
     doAssert rejectedVerify(keys, ZakuraProof(bytes: tamperedBytes), data.instances)
+    let internalTrailing =
+      ZakuraProof(bytes: appendInternalTrailing(proof.bytes, 0'u8))
+    doAssert internalTrailing.bytes.len == proof.bytes.len + 1
+    Zakura.validateProof(internalTrailing)
+    doAssert not Zakura.verify(keys, internalTrailing, data.instances)
+    doAssert not Zakura.verifyPinned(
+      keys, pin.vkDigest, internalTrailing, data.instances
+    )
     writeFile(exchangeDir / (name & ".proof"), asString(proof.bytes))
     writeFile(
       exchangeDir / (name & ".instances"), asString(data.instances.bytes)
@@ -472,6 +498,15 @@ else:
     let trailingProof = ZakuraProof(bytes: trailingProofBytes)
     doAssert rejectedValidateProof(trailingProof)
     doAssert rejectedVerify(keys, trailingProof, exchangedInstances)
+    let internalTrailing = ZakuraProof(
+      bytes: appendInternalTrailing(exchangedProof.bytes, 0'u8)
+    )
+    doAssert internalTrailing.bytes.len == exchangedProof.bytes.len + 1
+    Zakura.validateProof(internalTrailing)
+    doAssert not Zakura.verify(keys, internalTrailing, exchangedInstances)
+    doAssert not Zakura.verifyPinned(
+      keys, pin.vkDigest, internalTrailing, exchangedInstances
+    )
     var malformedProofBytes = exchangedProof.bytes
     malformedProofBytes[0] = malformedProofBytes[0] xor 1'u8
     let malformedProof = ZakuraProof(bytes: malformedProofBytes)

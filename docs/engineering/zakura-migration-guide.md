@@ -119,7 +119,7 @@ witness / instance をそのまま持ち込む「自動マッピング」では�
 | 外部 example の note / nullifier demo | 組み込み `note-commitment`（id 9）、`nullifier`（id 10） | デモ部品として対応 | wallet ownership / nullifier uniqueness / replay 防止 / ledger を保証しない。consumer の新 protocol で設計 |
 | 旧 external composite（u128 / Merkle / hash chain） | 外部例 `0x2_0002`（2-path Merkle32 + u128 + fee）、`0x2_0003`（+ PRF×2、k=14）、`0x2_0004`（PRF 単体、k=8） | consumer 例として参考にできる | library の組み込み API ではない。consumer が自 crate で `ApprovedCircuit` を compile-time 登録する。PRF は single `Fp` で generic bound 約 `2^-127.5`（strict 128-bit ではない） |
 | Halo2 IPA params artifact `RCH2PAR1` | 公開 params artifact `RCZKURPS` | 決定的公開 params を strict load / pin する概念 | wire schema・magic・version・`k` 範囲・digest が異なる。旧 artifact を読み替えない。`k=8..=15` canonical digest を pin し非生成 artifact を拒否、cache は full identity key |
-| 旧 u64 value conservation / 自由 domain tag | 組み込み `u128-conservation-2x2-domain`（id 12、k=11..=15、public `[total_in,total_out,domain,statement_commitment]`） | u128 2-in/2-out conservation + 承認済み arity-2 Pasta Poseidon chain で domain/全値を束縛 | 既存 ID4 は u64 専用で `domain_tag` 非拘束警告を維持。ID12 の witness 96B / public 4 値と旧 circuit の wire は非互換 |
+| 旧 u64 value conservation / 自由 domain tag | 組み込み `u128-conservation-2x2-domain`（id 12、k=11..=15、public `[total_in,total_out,domain,statement_commitment]`） | u128 2-in/2-out conservation + 承認済み arity-2 Pasta Poseidon chain で domain/全値を束縛 | 既存 ID4 は u64 専用で `domain_tag` 非拘束警告を維持。ID12 の witness 96B / public 4 値と旧 circuit の wire は非互換。ID12 commitment は**決定的（blinding なし）**であり、低 entropy な金額の秘匿を単独では保証しない。Poseidon arity 2 の KAT 範囲は `ConstantLength<2>` のみで、note/nullifier の `<4>`/`<3>` と外部 PRF を承認しない |
 
 **禁止:** 旧 proof / root / nullifier / commitment / VK / PK / params を新 profile の
 型・field・wire に cast / reduce / truncate / 再解釈すること。旧 proof の検証成功を
@@ -370,19 +370,83 @@ Pasta IPA は EC-DLP 依存の古典暗号候補であり、長期の新規資�
 - 資産・台帳の rollback 手順と承認は consumer の独立責務であり、ライブラリは関与
   しない。
 
-## 10. 追加実装（T01–T12）の利用者向け注意
+## 10. 追加実装（T01–T20）の利用者向け注意（2026-12-16 現行）
 
-- external descriptor は compile-time `C::PROFILE` の id/version/`circuit_digest`/shape で束縛され、
-  同一 process 内の同一 id/version で別 digest/shape を登録すると `VersionMismatch` (32) で拒否されます。
-  承認済み identity は descriptor pin + params pin + VK digest の組で管理し、proof の自己申告を信頼しません。
-- handle は keygen 前に予約され live+pending <= 64、同時 keygen は bounded admission (default 1) です。
-  witness は Rust 側 RAII で zeroize されますが caller/Nim/OS/abort のコピーは呼び出し側責任です。
-- Native/WASI の性能・memory/lifecycle は
-  [`zakura-benchmark-122-expanded.md`](zakura-benchmark-122-expanded.md) /
-  [`zakura-memory-lifecycle-measurement.md`](zakura-memory-lifecycle-measurement.md) を参照。external k=14 は 5s 参考目標を超過し、
-  性能保証ではありません。lookup prototype は既定不採用、orbits 既定不採用、Udon/Bento は PoC 隔離のままです。
-- Pasta Poseidon arity2 は独立ローカル参照 KAT（[`zakura-poseidon-verification.md`](zakura-poseidon-verification.md)）を追加しましたが
-  第三者 KAT / 監査ではありません。
+以下は移行手順（§7）と rollback 方針（§9）を維持したうえでの現行注意である。詳細な証跡は
+[`zakura-evidence-122.md`](zakura-evidence-122.md) §10 と branch rule §27 を参照する。
+Zakura/Pasta は **experimental / 未監査 / production-blocked** のままである。
+
+- **descriptor / params / VK identity（T01/T02）:** external descriptor は compile-time
+  `C::PROFILE` の id/version/`circuit_digest`/shape で束縛され、同一 process 内の同一
+  id/version で別 digest/shape を登録すると `VersionMismatch` (32) で拒否されます。承認済み
+  identity は descriptor pin + params pin + VK digest の組で管理し、proof の自己申告を信頼しません。
+  public params artifact (`RCZKURPS`) は canonical `Params::new(k)` digest を独立 pin したうえで
+  strict load します。永続 VK/PK artifact は upstream 4.0.0 に serialization がないため blocked です。
+- **lifecycle / witness / entropy（T03/T04/T15）:** handle は keygen 前に予約され
+  live+pending <= 64、同時 keygen は bounded admission (default 1) です。witness は Rust 側
+  RAII で zeroize されますが caller/Nim/OS/abort のコピーは呼び出し側責任です。
+  T15 で Native/WASI の実 prover RNG 失敗経路（cfg(test) seed 取得 seam）を実行し、
+  entropy 失敗は `RANDOM_FAILED` (19) で fail closed、proof 非生成、固定 seed/時刻 fallback なし、
+  verify-only は entropy 不要で `prove` は `UNSUPPORTED_PROFILE` (27) を確認しました。
+- **canonical transcript（T14）:** 共通 verifier は `CountingReader` で proof transcript の
+  payload 全 byte を消費します。内部 transcript 末尾に余剰 byte を持つ envelope は
+  `proof_validate` の構造検査を通っても `verify` / `verifyPinned` は false（raw FFI は
+  status 8 `VERIFICATION_FAILED`）で拒否されます。malformed envelope の status は別です。
+  proof wire/framing は不変です。
+- **verify-only / 全12 fixture / Bare（T16）:** verify-only suite は 9 cases で全12 built-in の
+  public fixture（`tests/fixtures/zakura/verifyonly/`、60 files + manifest、witness/PK なし）を
+  Native/WASI 共通検証します。external 3 profile は専用 verify-only consumer で
+  Native/WASI 各 63 checks（15 ABI roots、prove 3 は status 27 stub）、Bare は built-in
+  19 roots / 1,819,567 bytes と external 3 profile の final link のみ（実行しない）です。
+  verify-only の `prove` は ABI 互換のため status 27 を返します。policy は allowlist を緩和せず、
+  `create_proof` / `keygen_pk` / PK / secret RNG 不在を確認します（upstream keygen helper と
+  compiler drop-glue は区別）。Bare Wasm は Build-only であり実行 PASS ではありません。
+- **Native 実行構成（T17）:** Native default は upstream multicore / rayon global pool を維持し、
+  single-worker control は別 process の `RAYON_NUM_THREADS=1` です（1/2/4/default で観測
+  OS threads 2/3/5/9）。strict serial Native は CLI 選択不可で恒久 profile は追加しません。
+  WASI は serial build / Wasmer 実行、Bare は build/link-only です。thread 数と handle/budget
+  admission は別物として扱います。
+- **heavy k=14 opt-in profile（T18 / ADR-0129）:** external `0x2_0002` / `0x2_0003` は k=14 の
+  重い opt-in profile です。T18 の Native default multicore formal candidate は prove p50/p95
+  1,396/1,849 ms・1,556/1,784 ms（T08 1-worker baseline 7,122/7,713 ms・7,767/8,474 ms）でしたが、
+  WASI serial では 38.0/41.1 s で 5s warm p95 参考目標を超過します。5s は SLO ではなく、
+  性能のため k・制約・安全性を弱めません。orbits は k=13/14 decline で既定不採用、
+  Udon/Bento は PoC 隔離のままです。
+- **resource admission（T19）:** 既定 weighted budget は **1024 units**
+  （`k_weight=1<<(k-8)`、prepared prover 4x / verify-only 1x、transient params 1x、
+  prove 2x / verify 1x）。超過または checked overflow は高価な処理前に `RESOURCE_LIMIT` (28) です。
+  64 handles と params cache 4 entries / 16 MiB serialized-body cap は別上限です。budget units は
+  RSS bytes の保証ではなく、allocator abort / OS OOM / Wasm guest grow trap を捕捉しません。
+- **hash / commitment の範囲（T20c / #123）:** Pasta Poseidon `P128Pow5T3` の independent local
+  reference KAT（[`zakura-poseidon-verification.md`](zakura-poseidon-verification.md)）の承認範囲は
+  **arity 2 (`ConstantLength<2>`) のみ**で、第三者 KAT / 監査ではありません。note/nullifier の
+  `ConstantLength<4>` / `<3>` と外部 PRF は別 profile/experimental であり、arity 2 検証は他 arity/PRF を
+  承認しません。新しい hash API や既存 circuit 意味変更はありません。ID4 `domain_tag` の
+  in-circuit 非拘束警告を維持し、ID12 commitment は決定的で低 entropy 金額の秘匿を単独保証しません。
+- **履歴と非対応:** 旧 JS/Browser/Node/ICP runtime 実行記録・コマンドは historical / superseded
+  （ADR-0126）であり、正規手順に復帰させません。Browser/Web Crypto/ICP host API/PocketIC/mobile の
+  実行は保証せず、Bare Wasm は Build-only です。lookup prototype は opt-in のみで既定は
+  boolean decomposition、external 3 profile は consumer-owned example です。
+
+主要な現行検証コマンド（正規入口）:
+
+```bash
+cd /application
+bash ci/test_zakura.sh
+bash ci/test_zakura_verifyonly.sh
+bash ci/test_zakura_entropy_fault.sh
+bash ci/test_zakura_isolation.sh
+bash ci/test_zakura_c_header.sh
+bash ci/test_zakura_consumer.sh
+bash ci/test_zakura_release_tarball.sh
+bash ci/test_proof_interop.sh --profile zakura
+bash ci/test_zakura_external_nim.sh
+bash ci/test_zakura_external_verifyonly.sh
+bash ci/test_zakura_verifyonly_wasm.sh
+python3 ci/validate_zakura_verifyonly_fixtures.py tests/fixtures/zakura/verifyonly
+python3 ci/test_parse_zakura_external_log.py
+python3 ci/test_ci_consolidation.py
+```
 
 ## 11. 関連リンク
 
@@ -390,8 +454,13 @@ Pasta IPA は EC-DLP 依存の古典暗号候補であり、長期の新規資�
 - [ADR-0105](../adr/ADR-0105-zakura.md) / [ADR-0114](../adr/ADR-0114-migration-priority.md)
 - [capability audit](zakura-capability-audit.md) / [security review](zakura-security-review.md)
 - [evidence 122](zakura-evidence-122.md)
-- [ADR-0128](../adr/ADR-0128-zakura-hardening-and-u128-conservation.md)
+- [ADR-0128](../adr/ADR-0128-zakura-hardening-and-u128-conservation.md) /
+  [ADR-0129](../adr/ADR-0129-zakura-highload-optin-profile.md)
 - [docs/zakura.md](../zakura.md) / [docs/zakura.h](../zakura.h)
+- [verify-only coverage](zakura-verifyonly-coverage-122.md) /
+  [Native execution modes](zakura-native-execution-modes.md) /
+  [high-load profiling](zakura-profiling-optimization-122.md) /
+  [resource admission](zakura-resource-admission.md)
 - [docs/halo2-ipa.md](../halo2-ipa.md)（deprecated legacy opt-in）
 - [docs/migration-bn254-field-profiles.md](../migration-bn254-field-profiles.md)
 - [docs/plonky3.md](../plonky3.md)

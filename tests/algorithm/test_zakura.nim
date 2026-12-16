@@ -11,11 +11,36 @@ import rustcrypto/algorithm/zakura
 import rustcrypto/algorithm/sha256
 
 const PoseidonKatFixture = staticRead("../fixtures/zakura/poseidon_kat.json")
+const CubicProofFixture = staticRead("../fixtures/zakura/cubic.proof")
+const CubicInstancesFixture = staticRead("../fixtures/zakura/cubic.instances")
 
 proc bytesToString(data: openArray[byte]): string =
   result = newString(data.len)
   for index, value in data:
     result[index] = char(value)
+
+proc embeddedBytes(data: string): seq[byte] =
+  result = newSeq[byte](data.len)
+  for index in 0 ..< data.len:
+    result[index] = byte(data[index])
+
+proc appendInternalTrailing(payload: seq[byte]; extra: byte): seq[byte] =
+  ## Appends a byte inside the transcript payload and updates `proof_len` so
+  ## the outer envelope remains structurally canonical.
+  if payload.len < 32 or bytesToString(payload[0 ..< 8]) != "RCZKURPF":
+    raise newException(ValueError, "invalid proof envelope magic or header")
+  let proofLen =
+    (int(payload[28]) shl 24) or (int(payload[29]) shl 16) or
+    (int(payload[30]) shl 8) or int(payload[31])
+  if 32 + proofLen != payload.len:
+    raise newException(ValueError, "proof envelope length mismatch")
+  result = payload
+  result.add extra
+  let newLen = uint32(proofLen + 1)
+  result[28] = byte((newLen shr 24) and 0xff'u32)
+  result[29] = byte((newLen shr 16) and 0xff'u32)
+  result[30] = byte((newLen shr 8) and 0xff'u32)
+  result[31] = byte(newLen and 0xff'u32)
 
 proc fieldFromHex(hex: string): array[32, byte] =
   if hex.len != 64:
@@ -553,6 +578,23 @@ suite "Zakura":
     )
     let proof = Zakura.prove(keys, witness, instances)
     check Zakura.verify(keys, proof, instances) == true
+
+  test "internal transcript trailing bytes are rejected":
+    let keys = Zakura.prepare(zcCubic, k = 8)
+    defer:
+      keys.release()
+    let proof = ZakuraProof(bytes: embeddedBytes(CubicProofFixture))
+    let instances = ZakuraInstances(bytes: embeddedBytes(CubicInstancesFixture))
+    Zakura.validateProof(proof)
+    Zakura.validateInstances(instances)
+    check Zakura.verify(keys, proof, instances) == true
+    check Zakura.verifyPinned(keys, keys.vkDigest(), proof, instances) == true
+
+    let trailing = ZakuraProof(bytes: appendInternalTrailing(proof.bytes, 0'u8))
+    check trailing.bytes.len == proof.bytes.len + 1
+    Zakura.validateProof(trailing)
+    check Zakura.verify(keys, trailing, instances) == false
+    check Zakura.verifyPinned(keys, keys.vkDigest(), trailing, instances) == false
 
   test "released handles raise and invalid k is rejected":
     let keys = Zakura.prepare(zcCubic, k = 8)

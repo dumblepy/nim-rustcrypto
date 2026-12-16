@@ -178,9 +178,11 @@ bash ci/test_wasi.sh --source tests/wasi/zakura_suite.nim \
 echo '==> Run opt-in Zakura verify-only WASI suite'
 bash ci/test_wasi.sh --source tests/wasi/zakura_verifyonly_suite.nim \
   --features full,zakura-verify-only --profile-label zakura-verify-only \
-  --policy any --nim-define rustcryptoZakura \
+  --policy any --nim-define rustcryptoZakura --timeout 600 \
   --require-symbol rustcrypto_zakura_verify \
   --require-symbol rustcrypto_zakura_verify_pinned \
+  --require-symbol rustcrypto_zakura_prepare \
+  --require-symbol rustcrypto_zakura_encode_instances \
   --no-prepare-archives
 
 echo '==> Run opt-in Groth16/BLS12-381 prover WASI suite'

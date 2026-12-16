@@ -64,6 +64,42 @@
    [`misc/groth16-prover-validation.md`](misc/groth16-prover-validation.md)
    Groth16 prover の実装検証記録。
 
+## #122 Zakura / Pasta 関連（2026-12-16 現行）
+
+- 方式移行・追補 ADR:
+  [`ADR-0127`](../adr/ADR-0127-zakura-pasta-migration.md)（Z0–Z5 基盤）、
+  [`ADR-0128`](../adr/ADR-0128-zakura-hardening-and-u128-conservation.md)（T01–T12 と
+  T13–T20 追補）、
+  [`ADR-0129`](../adr/ADR-0129-zakura-highload-optin-profile.md)（T18 k=14 heavy opt-in）。
+- 現行仕様 / 移行 / 安全性:
+  [`docs/zakura.md`](../zakura.md)、[`docs/zakura.h`](../zakura.h)、
+  [`zakura-capability-audit.md`](zakura-capability-audit.md)、
+  [`zakura-security-review.md`](zakura-security-review.md)、
+  [`zakura-migration-guide.md`](zakura-migration-guide.md)、
+  [`zakura-evidence-122.md`](zakura-evidence-122.md)（§1–§9 は基準履歴、§10 が T13–T20）。
+- T13–T19 の個別証跡:
+  [`zakura-resource-admission.md`](zakura-resource-admission.md)（T19 weighted budget）、
+  [`zakura-verifyonly-coverage-122.md`](zakura-verifyonly-coverage-122.md)（T16）、
+  [`zakura-native-execution-modes.md`](zakura-native-execution-modes.md) /
+  [`zakura-native-execution-modes.jsonl`](zakura-native-execution-modes.jsonl)（T17）、
+  [`zakura-profiling-optimization-122.md`](zakura-profiling-optimization-122.md) /
+  [`zakura-highload-profiling-122.jsonl`](zakura-highload-profiling-122.jsonl)（T18）、
+  [`zakura-codec-hardening.md`](zakura-codec-hardening.md)（T07/T14）、
+  [`zakura-poseidon-verification.md`](zakura-poseidon-verification.md)（T12/T20c）、
+  [`zakura-external-consumer-evidence.md`](zakura-external-consumer-evidence.md)（T06/T16）、
+  [`zakura-optimization-evaluation.md`](zakura-optimization-evaluation.md)（T11/T17/T18）、
+  [`zakura-benchmark-122-expanded.md`](zakura-benchmark-122-expanded.md)（T08/T09/T18/T19）、
+  [`zakura-memory-lifecycle-measurement.md`](zakura-memory-lifecycle-measurement.md)（T09/T19）。
+- テスト入口 / 対応表:
+  [`wasi-capability-table.md`](wasi-capability-table.md)、
+  [`proof-interop-coverage.md`](proof-interop-coverage.md)、
+  [`test-execution-inventory.md`](test-execution-inventory.md) §10、
+  `ci/test_zakura.sh`、`ci/test_zakura_verifyonly.sh`、`ci/test_zakura_entropy_fault.sh`、
+  `ci/test_parse_zakura_external_log.py`、`ci/test_zakura_external_verifyonly.sh`、
+  `ci/bench_zakura_execution_modes.sh`、`ci/bench_zakura_highload_profiling.sh`。
+- Zakura/Pasta は experimental / 未監査 / production-blocked。Browser/JS/ICP/mobile 実行は
+  historical / superseded（ADR-0126）、Bare Wasm は build/link-only であり実行 PASS ではない。
+
 ## 注意
 
 - 数値は記録時点のもので、現在の HEAD で再現する保証はない。

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "description": "Consumer-owned manifest for the verify-only example staticlib (`--features verify-only`). Separate target-dir paths keep the prover-enabled manifest and archives untouched. The Rust staticlib is self-contained; the prebuilt core archive is not linked a second time. Target selection is compile-time fail-closed. This is NOT the core rustcrypto-ffi archives.json and is not installed into src/rustcrypto.",
+  "targets": {
+    "linux-x86_64": {
+      "archive": "../target/verifyonly/release/libzakura_external_circuit.a",
+      "systemLinkFlags": ["-lm", "-lrt", "-lpthread", "-lgcc_s", "-lutil", "-ldl"]
+    },
+    "wasm32-wasip1": {
+      "archive": "../target/verifyonly/wasm32-wasip1/release/libzakura_external_circuit.a",
+      "systemLinkFlags": []
+    },
+    "wasm32-unknown-unknown": {
+      "archive": "../target/verifyonly/wasm32-unknown-unknown/release/libzakura_external_circuit.a",
+      "systemLinkFlags": []
+    }
+  }
+}

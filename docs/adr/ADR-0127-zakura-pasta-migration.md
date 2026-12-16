@@ -251,6 +251,8 @@ pk_digest     = SHA-256("RCZKURPK" || header20 || vk_digest)
   [ADR-0125](ADR-0125-p2-icp-verify-only-scope.md) /
   [ADR-0126](ADR-0126-nim-centered-test-platform.md)
 - [docs/zakura.md](../zakura.md) / [docs/halo2-ipa.md](../halo2-ipa.md)
+- T01–T20 追補: [ADR-0128](ADR-0128-zakura-hardening-and-u128-conservation.md) /
+  [ADR-0129](ADR-0129-zakura-highload-optin-profile.md)
 - [docs/engineering/zakura-capability-audit.md](../engineering/zakura-capability-audit.md)
 - [docs/engineering/zakura-security-review.md](../engineering/zakura-security-review.md)
 - [docs/engineering/zakura-migration-guide.md](../engineering/zakura-migration-guide.md)

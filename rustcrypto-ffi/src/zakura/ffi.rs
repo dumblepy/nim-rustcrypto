@@ -1237,6 +1237,7 @@ mod tests {
     #[cfg(feature = "zakura-verify-only")]
     #[test]
     fn verify_only_capabilities_and_prove_rejection() {
+        assert_eq!(crate::RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE, 27);
         let mut info = ZakuraProfileInfo {
             profile_id: 0,
             codec_version: 0,
@@ -1248,6 +1249,17 @@ mod tests {
         };
         assert_eq!(rustcrypto_zakura_profile_info(&mut info), RUSTCRYPTO_OK);
         assert_eq!(info.capabilities & ZAKURA_CAP_PROVE, 0);
+        assert_eq!(
+            info.capabilities
+                & (ZAKURA_CAP_PREPARE
+                    | ZAKURA_CAP_VERIFY
+                    | ZAKURA_CAP_VERIFY_PINNED
+                    | ZAKURA_CAP_PARAMS_ARTIFACT),
+            ZAKURA_CAP_PREPARE
+                | ZAKURA_CAP_VERIFY
+                | ZAKURA_CAP_VERIFY_PINNED
+                | ZAKURA_CAP_PARAMS_ARTIFACT
+        );
 
         let mut handle = 0u64;
         assert_eq!(
@@ -1257,8 +1269,9 @@ mod tests {
         let x = Fp::from(3);
         let instances = encode_instance_values(CIRCUIT_CUBIC, 1, 8, &[cubic_output(x)]);
         let witness = encode_field(x);
-        let mut out = [0u8; 16];
-        let mut len = 0usize;
+        let sentinel_len = 0x5A5A_5A5Ausize;
+        let mut out = [0xA5u8; 64];
+        let mut len = sentinel_len;
         assert_eq!(
             rustcrypto_zakura_prove(
                 handle,
@@ -1272,6 +1285,134 @@ mod tests {
             ),
             crate::RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE
         );
+        assert_eq!(len, sentinel_len);
+        assert!(out.iter().all(|byte| *byte == 0xA5));
+        assert_eq!(rustcrypto_zakura_release(handle), RUSTCRYPTO_OK);
+    }
+
+    #[cfg(feature = "zakura-verify-only")]
+    #[test]
+    fn verify_only_fixture_verify_and_prove_contract() {
+        use crate::zakura::profile::CIRCUIT_U128_CONSERVATION;
+
+        fn parse_digest(text: &str) -> [u8; DIGEST_LEN] {
+            let text = text.trim();
+            assert_eq!(text.len(), DIGEST_LEN * 2);
+            let mut out = [0u8; DIGEST_LEN];
+            for (index, byte) in out.iter_mut().enumerate() {
+                *byte = u8::from_str_radix(&text[2 * index..2 * index + 2], 16)
+                    .expect("fixture hex digit");
+            }
+            out
+        }
+
+        const PROOF: &[u8] =
+            include_bytes!("../../../tests/fixtures/zakura/u128_conservation.proof");
+        const INSTANCES: &[u8] =
+            include_bytes!("../../../tests/fixtures/zakura/u128_conservation.instances");
+        let vk_digest = parse_digest(include_str!(
+            "../../../tests/fixtures/zakura/u128_conservation.vk_digest"
+        ));
+        let params_digest = parse_digest(include_str!(
+            "../../../tests/fixtures/zakura/u128_conservation.params_digest"
+        ));
+
+        let mut handle = 0u64;
+        assert_eq!(
+            rustcrypto_zakura_prepare(CIRCUIT_U128_CONSERVATION, 1, 11, &mut handle),
+            RUSTCRYPTO_OK
+        );
+
+        let mut digest = [0u8; DIGEST_LEN];
+        let mut digest_len = 0usize;
+        assert_eq!(
+            rustcrypto_zakura_handle_digest(
+                handle,
+                0,
+                digest.as_mut_ptr(),
+                digest.len(),
+                &mut digest_len,
+            ),
+            RUSTCRYPTO_OK
+        );
+        assert_eq!(digest_len, DIGEST_LEN);
+        assert_eq!(digest, params_digest);
+        assert_eq!(
+            rustcrypto_zakura_handle_digest(
+                handle,
+                1,
+                digest.as_mut_ptr(),
+                digest.len(),
+                &mut digest_len,
+            ),
+            RUSTCRYPTO_OK
+        );
+        assert_eq!(digest_len, DIGEST_LEN);
+        assert_eq!(digest, vk_digest);
+
+        assert_eq!(
+            rustcrypto_zakura_vk_validate_pinned(
+                handle,
+                vk_digest.as_ptr(),
+                vk_digest.len(),
+            ),
+            RUSTCRYPTO_OK
+        );
+        assert_eq!(
+            rustcrypto_zakura_verify(
+                handle,
+                PROOF.as_ptr(),
+                PROOF.len(),
+                INSTANCES.as_ptr(),
+                INSTANCES.len(),
+            ),
+            RUSTCRYPTO_OK
+        );
+        assert_eq!(
+            rustcrypto_zakura_verify_pinned(
+                handle,
+                vk_digest.as_ptr(),
+                vk_digest.len(),
+                PROOF.as_ptr(),
+                PROOF.len(),
+                INSTANCES.as_ptr(),
+                INSTANCES.len(),
+            ),
+            RUSTCRYPTO_OK
+        );
+
+        let mut circuit = ZakuraCircuitInfo {
+            circuit_id: 0,
+            circuit_version: 0,
+            min_k: 0,
+            max_k: 0,
+            witness_len: 0,
+            instance_columns: 0,
+            instance_values: 0,
+        };
+        assert_eq!(
+            rustcrypto_zakura_circuit_info(CIRCUIT_U128_CONSERVATION, &mut circuit),
+            RUSTCRYPTO_OK
+        );
+        let witness = vec![0u8; circuit.witness_len as usize];
+        let sentinel_len = 0x5A5A_5A5Ausize;
+        let mut output = [0xA5u8; 64];
+        let mut out_len = sentinel_len;
+        assert_eq!(
+            rustcrypto_zakura_prove(
+                handle,
+                witness.as_ptr(),
+                witness.len(),
+                INSTANCES.as_ptr(),
+                INSTANCES.len(),
+                output.as_mut_ptr(),
+                output.len(),
+                &mut out_len,
+            ),
+            crate::RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE
+        );
+        assert_eq!(out_len, sentinel_len);
+        assert!(output.iter().all(|byte| *byte == 0xA5));
         assert_eq!(rustcrypto_zakura_release(handle), RUSTCRYPTO_OK);
     }
 
@@ -1566,6 +1707,7 @@ mod tests {
     #[cfg(not(feature = "zakura-verify-only"))]
     #[test]
     fn c_abi_entropy_failure_returns_random_failed() {
+        assert_eq!(crate::RUSTCRYPTO_ERR_RANDOM_FAILED, 19);
         let mut handle = 0u64;
         assert_eq!(
             rustcrypto_zakura_prepare(CIRCUIT_CUBIC, 1, 8, &mut handle),
@@ -1574,8 +1716,9 @@ mod tests {
         let x = Fp::from(3);
         let instances = encode_instance_values(CIRCUIT_CUBIC, 1, 8, &[cubic_output(x)]);
         let witness = encode_field(x);
-        let mut output = [0u8; 64];
-        let mut out_len = 0usize;
+        let sentinel_len = 0x5A5A_5A5Ausize;
+        let mut output = [0xA5u8; 64];
+        let mut out_len = sentinel_len;
         let failure = registry::force_rng_failure_for_test();
         assert_eq!(
             rustcrypto_zakura_prove(
@@ -1590,7 +1733,75 @@ mod tests {
             ),
             crate::RUSTCRYPTO_ERR_RANDOM_FAILED
         );
+        assert_eq!(out_len, sentinel_len);
+        assert!(output.iter().all(|byte| *byte == 0xA5));
         drop(failure);
+
+        // After the fault is cleared the normal prover path recovers without
+        // any fixed-seed fallback.
+        let mut max_len = 0usize;
+        assert_eq!(
+            rustcrypto_zakura_prove(
+                handle,
+                witness.as_ptr(),
+                witness.len(),
+                instances.as_ptr(),
+                instances.len(),
+                core::ptr::null_mut(),
+                0,
+                &mut max_len,
+            ),
+            RUSTCRYPTO_ERR_NULL_OUTPUT
+        );
+        assert_eq!(max_len, MAX_PROOF_BLOB_LEN);
+        let mut proof = vec![0u8; max_len];
+        let mut proof_len = 0usize;
+        assert_eq!(
+            rustcrypto_zakura_prove(
+                handle,
+                witness.as_ptr(),
+                witness.len(),
+                instances.as_ptr(),
+                instances.len(),
+                proof.as_mut_ptr(),
+                proof.len(),
+                &mut proof_len,
+            ),
+            RUSTCRYPTO_OK
+        );
+        assert!(proof_len > 0 && proof_len <= proof.len());
+        proof.truncate(proof_len);
+        assert_eq!(
+            rustcrypto_zakura_verify(
+                handle,
+                proof.as_ptr(),
+                proof.len(),
+                instances.as_ptr(),
+                instances.len(),
+            ),
+            RUSTCRYPTO_OK
+        );
         assert_eq!(rustcrypto_zakura_release(handle), RUSTCRYPTO_OK);
+    }
+
+    #[test]
+    fn raw_ffi_resource_limit_status_contract() {
+        assert_eq!(crate::RUSTCRYPTO_ERR_RESOURCE_LIMIT, 28);
+        assert_eq!(
+            crate::zakura::ZakuraError::ResourceLimit.status(),
+            crate::RUSTCRYPTO_ERR_RESOURCE_LIMIT
+        );
+        // Raw artifact validation of an oversized/truncated header still maps
+        // to existing statuses; admission denials use the same status mapping.
+        assert_eq!(
+            rustcrypto_zakura_params_artifact_validate(
+                core::ptr::null(),
+                0,
+                core::ptr::null_mut(),
+                0,
+                core::ptr::null_mut(),
+            ),
+            crate::RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA
+        );
     }
 }

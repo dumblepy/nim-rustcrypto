@@ -70,7 +70,7 @@
 | Profile / API | Public surface | Native/WASI producer | Driver / runner | 実装済み方向 | Fresh proof と negative 検証 |
 |---|---|---|---|---|---|
 | Groth16/BLS12-381 verifier/prover v2 | `rustcrypto/algorithm/groth16_bls12381{, _prover}` | 両方あり（WASI は `full,groth16-bls12381-prover`） | `tests/interop/groth16_bls12381_interop.nim` / `ci/test_groth16_bls12381_interop.sh` | Native→WASI 4 cases、WASI→Native 4 cases | square / Poseidon / Merkle32 / PRF を producer が fresh setup+prove、consumer は verifier-only bundle。tamper（先頭/末尾）、truncated、wrong public、wrong profile byte、別 VK、vkDigest 不一致、released prepared key 拒否。exchange は vk/proof/public（PK/witness 非出力）+ sidecar |
-| Zakura built-in reviewed circuits（全 12） | `rustcrypto/algorithm/zakura` (`Zakura.prepare/prove/verify/verifyPinned` / `paramsArtifact` / `validateParamsArtifact` / `loadParamsArtifact`) | 両方あり（`full,zakura`、`-d:rustcryptoZakura`） | `tests/interop/zakura_interop.nim` / `ci/test_proof_interop.sh --profile zakura` | Native→WASI 12 cases、WASI→Native 12 cases | cubic(1,k=8)、Poseidon preimage(2,k=8)、u64 range(3,k=8)、value conservation(4,k=9)、Merkle32(5,k=11)、u128 range(6,k=9)、conditional select(7,k=8)、equality/nonzero(8,k=8)、note commitment(9,k=8)、nullifier(10,k=8)、arbitrary-depth Merkle(11,k=11)、u128 conservation(12,k=11, domain commitment)。`tests/fixtures/zakura/interop_expected.json` の pin に対し producer は fresh prove + params artifact 出力、consumer は同じ deterministic prepare を独立実行し、pinned VK/params/instances/params artifact を信頼して検証。各回路で tamper、truncated/trailing/malformed proof、malformed instances、wrong instances、wrong pinned VK digest(code 23)、別 circuit/k の prepared key、envelope の version/profile/circuit/version/k 改ざんを拒否。exchange は proof/instances/vkdigest/paramsdigest/params.artifact + sidecar（witness 非出力、計 60 files） |
+| Zakura built-in reviewed circuits（全 12） | `rustcrypto/algorithm/zakura` (`Zakura.prepare/prove/verify/verifyPinned` / `paramsArtifact` / `validateParamsArtifact` / `loadParamsArtifact`) | 両方あり（`full,zakura`、`-d:rustcryptoZakura`） | `tests/interop/zakura_interop.nim` / `ci/test_proof_interop.sh --profile zakura` | Native→WASI 12 cases、WASI→Native 12 cases | cubic(1,k=8)、Poseidon preimage(2,k=8)、u64 range(3,k=8)、value conservation(4,k=9)、Merkle32(5,k=11)、u128 range(6,k=9)、conditional select(7,k=8)、equality/nonzero(8,k=8)、note commitment(9,k=8)、nullifier(10,k=8)、arbitrary-depth Merkle(11,k=11)、u128 conservation(12,k=11, domain commitment)。`tests/fixtures/zakura/interop_expected.json` の pin に対し producer は fresh prove + params artifact 出力、consumer は同じ deterministic prepare を独立実行し、pinned VK/params/instances/params artifact を信頼して検証。各回路で tamper、truncated/trailing/malformed proof、malformed instances、wrong instances、wrong pinned VK digest(code 23)、別 circuit/k の prepared key、envelope の version/profile/circuit/version/k 改ざんを拒否。exchange は proof/instances/vkdigest/paramsdigest/params.artifact + sidecar（witness 非出力、計 60 files）。T14 追加回帰: 内部 transcript 末尾に 1 byte を付けて `proof_len` を正しく更新した envelope は `validateProof` 構造通過でも `verify` / `verifyPinned` が false / raw FFI status 8 で拒否されることを両方向で確認。T16 追加: 全12 built-in の verify-only public fixture（60 files + manifest）を Native/WASI 9 cases で検証し、external 3 profile は専用 verify-only consumer で 63 checks×Native/WASI・Bare link-only（19 roots built-in probe / external 12 non-prove roots）を確認 |
 | Plonky3 application AIR（external AIR registry） | `rustcrypto/algorithm/plonky3_app` + `examples/plonky3-external-air/nim/plonky3_app_example` | 両方あり（prover bundle）。consumer は verify-only bundle も使用 | `tests/interop/plonky3_app_interop.nim` / `ci/test_proof_interop.sh --profile plonky3-app` | Native→WASI 3 cases、WASI→Native 3 cases | AIR 6 `spend_u128` / AIR 8 `spend_u128_prf` / AIR 9 `prf_unit`。producer は prover bundle で fixture witness から fresh prove、consumer は verify-only bundle（`rustCryptoProfile=plonky3-app-verify-only`、prover symbol 不在を nm 検査）で検証。tamper、truncated、wrong public value、wrong profile byte、wrong AIR byte を拒否。exchange は proof/public + sidecar（witness 非出力、consumer preopen は public のみ） |
 | Bulletproofs R1CS | `rustcrypto/algorithm/bulletproofs_r1cs` (`BulletproofsR1cs` / `BulletproofsR1csProver`) | 両方あり（`full,bulletproofs-r1cs-poc`、`-d:rustcryptoBulletproofsR1csPoc`） | `tests/interop/bulletproofs_r1cs_interop.nim` / `ci/test_proof_interop.sh --profile bulletproofs-r1cs` | Native→WASI 2 cases、WASI→Native 2 cases | composite と range128。Rust example が circuit/public/context と一時 witness を生成し、producer は fresh prove。consumer は witness なしで独立 verify。tamper、truncated、circuit id 改ざん（構造は valid だが別 circuit）、wrong public（composite）/ public input 数不一致（range128）、wrong context を拒否。exchange は proof のみ + sidecar |
 | BN254 legacy Groth16 | `rustcrypto/algorithm/groth16` + `groth16_prover`（Native のみ prover） | Native のみ（WASI Nim prover は意図的除外） | `tests/interop/groth16_bn254_interop.nim` / `ci/test_proof_interop.sh --profile groth16-bn254` | Native→WASI 2 cases（WASI→Native は producer 非対応） | square / Poseidon を Native producer が fresh setup+prove。WASI verifier-only が verify。tamper、profile byte 改ざん、truncated、wrong public、tampered VK、別 circuit VK 不一致を拒否。exchange は vk/proof/public + sidecar（PK/witness 非出力） |
@@ -191,7 +191,11 @@ S2 WASI release job で、既存の BLS 単独ステップを次の一括ステ�
 - Halo2 IPA/BN254: cubic/Poseidon2 で proof 末尾改ざん、truncated proof、
   wrong instances、別 circuit VK、予約 circuit id 2 へ改ざんした VK を拒否。
 
-### Inventory / audit / shell 検証
+### Inventory / audit / shell 検証（基準時点の履歴）
+
+以下は T06/T12 基準時点の履歴値（現行 T20 は inventory 66 modules / 514 cases、
+`ci/test_ci_consolidation.py` 13 tests、`ci/test_parse_zakura_external_log.py` 21 tests。
+下記 T14/T16 追補を参照）。
 
 - `python3 ci/test_validate_test_cases.py`: 10 tests OK（inventory 総数 510 cases）
 - `python3 ci/test_audit_test_entrypoints.py`: 5 tests OK
@@ -241,3 +245,26 @@ S2 WASI release job で、既存の BLS 単独ステップを次の一括ステ�
   ChainCircuit は従来の Rust example / build-link gate を維持する。
 - T01 の旧 Web/PRF/ICP matrix のうち環境固有の Browser/Node WASI/PocketIC 実行
   自体は対象外（T07 撤去方針を維持）。環境非依存ケースの対応は上表のとおり。
+
+### T14 / T16 追補（2026-12-16）
+
+- **T14 internal trailing 拒否:** built-in / external / verify-only の共通 snapshot
+  verifier は `CountingReader` で proof transcript payload を完全消費する。正規 proof の
+  内部 transcript 末尾へ 1 byte を追加し `proof_len` と全体長を正しく更新した envelope は
+  `parseProof` / `validateProof` の構造検査を通るが、T06 interop の Native→WASI /
+  WASI→Native 両方向および built-in / verify-only で `verify` / `verifyPinned` は false
+  （raw FFI は status 8 `VERIFICATION_FAILED`）で拒否される。既存 T06 の tamper / truncate /
+  trailing / malformed 負例、VK/params/instances/params artifact pin、witness 非交換、
+  proof wire/framing は不変。Rust lib / Nim prover 13 cases / verify-only 9 cases /
+  interop 12 cases 各方向 / `descriptor_binding` 3 passed を確認した。
+- **T16 verify-only 全12:** `tests/fixtures/zakura/verifyonly/` に全12 built-in の public
+  fixture 60 files + manifest（608,216 bytes、proof 30,528 bytes、witness/PK/secret なし）を
+  固定し、Native/WASI 共通 `tests/wasi/zakura_verifyonly_suite.nim` を 9 cases に拡張した
+  （manifest identity、prepare、pinned verify、wrong instance/VK/params、tamper、T14 trailing、
+  stale handle、prove 拒否 status 27、release、wrong-profile）。external 3 profile は
+  `nim/verifyonly_consumer.nim` を Native/WASI 同一 source で実行して 63 checks×2 target、
+  15 ABI roots（prove 3 は status 27 stub）、Bare built-in 19 roots / 1,819,567 bytes
+  final link と external 3 profile link-only を検証した。詳細・再現コマンドは
+  [`zakura-verifyonly-coverage-122.md`](zakura-verifyonly-coverage-122.md)、証跡は
+  [`zakura-evidence-122.md`](zakura-evidence-122.md) §10 を参照。T20 時点の inventory は
+  66 modules / 514 cases（旧 510 は基準時点の履歴）。

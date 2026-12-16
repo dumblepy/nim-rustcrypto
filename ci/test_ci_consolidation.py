@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Static CI consolidation contracts (no Nim, Rust, Docker or network)."""
 
+import os
 from pathlib import Path
 import re
+import subprocess
+import sys
 import unittest
 
 from check_toolchain import parse_workflow
@@ -228,6 +231,60 @@ class ConsolidationContract(unittest.TestCase):
             "test_plonky3_minimal_deps.sh",
         ):
             self.assertIn(marker, app)
+
+    def test_zakura_core_targets_and_parser_regression_are_wired(self):
+        script = self.read_text("ci/test_zakura.sh")
+        for marker in (
+            "set -euo pipefail",
+            "run_checked_cargo_test_log core-prover core-prover",
+            "run_checked_cargo_test_log core-verify-only core-verify-only",
+            "run_checked_cargo_test_log external external",
+            "cargo test --locked --release --no-default-features --features zakura --lib",
+            "cargo test --locked --release --no-default-features --features zakura-verify-only --lib zakura::",
+            "--test zakura_application",
+            "--test zakura_codec_props",
+            "--test zakura_ffi_hardening",
+            "--test zakura_poseidon_kat",
+            "--test zakura_range_lookup",
+            '--suite "$parser_suite" "$active_test_log"',
+            'if ! "$@" 2>&1 | tee "$active_test_log"; then',
+            "examples/zakura-external-circuit/Cargo.toml",
+        ):
+            self.assertIn(marker, script, f"missing marker in ci/test_zakura.sh: {marker}")
+        verify_only_block = script.split("core_verify_only_targets=(", 1)[1].split(
+            ")", 1
+        )[0]
+        self.assertIn("--test zakura_codec_props", verify_only_block)
+        self.assertIn("--test zakura_ffi_hardening", verify_only_block)
+        for excluded in (
+            "--test zakura_application",
+            "--test zakura_poseidon_kat",
+            "--test zakura_range_lookup",
+        ):
+            self.assertNotIn(excluded, verify_only_block)
+
+        parser_source = self.read_text("ci/parse_zakura_external_log.py")
+        for marker in (
+            '"descriptor_binding"',
+            '"core-prover"',
+            '"core-verify-only"',
+            '"zakura_codec_props"',
+            '"zakura_ffi_hardening"',
+            '"zakura_poseidon_kat"',
+            '"zakura_range_lookup"',
+            '"benchmark_range_lookup_vs_boolean"',
+            '"dump_native_kat"',
+        ):
+            self.assertIn(marker, parser_source, f"missing marker in Zakura parser: {marker}")
+
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "ci/test_parse_zakura_external_log.py")],
+            capture_output=True,
+            text=True,
+            env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertRegex(result.stderr, r"Ran [1-9][0-9]* tests")
 
     def test_contract_job_and_helper(self):
         source = self.read_text("ci/test_contract.sh")

@@ -204,7 +204,9 @@ class ValidatorTests(unittest.TestCase):
             ("wasi", "legacy", "groth16_bn254_interop", 2),
             ("native", "legacy", "halo2_ipa_interop", 2),
             ("wasi", "legacy", "halo2_ipa_interop", 2),
-            ("wasi", "zakura", "zakura_suite", 12),
+            ("wasi", "zakura", "zakura_suite", 13),
+            ("native", "zakura-verify-only", "zakura_verifyonly_suite", 9),
+            ("wasi", "zakura-verify-only", "zakura_verifyonly_suite", 9),
             ("wasi", "bulletproofs_r1cs", "bulletproofs_suite", 12),
             ("wasi", "plonky3-app", "plonky3_app_suite", 26),
             ("wasi", "plonky3-app", "plonky3_app_typed_suite", 13),
@@ -225,7 +227,7 @@ class ValidatorTests(unittest.TestCase):
                     count,
                 )
         modules = load_inventory_modules()
-        self.assertEqual(sum(len(m["cases"]) for m in modules), 510)
+        self.assertEqual(sum(len(m["cases"]) for m in modules), 514)
         for module in modules:
             self.assertTrue(module["suite_id"])
             self.assertTrue(module["targets"])
@@ -259,7 +261,7 @@ class ValidatorTests(unittest.TestCase):
         self.assertEqual(len(modules), 66)
         sources = [module["source"] for module in modules]
         self.assertEqual(len(sources), len(set(sources)))
-        self.assertEqual(sum(len(module["cases"]) for module in modules), 510)
+        self.assertEqual(sum(len(module["cases"]) for module in modules), 514)
         group_cases = {}
         for module in modules:
             group_cases[module["group"]] = (

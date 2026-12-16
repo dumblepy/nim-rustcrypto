@@ -123,7 +123,7 @@ PocketIC の実行保証ではない（ADR-0126）。既存の experimental / NO
 - [Plonky2 / Goldilocks / FRI verifier](plonky2.md)
 - [Halo2 KZG / BN254 verifier (PSE/Axiom SHPLONK)](halo2-kzg.md)（deprecated legacy opt-in。標準 bundle 外）
 - [Halo2 IPA / BN254 (transparent, no trusted setup)](halo2-ipa.md)（deprecated legacy opt-in。標準 bundle 外）
-- [Zakura / Pasta transparent namespace (opt-in; Vesta IPA)](zakura.md) — [ADR-0105](adr/ADR-0105-zakura.md), [C header](zakura.h)
+- [Zakura / Pasta transparent namespace (opt-in; Vesta IPA)](zakura.md) — [ADR-0105](adr/ADR-0105-zakura.md), [ADR-0127 migration](adr/ADR-0127-zakura-pasta-migration.md), [ADR-0128 hardening/u128](adr/ADR-0128-zakura-hardening-and-u128-conservation.md), [ADR-0129 high-load opt-in](adr/ADR-0129-zakura-highload-optin-profile.md), [C header](zakura.h)
 - [Bulletproofs R1CS / Ristretto255](bulletproofs-r1cs.md)
 - [Spartan+WHIR / BN254 Phase 0 調査](spartan-whir.md)
 - [ZKP verifier dependencies / licenses / targets](zkp-dependencies.md)
@@ -158,6 +158,8 @@ PocketIC の実行保証ではない（ADR-0126）。既存の experimental / NO
 
 - [Halo2 IPA / Poseidon2 最終性能結果](engineering/halo2-ipa-performance.md)
 - [Zakura native measurement probe](engineering/zakura-performance.md) / [cold/warm/k matrix](engineering/zakura-benchmark-matrix.md) / [dependency pin/SBOM note](engineering/zakura-dependencies.md)
+- [Zakura capability audit](engineering/zakura-capability-audit.md) / [security review](engineering/zakura-security-review.md) / [migration guide](engineering/zakura-migration-guide.md) / [evidence 122](engineering/zakura-evidence-122.md)（§1–§9 は基準履歴、§10 が T13–T20）
+- [Zakura verify-only / Bare coverage](engineering/zakura-verifyonly-coverage-122.md) / [Native execution modes](engineering/zakura-native-execution-modes.md) / [high-load profiling](engineering/zakura-profiling-optimization-122.md) / [resource admission](engineering/zakura-resource-admission.md)
 - [Zakura Udon FFT/MSM/field PoC](engineering/zakura-udon-poc.md)
 - [Zakura Sinsemilla native evaluation](engineering/zakura-sinsemilla-evaluation.md)
 - [Zakura Bento Pod layout/embedding PoC](engineering/zakura-bento-poc.md)

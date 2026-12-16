@@ -8,7 +8,7 @@ use halo2_proofs::pasta::Fp;
 use halo2_proofs::plonk::{Advice, Circuit, Column, ConstraintSystem, Error, Instance, Selector};
 use halo2_proofs::poly::Rotation;
 use rust_crypto_ffi::zakura::ZakuraError;
-use rust_crypto_ffi::zakura::codec::encode_field;
+use rust_crypto_ffi::zakura::codec::{encode_field, encode_proof, parse_proof};
 use rust_crypto_ffi::zakura::external::{
     ApprovedCircuit, ExternalCircuitProfile, encode_external_instances, prepare_external,
     prove_external,
@@ -17,7 +17,7 @@ use rust_crypto_ffi::zakura::profile::{DIGEST_LEN, FIELD_LEN};
 use rust_crypto_ffi::zakura::registry::{self, DigestKind};
 use rust_crypto_ffi::{
     RUSTCRYPTO_ERR_INVALID_PARAMETER, RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY,
-    RUSTCRYPTO_ERR_VERSION_MISMATCH, RUSTCRYPTO_OK,
+    RUSTCRYPTO_ERR_VERIFICATION_FAILED, RUSTCRYPTO_ERR_VERSION_MISMATCH, RUSTCRYPTO_OK,
 };
 
 const K: u32 = 8;
@@ -330,6 +330,87 @@ fn descriptor_handle_binding_rejects_mismatch_and_allows_same_reprepare() {
         ),
         RUSTCRYPTO_ERR_INVALID_PARAMETER
     );
+}
+
+#[test]
+fn external_verify_rejects_internal_transcript_trailing_bytes() {
+    let x = Fp::from(6);
+    let witness = encode_field_bytes(x);
+    let instances = encode_external_instances::<BaseCircuit>(K, &[vec![x + x]])
+        .expect("instances");
+
+    let handle = prepare_external::<BaseCircuit>(K).expect("prepare");
+    let proof = prove_external::<BaseCircuit>(handle, &witness, &instances).expect("prove");
+    let vk_digest =
+        registry::digest_for_handle(handle, DigestKind::VerifyingKey).expect("vk digest");
+
+    assert_eq!(registry::validate_proof(&proof), Ok(()));
+    assert!(registry::verify(handle, &proof, &instances).expect("verify"));
+    assert!(
+        registry::verify_pinned(handle, &vk_digest, &proof, &instances).expect("pinned verify")
+    );
+    assert_eq!(
+        binding_base_verify(
+            handle,
+            proof.as_ptr(),
+            proof.len(),
+            instances.as_ptr(),
+            instances.len(),
+        ),
+        RUSTCRYPTO_OK
+    );
+    assert_eq!(
+        binding_base_verify_pinned(
+            handle,
+            vk_digest.as_ptr(),
+            vk_digest.len(),
+            proof.as_ptr(),
+            proof.len(),
+            instances.as_ptr(),
+            instances.len(),
+        ),
+        RUSTCRYPTO_OK
+    );
+
+    let envelope = parse_proof(&proof).expect("proof envelope");
+    let mut payload = envelope.proof.to_vec();
+    payload.push(0);
+    let trailing = encode_proof(&envelope.header, &payload).expect("trailing envelope");
+    assert_eq!(trailing.len(), proof.len() + 1);
+    let parsed = parse_proof(&trailing).expect("trailing parse");
+    assert_eq!(parsed.header, envelope.header);
+    assert_eq!(parsed.proof.len(), envelope.proof.len() + 1);
+    assert_eq!(registry::validate_proof(&trailing), Ok(()));
+
+    assert!(!registry::verify(handle, &trailing, &instances).expect("reject trailing"));
+    assert!(
+        !registry::verify_pinned(handle, &vk_digest, &trailing, &instances)
+            .expect("pinned reject trailing")
+    );
+    assert_eq!(
+        binding_base_verify(
+            handle,
+            trailing.as_ptr(),
+            trailing.len(),
+            instances.as_ptr(),
+            instances.len(),
+        ),
+        RUSTCRYPTO_ERR_VERIFICATION_FAILED
+    );
+    assert_eq!(
+        binding_base_verify_pinned(
+            handle,
+            vk_digest.as_ptr(),
+            vk_digest.len(),
+            trailing.as_ptr(),
+            trailing.len(),
+            instances.as_ptr(),
+            instances.len(),
+        ),
+        RUSTCRYPTO_ERR_VERIFICATION_FAILED
+    );
+
+    registry::release(handle).expect("release");
 }
 
 #[test]

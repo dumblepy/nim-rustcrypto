@@ -17,14 +17,26 @@ type
     status*: cint
 
 when defined(wasm32):
-  const externalConsumerTarget = "wasm32-wasip1"
+  when defined(rustcryptoBareExternal):
+    const externalConsumerTarget = "wasm32-unknown-unknown"
+  else:
+    const externalConsumerTarget = "wasm32-wasip1"
 elif defined(linux) and defined(amd64):
   const externalConsumerTarget = "linux-x86_64"
 else:
-  {.error: "unsupported host target for the Zakura external Nim consumer (supported: linux-x86_64, wasm32-wasip1)".}
+  {.error: "unsupported host target for the Zakura external Nim consumer (supported: linux-x86_64, wasm32-wasip1, wasm32-unknown-unknown)".}
 
 const
-  manifestPath = currentSourcePath.parentDir / "zakura_external_prf_manifest.json"
+  # The default (prover-enabled) consumer contract is unchanged.  Compiling
+  # with `-d:zakuraExternalVerifyOnly` selects the separate verify-only
+  # consumer manifest/archive paths without changing the prover manifest or
+  # resolver.  Consumer code never writes raw --passL arguments.
+  consumerManifestName =
+    when defined(zakuraExternalVerifyOnly):
+      "zakura_external_verifyonly_manifest.json"
+    else:
+      "zakura_external_prf_manifest.json"
+  manifestPath = currentSourcePath.parentDir / consumerManifestName
   resolverPath = currentSourcePath.parentDir / "resolve_external_manifest.py"
 
 const externalLinkArgs = staticExec(

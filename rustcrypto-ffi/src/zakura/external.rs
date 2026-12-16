@@ -284,10 +284,11 @@ where
     let external = C::PROFILE;
     external.validate_binding(k)?;
     let profile = static_profile::<C>()?;
-    // Reserve the bounded handle slot before params generation/keygen so the
-    // 65th caller fails early with ResourceLimit and failures/unwinds release
-    // the reservation.
+    // Reserve the bounded handle slot and weighted prepared-key budget before
+    // params generation/keygen so excess callers fail early with ResourceLimit
+    // and failures/unwinds release the RAII reservations.
     let reservation = registry::reserve_handle()?;
+    let budget_permit = registry::reserve_prepared_key_budget(k)?;
     let (params, params_digest) = registry::params_for_entry(k)?;
     let (vk, pk) = registry::keygen_for(&params, &C::default())?;
     let vk_digest = registry::compute_vk_digest(profile, k, &params_digest, &vk);
@@ -305,6 +306,7 @@ where
         params_digest,
         vk_digest,
         pk_digest,
+        budget_permit,
     );
     #[cfg(feature = "zakura-verify-only")]
     let prepared = {
@@ -318,6 +320,7 @@ where
             params_digest,
             vk_digest,
             pk_digest,
+            budget_permit,
         )
     };
 
@@ -359,6 +362,9 @@ where
             prepared.k(),
         )?;
         let pk = prepared.pk().ok_or(ZakuraError::UnsupportedCapability)?;
+        // Lightweight descriptor/shape checks passed; account the in-flight
+        // proof cost with an RAII permit.
+        let _prove_permit = registry::reserve_prove_budget(prepared.k())?;
 
         let witness_copy = registry::SecretWitness::copy_from(witness)?;
         let circuit = C::from_witness(witness_copy.as_slice())?;

@@ -196,7 +196,50 @@ cargo test --locked --release --test ffi
 - JS/Node/Browser/ICP runtime は本 gate に含めない。Bare Wasm / ICP の
   既存 build 契約は別 gate の責務を維持する。
 - WASI は single-thread 実行であり、性能計測（T08/T09）の証跡ではない。
-- 既存 `ci/test_zakura_external_runtime.sh` は旧 10 roots の完全一致を検査して
-  おり、今回追加した 5 roots を含む 15 roots へ更新が必要（本タスクの編集対象外）。
-- `examples/zakura-external-circuit/README.md` の古い「Nim 未対応」表記も
-  別担当での同期対象（本タスクの編集対象外）。
+- 履歴注記: T06 時点の記録では `ci/test_zakura_external_runtime.sh` が旧 10 roots の
+  完全一致を検査しており、example README に旧「Nim 未対応」表記が残っていた。T13–T20
+  追補後は `ci/test_zakura_external_runtime.sh` が **15 roots**（3 profile × 5 roots）を
+  検査し、`examples/zakura-external-circuit/README.md` は Native/WASI Nim consumer・
+  verify-only consumer・15 roots を現行として記載する（S03 の旧「Nim 未対応」表は
+  historical/superseded と明示）。詳細は本節末尾の「T16c / T20 追補」を参照する。
+
+## 6. T16c / T20 追補（2026-12-16、現行）
+
+T06c の記録は基準時点の履歴として保持し、external consumer の現行検証は以下を追加する。
+
+- **prover consumer（T06c + T13）**: 3 profile（`0x2_0002` / `0x2_0003` / `0x2_0004`）を
+  Native/WASI 同一 Nim source で実行し、15 C ABI roots 完全一致、fixture 独立 pin、
+  core archive isolation、Native↔WASI 双方向 proof 検証を確認済み（Native 56 / WASI 59 /
+  Native reverse 50 checks、failed 0）。`ci/test_zakura.sh` は external crate 全 target を
+  `ci/parse_zakura_external_log.py` で検査し、`descriptor_binding` を含む 9 required targets
+  （`external_circuit` / `ffi` / `prf` / `prf_independent_kat` / `prf_real` /
+  `two_path_u128` / `two_path_u128_prf` / `two_path_u128_prf_matrix` / `descriptor_binding`）を
+  要求する。parser 自体の回帰21 tests、`descriptor_binding` 3 passed。
+- **verify-only consumer（T16c）**: `examples/zakura-external-circuit/nim/verifyonly_consumer.nim`
+  と `zakura_external_verifyonly_manifest.json`、`bare/verifyonly_probe.rs`、
+  `ci/test_zakura_external_verifyonly.sh` を追加。compile-time define
+  `-d:zakuraExternalVerifyOnly` で example-local link を切り替え、既存 prover manifest /
+  resolver 既定動作は変更しない。同一 Nim source を Native と wasm32-wasip1 で実行し、
+  3 profile の fixture 正負（verify/verifyPinned、VK/params digest pin、instances encode、
+  wrong public/tamper/truncated/indices、pin mismatch/length、wrong k、wrong-profile
+  handle status 32、prove stub status 27 で output/out_len 不変、stale handle status 15、
+  double release）を **Native 63 checks / WASI 63 checks、failed=0、exit 0** で確認。
+  k=14 の bounded timeout は既定 600 s（`ZAKURA_EXTERNAL_VERIFYONLY_TIMEOUT`、300 s 未満・
+  非正整数拒否、`timeout --signal=TERM --kill-after=15`、実測 Native 4 s / WASI 89 s）。
+- **verify-only root / archive 契約**: prover 契約 15 literal roots と verify-only の
+  実測 expected set 15 roots（`_prove` 3 roots は UNSUPPORTED_PROFILE 27 を返す ABI stub）を
+  別契約として保持。consumer は raw prove で status 27 と出力/長さ不変を確認する。
+  core verify-only bundle 3 target に `zakura_external_*` root なし、および
+  `create_proof` / `keygen_pk` / `SecretWitness` / `new_prover_rng` / `prover_rng` なしを
+  nm/llvm-nm で確認。upstream VK keygen helper（`keygen_vk` / `SynthesisBackend` /
+  `WitnessCollection` / `AdviceWitness`）は verifier prepare 用に許容し、実測出現数を記録する。
+- **Bare Wasm（S3 link-only、実行しない）**: external 3 profile の verify-only
+  staticlib（wasm32-unknown-unknown）と `bare/verifyonly_probe.rs` を rust-lld で final link。
+  12 non-prove external roots と `rustcrypto_zakura_release` を保持し、未参照 prove stub は
+  GC されることを確認。既存 `examples/zakura-external-circuit-ic-verifier{,-prf}/canister.rs`
+  も同じ staticlib で link-only し、import allowlist（ic0 5 imports）と exports を確認する
+  （PocketIC/ICP 実行なし）。Bare は実行 PASS ではない。
+- **同期した文書**: `examples/zakura-external-circuit/README.md` は S03 の旧「Nim 未対応」を
+  historical/superseded と明示し、現行 15 roots / Native/WASI prover・verify-only consumer /
+  Bare link-only / k=14 heavy opt-in（ADR-0129）を記載する。第三者監査・第三者 KAT・
+  production 承認は引き続き未実施であり、`experimental` を維持する。

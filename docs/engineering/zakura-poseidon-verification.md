@@ -305,3 +305,20 @@ cargo test --locked --release --no-default-features --features zakura \
   Bare Wasm は build/link 検証のみで実行しない。性能・側チャネル・constant-time・メモリ消去の主張はない。
 - fixture の `constants_sha256` は forward hash に使う `ROUND_CONSTANTS` と `MDS`
   のみを対象とし、`MDS_INV` は含まない。
+
+## 6. T20c / Issue #123 承認範囲の明確化（2026-12-16）
+
+- 本ドキュメントの独立ローカル参照 KAT は **Pasta Poseidon `P128Pow5T3`
+  `ConstantLength<2>`（arity 2）のみ**を対象・承認範囲とする。これは自己生成の
+  independent local reference KAT であり、第三者 KAT、第三者監査、production 承認ではない。
+- 既存 note commitment（ID9）と nullifier（ID10）の回路はそれぞれ
+  `ConstantLength<4>` / `ConstantLength<3>` の別 circuit statement を持つ
+  **別 profile / experimental** の部品であり、本 arity 2 KAT の承認範囲に含まれない。
+  外部回路の PRF（`0x2_0003` / `0x2_0004` 等の keyed sponge）も**別 profile / experimental**
+  であり、arity 2 preimage の検証を他 arity・他 profile・PRF の承認として扱わない。
+- Issue #123 の field/hash 契約を参照し、文書整合（T20）で新しい hash API を追加したり、
+  既存 circuit の意味・arity/domain/framing・wire を変更したりしない。既存の 12 built-in
+  回路と external example の statement は不変である。
+- 既存の注意も維持する: BN254 Poseidon1/Poseidon2 とは非互換、定数 source は production と
+  同一 upstream 4.0.0、定数を Sage/Grain で独立再生成したものではない、MockProver/real proof と
+  Native/WASI Nim suite の一致はローカル検証範囲にとどまる。

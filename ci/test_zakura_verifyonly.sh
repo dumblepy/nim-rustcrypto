@@ -177,4 +177,8 @@ fi
 echo "==> Bare Wasm Zakura verify-only build/link closure"
 bash "$repo_root/ci/test_zakura_verifyonly_wasm.sh"
 
+echo "==> External verify-only consumer gate (Native/WASI runtime + Bare link-only)"
+ZAKURA_EXTERNAL_VERIFYONLY_TIMEOUT="${ZAKURA_EXTERNAL_VERIFYONLY_TIMEOUT:-600}" \
+  bash "$repo_root/ci/test_zakura_external_verifyonly.sh"
+
 echo "==> Zakura verify-only closure passed ($native_target)"

@@ -271,6 +271,20 @@ Built-in 12 回路は Native/WASI とも warm prove/verify p95 が 5 s 未満で
   ある。本担当の許可ファイル範囲は engineering docs と benchmark scripts に
   限定されるため、`docs/adr/` への新規 ADR は作成していない。これは未完了の
   フォローアップとして明記する。
+  - **現行注記（2026-12-16、T18/T20c 追補）:** 上記の「ADR 未作成フォローアップ」は
+    [`ADR-0129-zakura-highload-optin-profile.md`](../adr/ADR-0129-zakura-highload-optin-profile.md)
+    および [`zakura-profiling-optimization-122.md`](zakura-profiling-optimization-122.md) /
+    [`zakura-highload-profiling-122.jsonl`](zakura-highload-profiling-122.jsonl) の
+    T18 profiling 記録で解消した。k=14 external 2 profile は重い opt-in profile として
+    維持し、T18 formal candidate は Native default multicore で prove p50/p95
+    1,396/1,849 ms・1,556/1,784 ms（本節の T08 single-worker baseline 7,122/7,713 ms・
+    7,767/8,474 ms から短縮）、WASI/single-worker は 5s 参考目標を超過するが安全性・制約・
+    k は弱めない。5s は SLO ではなく、本節の履歴数値は上書きしない。
+  - **T19 after measurement ポインタ:** T19 weighted budget 実装後の lifecycle 計測は
+    [`zakura-resource-admission.md`](zakura-resource-admission.md) に記録した（after Native
+    peak 49,044 KiB / Wasmer 191,108 KiB / 629 pages、68 records exit 0）。before
+    （本節/T09 の `efbaa2b` 計測）と after は scope が異なるため、RSS 差分として主張しない。
+    budget units は RSS 保証ではない。
 
 ## 7. 検証結果
 

@@ -38,6 +38,22 @@ bash "$repo_root/ci/build_wasm.sh" \
   --require-symbol rustcrypto_zakura_verify \
   --require-symbol rustcrypto_zakura_verify_pinned \
   --require-symbol rustcrypto_zakura_params_artifact \
+  --require-symbol rustcrypto_zakura_params_artifact_validate \
+  --require-symbol rustcrypto_zakura_params_artifact_load \
+  --require-symbol rustcrypto_zakura_params_digest \
+  --require-symbol rustcrypto_zakura_prepare \
+  --require-symbol rustcrypto_zakura_release \
+  --require-symbol rustcrypto_zakura_handle_digest \
+  --require-symbol rustcrypto_zakura_vk_validate_pinned \
+  --require-symbol rustcrypto_zakura_circuit_info \
+  --require-symbol rustcrypto_zakura_profile_info \
+  --require-symbol rustcrypto_zakura_encode_instances \
+  --require-symbol rustcrypto_zakura_u64_to_field \
+  --require-symbol rustcrypto_zakura_u128_to_field \
+  --require-symbol rustcrypto_zakura_poseidon_preimage_digest \
+  --require-symbol rustcrypto_zakura_proof_validate \
+  --require-symbol rustcrypto_zakura_instances_validate \
+  --require-symbol rustcrypto_zakura_prove \
   --forbid-symbol-file ci/wasm/verify_only_forbidden_symbols.txt
 
 echo "==> Verify Zakura verify-only S3 report"
@@ -48,6 +64,22 @@ python3 "$repo_root/ci/wasm/verify_report.py" \
   --export nim_probe_zakura_verify_only \
   --require-symbol rustcrypto_zakura_verify \
   --require-symbol rustcrypto_zakura_verify_pinned \
-  --require-symbol rustcrypto_zakura_params_artifact
+  --require-symbol rustcrypto_zakura_params_artifact \
+  --require-symbol rustcrypto_zakura_params_artifact_validate \
+  --require-symbol rustcrypto_zakura_params_artifact_load \
+  --require-symbol rustcrypto_zakura_params_digest \
+  --require-symbol rustcrypto_zakura_prepare \
+  --require-symbol rustcrypto_zakura_release \
+  --require-symbol rustcrypto_zakura_handle_digest \
+  --require-symbol rustcrypto_zakura_vk_validate_pinned \
+  --require-symbol rustcrypto_zakura_circuit_info \
+  --require-symbol rustcrypto_zakura_profile_info \
+  --require-symbol rustcrypto_zakura_encode_instances \
+  --require-symbol rustcrypto_zakura_u64_to_field \
+  --require-symbol rustcrypto_zakura_u128_to_field \
+  --require-symbol rustcrypto_zakura_poseidon_preimage_digest \
+  --require-symbol rustcrypto_zakura_proof_validate \
+  --require-symbol rustcrypto_zakura_instances_validate \
+  --require-symbol rustcrypto_zakura_prove
 
 echo "==> Zakura verify-only Bare Wasm closure passed"

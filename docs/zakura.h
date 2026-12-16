@@ -17,7 +17,36 @@
  *
  * Prover entropy failure (OS/WASI CSPRNG unavailable) fails closed with
  * RUSTCRYPTO_ERR_RANDOM_FAILED (19); no fixed-seed/clock fallback is used.
- * Verify-only calls do not require entropy.
+ * Verify-only calls do not require entropy.  T15 executes the Native and
+ * wasm32-wasip1 cfg(test) seed-failure seam (3 entropy tests + 3 verify-only
+ * tests) and verifies no test-only fault-injection symbol is present in the
+ * product/verify-only archives.  No production backdoor or environment toggle
+ * is exposed.
+ *
+ * T19 weighted admission: a process-wide deterministic budget of 1024 units
+ * (k_weight(k)=1<<(k-8), prepared prover 4x / verify-only 1x, transient params
+ * work 1x, in-flight prove 2x / verify 1x) rejects over-budget requests with
+ * RUSTCRYPTO_ERR_RESOURCE_LIMIT (28).  The 64-handle bound and the 4-entry /
+ * 16 MiB serialized-body params cache cap remain separate limits.  Budget units
+ * are relative admission units and do NOT guarantee RSS, key bytes, allocator
+ * headroom, or immunity from Rust allocator abort / OS OOM / Wasm guest grow
+ * traps.  The limit and cost model are trusted build constants and cannot be
+ * changed through this C ABI.
+ *
+ * T14 transcript canonicality: verification consumes the complete upstream
+ * transcript payload (`CountingReader`).  A structurally valid envelope whose
+ * internal transcript has trailing bytes (even with a correctly updated
+ * proof_len) is rejected as invalid proof (VERIFICATION_FAILED, 8); malformed
+ * envelopes keep their existing distinct error statuses.  `proof_validate`
+ * checks envelope structure only and does not perform cryptographic transcript
+ * verification or full-consumption enforcement.
+ *
+ * T17-Native default uses the upstream multicore/rayon pool; the
+ * single-worker control is `RAYON_NUM_THREADS=1` in a fresh process.  WASI is
+ * a serial build executed by Wasmer; Bare wasm32-unknown-unknown is build/link
+ * validation only and is never an execution PASS.  T18 external k=14 profiles
+ * (`0x2_0002` / `0x2_0003`) are heavy opt-in profiles (ADR-0129); the 5 s warm
+ * p95 reference is not an SLO and is exceeded by single-worker/WASI paths.
  *
  * See docs/zakura.md for the profile, wire format and lifecycle rules.
  *
@@ -103,7 +132,14 @@ extern "C" {
 #define ZAKURA_CIRCUIT_NOTE_COMMITMENT 9u
 #define ZAKURA_CIRCUIT_NULLIFIER 10u
 #define ZAKURA_CIRCUIT_ARBITRARY_DEPTH_MERKLE 11u
-/* u128 2-in/2-out conservation with domain-bound Poseidon commitment (v1). */
+/* u128 2-in/2-out conservation with domain-bound Poseidon commitment (v1).
+ * Note: this commitment is deterministic (no blinding) and alone does not
+ * guarantee hiding of low-entropy amounts.  The Pasta Poseidon P128Pow5T3
+ * arity-2 independent local KAT scope covers ConstantLength<2> only; ID9
+ * note-commitment ConstantLength<4>, ID10 nullifier ConstantLength<3>, and
+ * external PRF profiles remain separate experimental profiles and are not
+ * approved by that arity-2 KAT.  ID4 `value-conservation-2x2` still does NOT
+ * constrain its `domain_tag` public input in-circuit. */
 #define ZAKURA_CIRCUIT_U128_CONSERVATION 12u
 #define ZAKURA_EXTERNAL_CIRCUIT_ID_BASE 0x10000u
 
@@ -197,7 +233,10 @@ int rustcrypto_zakura_params_digest(uint32_t k, uint8_t *out, size_t out_cap,
  * independently trusted expected digest/length to match before any cache
  * mutation; wrong pins/length return RUSTCRYPTO_ERR_INVALID_PARAMETER (15) or
  * RUSTCRYPTO_ERR_INVALID_LENGTH (9), and failed loads leave the bounded
- * (count 4 / 16 MiB serialized-body bytes) cache unchanged.
+ * (count 4 / 16 MiB serialized-body bytes) params cache unchanged.  The
+ * 16 MiB cap bounds serialized body bytes only and is not an RSS/PK/VK
+ * guarantee; params decode/validate/load/serialize work is also subject to
+ * the T19 weighted admission budget (RESOURCE_LIMIT, 28).
  */
 int rustcrypto_zakura_params_artifact(uint32_t k, uint8_t *out,
                                       size_t out_cap, size_t *out_len);
@@ -216,6 +255,13 @@ int rustcrypto_zakura_prepare_zero_checks(uint64_t handle);
 /* ------------------------------------------------------------------------- */
 /* Prove / verify.                                                           */
 /* ------------------------------------------------------------------------- */
+/* T19: prove/verify in-flight work also consumes weighted admission budget
+ * (2x / 1x respectively); overflow or exhaustion returns RESOURCE_LIMIT (28)
+ * before the expensive operation starts.  T15: entropy failure returns
+ * RANDOM_FAILED (19) and produces no proof.  T14: verify/verify_pinned
+ * enforce complete transcript consumption and return VERIFICATION_FAILED (8)
+ * for an invalid/extra-payload proof; malformed envelopes return their
+ * existing specific error status. */
 int rustcrypto_zakura_prove(uint64_t handle, const uint8_t *witness,
                             size_t witness_len, const uint8_t *instances,
                             size_t instances_len, uint8_t *proof_out,
@@ -236,6 +282,9 @@ int rustcrypto_zakura_vk_validate_pinned(uint64_t handle,
 /* ------------------------------------------------------------------------- */
 /* Envelope validation.                                                      */
 /* ------------------------------------------------------------------------- */
+/* Structural envelope validation only.  It does not decrypt/verify the proof
+ * transcript and therefore does not enforce T14 complete transcript payload
+ * consumption; use verify/verify_pinned for cryptographic acceptance. */
 int rustcrypto_zakura_proof_validate(const uint8_t *proof, size_t proof_len);
 int rustcrypto_zakura_instances_validate(const uint8_t *instances,
                                          size_t instances_len);

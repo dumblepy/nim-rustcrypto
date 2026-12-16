@@ -146,9 +146,9 @@ Native 114 / WASI 110 cases を検証する。代替証跡として、未変更�
 cross-profile contract（field-profile 12 + inventory 6）は release 標準 240 cases で
 Native/WASI 両方に実行され、変更対象の BN254/Poseidon/Halo2/PLONK/separation と contract は
 delta wrapper が同一の共有 source（再実装なし）を使って同一 target/profile で検証する。
-未変更の root 4 modules（20 cases）も release 標準で検証する。inventory は
-66 modules / 510 cases を維持し、field-profile と inventory は cross-profile contract
-として release/debug/field-only/legacy の全 profile に適用する。
+未変更の root 4 modules（20 cases）も release 標準で検証する。inventory は基準時点の
+510 cases から T16 で拡張され、現行は 66 modules / 514 cases（T20 時点）。field-profile と
+inventory は cross-profile contract として release/debug/field-only/legacy の全 profile に適用する。
 | `rustcryptoPlonky3` | 旧 `test_plonky3.nim` は PR #109 で削除済み。壊れた死に import を T04 で削除しコメント化 | なし | 代替は `test_plonky3_app*.nim` の別 entrypoint（WASI/Bare は下記 capability table 参照） |
 | `rustcryptoLean` | `test_lean_sphincs`, `test_lean_xmss`, `test_lean_vm` | なし | Native-only。WASI/Bare 非対応 |
 
@@ -180,8 +180,8 @@ Bulletproofs R1CS は `bash ci/test_bulletproofs_wasi.sh`（WASI 12 tests PASS�
 | `plonky3-app` | Generic external Plonky3 application AIR | Supported | Supported | Build-only | Native は `ci/test_plonky3_application.sh`。WASI は `bash ci/test_plonky3_app_wasi.sh` で fixtures 生成、wasm32-wasip1 prover/verify-only bundle 構築、`plonky3_app_suite` 26 / typed 13 / provider 9 / coexistence 3 / verify_only 2 / `air_prf_smoke` 3 tests が Wasmer 実行 PASS。Bare は `ci/build_wasm.sh`（`--probe ci/wasm/plonky3_app_probe.nim`、`--require-archive-id plonky3_app`/`common`、`--require-symbol` 5 件）で prover/verify-only の final link PASS、imports 0、verify-only prover symbol 0 |
 | `groth16-bls12381-verifier` | Groth16/BLS12-381 verifier v2 | Supported | Supported | Build-only | Native は `ci/test_groth16_bls12381.sh`。WASI は `ci/test_wasi.sh --source tests/wasi/groth16_bls12381_suite.nim --features full,groth16-bls12381 --profile-label bls-verifier --policy any` で 15 fixture tests PASS（Native と同じ fixture/negative 検証）。Bare は `ci/build_test_archives.sh --target wasm32-unknown-unknown --features full,groth16-bls12381 --profile-label bls-verifier --policy any` → `ci/build_wasm.sh --profile bls-verifier --out-dir build/wasm/wasm32-unknown-unknown/bls-verifier --probe ci/wasm/groth16_bls12381_verifier_probe.nim --export nim_probe_groth16_bls12381_verifier --require-archive-id groth16_bls12381 --require-archive-id common --require-symbol rustcrypto_groth16_bls12381_verify --require-symbol rustcrypto_groth16_bls12381_vk_validate --require-symbol rustcrypto_groth16_bls12381_proof_validate --require-symbol rustcrypto_groth16_bls12381_vk_digest --require-symbol rustcrypto_groth16_bls12381_codec_version --forbid-symbol-file ci/wasm/verify_only_forbidden_symbols.txt` で 455,558 bytes、imports 0、exports `memory` + `nim_probe_groth16_bls12381_verifier`、必須 5 symbols 検出、forbidden symbol hit 0、`verify_report.py` OK（実行しない）。`profile_id` は最終 symbol table で `codec_version` の ICF alias |
 | `groth16-bls12381-prover` | Groth16/BLS12-381 experimental prover | Supported | Supported | Unsupported | Native prover は既存 gate で維持。WASI は `bash ci/test_wasi.sh --source tests/wasi/groth16_bls12381_prover_suite.nim --features full,groth16-bls12381-prover --profile-label bls-prover --policy any --timeout 600` で 21 tests PASS。`hostRandom` は native で `std/sysrand`、wasm32-wasip1 で `common.urandomBytes` 経由の `__wasi_random_get`、wasm32-unknown-unknown では fail closed。umbrella は native または `defined(rustcryptoWasi)` で許可するため Bare は Unsupported |
-| `zakura` | Zakura/Pasta transparent ZKP（12 built-in、T05 u128 conservation 含む） | Supported | Supported | Build-only | Native は `ci/test_zakura.sh`（Nim 12 cases、T12 独立 Poseidon arity-2 KAT と u128 conservation/domain commitment fixture を含む）。WASI は `tests/wasi/zakura_suite.nim` 12 tests と `tests/wasi/zakura_verifyonly_suite.nim` 6 tests が Wasmer 7.6.0 で PASS（verify-only は `--features full,zakura-verify-only --profile-label zakura-verify-only --policy any --require-symbol rustcrypto_zakura_verify`、cubic と u128_conservation fixture の正負・params artifact を検証）。Fresh proof interop は `ci/test_proof_interop.sh --profile zakura` で全 12 回路・各方向 12 cases（pinned `interop_expected.json`、VK/params/instances/params artifact 照合、negative）。Bare は `full,zakura`（26 archives / 162 roots、imports 0、probe 実行しない）と `full,zakura-verify-only`（26 archives / 162 roots、verify-only policy/report PASS、exports `memory` + `nim_probe_zakura_verify_only`）の final link を検証。詳細と実測は `docs/engineering/zakura-evidence-122.md` |
-| `zakura-external-example` | consumer-owned external circuits（0x2_0002 two-path-u128 / 0x2_0003 two-path-u128-prf / 0x2_0004 prf） | Supported | Supported | Not verified | library 配布 profile ではなく `examples/zakura-external-circuit` の compile-time `ApprovedCircuit`。Native/WASI は同一 Nim consumer（`nim/external_consumer.nim`）を `ci/test_zakura_external_nim.sh` で実行し、15 consumer C ABI roots、独立 fixture manifest pin、core archive isolation、fixture 正負、Native↔WASI 両方向 proof 交換を PASS（WASI は wasm32-wasip1 + pinned Wasmer）。`ci/test_wasi_profiles.sh` の S2 から呼び出す。wasm32-unknown-unknown/ICP/Browser/Node 実行は本 gate の対象外・未検証とし、実行 PASS と主張しない |
+| `zakura` | Zakura/Pasta transparent ZKP（12 built-in、ID12 u128 conservation、T14 transcript trailing 拒否、T15 entropy failure Native/WASI、T17 default multicore/control、T18 k=14 heavy opt-in、T19 weighted budget 1024 units） | Supported | Supported | Build-only | Native は `ci/test_zakura.sh`（Nim prover suite **13 cases**、Rust lib **146 passed / 1 ignored**、verify-only lib **122 passed**、core prover 5 / verify-only 2 integration targets、external 9 parser-required targets（`descriptor_binding` 含む）、T15 entropy gate）。WASI は `tests/wasi/zakura_suite.nim` **13 cases** と `tests/wasi/zakura_verifyonly_suite.nim` **9 cases**（全12 built-in fixture 60 public files + manifest）が Wasmer 7.6.0 で PASS。T15 entropy failure は Native/WASI 各3 tests・verify-only 各3 tests、3 target 製品/verify-only archive に test hook symbol なし。Fresh proof interop は `ci/test_proof_interop.sh --profile zakura` で全12回路・各方向12 cases。T14 internal transcript trailing は `validateProof` 構造通過でも verify/verifyPinned false / FFI status 8。T17 Native default は upstream multicore（`RAYON_NUM_THREADS=1` が single-worker control、観測 threads 2/3/5/9）、WASI は serial、Bare は build/link-only。T18 k=14 external は重い opt-in profile（ADR-0129、5s 参考値は SLO ではない）。T19 weighted budget は 1024 units（prepared prover 4x / verify-only 1x、params 1x、prove 2x / verify 1x、status 28）、64 handles は別上限、RSS 保証ではない。Bare は verify-only probe **19 roots / 1,819,567 bytes** / imports 0 / 実行しない、external 3 profile と IC canister は link-only。旧 T06 時点の 12 prover / 6 verify-only や 7 symbols / 75,210 bytes は historical。詳細は `docs/engineering/zakura-evidence-122.md` §10 / `zakura-verifyonly-coverage-122.md` |
+| `zakura-external-example` | consumer-owned external circuits（0x2_0002 two-path-u128 / 0x2_0003 two-path-u128-prf / 0x2_0004 prf） | Supported | Supported | Build-only (link-only) | library 配布 profile ではなく `examples/zakura-external-circuit` の compile-time `ApprovedCircuit`。Native/WASI は同一 Nim consumer（`nim/external_consumer.nim`）を `ci/test_zakura_external_nim.sh` で実行し、15 consumer C ABI roots、独立 fixture manifest pin、core archive isolation、fixture 正負、Native↔WASI 両方向 proof 交換を PASS（WASI は wasm32-wasip1 + pinned Wasmer）。T16 の専用 verify-only consumer は Native/WASI 各 **63 checks**（3 profile、15 ABI roots、prove 3 は status 27 stub、k=14 timeout 600s）、Bare は external 3 profile の final link のみ（12 non-prove roots、prove stubs GC'd、実行しない）と IC canister link-only。Browser/Node/ICP/PocketIC 実行は historical / 対象外で実行 PASS を主張しない |
 | `bulletproofs-r1cs-poc` | Bulletproofs R1CS PoC（opt-in） | Supported | Supported | Build-only | Native は `ci/test_bulletproofs_r1cs.sh`。WASI は `bash ci/test_bulletproofs_wasi.sh` で Rust example の fixtures を生成し、書込み可能 preopen と `--app-arg /wasi/bulletproofs` 付きで `tests/wasi/bulletproofs_suite.nim` 12 tests PASS。Bare は `ci/build_wasm.sh --profile bulletproofs_r1cs --probe ci/wasm/bulletproofs_probe.nim --nim-define rustcryptoBulletproofsR1csPoc --require-symbol rustcrypto_bulletproofs_r1cs_validate` で final link PASS、imports 0 |
 | `nim-urandom-entropy` | Nim の鍵生成 entropy (`common.urandomBytes`) | Supported | Supported | Not verified | wasm32-wasip1 は `__wasi_random_get` を使用。Rust getrandom は `target_os` で unknown(`js`) / wasi(`random_get`) を分離。entropy 失敗時の固定 seed fallback なし |
 | `nim-wasi-entry-and-unittest` | WASI entrypoint と unittest exit code | Supported | Supported | Not verified | `--noMain` + entry shim が `nim_program_result` を返し、unittest check failure / doAssert failure が Wasmer exit 1。`ci/lib/wasi_toolchain.sh` も修正済み |
@@ -224,8 +224,8 @@ Bulletproofs R1CS は `bash ci/test_bulletproofs_wasi.sh`（WASI 12 tests PASS�
   - Groth16/BLS12-381 verifier: `PASS custom: tests_executed=15 failures=0 wasmer_exit=0`
   - Groth16/BLS12-381 prover: `PASS custom: tests_executed=21 failures=0 wasmer_exit=0`
     （`bash ci/test_wasi.sh --source tests/wasi/groth16_bls12381_prover_suite.nim --features full,groth16-bls12381-prover --profile-label bls-prover --policy any --timeout 600`）
-  - Zakura/Pasta: `PASS custom: tests_executed=12 failures=0 wasmer_exit=0`（verify-only は cubic + u128_conservation fixture で 6 tests PASS）
-  - Zakura external example: `ci/test_zakura_external_nim.sh` で Native consumer checks=56 / WASI consumer checks=59 / Native reverse verify checks=50（failed=0、3 profiles、15 C ABI roots、core archive isolation）と両方向交換 PASS
+  - Zakura/Pasta: `PASS custom: tests_executed=13 failures=0 wasmer_exit=0`（verify-only は全12 fixture / 9 cases PASS；旧 12 / 6 記録は historical）
+  - Zakura external example: `ci/test_zakura_external_nim.sh` で Native consumer checks=56 / WASI consumer checks=59 / Native reverse verify checks=50（failed=0、3 profiles、15 C ABI roots、core archive isolation）と両方向交換 PASS。T16 の専用 verify-only consumer は Native/WASI 各 63 checks（15 roots、prove 3 は status 27 stub、k=14 timeout 600s）
   - Plonky3 application: `bash ci/test_plonky3_app_wasi.sh` で `plonky3_app_suite` 26 / typed 13 / provider 9 / coexistence 3 / verify_only 2 / `air_prf_smoke` 3 tests PASS
   - Bulletproofs R1CS: `bash ci/test_bulletproofs_wasi.sh` で `PASS custom: tests_executed=12 failures=0 wasmer_exit=0`（書込み可能 preopen + guest パス引数）
 - Bare Wasm link gates（`ci/build_wasm.sh` に `--probe`/`--nim-define`/`--nim-path`/`--export`/`--require-archive-id`/`--require-symbol`/`--forbid-symbol-file` を追加、`ci/wasm/verify_report.py` で report を追検証。`ci/wasm/validate_wasm.py` は別 archive object 由来の同名 LOCAL symbol（mangled monomorphization 等）の重複を許容しつつ、GLOBAL/external symbol の重複は引き続き拒否する）:
@@ -264,9 +264,13 @@ Bulletproofs R1CS は `bash ci/test_bulletproofs_wasi.sh`（WASI 12 tests PASS�
    `release.yml` の S2/S3 に新 gate を配線し YAML parse はローカルで PASS。
    GitHub Actions 上の実実行と branch protection 更新は未確認。
 
-## 追加実装 HEAD の実測（R01〜R07）
+## 追加実装 HEAD の実測（R01〜R07）— 基準時点の履歴
 
-上記の PASS は追加実装前の履歴。追加実装フェーズでは以下を実機検証した
+上記の PASS は追加実装前の履歴。以下 R01〜R07 の件数（inventory 510 等）は基準時点の
+履歴であり、T13–T20 の現行件数（inventory 514、Zakura prover 13 / verify-only 9 等）は
+本節末尾の「Zakura T13–T20 現行検証（2026-12-16）」と
+[`zakura-evidence-122.md`](zakura-evidence-122.md) §10 を参照する。
+追加実装フェーズでは以下を実機検証した
 （Nim 2.2.12 / Rust 1.99.1 / WASI SDK 35.0+m / Wasmer 7.6.0 / Python 3.14.4）:
 
 - ケース inventory: 66 modules / 510 cases、`ci/audit_test_entrypoints.py` は
@@ -297,3 +301,33 @@ Bulletproofs R1CS は `bash ci/test_bulletproofs_wasi.sh`（WASI 12 tests PASS�
 残件・ブロッカー: GitHub Actions 上の実実行、PR 証跡添付、branch protection/ruleset の
 required check 更新はこの環境では未実施（権限・実行環境の制約）。Docker イメージ build も
 docker 未導入のため未実行。詳細な実測ログと残件は branch rule を参照。
+
+## Zakura T13–T20 現行検証（2026-12-16）
+
+- **Native（S1）**: `ci/test_zakura.sh` は Rust lib **146 passed / 1 ignored**、
+  verify-only lib **122 passed**、core prover 5 integration targets、verify-only 2 targets、
+  external parser 9 required targets（`descriptor_binding` 含む、64 passed / 1 allowed ignore）、
+  Nim prover suite **13 cases**、cross-process identity、external runtime、T15 entropy gate を
+  実行して exit 0。`ci/test_parse_zakura_external_log.py` 21 tests、`ci/test_ci_consolidation.py`
+  13 tests が exit 0。`ci/test_zakura_verifyonly.sh` は全12 built-in fixture
+  （60 public files + manifest、608,216 bytes、proof 30,528 bytes、witness/PK なし）を
+  Native/WASI **9 cases** で検証し exit 0。external 3 profile の専用 verify-only consumer は
+  Native/WASI 各 **63 checks**（15 ABI roots、prove 3 は status 27 stub、k=14 timeout 600s）を
+  exit 0。Bare は built-in verify-only probe **19 roots / 1,819,567 bytes**（imports 0、実行しない）、
+  external 3 profile は final link のみ（12 non-prove roots、prove stubs GC'd）、IC canister 2 種も
+  link-only。
+- **T14/T15/T16/T17/T18/T19**: T14 internal transcript trailing は `validateProof` 構造通過でも
+  `verify` / `verifyPinned` false / raw FFI status 8。T15 entropy failure は Native/WASI 各3 tests と
+  verify-only 各3 tests を実行し、3 target の製品/verify-only archive に test-only hook symbol 不在。
+  T16 external verify-only 63 checks×2 と Bare 19 roots。T17 Native default は upstream
+  multicore / rayon global pool、`RAYON_NUM_THREADS=1` は single-worker control、WASI は serial、
+  Bare は build/link-only。T18 k=14 external 2 profile は重い opt-in profile（ADR-0129）で
+  Native default multicore formal candidate は prove p50/p95 1,396/1,849 ms・1,556/1,784 ms、
+  WASI 38.0/41.1 s、5s 参考値は SLO ではない。T19 weighted budget は 1024 units（status 28）、
+  64 handles は別上限、RSS 保証ではなく allocator abort / OS OOM / guest grow trap を捕捉しない。
+- **履歴・非主張**: 旧 T06/R01–R07 の件数（11 tests、6 verify-only tests、7 symbols / 75,210 bytes、
+  inventory 510 等）は基準時点の履歴であり現行値ではない。Browser/Node/JS/ICP/mobile 実行は
+  historical / superseded（ADR-0126）で本表の Native/WASI/Bare 以外の実行保証ではない。
+  canonical VK/PK 永続 artifact は upstream 4.0.0 に serialization がなく blocked、第三者監査・
+  第三者 KAT は未実施、experimental / production-blocked を維持する。詳細は
+  [`zakura-evidence-122.md`](zakura-evidence-122.md) §10 と branch rule §27。

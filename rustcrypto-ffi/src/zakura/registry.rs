@@ -36,7 +36,7 @@ use super::profile::{
     CIRCUIT_NULLIFIER, CIRCUIT_POSEIDON_PREIMAGE, CIRCUIT_RANGE_U64, CIRCUIT_RANGE_U128,
     CIRCUIT_U128_CONSERVATION, CIRCUIT_VALUE_CONSERVATION, CircuitDescriptor, CircuitOrigin,
     CircuitProfile, DIGEST_LEN,
-    EXTERNAL_CIRCUIT_ID_BASE, PARAMS_ARTIFACT_DERIVATION_REVISION,
+    EXTERNAL_CIRCUIT_ID_BASE, MIN_K, PARAMS_ARTIFACT_DERIVATION_REVISION,
     PARAMS_ARTIFACT_FORMAT_VERSION, PARAMS_ARTIFACT_HEADER_LEN,
     PARAMS_ARTIFACT_UPSTREAM_ENCODING_VERSION, PROFILE_VESTA_IPA, canonical_params_digest,
     profile_for,
@@ -51,8 +51,11 @@ use halo2_proofs::poly::commitment::Params;
 #[cfg(not(feature = "zakura-verify-only"))]
 use halo2_proofs::transcript::Blake2bWrite;
 use halo2_proofs::transcript::{Blake2bRead, Challenge255};
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
+use std::io::{self, Read};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
@@ -75,6 +78,17 @@ pub const MAX_PARAMS_CACHE_BYTES: usize = 16 * 1024 * 1024;
 /// params/key generations at once.  Raising it requires measurement and an
 /// ADR; the single-thread WASI profile never blocks on another thread.
 pub const MAX_CONCURRENT_KEYGEN: usize = 1;
+/// Default deterministic weighted resource budget in budget units.
+///
+/// The unit is a relative accounting weight, **not** an RSS byte count.
+/// `k_weight(k) = 1 << (k - MIN_K)`.  A verifier-only prepared key costs
+/// `1x k_weight`, a prover prepared key (VK+PK) `4x`, transient params
+/// generation/decode/validate/load/serialize `1x`, an in-flight prove `2x` and an
+/// in-flight verify `1x`.  At the default 1024 units, 64 low-`k` (k=8)
+/// prover handles cost 256 units, a single high-`k` (k=14/15) prepare or
+/// prove fits, and excess concurrent high-`k` holdings fail early with
+/// `ResourceLimit`.  See `docs/engineering/zakura-resource-admission.md`.
+pub const DEFAULT_RESOURCE_BUDGET_UNITS: usize = 1024;
 
 /// Snapshot of the bounded deterministic params cache.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,6 +102,10 @@ pub struct ParamsCacheStats {
 pub(crate) type Curve = VestaAffine;
 
 /// A prepared key pair (or verifier-only key) for one approved circuit.
+///
+/// The weighted budget permit is owned by this value, so the prepared-key
+/// cost stays accounted until the last `Arc<PreparedKeys>` (handle or in-flight
+/// snapshot) is dropped, not merely until `release(handle)`.
 pub struct PreparedKeys {
     profile: &'static CircuitProfile,
     descriptor: CircuitDescriptor,
@@ -99,6 +117,7 @@ pub struct PreparedKeys {
     params_digest: [u8; DIGEST_LEN],
     vk_digest: [u8; DIGEST_LEN],
     pk_digest: [u8; DIGEST_LEN],
+    _budget_permit: BudgetPermit,
 }
 
 impl PreparedKeys {
@@ -118,6 +137,7 @@ impl PreparedKeys {
         params_digest: [u8; DIGEST_LEN],
         vk_digest: [u8; DIGEST_LEN],
         pk_digest: [u8; DIGEST_LEN],
+        budget_permit: BudgetPermit,
     ) -> Self {
         Self {
             profile,
@@ -130,6 +150,7 @@ impl PreparedKeys {
             params_digest,
             vk_digest,
             pk_digest,
+            _budget_permit: budget_permit,
         }
     }
 
@@ -341,6 +362,210 @@ impl ParamsCache {
     }
 }
 
+/// Deterministic relative cost weights for resource admission.
+///
+/// These are accounting weights, not byte estimates.  All multiplications are
+/// checked and map overflow to `ResourceLimit`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ResourceCostModel {
+    prover_prepared_multiplier: usize,
+    verify_only_prepared_multiplier: usize,
+    params_work_multiplier: usize,
+    prove_inflight_multiplier: usize,
+    verify_inflight_multiplier: usize,
+}
+
+impl ResourceCostModel {
+    const DEFAULT: Self = Self {
+        prover_prepared_multiplier: 4,
+        verify_only_prepared_multiplier: 1,
+        params_work_multiplier: 1,
+        prove_inflight_multiplier: 2,
+        verify_inflight_multiplier: 1,
+    };
+
+    fn k_weight(self, k: u32) -> Result<usize, ZakuraError> {
+        let shift = k.checked_sub(MIN_K).ok_or(ZakuraError::InvalidParameter)?;
+        if shift >= usize::BITS {
+            return Err(ZakuraError::ResourceLimit);
+        }
+        let base = 1usize
+            .checked_shl(shift)
+            .ok_or(ZakuraError::ResourceLimit)?;
+        Ok(base)
+    }
+
+    fn scale(weight: usize, multiplier: usize) -> Result<usize, ZakuraError> {
+        weight
+            .checked_mul(multiplier)
+            .ok_or(ZakuraError::ResourceLimit)
+    }
+
+    fn prepared_key_cost(self, k: u32, verify_only: bool) -> Result<usize, ZakuraError> {
+        let weight = self.k_weight(k)?;
+        let multiplier = if verify_only {
+            self.verify_only_prepared_multiplier
+        } else {
+            self.prover_prepared_multiplier
+        };
+        Self::scale(weight, multiplier)
+    }
+
+    fn params_work_cost(self, k: u32) -> Result<usize, ZakuraError> {
+        Self::scale(self.k_weight(k)?, self.params_work_multiplier)
+    }
+
+    fn prove_inflight_cost(self, k: u32) -> Result<usize, ZakuraError> {
+        Self::scale(self.k_weight(k)?, self.prove_inflight_multiplier)
+    }
+
+    fn verify_inflight_cost(self, k: u32) -> Result<usize, ZakuraError> {
+        Self::scale(self.k_weight(k)?, self.verify_inflight_multiplier)
+    }
+}
+
+const RESOURCE_COST_MODEL: ResourceCostModel = ResourceCostModel::DEFAULT;
+
+#[derive(Debug)]
+struct ResourceBudget {
+    limit: usize,
+    used: usize,
+}
+
+impl ResourceBudget {
+    fn new(limit: usize) -> Self {
+        Self { limit, used: 0 }
+    }
+
+    fn try_acquire(&mut self, units: usize) -> Result<(), ZakuraError> {
+        let next = self.used.checked_add(units).ok_or(ZakuraError::ResourceLimit)?;
+        if next > self.limit {
+            return Err(ZakuraError::ResourceLimit);
+        }
+        self.used = next;
+        Ok(())
+    }
+
+    fn release(&mut self, units: usize) {
+        self.used = self.used.saturating_sub(units);
+    }
+}
+
+fn resource_budget() -> &'static Arc<Mutex<ResourceBudget>> {
+    static BUDGET: OnceLock<Arc<Mutex<ResourceBudget>>> = OnceLock::new();
+    BUDGET.get_or_init(|| Arc::new(Mutex::new(ResourceBudget::new(DEFAULT_RESOURCE_BUDGET_UNITS))))
+}
+
+/// RAII weighted-budget permit.  Dropping it (normal return, error or panic
+/// unwind) releases the units; a poisoned budget lock fails closed by leaving
+/// the accounting unchanged.
+#[derive(Debug)]
+pub(crate) struct BudgetPermit {
+    budget: Arc<Mutex<ResourceBudget>>,
+    units: usize,
+    active: bool,
+}
+
+impl BudgetPermit {
+    fn release_inner(&mut self) {
+        if self.active {
+            self.active = false;
+            if let Ok(mut budget) = self.budget.lock() {
+                budget.release(self.units);
+            }
+        }
+    }
+
+    #[cfg(test)]
+    fn release(mut self) {
+        self.release_inner();
+    }
+
+    #[cfg(test)]
+    fn units(&self) -> usize {
+        self.units
+    }
+}
+
+impl Drop for BudgetPermit {
+    fn drop(&mut self) {
+        self.release_inner();
+    }
+}
+
+fn acquire_budget_units(
+    budget: &Arc<Mutex<ResourceBudget>>,
+    units: usize,
+) -> Result<BudgetPermit, ZakuraError> {
+    let mut state = budget.lock().map_err(|_| ZakuraError::InternalError)?;
+    state.try_acquire(units)?;
+    Ok(BudgetPermit {
+        budget: Arc::clone(budget),
+        units,
+        active: true,
+    })
+}
+
+fn reserve_prepared_key_budget_with(
+    budget: &Arc<Mutex<ResourceBudget>>,
+    k: u32,
+    verify_only: bool,
+    model: &ResourceCostModel,
+) -> Result<BudgetPermit, ZakuraError> {
+    let units = model.prepared_key_cost(k, verify_only)?;
+    acquire_budget_units(budget, units)
+}
+
+/// Reserves the weighted cost of one prepared key before params generation or
+/// keygen; the permit moves into `PreparedKeys` only on successful prepare.
+pub(crate) fn reserve_prepared_key_budget(k: u32) -> Result<BudgetPermit, ZakuraError> {
+    reserve_prepared_key_budget_with(
+        resource_budget(),
+        k,
+        cfg!(feature = "zakura-verify-only"),
+        &RESOURCE_COST_MODEL,
+    )
+}
+
+fn reserve_params_work_budget_with(
+    budget: &Arc<Mutex<ResourceBudget>>,
+    k: u32,
+    model: &ResourceCostModel,
+) -> Result<BudgetPermit, ZakuraError> {
+    let units = model.params_work_cost(k)?;
+    acquire_budget_units(budget, units)
+}
+
+fn reserve_params_work_budget(k: u32) -> Result<BudgetPermit, ZakuraError> {
+    reserve_params_work_budget_with(resource_budget(), k, &RESOURCE_COST_MODEL)
+}
+
+fn reserve_prove_budget_with(
+    budget: &Arc<Mutex<ResourceBudget>>,
+    k: u32,
+    model: &ResourceCostModel,
+) -> Result<BudgetPermit, ZakuraError> {
+    let units = model.prove_inflight_cost(k)?;
+    acquire_budget_units(budget, units)
+}
+
+pub(crate) fn reserve_prove_budget(k: u32) -> Result<BudgetPermit, ZakuraError> {
+    reserve_prove_budget_with(resource_budget(), k, &RESOURCE_COST_MODEL)
+}
+
+fn reserve_verify_budget_with(
+    budget: &Arc<Mutex<ResourceBudget>>,
+    k: u32,
+    model: &ResourceCostModel,
+) -> Result<BudgetPermit, ZakuraError> {
+    let units = model.verify_inflight_cost(k)?;
+    acquire_budget_units(budget, units)
+}
+
+fn reserve_verify_budget(k: u32) -> Result<BudgetPermit, ZakuraError> {
+    reserve_verify_budget_with(resource_budget(), k, &RESOURCE_COST_MODEL)
+}
+
 fn params_cache() -> &'static Mutex<ParamsCache> {
     static CACHE: OnceLock<Mutex<ParamsCache>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(ParamsCache::new()))
@@ -483,15 +708,17 @@ pub(crate) fn params_for_entry(
         }
     }
     let mut inflight = InflightParamsGuard { key, armed: true };
-    let generated = {
+    let (generated, digest) = {
         let _permit = acquire_keygen_admission()?;
+        let _work_permit = reserve_params_work_budget(k)?;
         #[cfg(test)]
         if FORCE_PARAMS_GENERATION_PANIC.with(|cell| cell.replace(false)) {
             panic!("forced params generation panic");
         }
-        Arc::new(Params::<Curve>::new(k))
+        let generated = Arc::new(Params::<Curve>::new(k));
+        let digest = params_digest_for(&generated, k)?;
+        (generated, digest)
     };
-    let digest = params_digest_for(&generated, k)?;
     if !digest_eq(&digest, &key.digest) {
         return Err(ZakuraError::InvalidCircuitData);
     }
@@ -550,6 +777,9 @@ pub(crate) fn params_digest_for(
 /// Encodes the strict public params artifact for `k`.
 pub fn params_artifact(k: u32) -> Result<Vec<u8>, ZakuraError> {
     let (params, expected_digest) = params_for_entry(k)?;
+    // Serialization allocates the full canonical body; account it as transient
+    // params work with an RAII permit after the cache/generation path returns.
+    let _work_permit = reserve_params_work_budget(k)?;
     let body_len = params_artifact_body_len(k)?;
     let mut body = try_alloc_bytes(body_len)?;
     params
@@ -593,11 +823,34 @@ fn checked_params_artifact_header(
     Ok((header.k, digest, header.body))
 }
 
-fn decode_validated_params_body(
+/// Reuses a cached canonical params identity after header/canonical-pin
+/// checks have already passed.  The cache mutex is held only for the lookup.
+fn cached_validated_params_in(
+    cache: &Mutex<ParamsCache>,
+    k: u32,
+    digest: &[u8; DIGEST_LEN],
+) -> Result<Option<Arc<Params<Curve>>>, ZakuraError> {
+    let key = ParamsCacheKey::canonical(k)?;
+    if !digest_eq(&key.digest, digest) {
+        return Err(ZakuraError::InvalidCircuitData);
+    }
+    let mut guard = cache.lock().map_err(|_| ZakuraError::InternalError)?;
+    guard.get(key)
+}
+
+/// Checked curve decode under a bounded transient params-work permit.
+///
+/// The budget permit is acquired before `Params::read`, so a denied permit
+/// returns `ResourceLimit` without executing curve decoding.  The permit is
+/// RAII-dropped on success, error and panic unwind.
+fn decode_validated_params_body_with_budget(
     k: u32,
     body: &[u8],
+    budget: &Arc<Mutex<ResourceBudget>>,
+    model: &ResourceCostModel,
 ) -> Result<Arc<Params<Curve>>, ZakuraError> {
     let canonical_digest = canonical_params_digest(k).ok_or(ZakuraError::InvalidParameter)?;
+    let _work_permit = reserve_params_work_budget_with(budget, k, model)?;
     let mut reader = body;
     let parsed = catch_unwind(AssertUnwindSafe(|| Params::<Curve>::read(&mut reader)))
         .map_err(|_| ZakuraError::InvalidCircuitData)?
@@ -624,9 +877,27 @@ fn decode_validated_params_body(
 /// The artifact must decode canonically **and** match the pinned deterministic
 /// `Params::new(k)` digest for its `k`; a syntactically self-consistent
 /// non-generator point sequence is rejected with `InvalidCircuitData`.
+/// Header/canonical-pin checks are lightweight and run before cache reuse or
+/// bounded curve decode admission.
 pub fn validate_params_artifact(input: &[u8]) -> Result<[u8; DIGEST_LEN], ZakuraError> {
+    validate_params_artifact_with(
+        input,
+        params_cache(),
+        resource_budget(),
+        &RESOURCE_COST_MODEL,
+    )
+}
+
+fn validate_params_artifact_with(
+    input: &[u8],
+    cache: &Mutex<ParamsCache>,
+    budget: &Arc<Mutex<ResourceBudget>>,
+    model: &ResourceCostModel,
+) -> Result<[u8; DIGEST_LEN], ZakuraError> {
     let (k, digest, body) = checked_params_artifact_header(input)?;
-    let _ = decode_validated_params_body(k, body)?;
+    if cached_validated_params_in(cache, k, &digest)?.is_none() {
+        let _ = decode_validated_params_body_with_budget(k, body, budget, model)?;
+    }
     Ok(digest)
 }
 
@@ -637,9 +908,27 @@ pub fn validate_params_artifact(input: &[u8]) -> Result<[u8; DIGEST_LEN], Zakura
 /// A wrong expected digest or length fails closed with
 /// [`ZakuraError::InvalidParameter`]; a non-generator artifact fails with
 /// [`ZakuraError::InvalidCircuitData`].  No cache entry is touched on failure.
+/// A canonical identity already present in the bounded params cache is reused
+/// without a duplicate curve decode only after those header/pin checks pass.
 pub fn load_params_artifact(
     input: &[u8],
     expected_params_digest: &[u8],
+) -> Result<[u8; DIGEST_LEN], ZakuraError> {
+    load_params_artifact_with(
+        input,
+        expected_params_digest,
+        params_cache(),
+        resource_budget(),
+        &RESOURCE_COST_MODEL,
+    )
+}
+
+fn load_params_artifact_with(
+    input: &[u8],
+    expected_params_digest: &[u8],
+    cache: &Mutex<ParamsCache>,
+    budget: &Arc<Mutex<ResourceBudget>>,
+    model: &ResourceCostModel,
 ) -> Result<[u8; DIGEST_LEN], ZakuraError> {
     let (k, digest, body) = checked_params_artifact_header(input)?;
     if expected_params_digest.len() != DIGEST_LEN
@@ -647,16 +936,17 @@ pub fn load_params_artifact(
     {
         return Err(ZakuraError::InvalidParameter);
     }
-    let params = decode_validated_params_body(k, body)?;
+    if cached_validated_params_in(cache, k, &digest)?.is_some() {
+        return Ok(digest);
+    }
+    let params = decode_validated_params_body_with_budget(k, body, budget, model)?;
     let key = ParamsCacheKey::canonical(k)?;
     if !digest_eq(&key.digest, &digest) {
         return Err(ZakuraError::InternalError);
     }
     let bytes = params_artifact_body_len(k)?;
-    let mut cache = params_cache()
-        .lock()
-        .map_err(|_| ZakuraError::InternalError)?;
-    let _ = cache.insert(key, params, bytes)?;
+    let mut guard = cache.lock().map_err(|_| ZakuraError::InternalError)?;
+    let _ = guard.insert(key, params, bytes)?;
     Ok(digest)
 }
 
@@ -708,9 +998,11 @@ impl<'a> HandleReservation<'a> {
             .lock()
             .map_err(|_| ZakuraError::InternalError)?;
         if !self.active || !guard.pending.contains(&self.handle) {
+            drop(guard);
             return Err(ZakuraError::InternalError);
         }
         if guard.live.contains_key(&self.handle) {
+            drop(guard);
             return Err(ZakuraError::InternalError);
         }
         if guard
@@ -719,6 +1011,7 @@ impl<'a> HandleReservation<'a> {
             .checked_add(1)
             .is_none_or(|total| total > MAX_HANDLES)
         {
+            drop(guard);
             return Err(ZakuraError::ResourceLimit);
         }
         guard.pending.remove(&self.handle);
@@ -887,10 +1180,11 @@ pub fn prepare(circuit_id: u32, circuit_version: u32, k: u32) -> Result<u64, Zak
         return Err(ZakuraError::VersionMismatch);
     }
     profile.validate_k(k)?;
-    // Reserve the bounded handle slot before params generation or keygen so
-    // `live + pending <= MAX_HANDLES` always holds and the 65th caller fails
-    // early with ResourceLimit without doing expensive work.
+    // Reserve the bounded handle slot and weighted prepared-key budget before
+    // params generation or keygen so both limits fail early without expensive
+    // work; failure/unwind releases the RAII reservations.
     let reservation = reserve_handle()?;
+    let budget_permit = reserve_prepared_key_budget(k)?;
     let (params, params_digest) = params_for_entry(k)?;
     // Opt-in orbit/prepared-zero-check arming. Upstream returns false below
     // its Pasta prepared-table threshold (documented as k >= 13) and when the
@@ -947,6 +1241,7 @@ pub fn prepare(circuit_id: u32, circuit_version: u32, k: u32) -> Result<u64, Zak
         params_digest,
         vk_digest,
         pk_digest,
+        budget_permit,
     );
     reservation.commit(Arc::new(prepared))
 }
@@ -980,11 +1275,14 @@ pub fn release(handle: u64) -> Result<(), ZakuraError> {
     if handle == 0 {
         return Err(ZakuraError::InvalidHandle);
     }
-    let removed = handles()
-        .lock()
-        .map_err(|_| ZakuraError::InternalError)?
-        .live
-        .remove(&handle);
+    // Drop the removed snapshot after releasing the handle-table lock.  Key
+    // budget is released only when the last Arc<PreparedKeys> snapshot goes.
+    let removed = {
+        let mut guard = handles()
+            .lock()
+            .map_err(|_| ZakuraError::InternalError)?;
+        guard.live.remove(&handle)
+    };
     removed.map(|_| ()).ok_or(ZakuraError::InvalidHandle)
 }
 
@@ -1198,6 +1496,9 @@ pub fn prove(handle: u64, witness: &[u8], instances: &[u8]) -> Result<Vec<u8>, Z
             .as_ref()
             .ok_or(ZakuraError::UnsupportedCapability)?;
         let kind = circuit_kind(prepared.profile.circuit_id)?;
+        // All lightweight checks passed; account the in-flight proof cost with
+        // an RAII permit that drops on error, early return or panic unwind.
+        let _prove_permit = reserve_prove_budget(prepared.k)?;
         let mut rng = new_prover_rng()?;
         let mut transcript = Blake2bWrite::<Vec<u8>, Curve, Challenge255<Curve>>::init(Vec::new());
         let witness_copy = SecretWitness::copy_from(witness)?;
@@ -1275,6 +1576,43 @@ pub fn prove(handle: u64, witness: &[u8], instances: &[u8]) -> Result<Vec<u8>, Z
     }
 }
 
+/// Bounded reader that records how many proof bytes the upstream transcript
+/// consumed.
+///
+/// Upstream `Blake2bRead` wraps an arbitrary `Read` and its `verify_proof`
+/// never checks for EOF after the final read, so a payload with extra trailing
+/// bytes would otherwise verify successfully.
+struct CountingReader<'a> {
+    remaining: &'a [u8],
+    consumed: Rc<Cell<usize>>,
+}
+
+impl<'a> CountingReader<'a> {
+    fn new(input: &'a [u8]) -> (Self, Rc<Cell<usize>>) {
+        let consumed = Rc::new(Cell::new(0));
+        (
+            Self {
+                remaining: input,
+                consumed: Rc::clone(&consumed),
+            },
+            consumed,
+        )
+    }
+}
+
+impl Read for CountingReader<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let len = self.remaining.len().min(buf.len());
+        if len == 0 {
+            return Ok(0);
+        }
+        buf[..len].copy_from_slice(&self.remaining[..len]);
+        self.remaining = &self.remaining[len..];
+        self.consumed.set(self.consumed.get() + len);
+        Ok(len)
+    }
+}
+
 pub(crate) fn verify_with_prepared(
     prepared: &PreparedKeys,
     proof: &[u8],
@@ -1283,9 +1621,13 @@ pub(crate) fn verify_with_prepared(
     let envelope = parse_proof(proof)?;
     check_header(prepared, &envelope.header)?;
     validate_instance_shape(prepared.profile, instances_columns)?;
+    // Lightweight envelope/header/shape checks passed; account the in-flight
+    // verification cost with an RAII permit.
+    let _verify_permit = reserve_verify_budget(prepared.k)?;
     let refs = instance_refs(instances_columns);
     let instance_sets: [&[&[Fp]]; 1] = [refs.as_slice()];
-    let mut transcript = Blake2bRead::<_, Curve, Challenge255<Curve>>::init(envelope.proof);
+    let (reader, consumed) = CountingReader::new(envelope.proof);
+    let mut transcript = Blake2bRead::<_, Curve, Challenge255<Curve>>::init(reader);
     let strategy = SingleVerifier::new(&prepared.params);
     match verify_proof(
         &prepared.params,
@@ -1294,7 +1636,9 @@ pub(crate) fn verify_with_prepared(
         &instance_sets,
         &mut transcript,
     ) {
-        Ok(_) => Ok(true),
+        // Success requires both cryptographic verification and full transcript
+        // payload consumption (canonical framing without trailing bytes).
+        Ok(_) => Ok(consumed.get() == envelope.proof.len()),
         Err(_) => Ok(false),
     }
 }
@@ -1893,6 +2237,107 @@ mod tests {
         let last = proof.len() - 1;
         proof[last] ^= 1;
         assert!(!verify(handle, &proof, &inst).unwrap());
+        release(handle).unwrap();
+    }
+
+    #[test]
+    fn internal_transcript_trailing_bytes_are_rejected() {
+        use crate::zakura::codec::encode_proof;
+        const PROOF: &[u8] = include_bytes!("../../../tests/fixtures/zakura/cubic.proof");
+        const INSTANCES: &[u8] = include_bytes!("../../../tests/fixtures/zakura/cubic.instances");
+
+        let envelope = parse_proof(PROOF).unwrap();
+        let mut extended_payload = envelope.proof.to_vec();
+        extended_payload.push(0);
+        let trailing = encode_proof(&envelope.header, &extended_payload).unwrap();
+        assert_eq!(trailing.len(), PROOF.len() + 1);
+        // The envelope length and total size are consistent, so structural
+        // validation accepts the extra transcript byte.
+        let parsed = parse_proof(&trailing).unwrap();
+        assert_eq!(parsed.header, envelope.header);
+        assert_eq!(parsed.proof.len(), envelope.proof.len() + 1);
+        assert_eq!(validate_proof(&trailing), Ok(()));
+        assert_eq!(validate_proof(PROOF), Ok(()));
+
+        let handle = prepare(CIRCUIT_CUBIC, 1, 8).unwrap();
+        let vk_digest = digest_for_handle(handle, DigestKind::VerifyingKey).unwrap();
+        assert!(verify(handle, PROOF, INSTANCES).unwrap());
+        assert!(verify_pinned(handle, &vk_digest, PROOF, INSTANCES).unwrap());
+        assert_eq!(
+            crate::zakura::ffi::rustcrypto_zakura_verify(
+                handle,
+                PROOF.as_ptr(),
+                PROOF.len(),
+                INSTANCES.as_ptr(),
+                INSTANCES.len(),
+            ),
+            crate::RUSTCRYPTO_OK
+        );
+        assert_eq!(
+            crate::zakura::ffi::rustcrypto_zakura_verify_pinned(
+                handle,
+                vk_digest.as_ptr(),
+                vk_digest.len(),
+                PROOF.as_ptr(),
+                PROOF.len(),
+                INSTANCES.as_ptr(),
+                INSTANCES.len(),
+            ),
+            crate::RUSTCRYPTO_OK
+        );
+
+        assert!(!verify(handle, &trailing, INSTANCES).unwrap());
+        assert!(!verify_pinned(handle, &vk_digest, &trailing, INSTANCES).unwrap());
+        assert_eq!(
+            crate::zakura::ffi::rustcrypto_zakura_verify(
+                handle,
+                trailing.as_ptr(),
+                trailing.len(),
+                INSTANCES.as_ptr(),
+                INSTANCES.len(),
+            ),
+            crate::RUSTCRYPTO_ERR_VERIFICATION_FAILED
+        );
+        assert_eq!(
+            crate::zakura::ffi::rustcrypto_zakura_verify_pinned(
+                handle,
+                vk_digest.as_ptr(),
+                vk_digest.len(),
+                trailing.as_ptr(),
+                trailing.len(),
+                INSTANCES.as_ptr(),
+                INSTANCES.len(),
+            ),
+            crate::RUSTCRYPTO_ERR_VERIFICATION_FAILED
+        );
+
+        // Malformed envelope framing remains distinct from cryptographic
+        // invalidity: truncation and mismatched proof_len are rejected while
+        // parsing.
+        let truncated = &trailing[..trailing.len() - 1];
+        assert_eq!(validate_proof(truncated), Err(ZakuraError::InvalidLength));
+        assert_eq!(
+            verify(handle, truncated, INSTANCES),
+            Err(ZakuraError::InvalidLength)
+        );
+        let mut mismatched = trailing.clone();
+        mismatched[28..32].copy_from_slice(&(envelope.proof.len() as u32).to_be_bytes());
+        assert_eq!(
+            validate_proof(&mismatched),
+            Err(ZakuraError::InvalidProofFormat)
+        );
+        assert_eq!(
+            verify(handle, &mismatched, INSTANCES),
+            Err(ZakuraError::InvalidProofFormat)
+        );
+
+        // A payload byte tamper on the original proof remains a plain
+        // cryptographic verification failure.
+        let mut tampered = PROOF.to_vec();
+        *tampered.last_mut().unwrap() ^= 1;
+        assert_eq!(validate_proof(&tampered), Ok(()));
+        assert!(!verify(handle, &tampered, INSTANCES).unwrap());
+
         release(handle).unwrap();
     }
 
@@ -2669,5 +3114,379 @@ mod tests {
         assert_eq!(results.len(), 4);
         let warm = params_for(8).unwrap();
         assert_eq!(params_digest_for(&warm, 8).unwrap(), canonical);
+    }
+
+    #[test]
+    fn resource_cost_model_weights_and_checked_overflow() {
+        let model = RESOURCE_COST_MODEL;
+        for (k, weight) in [(8u32, 1usize), (9, 2), (10, 4), (11, 8), (12, 16), (13, 32), (14, 64), (15, 128)] {
+            assert_eq!(model.k_weight(k).unwrap(), weight, "k={k}");
+            assert_eq!(
+                model.prepared_key_cost(k, false).unwrap(),
+                weight * 4,
+                "prover k={k}"
+            );
+            assert_eq!(
+                model.prepared_key_cost(k, true).unwrap(),
+                weight,
+                "verify-only k={k}"
+            );
+            assert_eq!(model.params_work_cost(k).unwrap(), weight);
+            assert_eq!(model.prove_inflight_cost(k).unwrap(), weight * 2);
+            assert_eq!(model.verify_inflight_cost(k).unwrap(), weight);
+        }
+        assert_eq!(model.k_weight(MIN_K - 1), Err(ZakuraError::InvalidParameter));
+        assert_eq!(model.k_weight(u32::MAX), Err(ZakuraError::ResourceLimit));
+        let overflow = ResourceCostModel {
+            prover_prepared_multiplier: usize::MAX,
+            ..model
+        };
+        assert_eq!(
+            overflow.prepared_key_cost(9, false),
+            Err(ZakuraError::ResourceLimit)
+        );
+        assert_eq!(
+            model.prepared_key_cost(14, false).unwrap() * 4,
+            DEFAULT_RESOURCE_BUDGET_UNITS
+        );
+        assert_eq!(
+            model.prepared_key_cost(8, false).unwrap() * MAX_HANDLES,
+            256
+        );
+        assert_eq!(ZakuraError::ResourceLimit.status(), 28);
+    }
+
+    #[test]
+    fn local_resource_budget_boundary_max_plus_one_and_raii() {
+        let model = RESOURCE_COST_MODEL;
+        let budget = Arc::new(Mutex::new(ResourceBudget::new(1024)));
+        let mut permits = Vec::new();
+        // Four k=14 prover keys fill the default budget exactly (4 * 256).
+        for _ in 0..4 {
+            permits.push(reserve_prepared_key_budget_with(&budget, 14, false, &model).unwrap());
+        }
+        assert_eq!(budget.lock().unwrap().used, 1024);
+        assert_eq!(
+            reserve_prepared_key_budget_with(&budget, 14, false, &model).unwrap_err(),
+            ZakuraError::ResourceLimit
+        );
+        assert_eq!(budget.lock().unwrap().used, 1024);
+        permits.pop().unwrap().release();
+        assert_eq!(budget.lock().unwrap().used, 768);
+        let prove1 = reserve_prove_budget_with(&budget, 14, &model).unwrap();
+        assert_eq!(prove1.units(), 128);
+        assert_eq!(budget.lock().unwrap().used, 896);
+        let prove2 = reserve_prove_budget_with(&budget, 14, &model).unwrap();
+        assert_eq!(budget.lock().unwrap().used, 1024);
+        assert_eq!(
+            reserve_prove_budget_with(&budget, 8, &model).unwrap_err(),
+            ZakuraError::ResourceLimit
+        );
+        drop(prove2);
+        let verify1 = reserve_verify_budget_with(&budget, 14, &model).unwrap();
+        let verify2 = reserve_verify_budget_with(&budget, 14, &model).unwrap();
+        assert_eq!(budget.lock().unwrap().used, 1024);
+        assert_eq!(
+            reserve_verify_budget_with(&budget, 8, &model).unwrap_err(),
+            ZakuraError::ResourceLimit
+        );
+        drop(verify1);
+        drop(verify2);
+        drop(prove1);
+        assert_eq!(budget.lock().unwrap().used, 768);
+        drop(permits);
+        assert_eq!(budget.lock().unwrap().used, 0);
+
+        // k=14 proof/verify-only/keygen-phase costs fit the default budget singly.
+        let single = Arc::new(Mutex::new(ResourceBudget::new(DEFAULT_RESOURCE_BUDGET_UNITS)));
+        let key = reserve_prepared_key_budget_with(&single, 14, false, &model).unwrap();
+        let params = reserve_params_work_budget_with(&single, 14, &model).unwrap();
+        let prove = reserve_prove_budget_with(&single, 14, &model).unwrap();
+        let verify = reserve_verify_budget_with(&single, 14, &model).unwrap();
+        assert_eq!(single.lock().unwrap().used, 256 + 64 + 128 + 64);
+        drop((key, params, prove, verify));
+        assert_eq!(single.lock().unwrap().used, 0);
+
+        // Verify-only prepared keys use 1x weight and also fit 64 low-k handles.
+        let verify_only = Arc::new(Mutex::new(ResourceBudget::new(DEFAULT_RESOURCE_BUDGET_UNITS)));
+        let mut low_k = Vec::new();
+        for _ in 0..MAX_HANDLES {
+            low_k.push(reserve_prepared_key_budget_with(&verify_only, 8, true, &model).unwrap());
+        }
+        assert_eq!(verify_only.lock().unwrap().used, 64);
+        assert!(
+            verify_only
+                .lock()
+                .unwrap()
+                .try_acquire(1024 - 64 + 1)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn local_resource_budget_parallel_acquire_release_and_poison_fail_closed() {
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+        let budget = Arc::new(Mutex::new(ResourceBudget::new(16)));
+        std::thread::scope(|scope| {
+            for index in 0..4usize {
+                let budget = Arc::clone(&budget);
+                scope.spawn(move || {
+                    for round in 0..200usize {
+                        let units = 1 + ((index + round) % 4);
+                        if let Ok(permit) = acquire_budget_units(&budget, units) {
+                            assert!(budget.lock().unwrap().used <= 16);
+                            drop(permit);
+                        }
+                    }
+                });
+            }
+        });
+        assert_eq!(budget.lock().unwrap().used, 0);
+
+        // Panic unwind releases an acquired permit exactly once.
+        let unwind_budget = Arc::new(Mutex::new(ResourceBudget::new(8)));
+        let outcome = catch_unwind(AssertUnwindSafe(|| {
+            let _permit = acquire_budget_units(&unwind_budget, 5).unwrap();
+            assert_eq!(unwind_budget.lock().unwrap().used, 5);
+            panic!("forced budget permit unwind");
+        }));
+        assert!(outcome.is_err());
+        assert_eq!(unwind_budget.lock().unwrap().used, 0);
+
+        // A poisoned budget mutex fails closed and a stale permit cannot panic.
+        let poisoned = Arc::new(Mutex::new(ResourceBudget::new(8)));
+        let stale = acquire_budget_units(&poisoned, 3).unwrap();
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            let _guard = poisoned.lock().unwrap();
+            panic!("poison resource budget");
+        }));
+        assert!(matches!(
+            acquire_budget_units(&poisoned, 1),
+            Err(ZakuraError::InternalError)
+        ));
+        stale.release();
+        assert!(matches!(
+            acquire_budget_units(&poisoned, 1),
+            Err(ZakuraError::InternalError)
+        ));
+    }
+
+    #[test]
+    fn params_decode_budget_denial_precedes_curve_decode_and_cache_unchanged() {
+        const ARTIFACT: &[u8] = include_bytes!("../../../tests/fixtures/zakura/cubic.params.artifact");
+        let body = &ARTIFACT[PARAMS_ARTIFACT_HEADER_LEN..];
+        let digest = canonical_params_digest(8).unwrap();
+        let model = RESOURCE_COST_MODEL;
+        let empty_budget = Arc::new(Mutex::new(ResourceBudget::new(0)));
+        // Even a valid body must not be curve-decoded when admission is denied.
+        assert_eq!(
+            decode_validated_params_body_with_budget(8, body, &empty_budget, &model).map(|_| ()),
+            Err(ZakuraError::ResourceLimit)
+        );
+        // A malformed body returns ResourceLimit rather than InvalidCircuitData,
+        // proving the budget check precedes `Params::read`.
+        let malformed = vec![0u8; 16];
+        assert_eq!(
+            decode_validated_params_body_with_budget(8, &malformed, &empty_budget, &model)
+                .map(|_| ()),
+            Err(ZakuraError::ResourceLimit)
+        );
+        assert_eq!(empty_budget.lock().unwrap().used, 0);
+
+        // Allowed budget decodes and releases the transient work permit.
+        let one = Arc::new(Mutex::new(ResourceBudget::new(1)));
+        let decoded = decode_validated_params_body_with_budget(8, body, &one, &model).unwrap();
+        assert_eq!(one.lock().unwrap().used, 0);
+        assert_eq!(params_digest_for(&decoded, 8).unwrap(), digest);
+
+        // Decode failure after admission still releases the permit.
+        let mut bad_body = body.to_vec();
+        bad_body[4] ^= 0xff;
+        assert_eq!(
+            decode_validated_params_body_with_budget(8, &bad_body, &one, &model).map(|_| ()),
+            Err(ZakuraError::InvalidCircuitData)
+        );
+        assert_eq!(one.lock().unwrap().used, 0);
+
+        // Local cache: denied miss leaves cache untouched.
+        let cache = Mutex::new(ParamsCache::new());
+        assert_eq!(
+            load_params_artifact_with(
+                ARTIFACT,
+                &digest,
+                &cache,
+                &empty_budget,
+                &model
+            ),
+            Err(ZakuraError::ResourceLimit)
+        );
+        assert_eq!(cache.lock().unwrap().stats(), ParamsCacheStats { entries: 0, bytes: 0 });
+        assert_eq!(
+            validate_params_artifact_with(ARTIFACT, &cache, &empty_budget, &model),
+            Err(ZakuraError::ResourceLimit)
+        );
+        assert_eq!(cache.lock().unwrap().stats(), ParamsCacheStats { entries: 0, bytes: 0 });
+
+        // Strict validation still reports InvalidCircuitData (not ResourceLimit
+        // even with a full budget) for a canonical-pin mismatch.
+        let mut reordered = ARTIFACT.to_vec();
+        let self_digest = reorder_points_and_rehash(&mut reordered);
+        assert_ne!(self_digest, digest);
+        assert_eq!(
+            validate_params_artifact_with(&reordered, &cache, &empty_budget, &model),
+            Err(ZakuraError::InvalidCircuitData)
+        );
+        assert_eq!(
+            load_params_artifact_with(&reordered, &self_digest, &cache, &empty_budget, &model),
+            Err(ZakuraError::InvalidCircuitData)
+        );
+        assert_eq!(cache.lock().unwrap().stats(), ParamsCacheStats { entries: 0, bytes: 0 });
+    }
+
+    #[test]
+    fn params_cache_hit_skips_decode_only_after_header_and_pin_checks() {
+        const ARTIFACT: &[u8] = include_bytes!("../../../tests/fixtures/zakura/cubic.params.artifact");
+        let digest = canonical_params_digest(8).unwrap();
+        let model = RESOURCE_COST_MODEL;
+        let cache = Mutex::new(ParamsCache::new());
+        let warm = params_for(8).unwrap();
+        let bytes = params_artifact_body_len(8).unwrap();
+        {
+            let mut guard = cache.lock().unwrap();
+            let key = ParamsCacheKey::canonical(8).unwrap();
+            let inserted = guard.insert(key, Arc::clone(&warm), bytes).unwrap();
+            assert!(Arc::ptr_eq(&inserted, &warm));
+        }
+        let before = cache.lock().unwrap().stats();
+        let no_budget = Arc::new(Mutex::new(ResourceBudget::new(0)));
+
+        // Warm identity is reused without a transient decode permit even at 0
+        // spare units.
+        assert_eq!(
+            validate_params_artifact_with(ARTIFACT, &cache, &no_budget, &model),
+            Ok(digest)
+        );
+        assert_eq!(
+            load_params_artifact_with(ARTIFACT, &digest, &cache, &no_budget, &model),
+            Ok(digest)
+        );
+        assert_eq!(cache.lock().unwrap().stats(), before);
+
+        // Wrong expected pin is rejected before cache reuse.
+        let mut wrong = digest;
+        wrong[0] ^= 1;
+        assert_eq!(
+            load_params_artifact_with(ARTIFACT, &wrong, &cache, &no_budget, &model),
+            Err(ZakuraError::InvalidParameter)
+        );
+        assert_eq!(cache.lock().unwrap().stats(), before);
+
+        // Bad header/body canonical pin is rejected before cache reuse and does
+        // not modify the warm cache.
+        let mut bad = ARTIFACT.to_vec();
+        bad[32] ^= 1;
+        assert_eq!(
+            validate_params_artifact_with(&bad, &cache, &no_budget, &model),
+            Err(ZakuraError::InvalidCircuitData)
+        );
+        assert_eq!(
+            load_params_artifact_with(&bad, &digest, &cache, &no_budget, &model),
+            Err(ZakuraError::InvalidCircuitData)
+        );
+        assert_eq!(cache.lock().unwrap().stats(), before);
+    }
+
+    #[test]
+    fn prepared_key_budget_permit_lives_until_last_arc_snapshot_drops() {
+        let model = RESOURCE_COST_MODEL;
+        let handle = prepare(CIRCUIT_CUBIC, 1, 8).unwrap();
+        let global = prepared(handle).unwrap();
+        let verify_only = cfg!(feature = "zakura-verify-only");
+        let local = Arc::new(Mutex::new(ResourceBudget::new(64)));
+        let units = model.prepared_key_cost(8, verify_only).unwrap();
+        let permit =
+            reserve_prepared_key_budget_with(&local, 8, verify_only, &model).unwrap();
+        #[cfg(not(feature = "zakura-verify-only"))]
+        let local_prepared = PreparedKeys::from_parts(
+            global.profile,
+            global.descriptor,
+            global.k,
+            Arc::clone(&global.params),
+            global.vk.clone(),
+            global.pk.clone(),
+            global.params_digest,
+            global.vk_digest,
+            global.pk_digest,
+            permit,
+        );
+        #[cfg(feature = "zakura-verify-only")]
+        let local_prepared = PreparedKeys::from_parts(
+            global.profile,
+            global.descriptor,
+            global.k,
+            Arc::clone(&global.params),
+            global.vk.clone(),
+            global.params_digest,
+            global.vk_digest,
+            global.pk_digest,
+            permit,
+        );
+        release(handle).unwrap();
+        // The original handle is gone and its snapshot is dropped below; the
+        // local PreparedKeys holds its own local-budget permit.
+        drop(global);
+        let prepared_arc = Arc::new(local_prepared);
+        assert_eq!(local.lock().unwrap().used, units);
+        let snapshot = Arc::clone(&prepared_arc);
+        drop(prepared_arc);
+        assert_eq!(local.lock().unwrap().used, units);
+        assert_eq!(snapshot.k(), 8);
+        drop(snapshot);
+        assert_eq!(local.lock().unwrap().used, 0);
+    }
+
+    #[cfg(not(feature = "zakura-verify-only"))]
+    #[test]
+    fn low_k_concurrent_prepare_prove_verify_release() {
+        use std::sync::Barrier;
+        let barrier = Arc::new(Barrier::new(4));
+        std::thread::scope(|scope| {
+            let mut threads = Vec::new();
+            for index in 0..4u64 {
+                let barrier = Arc::clone(&barrier);
+                threads.push(scope.spawn(move || {
+                    barrier.wait();
+                    let x = Fp::from(index + 1);
+                    let inst = instances(CIRCUIT_CUBIC, 8, &[cubic_output(x)]);
+                    for _ in 0..2 {
+                        let handle = prepare(CIRCUIT_CUBIC, 1, 8).unwrap();
+                        let vk_digest =
+                            digest_for_handle(handle, DigestKind::VerifyingKey).unwrap();
+                        let proof = prove(handle, &encode_field(x), &inst).unwrap();
+                        assert!(verify(handle, &proof, &inst).unwrap());
+                        assert!(verify_pinned(handle, &vk_digest, &proof, &inst).unwrap());
+                        release(handle).unwrap();
+                        assert!(matches!(prepared(handle), Err(ZakuraError::InvalidHandle)));
+                    }
+                }));
+            }
+            for thread in threads {
+                thread.join().unwrap();
+            }
+        });
+    }
+
+    #[cfg(not(feature = "zakura-verify-only"))]
+    #[test]
+    fn high_k_single_prepare_prove_verify_fits_default_budget() {
+        let k = 13;
+        let x = Fp::from(4);
+        let inst = instances(CIRCUIT_CUBIC, k, &[cubic_output(x)]);
+        let handle = prepare(CIRCUIT_CUBIC, 1, k).unwrap();
+        let vk_digest = digest_for_handle(handle, DigestKind::VerifyingKey).unwrap();
+        let proof = prove(handle, &encode_field(x), &inst).unwrap();
+        assert!(verify(handle, &proof, &inst).unwrap());
+        assert!(verify_pinned(handle, &vk_digest, &proof, &inst).unwrap());
+        release(handle).unwrap();
     }
 }

@@ -4,8 +4,10 @@
 変更対象は `rustcrypto-ffi/src/zakura/{codec,ffi}.rs`、
 `rustcrypto-ffi/tests/zakura_codec_props.rs`、
 `rustcrypto-ffi/tests/zakura_ffi_hardening.rs` と本ドキュメント。
-profile 1 / codec version 1 / circuit ID 1–11 / 既存 wire format / C ABI
-status 番号 / false と exception の区別は変更していない。
+profile 1 / codec version 1 / 既存 wire format / C ABI status 番号 /
+false と exception の区別は変更していない。§1–§6 は T07 時点の基準記録（当時 circuit ID
+1–11）であり、現行 12 回路・T13–T20 の追補は §7（T14 transcript 完全消費）および
+[`zakura-evidence-122.md`](zakura-evidence-122.md) §10 を参照する。
 `external.rs` は担当外のため変更していないが、可視範囲の raw helper 意味
 （入力 cap → NULL+長さ → 0 長、size query / short cap / out_len）を確認した。
 
@@ -171,3 +173,27 @@ S2 実行結果（2026-12-16、最終統合、上記コマンド）:
   ため、external 側の codec 利用は既存の `codec.rs` / `registry.rs` 経由で
   同じ検査を受けるが、external 独自 FFI helper の別途 audit は別タスク。
 - upstream canonical VK/PK codec 不在など既存 production blocker は維持。
+
+## 7. T14 追補: proof transcript payload の完全消費 / canonical framing（2026-12-16）
+
+T07 の envelope codec / raw FFI hardening に加え、T14 で proof **内部 transcript**
+payload の canonical framing を検証する。
+
+- `registry.rs` の `verify_with_prepared` / `verify_prepared_snapshot` /
+  `verify_pinned_prepared_snapshot` と external / verify-only の共通 snapshot verifier は、
+  upstream `verify_proof` が成功した後も reader が payload をすべて消費したことを
+  `CountingReader` で確認する。upstream cryptographic verify success だけで成功扱いしない。
+- 合成 fixture proof の内部 transcript 末尾に 1 byte を追加し、envelope の `proof_len`
+  と全体長を正しく更新したケースでは `parse_proof` / `validateProof` は構文的に成功し得るが、
+  actual `verify` / `verifyPinned` / typed external / raw FFI は **false / status 8**
+  (`VERIFICATION_FAILED`) で拒否する。未変更の正規 proof は成功する。
+- malformed envelope（magic/version/profile/circuit/k/length/truncation/trailing 等）は
+  従来どおり `InvalidProofFormat` (22) / `InvalidLength` (9) / `InvalidPublicInputCount` (24) /
+  `VersionMismatch` (32) 等の既存 status で拒否され、暗号学的 invalid proof の false /
+  status 8 と区別される。`proof_validate` は envelope 構造のみを検査する API であり、
+  内部 transcript の検証・完全消費は保証しない。
+- 既存 proof wire/framing、VK pin、params pin、独立 public inputs、codec version は不変。
+  built-in / external / verify-only、Nim Native/WASI、T06 interop 両方向で同じ規則を適用し、
+  Rust lib / Nim prover 13 cases / verify-only 9 cases / interop 12 cases 各方向 /
+  `descriptor_binding` 3 passed を回帰確認した。詳細は
+  [`zakura-evidence-122.md`](zakura-evidence-122.md) §10、branch rule §27 を参照。

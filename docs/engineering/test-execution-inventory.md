@@ -427,7 +427,9 @@ Rust 側追加 fixture: `rustcrypto-ffi/tests/fixtures/rsa2048-cert.{der,pem}`,
   JS/ICP 依存の未接続 gate。
 - `ci/test_strict_gate_contract.sh` は Node heredoc で JSON を操作している。
 - `tests/algorithm/test_plonky3.nim` が存在しない。
-- `docs/engineering/wasi-capability-table.md`（ADR-0126 参照）はまだ存在しない。
+- `docs/engineering/wasi-capability-table.md`（ADR-0126 参照）は T01 時点では未作成だった
+  （現在は [`wasi-capability-table.md`](wasi-capability-table.md) として存在する。この行は
+  T01 スナップショット時点の記録）。
 - `rustcrypto.nimble` に `testWasi`, `buildWasm` がない。
 
 ## 9. docs / ADR / README 参照
@@ -465,3 +467,51 @@ Rust 側追加 fixture: `rustcrypto-ffi/tests/fixtures/rsa2048-cert.{der,pem}`,
 
 T09 でこれらを新方針（Native/WASI/Bare、JS 実行保証廃止、サポート範囲）へ同期する。
 旧 ADR は改変せず superseded / historical 扱いとする。
+
+## 10. #122 T13–T20 追加スクリプト / ドキュメント参照（2026-12-16）
+
+本書 §1–§9 は T01 時点のスナップショット（件数・ファイル一覧は当時の履歴）である。
+現行の T13–T20 検証入口と関連文書は以下を参照する（旧件数を現行値として扱わない）。
+
+### 10.1 新規・追加スクリプト
+
+- [`ci/test_zakura_entropy_fault.sh`](../../ci/test_zakura_entropy_fault.sh) —
+  T15 Native/WASI entropy failure 実行検証と 3 target 製品/verify-only archive の
+  test-only hook symbol 不在検査
+- [`ci/test_parse_zakura_external_log.py`](../../ci/test_parse_zakura_external_log.py) —
+  T13 `external` / `core-prover` / `core-verify-only` cargo log parser（回帰21 tests）
+- [`ci/test_zakura_external_verifyonly.sh`](../../ci/test_zakura_external_verifyonly.sh) —
+  T16 external 3 profile verify-only consumer（Native/WASI 63 checks 各）と Bare link-only
+- [`ci/generate_zakura_verifyonly_fixtures.sh`](../../ci/generate_zakura_verifyonly_fixtures.sh) —
+  T16 全12 built-in verify-only public fixture 再生成
+- [`ci/validate_zakura_verifyonly_fixtures.py`](../../ci/validate_zakura_verifyonly_fixtures.py) —
+  T16 fixture manifest 独立 pin validator（`circuits=12 files=60`）
+- [`ci/bench_zakura_execution_modes.sh`](../../ci/bench_zakura_execution_modes.sh) —
+  T17 Native worker control / cross-mode interop 計測（34 records）
+- [`ci/bench_zakura_highload_profiling.sh`](../../ci/bench_zakura_highload_profiling.sh) —
+  T18 k=14 external profiling（83 records）
+- 既存更新: [`ci/test_zakura.sh`](../../ci/test_zakura.sh)（T13/T15）、
+  [`ci/test_zakura_verifyonly.sh`](../../ci/test_zakura_verifyonly.sh)（T16）、
+  [`ci/test_zakura_verifyonly_wasm.sh`](../../ci/test_zakura_verifyonly_wasm.sh)（T16 19 roots）、
+  [`ci/test_ci_consolidation.py`](../../ci/test_ci_consolidation.py)（13 tests）、
+  [`tests/wasi/inventory.nim`](../../tests/wasi/inventory.nim)（Zakura capability 説明文字列）
+
+### 10.2 新規ドキュメント / ADR と現行件数
+
+- [`docs/adr/ADR-0129-zakura-highload-optin-profile.md`](../adr/ADR-0129-zakura-highload-optin-profile.md) —
+  T18 heavy k=14 external opt-in 位置付け・採否
+- [`docs/engineering/zakura-resource-admission.md`](zakura-resource-admission.md) —
+  T19 weighted budget 1024 units・after lifecycle 計測
+- [`docs/engineering/zakura-verifyonly-coverage-122.md`](zakura-verifyonly-coverage-122.md) —
+  T16 全12 fixture / external verify-only / Bare 19 roots
+- [`docs/engineering/zakura-native-execution-modes.md`](zakura-native-execution-modes.md) /
+  [`zakura-native-execution-modes.jsonl`](zakura-native-execution-modes.jsonl) — T17
+- [`docs/engineering/zakura-profiling-optimization-122.md`](zakura-profiling-optimization-122.md) /
+  [`zakura-highload-profiling-122.jsonl`](zakura-highload-profiling-122.jsonl) — T18
+- [`docs/engineering/zakura-evidence-122.md`](zakura-evidence-122.md) §10 —
+  T13–T20 現行証跡、[`docs/engineering/README.md`](README.md) と
+  [`docs/README.md`](../README.md) に index 更新
+- 現行件数（T20 時点）: Rust lib 146 passed / 1 ignored、verify-only lib 122 passed、
+  Nim prover suite 13 cases、verify-only suite 9 cases、inventory 66 modules / 514 cases /
+  entries 25、external parser 9 required targets（21 regression tests）、
+  CI consolidation 13 tests。旧 11 prover / 6 verify-only / inventory 510 等は履歴である。

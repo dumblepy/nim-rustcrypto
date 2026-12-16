@@ -169,6 +169,122 @@ ADR-0127 の Z0–Z5 ローカル完了後、ソースレビューで次の追�
   **第三者 KAT / 第三者監査ではない。** arity 2 のみ承認済みで未承認 sponge/PRF/arity は
   unsupported のままとする。
 
+## T13–T20 追加実装追補（2026-12-16）
+
+本節は上記 T01–T12 の決定を変更せず、Issue #122 第二次追加実装（T13–T20）で
+確定した契約と証跡を追補する。詳細は branch rule §16–27 および
+[`zakura-evidence-122.md`](../engineering/zakura-evidence-122.md) §10 を正本とする。
+experimental / production-blocked の位置付けは不変である。
+
+### T13 正規 runner / parser 統合
+
+- `ci/test_zakura.sh` に core prover 5 integration targets（`zakura_application` /
+  `zakura_codec_props` / `zakura_ffi_hardening` / `zakura_poseidon_kat` /
+  `zakura_range_lookup`）と verify-only 2 targets（`zakura_codec_props` /
+  `zakura_ffi_hardening`）を明示接続し、external は crate 全 target を
+  `ci/parse_zakura_external_log.py`（`external` / `core-prover` /
+  `core-verify-only` の3 suite）で検証した。external 必須 target は
+  `descriptor_binding` を含む9件。parser は missing / 0 tests / failed / filtered /
+  想定外 ignore / summary 不一致 / 非0 exit を拒否し、exact 名 allowlist のみを
+  許容する。parser 回帰21 tests、CI consolidation 13 tests、core/external
+  integration と `nimble testZakura` 委譲を確認した。
+
+### T14 proof transcript 完全消費 / canonical framing
+
+- `registry.rs` の共通 snapshot verifier は `CountingReader` で upstream
+  transcript の全 payload 消費を確認する。内部 payload 末尾に余剰 byte を付けて
+  `proof_len` と全体長を正しく更新した envelope は `parseProof` /
+  `validateProof` の構造検査を通るが、`verify` / `verifyPinned` / typed external /
+  raw FFI は false / status 8 `VERIFICATION_FAILED` で拒否する。malformed envelope
+  の既存エラー status、既存 proof wire/framing、VK/params pin、codec version は
+  不変。built-in / external / verify-only / interop 両方向で同じ規則を確認した。
+
+### T15 WASI entropy failure 実行検証と製品分離
+
+- `ci/test_zakura_entropy_fault.sh` は Native と wasm32-wasip1（Wasmer 7.6.0）で
+  cfg(test) の seed 取得失敗 seam から実際の prover RNG failure 経路を実行し、
+  3 entropy failure tests で `RANDOM_FAILED` (19)、proof 非生成、output/out_len
+  不変、固定 seed/時刻 fallback 不在、正常復旧を確認する。同じ環境で verify-only
+  3 tests が VK prepare/fixture verify 成功と `prove` の `UNSUPPORTED_PROFILE` (27)、
+  entropy 非要求を確認する。native / wasm32-wasip1 / wasm32-unknown-unknown の
+  3 target について製品 archive と verify-only archive を fresh build/split し、
+  test-only hook symbol 不在を nm/llvm-nm で検査した。注入は WASI host syscall
+  自体の障害ではなく seed 取得 seam の失敗であり、production FFI/環境変数
+  backdoor は持たない。
+
+### T16 verify-only / Bare Wasm カバレッジ
+
+- `tests/fixtures/zakura/verifyonly/` に全12 built-in の public fixture 60 files +
+  `manifest.json`（witness/PK/secret なし）を整備し、generator と validator で独立 pin
+  と proof 乱数差を確認した。verify-only Native/WASI 共通 suite は9 casesへ拡張し、
+  全12回路の manifest identity、prepare、pinned verify、wrong instance/VK/params、
+  tamper、T14 internal trailing、stale handle、prove拒否、release、wrong-profile を
+  検査する。
+- external 3 profile（`0x2_0002` / `0x2_0003` / `0x2_0004`）は専用 verify-only
+  consumer を Native/WASI 同一 source で実行し 63 checks×2 target、15 ABI roots
+  （prove 3 は status 27 stub）、core consumer-root 非混入・禁止 internal symbol 不在を
+  確認した。Bare built-in probe は ID12 を含む19 roots / final wasm 1,819,567 bytes の
+  link-only PASS、external 3 profile Bare と既存 IC canister も link-only で検査した。
+  verify-only policy は allowlist を緩和せず、scoped `prover` 規則と forbidden token を
+  final wasm に整合させた。prepare に伴う upstream keygen helper と compiler drop-glue
+  1 symbol は PK 生成/prover root ではないものとして区別する。
+
+### T17 Native multicore / serial baseline
+
+- Native default は upstream multicore（rayon global pool）を維持し、single-worker
+  control は `RAYON_NUM_THREADS=1`、2/4 worker control は同環境変数、WASI は serial
+  build/Wasmer 実行、Bare は build/link-only とする。恒久 feature/profile 分離・
+  Cargo.toml/Cargo.lock 変更・upstream fork/unsafe patch・JS threads は導入しない。
+  strict serial Native は CLI 選択不可を確認し、一時 manifest 変更（終了後復元）で
+  compile/build/実行可能・観測 thread 1 を検証記録したが製品経路にしない。
+  1/2/4/default の観測 OS threads 2/3/5/9、p50/p95、digest/proof bytes 一致、
+  tamper reject、cross-mode interop 両方向、verify-only closure を
+  [`zakura-native-execution-modes.md`](../engineering/zakura-native-execution-modes.md)
+  に記録した。
+
+### T18 高負荷回路 profiling / 最適化評価
+
+- k=14 external `0x2_0002` / `0x2_0003` の phase、gates 16/17、constraints 41/42、
+  `max_rows` 2,624/2,706、MockProver min feasible k=12（既存 `min_k=14` 契約は不変）、
+  orbits capability（k=11/12 armed、k=13/14 declined）と smoke 比較、Native default
+  multicore formal candidate の prove p50/p95 1,396/1,849 ms・1,556/1,784 ms（T08
+  1-worker baseline 7,122/7,713 ms・7,767/8,474 ms）を記録した。5s warm p95 は参考値で
+  あり、k=14 external は重い opt-in profile として維持する。
+- 採否・5s 超過理由・将来課題は新規
+  [`ADR-0129-zakura-highload-optin-profile.md`](ADR-0129-zakura-highload-optin-profile.md)
+  と [`zakura-profiling-optimization-122.md`](../engineering/zakura-profiling-optimization-122.md)
+  に記録し、既存 benchmark/evidence JSONL は履歴として上書きしない。orbits / k 契約変更 /
+  回路構造変更 / Udon/Bento 採用は不採用、WASI は serial のままとする。
+
+### T19 Resource admission / weighted budget
+
+- 既定 budget は `DEFAULT_RESOURCE_BUDGET_UNITS = 1024` units（process 単位の
+  deterministic weighted budget）。`k_weight(k) = 1 << (k-8)`、prepared prover 4x /
+  verify-only 1x、transient params 1x、in-flight prove 2x / verify 1x とし、checked
+  overflow と超過は `RESOURCE_LIMIT` (28) で早期拒否する。既存 `MAX_HANDLES=64`
+  （live+pending）と params cache count 4 / 16 MiB serialized-body cap は別上限として
+  維持する。CAP は trusted build 定数で、Nim/C ABI/環境変数から変更できない。
+- prepare/external の permit は params generation/keygen 前に取得し、`PreparedKeys`
+  最後の `Arc` まで保持、release では lookup のみ無効化して実行中 snapshot の cost を
+  維持、error/unwind/panic は RAII 解放し、in-flight prove/verify permit も同様に
+  解放する。lock order を固定し crypto 中に global mutex を保持せず、poison は
+  fail closed とする。cache hit は header/SHA-256/canonical pin 検査後に decode を
+  省略する。
+- before（T09）と after（T19）の lifecycle/RSS/pages を
+  [`zakura-resource-admission.md`](../engineering/zakura-resource-admission.md) に記録した
+  （after Native peak 49,044 KiB / Wasmer 191,108 KiB / 629 pages、68 records exit 0）。
+  k=13 built-in / k=14 external の単発 prepare/prove/verify は既定 budget で成功した。
+  budget units は RSS bytes の保証ではなく、allocator abort / OS OOM / guest grow 失敗を
+  捕捉しない。before/after の scope 差を同一指標として差分主張しない。
+
+### T20 文書・履歴・証跡の最終整合
+
+- Z0–Z5 / T01–T12 / TF の記録は基準 revision の履歴として明示し、T13–T20 の現行仕様と
+  証跡を `docs/zakura.md` / `docs/zakura.h` / README / external example README /
+  本 ADR / 各 engineering docs / capability table / interop coverage / inventory /
+  evidence §10 に統合した。TF2 の最終オーケストレータ実行は未実施であり、T20 は
+  実施済みの個別タスク結果のみを記録し、架空の PASS を記載しない。
+
 ## Consequences
 
 - external handle の別 descriptor 受理を fail closed にし、params artifact の TOFU・
@@ -194,3 +310,8 @@ ADR-0127 の Z0–Z5 ローカル完了後、ソースレビューで次の追�
 - [zakura-poseidon-verification.md](../engineering/zakura-poseidon-verification.md)
 - [zakura-external-consumer-evidence.md](../engineering/zakura-external-consumer-evidence.md)
 - [zakura-codec-hardening.md](../engineering/zakura-codec-hardening.md)
+- [ADR-0129: Zakura high-load opt-in profile](ADR-0129-zakura-highload-optin-profile.md)
+- [zakura-resource-admission.md](../engineering/zakura-resource-admission.md)
+- [zakura-verifyonly-coverage-122.md](../engineering/zakura-verifyonly-coverage-122.md)
+- [zakura-native-execution-modes.md](../engineering/zakura-native-execution-modes.md)
+- [zakura-profiling-optimization-122.md](../engineering/zakura-profiling-optimization-122.md)

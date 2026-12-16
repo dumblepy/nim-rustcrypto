@@ -282,3 +282,27 @@ live-handle `Arc`/一時 allocation の上限ではない。本計測では:
 - Node/JS、Browser、ICP、mobile、MT/JIT の実行・性能検証は含まれない。
 - 本計測はローカル単発の参考値であり、本番 SLO・独立監査・production approval
   ではない。`experimental / production-blocked` を維持する。
+
+## 7. T19 after measurement への現行ポインタ（2026-12-16）
+
+本ドキュメント §1–§6 は T09（基準 `efbaa2b`）の before 計測として履歴保持する。
+T19 weighted resource admission 実装後の after lifecycle 計測は
+[`zakura-resource-admission.md`](zakura-resource-admission.md) §5 に記録した。
+
+- after（T19、Native/WASI 各 12 circuit + 22 lifecycle、68 records、exit 0）:
+  Native process peak **49,044 KiB**、Wasmer process peak **191,108 KiB**、
+  WASI sampled linear capacity **629 pages**（41,222,144 B）。lifecycle の Native
+  VmRSS は 31,704→31,708/33,408 KiB、release 後は 628→629 pages の grow-only。
+  既存 `docs/engineering/zakura-benchmark-122-expanded.*` と本 T09 記録は上書きしていない。
+- **scope 差の明記:** before の built-in Native 48,864 KiB / Wasmer 194,408 KiB /
+  628 pages は `efbaa2b` 時点、after の 49,044 KiB / 191,108 KiB / 629 pages は T19 実装後
+  の別ビルド・単発計測である。差分は allocator/OS/Wasm build のばらつき範囲であり、
+  budget が RSS を削減した証拠ではない。external の before 555,056 KiB は 3 profile 同一
+  process、after の k=14 単発 test 564,456 KiB は k=14 単発 test binary で scope が異なる
+  ため同一指標として比較しない（数値を捏造・補間しない）。
+- T19 budget は `DEFAULT_RESOURCE_BUDGET_UNITS=1024` units（prepared prover 4x /
+  verify-only 1x、transient params 1x、prove 2x / verify 1x、超過 status 28）であり、
+  64 handles 上限・params cache 4 entries / 16 MiB serialized-body cap は別上限のまま。
+  budget units は RSS/PK/VK/allocator の実メモリ上限ではなく、allocator abort / OS OOM /
+  guest grow 失敗を捕捉する保証ではない。詳細と k=13 built-in / k=14 external 単発成功の
+  記録は [`zakura-resource-admission.md`](zakura-resource-admission.md) を参照する。

@@ -401,3 +401,37 @@ end-to-end proof benchmark ではない。proof engine へは未統合。
   外部監査は未実施。
 - **production**: 本結果はローカル Gate evidence の一部であり、独立監査・第三者検証・
   production approval・本番性能保証ではない。`experimental / production-blocked` を維持する。
+
+## 9. 現行ポインタ（T17/T18/ADR-0129、2026-12-16）
+
+§1–§8 は T11（基準 `efbaa2b`）の履歴データであり、数値・採否の記述は上書きしない。
+後続 T17/T18 で確定した現行の位置付けは以下を正本とする。
+
+- **Native default multicore 維持（T17）**: T11 が観測した既存 Native multicore / rayon
+  global pool を現行既定として維持する。恒久的な feature/profile 分離や Cargo.toml/Cargo.lock
+  変更は行わず、single-worker control は別 process の `RAYON_NUM_THREADS=1`（2/4-worker
+  control も同様）、WASI は serial、Bare は build/link-only とする。T17 実測は
+  1/2/4/default の観測 OS threads 2/3/5/9、p50/p95、cross-mode interop 両方向、digest/proof
+  bytes 一致を記録した
+  （[`zakura-native-execution-modes.md`](zakura-native-execution-modes.md) / `.jsonl`）。
+  strict serial Native は CLI 選択不可で一時検証のみとし、製品経路にしない。
+- **orbits は opt-in 維持・既定不採用（T11/T17/T18）**: prepared zero-check は
+  baseline 無効、orbits で k=11/12 armed・k=13/14 declined。k=8 formal と k=11–13 smoke の
+  範囲で一貫した利益がなく、k=14 external は feature forwarding なし + k>=13 decline で
+  E2E 対象外。既定採用しない。
+- **k=14 heavy external profile の T18 評価（ADR-0129）**: `0x2_0002` / `0x2_0003` の
+  phase 分解、CircuitGates/CircuitCost（gates 16/17、constraints 41/42、max_rows
+  2,624/2,706）、MockProver min feasible k=12（既存 `min_k=14` 契約は不変）、
+  Native default multicore formal candidate の prove p50/p95 1,396/1,849 ms・1,556/1,784 ms
+  （T08 1-worker baseline 7,122/7,713 ms・7,767/8,474 ms）を
+  [`zakura-profiling-optimization-122.md`](zakura-profiling-optimization-122.md) に記録し、
+  重い opt-in profile として維持・5s 参考値超過理由・採否・将来課題を
+  [`ADR-0129`](../adr/ADR-0129-zakura-highload-optin-profile.md) に記録した。
+  5s warm p95 は SLO ではなく、WASI/single-worker では超過する。k 契約・回路構造・
+  ID/digest/fixture は変更しない。
+- **Udon/Bento 隔離維持**: 両者とも PoC 隔離のまま proof engine に統合せず、単体演算値を
+  E2E proof 速度向上として扱わない。T18c matrix は profiling smoke（runs=3/warmup=1）であり、
+  formal 採用判断には T11/T17/T18d の正式比較を用いる。
+- **非主張**: 既存 benchmark JSONL（`zakura-optimization-evaluation.jsonl` 等）は revision/date
+  付き履歴として保持し、production SLO・第三者監査・production approval ではない。
+  `experimental / production-blocked` を維持する。

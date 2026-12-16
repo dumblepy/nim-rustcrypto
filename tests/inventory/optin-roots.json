@@ -509,6 +509,12 @@
           "suite": "Zakura",
           "test": "u128 conservation with domain commitment roundtrip at k=11",
           "required": true
+        },
+        {
+          "case_id": "zakura.013",
+          "suite": "Zakura",
+          "test": "internal transcript trailing bytes are rejected",
+          "required": true
         }
       ]
     },
@@ -558,6 +564,24 @@
           "case_id": "zakura_verifyonly.006",
           "suite": "Zakura verify-only",
           "test": "params artifact validates and loads pinned",
+          "required": true
+        },
+        {
+          "case_id": "zakura_verifyonly.007",
+          "suite": "Zakura verify-only",
+          "test": "internal transcript trailing bytes are rejected",
+          "required": true
+        },
+        {
+          "case_id": "zakura_verifyonly.008",
+          "suite": "Zakura verify-only",
+          "test": "all 12 built-in verify-only fixture manifest pins match circuit identities",
+          "required": true
+        },
+        {
+          "case_id": "zakura_verifyonly.009",
+          "suite": "Zakura verify-only",
+          "test": "all 12 built-in verify-only fixtures verify with prepare, params pins and negatives",
           "required": true
         }
       ]

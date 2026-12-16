@@ -378,7 +378,12 @@ def _zakura_policy() -> dict:
         {
             # Public C ABI roots such as rustcrypto_zakura_prove remain allowed;
             # the verify-only feature removes the internal prover/keygen path.
-            r"(?:create_proof|keygen_pk)",
+            r"(?:create_proof|keygen_pk|SecretWitness|new_prover_rng|prover_rng|random_cb)",
+            # Uppercase Prover roots/helpers are never part of verifier-only
+            # code; the lowercase `prover` module token is archive-scoped
+            # below because keygen_vk's shared SynthesisBackend helpers may
+            # legitimately reach the final module.
+            r"Prover",
             r"(?:Prover|prover)",
             _namespace_allow_pattern("rustcrypto_zakura_", allowed),
         }
