@@ -1,5 +1,12 @@
 ## Raw C ABI declarations for the optional `zakura` archive.
 ##
+## Handles are process-local `uint64` values bounded to 64 live+pending slots;
+## prepare reserves before keygen, failures/unwinds release the reservation, the
+## 65th slot returns RESOURCE_LIMIT (28), and stale/released handles return
+## INVALID_PARAMETER (15).  Params artifact validate/load reject malformed or
+## non-generator artifacts (INVALID_CIRCUIT_DATA = 25); load additionally
+## requires the independent expected digest before mutating the cache.
+##
 ## Link registration comes from the manifest-aware resolver.  The archive is
 ## only present in bundles built with `--features full,zakura`; importing this
 ## module without such a bundle fails closed in the resolver.
@@ -67,6 +74,28 @@ proc zakuraParamsDigestRaw*(
   outCap: csize_t,
   outLen: ptr csize_t,
 ): cint {.cdecl, importc: "rustcrypto_zakura_params_digest".}
+
+proc zakuraParamsArtifactRaw*(
+  k: uint32,
+  outBytes: ptr uint8,
+  outCap: csize_t,
+  outLen: ptr csize_t,
+): cint {.cdecl, importc: "rustcrypto_zakura_params_artifact".}
+
+proc zakuraParamsArtifactValidateRaw*(
+  input: ptr uint8,
+  inputLen: csize_t,
+  outDigest: ptr uint8,
+  outDigestCap: csize_t,
+  outDigestLen: ptr csize_t,
+): cint {.cdecl, importc: "rustcrypto_zakura_params_artifact_validate".}
+
+proc zakuraParamsArtifactLoadRaw*(
+  input: ptr uint8,
+  inputLen: csize_t,
+  expectedDigest: ptr uint8,
+  expectedDigestLen: csize_t,
+): cint {.cdecl, importc: "rustcrypto_zakura_params_artifact_load".}
 
 proc zakuraPrepareZeroChecksRaw*(handle: uint64): cint {.
   cdecl, importc: "rustcrypto_zakura_prepare_zero_checks".}
@@ -208,3 +237,4 @@ const
   ZakuraCapVerify* = 1'u32 shl 2
   ZakuraCapVerifyPinned* = 1'u32 shl 3
   ZakuraCapKeyArtifacts* = 1'u32 shl 4
+  ZakuraCapParamsArtifact* = 1'u32 shl 5

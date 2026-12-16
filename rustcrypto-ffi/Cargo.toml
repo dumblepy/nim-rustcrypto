@@ -389,6 +389,10 @@ name = "zakura_bench"
 required-features = ["zakura"]
 
 [[example]]
+name = "zakura_identity_probe"
+required-features = ["zakura"]
+
+[[example]]
 name = "zakura_udon_poc"
 required-features = ["zakura-udon-experimental"]
 

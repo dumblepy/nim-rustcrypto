@@ -81,7 +81,7 @@ echo "==> native C ABI staticlib + symbol ownership"
 )
 archive="$example/target/release/libzakura_external_circuit.a"
 test -s "$archive"
-roots="$(nm -g --defined-only "$archive" | awk '$3 ~ /^zakura_external_prf_/ {print $3}' | sort -u)"
+roots="$(nm -g --defined-only "$archive" | awk '$3 ~ /^zakura_external_/ {print $3}' | sort -u)"
 expected="$(printf '%s\n' \
   zakura_external_prf_instances \
   zakura_external_prf_prepare \
@@ -92,7 +92,12 @@ expected="$(printf '%s\n' \
   zakura_external_prf_unit_prepare \
   zakura_external_prf_unit_prove \
   zakura_external_prf_unit_verify \
-  zakura_external_prf_unit_verify_pinned | sort -u)"
+  zakura_external_prf_unit_verify_pinned \
+  zakura_external_two_path_u128_instances \
+  zakura_external_two_path_u128_prepare \
+  zakura_external_two_path_u128_prove \
+  zakura_external_two_path_u128_verify \
+  zakura_external_two_path_u128_verify_pinned | sort -u)"
 [[ "$roots" == "$expected" ]] || {
   echo "unexpected consumer C ABI roots:" >&2
   echo "$roots" >&2
@@ -106,7 +111,7 @@ if compgen -G "$vendor/librust_crypto_ffi_*.a" >/dev/null; then
     fail "nm failed while scanning core archives for consumer symbols"
   fi
   grep_status=0
-  leaked="$(grep -c 'zakura_external_prf_' <<<"$nm_output")" || grep_status=$?
+  leaked="$(grep -c 'zakura_external_' <<<"$nm_output")" || grep_status=$?
   if [[ "$grep_status" -eq 1 ]]; then
     leaked=0
   elif [[ "$grep_status" -ne 0 ]]; then

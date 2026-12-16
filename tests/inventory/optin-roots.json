@@ -503,6 +503,86 @@
           "suite": "Zakura",
           "test": "released handles raise and invalid k is rejected",
           "required": true
+        },
+        {
+          "case_id": "zakura.012",
+          "suite": "Zakura",
+          "test": "u128 conservation with domain commitment roundtrip at k=11",
+          "required": true
+        },
+        {
+          "case_id": "zakura.013",
+          "suite": "Zakura",
+          "test": "internal transcript trailing bytes are rejected",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.wasi.zakura_verifyonly_suite",
+      "source": "tests/wasi/zakura_verifyonly_suite.nim",
+      "group": "zakura_verifyonly",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "zakura-verify-only"
+      ],
+      "cases": [
+        {
+          "case_id": "zakura_verifyonly.001",
+          "suite": "Zakura verify-only",
+          "test": "profile reports verify-only capability without prove",
+          "required": true
+        },
+        {
+          "case_id": "zakura_verifyonly.002",
+          "suite": "Zakura verify-only",
+          "test": "prepared verifier keys match pinned fixture identity",
+          "required": true
+        },
+        {
+          "case_id": "zakura_verifyonly.003",
+          "suite": "Zakura verify-only",
+          "test": "fixture proof verifies pinned and tampered proof is rejected",
+          "required": true
+        },
+        {
+          "case_id": "zakura_verifyonly.004",
+          "suite": "Zakura verify-only",
+          "test": "wrong public instances and wrong pinned digest are rejected",
+          "required": true
+        },
+        {
+          "case_id": "zakura_verifyonly.005",
+          "suite": "Zakura verify-only",
+          "test": "verify-only prove raises unsupported capability",
+          "required": true
+        },
+        {
+          "case_id": "zakura_verifyonly.006",
+          "suite": "Zakura verify-only",
+          "test": "params artifact validates and loads pinned",
+          "required": true
+        },
+        {
+          "case_id": "zakura_verifyonly.007",
+          "suite": "Zakura verify-only",
+          "test": "internal transcript trailing bytes are rejected",
+          "required": true
+        },
+        {
+          "case_id": "zakura_verifyonly.008",
+          "suite": "Zakura verify-only",
+          "test": "all 12 built-in verify-only fixture manifest pins match circuit identities",
+          "required": true
+        },
+        {
+          "case_id": "zakura_verifyonly.009",
+          "suite": "Zakura verify-only",
+          "test": "all 12 built-in verify-only fixtures verify with prepare, params pins and negatives",
+          "required": true
         }
       ]
     },
@@ -1047,6 +1127,60 @@
           "case_id": "zakura_interop.003",
           "suite": "Zakura proof exchange",
           "test": "value_conservation",
+          "required": true
+        },
+        {
+          "case_id": "zakura_interop.004",
+          "suite": "Zakura proof exchange",
+          "test": "range_u64",
+          "required": true
+        },
+        {
+          "case_id": "zakura_interop.005",
+          "suite": "Zakura proof exchange",
+          "test": "merkle_membership",
+          "required": true
+        },
+        {
+          "case_id": "zakura_interop.006",
+          "suite": "Zakura proof exchange",
+          "test": "range_u128",
+          "required": true
+        },
+        {
+          "case_id": "zakura_interop.007",
+          "suite": "Zakura proof exchange",
+          "test": "conditional_select",
+          "required": true
+        },
+        {
+          "case_id": "zakura_interop.008",
+          "suite": "Zakura proof exchange",
+          "test": "equality_nonzero",
+          "required": true
+        },
+        {
+          "case_id": "zakura_interop.009",
+          "suite": "Zakura proof exchange",
+          "test": "note_commitment",
+          "required": true
+        },
+        {
+          "case_id": "zakura_interop.010",
+          "suite": "Zakura proof exchange",
+          "test": "nullifier",
+          "required": true
+        },
+        {
+          "case_id": "zakura_interop.011",
+          "suite": "Zakura proof exchange",
+          "test": "arbitrary_depth_merkle",
+          "required": true
+        },
+        {
+          "case_id": "zakura_interop.012",
+          "suite": "Zakura proof exchange",
+          "test": "u128_conservation",
           "required": true
         }
       ]

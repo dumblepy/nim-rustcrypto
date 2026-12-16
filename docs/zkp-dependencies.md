@@ -60,9 +60,9 @@ profiles/APIs, not replacements for the existing KZG/Groth16 verifiers.
 | `qp-plonky2-verifier` | 1.6.0 | MIT OR Apache-2.0 | Plonky2 verifier-side types/serializer | all |
 | `snark-verifier` | 0.2.7 | MIT | Halo2/PSE-Axiom KZG verifier (`bn254-legacy` opt-in only; not default/full) | opt-in legacy |
 | `halo2-axiom` (via `halo2-base`) | 0.5.3 (vendored feature patch) | MIT OR Apache-2.0 | Halo2 proof system types (BN254 Halo2 is `bn254-legacy` opt-in only; not default/full) | opt-in legacy |
-| `zakura-halo2-proofs` | 4.0.0 | MIT OR Apache-2.0 | Zakura/Pasta (Vesta) Halo2 IPA prover/verifier (optional `zakura`) | native, wasm compile check |
-| `zakura-halo2-gadgets` / `zakura-halo2-poseidon` | 4.0.0 | MIT OR Apache-2.0 | upstream Poseidon chip/gadgets for the optional `zakura` namespace | native, wasm compile check |
-| `zakura-pasta-curves` | 4.0.0 | MIT OR Apache-2.0 | Pasta fields/curves (transitive of `zakura-halo2-proofs`) | native, wasm compile check |
+| `zakura-halo2-proofs` | 4.0.0 | MIT OR Apache-2.0 | Zakura/Pasta (Vesta) Halo2 IPA prover/verifier (optional `zakura`) | native, WASI run, wasm32-unknown-unknown build/link |
+| `zakura-halo2-gadgets` / `zakura-halo2-poseidon` | 4.0.0 | MIT OR Apache-2.0 | upstream Poseidon chip/gadgets for the optional `zakura` namespace | native, WASI run, wasm32-unknown-unknown build/link |
+| `zakura-pasta-curves` | 4.0.0 | MIT OR Apache-2.0 | Pasta fields/curves (transitive of `zakura-halo2-proofs`) | native, WASI run, wasm32-unknown-unknown build/link |
 | `zakura-udon` | 0.3.0 | MIT OR Apache-2.0 | Phase 4 FFT/MSM/field PoC only (optional `zakura-udon-experimental`, `portable`) | native |
 | `zakura-bento` / `-core` / `-macros` | 0.1.0 | MIT OR Apache-2.0 | transitive of Udon PoC; public POD artifact support not integrated | native |
 | `bincode` | 1.3.3 | MIT | Halo2 protocol encoding / Plonky3 proof body | all |

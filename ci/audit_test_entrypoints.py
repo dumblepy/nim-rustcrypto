@@ -25,6 +25,7 @@ EXEMPT_HELPERS = {
     "tests/hpke_interop.nim": "legacy HPKE fixture CLI helper, not a unittest entrypoint",
     "tests/wasi/inventory.nim": "shared capability/inventory data module",
     "tests/wasi/summary_formatter.nim": "compatibility shim to tests/support/test_event_formatter.nim",
+    "tests/wasi/zakura_bench.nim": "Native/WASI benchmark measurement source, not a unittest entrypoint",
     "tests/test_algorithm.nim": "aggregate root module importing shared algorithm suites",
 }
 HELPER_PREFIXES = ("tests/support/",)

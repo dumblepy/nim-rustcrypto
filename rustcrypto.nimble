@@ -91,8 +91,11 @@ task testLean, "Build the opt-in leanSPHINCS/leanXMSS/leanVM archives and run th
 task testZakura, "Build the opt-in Zakura/Pasta archive and run the Rust/Nim tests":
   exec "bash ci/test_zakura.sh"
 
+task testZakuraIdentity, "Prove cross-process deterministic Zakura params/VK identity and pinned verification":
+  exec "bash ci/test_zakura_identity.sh"
+
 task testZakuraExternalCircuit, "Run the standalone Pasta external-circuit example":
-  exec "cd examples/zakura-external-circuit && cargo test --locked"
+  exec "cd examples/zakura-external-circuit && cargo test --locked -- --test-threads=1"
 
 task testFeatureContract, "Run the Cargo required-features / feature-closure contract (M02/M03 regression)":
   exec "bash ci/test_feature_contract.sh"
@@ -102,6 +105,9 @@ task testZakuraIsolation, "Verify the minimal zakura-only archive is isolated fr
 
 task testZakuraVerifyOnly, "Build the zakura verify-only archive and check its prover symbol closure":
   exec "bash ci/test_zakura_verifyonly.sh"
+
+task testZakuraVerifyOnlyWasm, "Build/link the Zakura verify-only Bare Wasm profile and check its closure":
+  exec "bash ci/test_zakura_verifyonly_wasm.sh"
 
 task testZakuraWasmArchive, "Build and split the wasm32 zakura archive (compile/archive check only)":
   exec "bash ci/test_zakura_wasm_archive.sh"

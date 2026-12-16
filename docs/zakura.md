@@ -6,6 +6,17 @@
 - Cargo features: `zakura`（opt-in）、`zakura-verify-only`
 - Umbrella export: `-d:rustcryptoZakura`
 - Profile id: `1`（`PROFILE_VESTA_IPA`）、codec version: `1`
+- #122 関連文書: [`adr/ADR-0127-zakura-pasta-migration.md`](adr/ADR-0127-zakura-pasta-migration.md)、
+  [`adr/ADR-0128-zakura-hardening-and-u128-conservation.md`](adr/ADR-0128-zakura-hardening-and-u128-conservation.md)、
+  [`adr/ADR-0129-zakura-highload-optin-profile.md`](adr/ADR-0129-zakura-highload-optin-profile.md)、
+  [`engineering/zakura-capability-audit.md`](engineering/zakura-capability-audit.md)、
+  [`engineering/zakura-security-review.md`](engineering/zakura-security-review.md)、
+  [`engineering/zakura-migration-guide.md`](engineering/zakura-migration-guide.md)、
+  [`engineering/zakura-evidence-122.md`](engineering/zakura-evidence-122.md)、
+  [`engineering/zakura-resource-admission.md`](engineering/zakura-resource-admission.md)、
+  [`engineering/zakura-verifyonly-coverage-122.md`](engineering/zakura-verifyonly-coverage-122.md)、
+  [`engineering/zakura-native-execution-modes.md`](engineering/zakura-native-execution-modes.md)、
+  [`engineering/zakura-profiling-optimization-122.md`](engineering/zakura-profiling-optimization-122.md)
 
 > **未監査・非保証。** `zakura-halo2-proofs` / `zakura-halo2-gadgets` /
 > `zakura-halo2-poseidon` は本プロジェクトによる監査を受けていない。本ドキュメントに
@@ -15,13 +26,17 @@
 > 曲線・体・transcript・鍵・proof・wire format のすべてが異なる。相互変換・
 > fallback・暗黙の切り替えは行わない。
 >
-> **テスト基盤の注記（ADR-0126）:** 本書の Node/WASM、wasm-bindgen、Browser Web
-> Worker、Playwright/Chromium、PocketIC/ICP のテスト手順・実行結果は、記録時点の
-> 歴史的証跡であり、現在のテスト実行経路・継続保証としては superseded である。
-> 現在の検証は Native Nim tests、Wasmer/WASI（11 tests PASS）、Bare Wasm
-> build/link validation only（Build-only PASS、75,210 bytes、imports 0、実行しない）で行う。
-> Wasmer/WASI は Browser / Web Crypto / ICP host API の実行を保証しない。現在の
-> 手順は [test-platform-runbook.md](engineering/test-platform-runbook.md)、対応は
+> **テスト基盤と現行検証の注記（ADR-0126 / #122 T13–T20）:** 本書の
+> Node/WASM、wasm-bindgen、Browser Web Worker、Playwright/Chromium、PocketIC/ICP の
+> テスト手順・実行結果は、記録時点の歴史的証跡であり、現在のテスト実行経路・継続保証
+> としては superseded である。現行の Native/WASI 検証は共通 Nim prover suite 13 cases
+> と verify-only suite 9 cases（全12 built-in fixture、Native/WASI 同一 source）、
+> Native↔WASI fresh proof interop 12 cases 各方向、external example 3 profile の
+> Native/WASI verify-only 63 checks×2 target（15 C ABI roots）で行う。Bare Wasm は
+> final link / import-export / symbol closure の build/link validation only
+> （verify-only probe 19 roots、1,819,567 bytes、imports 0、実行しない）であり実行 PASS
+> ではない。Wasmer/WASI は Browser / Web Crypto / ICP host API の実行を保証しない。
+> 現在の手順は [test-platform-runbook.md](engineering/test-platform-runbook.md)、対応は
 > [wasi-capability-table.md](engineering/wasi-capability-table.md) を参照する。
 
 ## 目次
@@ -57,6 +72,7 @@ opt-in の backend として公開する。Nim 側は marker type + type-first A
 | canonical instances の生成 | `Zakura.encodeInstances`、`rustcrypto_zakura_encode_instances` |
 | 文生成用 helper（cubic / Poseidon / u64 / Merkle） | `Zakura.cubicOutput` / `poseidonPreimageDigest` / `u64ToField` / `fieldToU64` / `merkleRoot` |
 | profile / circuit の introspection | `Zakura.profileInfo` / `circuitInfo` ほか |
+| 公開 params artifact の strict load / pin | C ABI `rustcrypto_zakura_params_artifact*`、§公開 params artifact |
 | verify-only ビルド | feature `zakura-verify-only` |
 
 提供しないもの（意図的な非目標）:
@@ -109,10 +125,13 @@ vendored patch はない。
 
 ## profile と組み込み回路
 
-`profile` id は `1`、circuit は `u32` の組み込み ID のみを受け付ける。
-外部回路 ID の下限は `0x1_0000`（`EXTERNAL_CIRCUIT_ID_BASE`）だが、この変更では
-外部回路 adapter は未実装であり、`>= 0x1_0000` は
-`RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE` (27) で拒否する。
+`profile` id は `1`、組み込み circuit は `u32` の ID `1..=12` を受け付ける。
+外部回路 ID の下限は `0x1_0000`（`EXTERNAL_CIRCUIT_ID_BASE`）で、consumer crate が
+compile-time の `external::ApprovedCircuit` + `external_circuit_ffi!` で登録する
+（後述の[外部回路](#外部回路compile-time-adapter)）。raw
+`rustcrypto_zakura_prepare` は外部 ID を引き続き
+`RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE` (27) で拒否し、実行時の回路コードロード経路は
+作らない。
 
 | id | 名前 | version | k | witness | 公開 instance（列 0） | 関係 |
 |---:|---|---:|---:|---|---|---|
@@ -127,21 +146,37 @@ vendored patch はない。
 | 9 | `note-commitment` | 1 | 8..=15 | 72 bytes（`amount u64 LE \|\| owner \|\| randomness`） | 3 値 `[owner, domain, commitment]` | `commitment = Poseidon_{ConstantLength<4>}(domain, amount, owner, randomness)` |
 | 10 | `nullifier` | 1 | 8..=15 | 64 bytes（`commitment \|\| owner_secret`） | 2 値 `[domain, nullifier]` | `nullifier = Poseidon_{ConstantLength<3>}(domain, commitment, owner_secret)` |
 | 11 | `arbitrary-depth-merkle` | 1 | 11..=15 | 1089 bytes（`depth \|\| leaf \|\| sibling[32][32] \|\| direction[32]`） | 2 値 `[root, depth]` | depth 1..=32。未使用 level は sibling=0 / direction=0 の canonical zero padding |
+| 12 | `u128-conservation-2x2-domain` | 1 | 11..=15 | 96 bytes（LE `u128` × 4: `in0,in1,out0,out1` \|\| canonical BE `Fp` `domain`） | 4 値 `[total_in, total_out, domain, statement_commitment]` | 4 金額と両合計は 128-bit 範囲拘束。`in0+in1 == total_in`、`out0+out1 == total_out`、`total_in == total_out`、`total_in/out >= 2^128` は constraint level で拒否。`domain` は instance 2 に束縛し、`statement_commitment` は承認済み arity-2 Pasta Poseidon chain で `domain,total_in,total_out,in0,in1,out0,out1` を拘束（instance 3） |
 
 補足:
 
 - すべての外部 field 値は **canonical 32-byte big-endian** で、modulus 以上の
   値は `INVALID_FIELD_ELEMENT` (20) として拒否する。u64 witness だけは
   little-endian 8 bytes である。
-- `k` はグローバルに `8..=15`、circuit 4 だけ `9..=15`。`k` が範囲外・
+- `k` はグローバルに `8..=15`、circuit 4 は `9..=15`、circuit 12 は `11..=15`。`k` が範囲外・
   未満・未知回路は `prepare` が拒否する。
-- circuit 2 の Poseidon は upstream Pasta Poseidon（`P128Pow5T3`）であり、
-  既存 BN254 Poseidon1/Poseidon2 とは定数・体・digest が異なる。
+- circuit 2 の Poseidon は upstream Pasta Poseidon（`P128Pow5T3`、width 3 / rate 2 /
+  capacity 1、`ConstantLength<2>`）であり、既存 BN254 Poseidon1/Poseidon2 とは
+  定数・体・digest が異なる。独立ローカル参照 KAT の承認範囲は **arity 2 のみ**で
+  あり、第三者 KAT / 監査ではない（[`zakura-poseidon-verification.md`](engineering/zakura-poseidon-verification.md)）。
+  note commitment（ID9、`ConstantLength<4>`）と nullifier（ID10、`ConstantLength<3>`）は
+  別 circuit statement の experimental profile、外部 PRF も別 experimental profile であり、
+  arity 2 の検証はこれらの arity/PRF を承認しない。既存 circuit の意味変更や新しい
+  hash API の追加も行わない。
 - circuit 4 の `domain_tag`（列 0 の 2 番目）は canonical field として
   decode・shape 検査されるが、**現在の組み込みゲートは in-circuit で拘束して
   いない**。拘束されるのは `total_out` のみである。domain tag を認可境界や
   domain separation として使う場合は、アプリ側の回路で明示的に拘束するまで
   信用してはならない。
+- circuit 12 はこの警告と別に、固定 `DOMAIN_TAG = Fp::from_u128(u128::from_be_bytes(*b"RCZP-U128-CONSV1"))`
+  と `arity-2` Pasta Poseidon chain（`P(DOMAIN_TAG,domain) -> P(...,total_in) ->
+  P(...,total_out) -> P(...,in0) -> P(...,in1) -> P(...,out0) -> P(...,out1)`）を
+  用いて domain と全 statement 値を in-circuit で束縛する。`statement_commitment` は
+  呼び出し側が期待 public instance として独立に渡す。
+  **注意:** この commitment は決定的（乱数 blinding なし）であり、低 entropy な金額の
+  秘匿を単独では保証しない。金額を隠す用途では consumer 側の別設計・独立レビューが必要である。
+  arity 2 Poseidon の独立ローカル KAT 範囲はこの chain にも対応する arity 2 に限られ、
+  note/nullifier の `ConstantLength<4>` / `<3>` や外部 PRF を承認するものではない。
 - 組み込み回路は `SimpleFloorPlanner` と `without_witnesses()` を使い、
   witness の値で layout を変えない。
 - circuit id の追加は Rust ソース変更とレビューを要する。入力バイト列から
@@ -160,7 +195,7 @@ type-first 形式である。raw pointer と長さは公開しない。
 
 | 型 | 内容 |
 |---|---|
-| `ZakuraCircuit` | `zcCubic`(1) / `zcPoseidonPreimage`(2) / `zcRangeU64`(3) / `zcValueConservation`(4) / `zcMerkleMembership`(5) / `zcRangeU128`(6) / `zcConditionalSelect`(7) / `zcEqualityNonzero`(8) / `zcNoteCommitment`(9) / `zcNullifier`(10) / `zcArbitraryDepthMerkle`(11) |
+| `ZakuraCircuit` | `zcCubic`(1) / `zcPoseidonPreimage`(2) / `zcRangeU64`(3) / `zcValueConservation`(4) / `zcMerkleMembership`(5) / `zcRangeU128`(6) / `zcConditionalSelect`(7) / `zcEqualityNonzero`(8) / `zcNoteCommitment`(9) / `zcNullifier`(10) / `zcArbitraryDepthMerkle`(11) / `zcU128Conservation`(12) |
 | `ZakuraPreparedKeys` | プロセス内 handle（`handle: uint64`）。明示的に `release` する |
 | `ZakuraProof` | canonical `RCZKURPF` envelope（`bytes: seq[byte]`） |
 | `ZakuraInstances` | canonical `RCZKURIN` envelope（`bytes: seq[byte]`） |
@@ -304,8 +339,9 @@ field inversion を行いません。
 | `Zakura.circuitInfo(circuit)` | `ZakuraCircuitInfo` | circuit の shape |
 | `Zakura.prepare(circuit, k, circuitVersion = 0)` | `ZakuraPreparedKeys` | 決定的 keygen。`0` は profile version |
 | `keys.release()` | `void` | handle を破棄。二重 release は raise |
-| `keys.vkDigest()` / `keys.paramsDigest()` / `keys.pkDigest()` | `ZakuraDigest` | プロセス内 pin 用 digest（下記） |
+| `keys.vkDigest()` / `keys.paramsDigest()` / `keys.pkDigest()` | `ZakuraDigest` | 承認済み binding / params pin 用 digest（下記） |
 | `Zakura.paramsDigest(k)` | `ZakuraDigest` | 決定的 params digest（params を生成し得る） |
+| `Zakura.paramsArtifact(k)` / `validateParamsArtifact(artifact)` / `loadParamsArtifact(artifact, expected)` | `seq[byte]` / `ZakuraDigest` / `void` | strict `RCZKURPS` artifact 生成・canonical pinned validate・pinned load |
 | `Zakura.encodeInstances(circuit, k, values, circuitVersion = 0)` | `ZakuraInstances` | canonical instances |
 | `Zakura.prove(keys, witness, instances)` | `ZakuraProof` | proof 生成。witness は秘密 |
 | `Zakura.verify(keys, proof, instances)` | `bool` | handle の VK を信頼する低レベル検証 |
@@ -319,6 +355,7 @@ field inversion を行いません。
 | `Zakura.noteCommitment(domain,amount,owner,randomness)` / `noteCommitmentWitness(...)` | `array[32]/array[72, byte]` | note commitment と witness |
 | `Zakura.nullifier(domain,commitment,ownerSecret)` / `nullifierWitness(...)` | `array[32]/array[64, byte]` | domain-separated nullifier |
 | `Zakura.arbitraryMerkleRoot(...)` / `arbitraryMerkleWitness(depth,...)` | `array[32]/seq[byte]` | depth 1..=32 Merkle（zero padding） |
+| `Zakura.u128ConservationWitness(...)` / `u128ConservationCommitment(...)` / `u128ConservationDomainTag()` | `seq[byte]` / `array[32, byte]` / `array[32, byte]` | circuit 12 の 96B witness、7-step arity-2 Poseidon commitment、固定 domain tag |
 | `keys.prepareZeroChecks()` | `bool` | upstream prepared zero-check cache を arm（性能 probe。orbits off/decline は false） |
 | `Zakura.u64ToField(value)` / `fieldToU64(value)` | `array[32, byte]` / `uint64` | 公開値の変換 |
 | `Zakura.u64Witness(value)` / `u128Witness(low, high)` / `fieldWitness(x)` / `preimageWitness(a, b)` | `array[8/16/32/64, byte]` | witness 組み立て helper |
@@ -363,8 +400,11 @@ let proof = prove_external::<MyCircuit>(handle, witness, instances)?;
 ```
 
 `external_circuit_ffi!` はアプリ側 crate で C ABI entry point を生成します。
-外部 ID は `0x1_0000` 以上で、built-in ID の shadow は拒否されます。独立 crate
-間の ID 重複はアプリが一意性を保証する必要があります（runtime では検出不能）。
+外部 ID は `0x1_0000` 以上で、built-in ID の shadow は拒否されます。同一 process 内で
+同一 id/version に異なる `circuit_digest` または instance shape を登録すると
+`VersionMismatch` (32) で拒否され、同一契約の重複登録のみ共有されます。独立 crate 間の
+ID 衝突や descriptor provenance の承認は consumer が source/revision/build provenance と
+out-of-band pin で保証します（proof/caller の自己申告を承認根拠にしない）。
 
 #### External circuit example（実験的・未監査）
 
@@ -413,7 +453,7 @@ non-boolean direction、改ざん proof、release 後 handle を確認します�
 ## C ABI
 
 C ヘッダは [`zakura.h`](zakura.h)。C smoke は `bash ci/test_zakura_c_header.sh`
-で header 宣言と manifest の 30 zakura symbol を突き合わせ、実際に
+で header 宣言と manifest の zakura symbol を突き合わせ、実際に
 prepare→prove→verify→release をリンク実行する。
 
 すべての入口は `catch_unwind` で panic を境界外に出さない。バッファは
@@ -428,6 +468,9 @@ caller 所有で、`out_len` に必要長を書き込む 2 回呼び出し規約
 | `rustcrypto_zakura_release(handle)` | handle 破棄 |
 | `rustcrypto_zakura_handle_digest(handle, kind, out, cap, &len)` | kind 0=params / 1=vk / 2=pk |
 | `rustcrypto_zakura_params_digest(k, out, cap, &len)` | 決定的 params digest |
+| `rustcrypto_zakura_params_artifact(k, out, cap, &len)` | 公開 params artifact（`RCZKURPS`）を生成。caller-owned buffer |
+| `rustcrypto_zakura_params_artifact_validate(input, len, out_digest, digest_cap, &digest_len)` | 公開 params artifact を strict 検証し params digest を返す |
+| `rustcrypto_zakura_params_artifact_load(input, len, expected_digest, 32)` | 独立に pin した params digest と照合して cache へロード |
 | `rustcrypto_zakura_prove(handle, witness, wlen, instances, ilen, out, cap, &len)` | proof 生成 |
 | `rustcrypto_zakura_verify(handle, proof, plen, instances, ilen)` | 検証。OK / 8 |
 | `rustcrypto_zakura_verify_pinned(handle, digest, 32, proof, plen, instances, ilen)` | digest 一致後の検証 |
@@ -464,12 +507,38 @@ caller 所有で、`out_len` に必要長を書き込む 2 回呼び出し規約
   handle の所有権はプロセスに属し、thread-local ではない。
 - `PreparedKeys` は profile・`k`・`Arc<Params>`・VK・（prover ビルドのみ）PK・
   params/VK/PK digest を保持する。秘密 witness は保持しない。
-- `Params` キャッシュはプロセス全体で最大 4 エントリ。`k` ごとに
-  `Arc<Params>` を共有し、上限超過時は任意の 1 エントリを evict する
-  （LRU ではない）。params は公開・決定的再生成可能なので eviction に
-  セキュリティ影響はない。
+- `Params` キャッシュはプロセス全体で最大 4 エントリかつ総バイト上限 16 MiB の
+  byte-bounded LRU。`k` ごとに `Arc<Params>` を共有し、上限超過時は最も古い
+  エントリを evict する。params は公開・決定的再生成可能なので eviction は
+  認可判断を変えない。
 - `release` 後も、実行中の呼び出しが `Arc` を保持している間は鍵が生存する。
   新しい呼び出しは handle を解決できないため失敗する。
+- `PreparedKeys` は built-in / external の `CircuitDescriptor`（origin、id、version、
+  `circuit_digest`、shape、実 `k`）を保持する。external descriptor は compile-time
+  `C::PROFILE` からのみ設定され、typed/FFI 経路は解決済み `Arc` snapshot に対して共通照合する。
+  同一 process の同一 id/version で digest または shape が異なる登録は `VersionMismatch` (32) で拒否、
+  built-in shadow は `InvalidParameter` (15)、profile 64 超過は `ResourceLimit` (28)。
+- handle は keygen 前に RAII reservation で予約し、live + pending <= 64 を常時保証する。
+  同時 keygen/params generation は `MAX_CONCURRENT_KEYGEN = 1` の bounded admission と
+  single-flight で制御し、失敗/unwind 時に予約と waiter を解放する。crypto 中に global mutex を保持しない。
+  16 MiB は serialized params body bytes の cache 上限であり RSS/PK/VK/Arc の実メモリ上限ではない。
+- **T19 weighted resource budget:** process 単位の deterministic weighted budget
+  `DEFAULT_RESOURCE_BUDGET_UNITS = 1024` units を追加制限として持つ。
+  `k_weight(k) = 1 << (k - 8)`（k=8..=15）で、prepared prover key は 4x
+  （VK+PK）、prepared verify-only key は 1x（VK）、transient params work
+  （generation / decode / validate / load / serialize）は 1x、in-flight prove は 2x、
+  in-flight verify は 1x。checked overflow と budget 超過は `RESOURCE_LIMIT` (28) で
+  早期拒否する。handle 上限 64 とは別上限であり、`MAX_HANDLES=64` はそのまま残る。
+  permit は keygen 前に取得し、`PreparedKeys` の最後の `Arc` snapshot まで保持、
+  release 後は lookup のみ無効化、失敗/unwind/panic は RAII 解放、in-flight
+  prove/verify も error/panic で解放する。lock order を固定し crypto 中は budget
+  mutex を保持せず、poison は fail closed。この上限は trusted build 定数であり、
+  Nim/C ABI/環境変数で変更できない。
+- **重要:** budget units は相対的な admission 制御であり、RSS bytes、PK/VK の実
+  バイト数、allocator footprint、rayon/OS thread stack、一時 MSM/FFT allocation を
+  保証しない。budget 内でも個別処理の一時 allocation が成功するとは限らず、Rust
+  allocator abort / OS OOM / guest grow trap は捕捉を主張しない。詳細と before/after
+  計測は [`engineering/zakura-resource-admission.md`](engineering/zakura-resource-admission.md)。
 
 ### verify-only ビルド
 
@@ -477,9 +546,25 @@ caller 所有で、`out_len` に必要長を書き込む 2 回呼び出し規約
 
 - `prepare` は VK のみを保持する handle を返す（PK は keygen しない）。
 - `prove` は `RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE` (27) を返す。
-- capability bitmask から `ZAKURA_CAP_PROVE` (bit 1) が落ちる。
-- `ZAKURA_CAP_KEY_ARTIFACTS` (bit 4) はこの変更では定義のみで、常に 0。
+- capability bitmask は通常 build で `PREPARE` (bit 0) / `PROVE` (bit 1) /
+  `VERIFY` (bit 2) / `VERIFY_PINNED` (bit 3) / `PARAMS_ARTIFACT` (bit 5) を立て、
+  verify-only では `ZAKURA_CAP_PROVE` (bit 1) が落ちる。
+- `ZAKURA_CAP_KEY_ARTIFACTS` (bit 4) は永続 VK/PK artifact 非対応を表し常に 0。
+  公開 params artifact は `ZAKURA_CAP_PARAMS_ARTIFACT` (bit 5) で表す。
 - verify / verifyPinned / digest / introspection は利用できる。
+- archive の symbol closure は `ci/test_zakura_verifyonly.sh` と
+  `ci/wasm/verify_only_policy.py` がローカル CI で確認する（第三者監査ではない）。
+- T16 以降、`tests/wasi/zakura_verifyonly_suite.nim` は全12 built-in の public
+  fixture（`tests/fixtures/zakura/verifyonly/`、60 files + manifest、witness/PK なし）を
+  9 cases で Native/WASI 共通検証し、external 3 profile は専用 consumer で
+  Native/WASI 各 63 checks、Bare は final link / symbol closure のみ（19 roots、
+  1,819,567 bytes、実行しない）を検査する。verify-only consumer は `prove` を
+  status 27 stub として呼び出し、暗号結果ではなく ABI 互換の拒否のみを確認する。
+  prepare が upstream `keygen_vk` の共有 generic helper（`SynthesisBackend` /
+  `WitnessCollection` / `AdviceWitness`）や compiler drop-glue 1 symbol を final wasm に
+  残す場合があるが、`create_proof` / `keygen_pk` / uppercase `Prover` / PK 生成 /
+  secret RNG root ではないことを policy/report と `nm` で確認する。既存 allowlist は
+  緩和せず、scoped `prover` 規則と forbidden token を final wasm に適用する。
 
 ## wire format
 
@@ -509,6 +594,14 @@ field・列数/値数・長上限をすべて検査する。
 
 全体長は `32 + proof_len` に一致しなければならない。`proof_len` は
 1 MiB 以下。proof bytes 自体は opaque であり、wrapper は内容を解釈しない。
+ただし T14 以降、共通 snapshot verifier は upstream transcript の **payload 全 byte を
+消費**したことを `CountingReader` で確認する（canonical framing）。エンベロープの
+長さと `proof_len` を正しく更新しても内部 transcript 末尾に余剰 byte がある場合は
+fail closed とし、`verify` / `verifyPinned` は false（raw FFI は status 8
+`VERIFICATION_FAILED`）を返す。`proof_validate` は envelope の構造検査のみで
+内部 transcript の暗号学的検証・完全消費は行わないため、このような構造的に正しい
+余剰 payload を成功扱いし得る。malformed envelope は従来どおり個別のエラー status で
+拒否される。
 
 ### Instances envelope（`RCZKURIN`）
 
@@ -521,10 +614,9 @@ field・列数/値数・長上限をすべて検査する。
 
 - 値数合計は 4096 以下。
 - 各値は canonical 32-byte BE `Fp`。modulus 以上・余剰バイトは拒否。
-- 組み込み回路の正規 shape は次のとおり。これ以外は
-  `INVALID_PUBLIC_INPUT_COUNT` (24)。
-  - id 1 / 2 / 3: 1 列 1 値。
-  - id 4: 1 列 2 値 `[total_out, domain_tag]`。
+- 組み込み回路の正規 shape は上表「公開 instance（列 0）」のとおり
+  （例: id 1/2/3/6/7 は 1 値、id 4 は 2 値 `[total_out, domain_tag]`、id 5/11 は
+  1/2 値、id 8/9/10/12 は 2/3/2/4 値）。これ以外は `INVALID_PUBLIC_INPUT_COUNT` (24)。
 - `column_count == 0` は組み込み profile の shape 検査で拒否される。
 - `instances_validate` は回路 handle を受け取らないため、envelope と
   profile shape（circuit id/version/k）を検査する。handle との binding は
@@ -538,12 +630,56 @@ handle の `(profile, circuit_id, circuit_version, k)` と完全一致するこ�
 `validate_proof` / `validate_instances` は handle を持たないため、
 envelope 単体の構造と組み込み profile の整合だけを検査する。
 
+### 公開 params artifact（`RCZKURPS`、本ブランチ実装）
+
+`Params` は trusted SRS ではなく、`k` から決定的に再生成できる公開値である。
+cold 費用を下げるため、独立に承認・pin した公開 params artifact を strict に
+検証してロードできる。任意の点列や caller 自己申告の params を受理しない。
+
+```text
+magic "RCZKURPS" (8)
+| format_version u32 BE = 1
+| profile u32 BE = 1
+| derivation_revision u32 BE = 1
+| upstream_encoding_version u32 BE = 1
+| k u32 BE
+| body_len u32 BE
+| sha256(body) [32]
+| body (upstream Params::write)
+```
+
+- `body_len = 4 + (((1 << k) * 2) + 2) * 32` と完全一致すること。
+- strict load は magic / 各 version / profile / `k` 範囲 / `k` / `body_len` /
+  body 長の不一致・truncation・trailing bytes・noncanonical encoding・
+  `sha256(body)` 不一致をすべて拒否し、部分 params を返さず cache にも入れない。
+- pinned load は `params_digest = SHA256("RCZKURPA" || k_be(4) || body)` と照合する。
+  承認済み digest は独立した manifest / 配布経路で固定する。
+- 正本は pinned upstream `Params::new(k)` と derivation/encoding revision で、`k=8..=15` の
+  canonical digest を実装定数と `tests/fixtures/zakura/params_digests.txt` に pin する。
+  validate は header/size/hash/expected digest 長を curve decode より前に検査した後、checked
+  `Params::read`・canonical 再 serialize・canonical pinned digest 一致を確認する。
+  構文的に正しい点列並べ替え等の非生成 artifact は `InvalidCircuitData` (25) で拒否する（TOFU 禁止）。
+- cache は `(profile, derivation_revision, encoding_version, k, canonical_digest)` を identity とし、
+  返却 `Arc` の digest 一致・同一 slot の別 digest 拒否・失敗 load 非変更・concurrent insert を検証する。
+- C ABI: `rustcrypto_zakura_params_artifact` /
+  `rustcrypto_zakura_params_artifact_validate` /
+  `rustcrypto_zakura_params_artifact_load`。capability は
+  `ZAKURA_CAP_PARAMS_ARTIFACT = 1 << 5`。正確な関数シグネチャは
+  `docs/zakura.h` と実装を正本とする。
+- params cache は count 4 + 16 MiB の bounded LRU。artifact を使わない経路は
+  deterministic `Params::new(k)` を基盤とし、不正 artifact を検証済みとして
+  受け入れる silent fallback はない。
+- **VK/PK は別で blocked**。upstream 4.0.0 に公開 VK/PK serialization がないため
+  永続 VK/PK artifact は存在せず、`ZAKURA_CAP_KEY_ARTIFACTS` (bit 4) は 0。
+
 ### params / VK / PK digest（wire format ではない）
 
 上流 4.0.0 は `Params::write/read` 以外に公開 VK/PK serialization を持たない。
-この変更では鍵 artifact を発明せず、次の **プロセス内 pin 用 digest** だけを
-提供する。これらは canonical wire format ではなく、永続化・相互運用・
-バージョン間比較に使ってはならない。
+この変更では鍵 artifact を発明せず、次の framed digest だけを提供する。
+params digest は公開 params artifact の pinned load に使える。VK digest は
+同一 pinned upstream 4.0.0・同一ビルド/feature/target の fresh process 間では
+再現することを cross-process probe で確認するが、canonical wire format ではなく、
+永続 VK/PK artifact・バージョン間比較・相互運用には使ってはならない。
 
 ```text
 params_digest = SHA-256( "RCZKURPA" || k_be(4) || Params::write(k) )
@@ -554,9 +690,9 @@ pk_digest     = SHA-256( "RCZKURPK" || header20 || vk_digest )
 
 - `header20` は上記共通ヘッダ（circuit/profile/version/k）である。
 - `Debug(vk.pinned())` は upstream の `PinnedVerificationKey` の Debug 表現で
-  あり、**安定した wire encoding ではない**。upstream のバージョン変更や
-  Debug 実装の変更で値が変わり得る。同一プロセス・同一ビルド内の pin 照合に
-  だけ使う。
+  あり、**安定した wire encoding ではない**。upstream のバージョン変更、
+  target/feature、Debug 実装の変更で値が変わり得る。同一 pinned upstream/build/target で
+  独立配布した承認済み digest と照合する用途に限定し、永続 artifact として扱わない。
 - `pk_digest` は PK バイトの hash ではなく、header と VK digest から導く
   記述子 digest である。PK の同一性保証には使えない。
 - params digest には upstream `Params::write` が含む LE の `k` も入る。
@@ -572,7 +708,8 @@ pk_digest     = SHA-256( "RCZKURPK" || header20 || vk_digest )
 | instance 列数 | 8 |
 | instance 値数合計 | 4096 |
 | 同時 handle | 64 |
-| params キャッシュ | 4 エントリ |
+| params キャッシュ | 4 エントリ + 総バイト上限 16 MiB（byte-bounded LRU） |
+| params artifact body | `Params::write`、`body_len = 4 + (((1 << k) * 2) + 2) * 32` |
 
 ## エラー意味論
 
@@ -583,7 +720,7 @@ RustCrypto status に次のように写像される。
 |---|---:|---|
 | `InvalidHandle` | 15 `INVALID_PARAMETER` | handle 0 / release 済み / 未知 handle |
 | `UnknownCircuit` | 25 `INVALID_CIRCUIT_DATA` | `1..0x1_0000` の未知 circuit id |
-| `UnsupportedCircuit` | 27 `UNSUPPORTED_PROFILE` | `>= 0x1_0000`（外部回路は未実装） |
+| `UnsupportedCircuit` | 27 `UNSUPPORTED_PROFILE` | `>= 0x1_0000`（raw built-in API。外部回路は compile-time adapter の専用 API を使う） |
 | `UnsupportedProfile` | 27 | 未知 profile id / verify-only の `prove` |
 | `VersionMismatch` | 32 `VERSION_MISMATCH` | codec version・circuit version・`k`・header binding の不一致 |
 | `InvalidLength` | 9 `INVALID_LENGTH` | 32 bytes でない field、8/32/64 bytes でない witness、truncation、digest 長 != 32 |
@@ -643,11 +780,12 @@ finally:
 - `verifyPinned` は **digest 照合を最初に行い**、一致した場合だけ instances
    decode と proof 検証へ進む。不一致では proof 検証を実行しない。
 - digest 比較は 32 bytes の早期終了なし比較である。
-- `vkDigest` は上記のとおり `Debug(vk.pinned())` に依存するプロセス内 pin
-  であり、canonical wire format ではない。**プロセスをまたいで保存・比較
-  してはならない。** 永続 artifact の pin が必要な場合は、upstream の
-  VK serialization 拡張または承認済み local patch を待つ
-  （[既知の制限](#既知の制限と未実装項目)）。
+- `vkDigest` は上記のとおり `Debug(vk.pinned())` に依存する framed binding
+  であり、canonical wire format ではない。同一 pinned upstream/build/target の
+  fresh process 間で再現することは `ci/test_zakura_identity.sh` で確認しているが、
+  **永続 VK/PK artifact として保存・バージョン跨ぎで比較してはならない。**
+  永続 artifact の pin が必要な場合は、upstream の VK serialization 拡張または
+  承認済み local patch を待つ（[既知の制限](#既知の制限と未実装項目)）。
 - `verify`（unpinned）は構造検証と証明検証だけを行い、VK がアプリの意図する
   回路かまでは保証しない。承認済み artifact の検証には使わない。
 
@@ -720,26 +858,37 @@ nim c -d:rustcryptoZakura your_app.nim
 
 ### feature unification の注意
 
-- native では `halo2-axiom` の `multicore` が `maybe-rayon/threads` を有効化
-  する。`zakura-halo2-proofs` の serial path はこの並列モードでコンパイル
-  できないため、native target の dependency で `multicore` を明示的に選ぶ。
-- wasm32 では `zakura-halo2-proofs` を `batch` のみ（serial/portable）で
-  ビルドする。`full` は `zakura` を含まないため、既定の wasm 配布物は
-  影響を受けない。`full,zakura` の wasm32 archive は
-  `ci/test_zakura_wasm_archive.sh` で build/split/verify する（zakura 30 roots）。
+- **Native 実行モデル（T17 現行）:** Native target は upstream
+  `zakura-halo2-proofs` の `batch,multicore` と `zakura-pasta-curves/multicore` を
+  有効化し、`maybe-rayon/threads` → `rayon v1.12.0` の global pool で並列実行する。
+  Native default はこの multicore 有効構成を維持する。single-worker control は
+  別 process で `RAYON_NUM_THREADS=1` を設定して再現する（観測最大 OS threads は
+  1/2/4/default で 2/3/5/9）。strict serial Native build は CLI からは選択できず、
+  一時 manifest 検証で compile/実行可能（threads 1）であることを確認したが恒久
+  feature/profile にはしない。Cargo.toml/Cargo.lock は変更していない。詳細と
+  p50/p95・cross-mode interop は
+  [`engineering/zakura-native-execution-modes.md`](engineering/zakura-native-execution-modes.md)。
+- **WASI / Bare:** wasm32（wasm32-wasip1 / wasm32-unknown-unknown）では
+  `zakura-halo2-proofs` を `batch` のみ（serial/portable、`maybe-rayon` なし、rayon
+  なし）でビルドする。WASI は Wasmer 上で serial 実行、Bare は build/link-only で
+  実行しない。`full` は `zakura` を含まないため、既定の wasm 配布物は影響を受けない。
+  `full,zakura` の wasm32 archive は `ci/test_zakura_wasm_archive.sh` で
+  build/split/verify する（zakura archive の symbol 数は manifest を正本とする。
+  params artifact 3 関数を含む）。
 - `zakura` と `zakura-verify-only` を同時に有効にしない。verify-only は
   `zakura` を含意する。
 - `zakura-orbits-experimental` は upstream の Pasta GLV/orbit MSM を選ぶ
   実験 feature。`prepare` は `Params::prepare_zero_checks()` を arm し、
   `keys.prepareZeroChecks()` / `rustcrypto_zakura_prepare_zero_checks` で
-  結果を確認できる（Pasta k=8 では true、orbits off では false の no-op）。
-  final-MSM の実 instrumentation、prepared cache の再利用測定、reference
-  backend との differential test は未実装で、速度改善は主張しない。
-- `zakura-web` は最小の wasm-bindgen adapter、Node/WASM smoke、single-thread
-  Browser Web Worker smoke 用。`crossOriginIsolated=false` の ST のみで、
-  SharedArrayBuffer / threads / COOP/COEP MT / ICP は未実装・未検証。
+  結果を確認できる（capability は k=11/12 で true、k=13/14 で false、orbits off の
+  baseline は全 k で false の no-op。T11/T18 の測定で一貫した速度改善がないため
+  既定不採用・opt-in 維持）。final-MSM の実 instrumentation、prepared cache の
+  再利用測定、reference backend との differential test は未実装で、速度改善は主張しない。
+- `zakura-web` は旧 wasm-bindgen adapter / Node/WASM smoke / Browser Web Worker smoke
+  の**歴史的（superseded, ADR-0126）**経路であり、現行テスト実行入口ではない。
+  旧 `ci/test_zakura_web.sh` / `ci/test_zakura_browser.sh` を正規手順として復帰させない。
 - `zakura-udon-experimental` は Udon の field/FFT/MSM PoC 用で、proof engine
-  への統合ではない。結果は
+  への統合ではない。Native/WASI の PoC 隔離を維持し、既定採用しない。結果は
   [`engineering/zakura-udon-poc.md`](engineering/zakura-udon-poc.md) に記録する。
 - Sinsemilla は native hash cost のみ評価済み
   ([`engineering/zakura-sinsemilla-evaluation.md`](engineering/zakura-sinsemilla-evaluation.md))。
@@ -748,13 +897,19 @@ nim c -d:rustcryptoZakura your_app.nim
 
 ## 検証チェックリスト
 
-`tests/algorithm/test_zakura.nim` が Nim API の roundtrip と負例を、
-`ci/test_zakura.sh` が Rust unit・codec property・application fixture・archive
-分割・Nim 実行をまとめて確認する。`ci/test_zakura_isolation.sh` は
-minimal zakura-only archive の分離、`ci/test_zakura_verifyonly.sh` は
-verify-only archive の prover symbol closure を確認する。ベンチマークは
-`ci/bench_zakura.sh` / `docs/engineering/zakura-performance.md` に記録する。
-以下は実装の性質に対する検証項目であり、実行結果の記録ではない。
+`tests/algorithm/test_zakura.nim`（13 cases）が Nim API の roundtrip と負例を、
+`ci/test_zakura.sh` が Rust unit・core prover/verify-only integration targets・
+external 9 required targets（parser `ci/parse_zakura_external_log.py`）・codec
+property・application fixture・archive 分割・Nim 実行・T15 entropy fault gate を
+まとめて確認する。`ci/test_zakura_isolation.sh` は minimal zakura-only archive の分離、
+`ci/test_zakura_verifyonly.sh` は verify-only archive の prover symbol closure と
+全12 fixture suite（9 cases）・Bare final link（19 roots）・external 3 profile
+verify-only consumer（Native/WASI 63 checks×2、Bare link-only）を確認する。
+ベンチマークは `ci/bench_zakura.sh` / `ci/bench_zakura_native_wasi.sh` 等と
+`docs/engineering/zakura-evidence-122.md` §10 に記録する。
+以下は実装の性質に対する検証項目の一覧である。T13–T20 の最新の個別実行結果は
+[`engineering/zakura-evidence-122.md`](engineering/zakura-evidence-122.md) §10 と
+branch rule §27 を参照する。
 
 1. **Rust unit / roundtrip**
    ```bash
@@ -763,10 +918,11 @@ verify-only archive の prover symbol closure を確認する。ベンチマー�
    # full との同時 build も確認する場合
    cargo test --locked --features full,zakura --lib zakura
    ```
-   cubic / Poseidon preimage / range-u64 / u128 / value-conservation / depth-32 Merkle /
-   conditional-select / equality-nonzero / note-commitment / nullifier / arbitrary-depth Merkle の
-   prepare→prove→verify と、改ざん instance / 改ざん proof の拒否を確認する。
-   既存 CI script は前者の command を使う。
+   全12 built-in（cubic / Poseidon preimage / range-u64 / value-conservation /
+   depth-32 Merkle / u128 range / conditional-select / equality-nonzero /
+   note-commitment / nullifier / arbitrary-depth Merkle / ID12 u128 conservation）の
+   prepare→prove→verify と、改ざん instance / 改ざん proof、T14 内部 transcript
+   trailing 拒否を確認する。既存 CI script は前者の command を使う。
 2. **verifier-only**
    ```bash
    cargo build --locked --release --lib --features full,zakura-verify-only
@@ -791,18 +947,32 @@ verify-only archive の prover symbol closure を確認する。ベンチマー�
    `rustcrypto_zakura_*` root の所有を確認し、forbidden prefix が混入して
    いないこと、未解決の `rustcrypto_zakura_*` がないことを確認する。
    verify-only では prover 経路のシンボル/依存が最終成果物に残らないことを
-   CI で確認する（未検証の主張はしない）。
+   `ci/test_zakura_verifyonly.sh`（manifest roots + defined prover symbol 不在）と
+   `ci/wasm/verify_only_policy.py` がローカル CI で確認する。これはローカル
+   policy / symbol 検査であり、第三者監査や全依存に対する完全性の証明ではない。
+- **公開 params artifact**: `RCZKURPS` の strict load が
+   magic/version/profile/derivation/encoding version/`k`/`body_len`/hash 不一致、
+   truncation、trailing bytes、noncanonical encoding を拒否し、pinned load が
+   `params_digest = SHA256("RCZKURPA" || k_be(4) || body)` と照合すること。
+   C ABI は `rustcrypto_zakura_params_artifact` /
+   `rustcrypto_zakura_params_artifact_validate` /
+   `rustcrypto_zakura_params_artifact_load`、capability bit は
+   `1 << 5`（`ZAKURA_CAP_PARAMS_ARTIFACT`）、cache は count 4 + 16 MiB LRU。
+   実行結果は evidence report を参照。
 8. **Nim**: `-d:rustcryptoZakura` で import し、`prepare` / `prove` /
    `verifyPinned` / `release` が FFI 経由で動作すること。digest 不一致・
    malformed envelope が `ZakuraError` になること。
    ```bash
    bash ci/test_zakura.sh
    ```
-   `tests/algorithm/test_zakura.nim` は profile shape、11 回路の roundtrip、
-   tampered proof / wrong instance の `false`、pinned digest 不一致の raise、
-   release 後 handle の raise、`k=7` の拒否を確認する。
+   `tests/algorithm/test_zakura.nim` は profile shape、全12 回路の roundtrip、
+   tampered proof / wrong instance の `false`、T14 内部 transcript trailing の
+   拒否、pinned digest 不一致の raise、release 後 handle の raise、`k=7` の拒否を
+   確認する（13 cases）。verify-only は `tests/wasi/zakura_verifyonly_suite.nim`
+   9 cases を Native/WASI 共通で実行する。
 9. **WASM**: `bash ci/test_zakura_wasm_archive.sh` で unknown-unknown / wasip1
-   の archive を build/split/verify（30 zakura roots）。これは旧記録の build/split
+   の archive を build/split/verify（symbol 数は manifest を正本とする。params artifact
+   3 関数を含む）。これは旧記録の build/split
    検証であり、現在の標準入口は Bare Wasm が `ci/build_wasm.sh`（build/link 検証
    のみ）、WASI は `ci/test_wasi.sh` である。以下は **historical / superseded
    （ADR-0126）**: 旧 `bash ci/test_zakura_web.sh` は wasm-bindgen adapter を Node で
@@ -825,17 +995,24 @@ verify-only archive の prover symbol closure を確認する。ベンチマー�
 - 鍵は **プロセス内の bounded handle** である。canonical VK/PK の
   load/prepare、cold-start 配布、プロセスをまたぐ cache eviction は未実装。
 - `vkDigest` は upstream `vk.pinned()` の Debug 表現・params digest・profile
-  header から導く **プロセス内 pin** であり、canonical wire format ではない。
-  永続化やバージョン間比較に使えない。
+  header から導く framed binding であり、同一 pinned upstream/build/target の
+  fresh process 間で再現することを cross-process probe で確認している。
+  ただし canonical wire format ではないため、永続 VK/PK artifact や
+  バージョン間比較には使えない。
 - 永続鍵 artifact は、upstream の serialization 拡張または承認済み local
   patch が入るまで **blocked**。実装済みと主張しない。
 
-### Phase 3–6（branch rule）の未実装
+### Phase 3–6（branch rule）の未実装（ADR-0105 時点の履歴）
 
-以下はこの変更に含まれず、planned / blocked である。
+以下は ADR-0105 時点の履歴記述であり、現行の T01–T20 実装・検証状況は本節末尾の
+「T13–T20 追加実装の現行仕様」、[`engineering/zakura-evidence-122.md`](engineering/zakura-evidence-122.md)
+§10、および branch rule §27 を正本とする。
 
-- 公開 params/VK/PK artifact、bounded VK/PK cache、final-MSM instrumentation
-  （Phase 3）。`orbits` feature と `prepare_zero_checks` probe は実装済み。
+- 公開 params artifact（`RCZKURPS`）の strict load / pin と count 4 + 16 MiB
+  LRU cache は本ブランチで実装済み（Rust / C ABI。実行結果は evidence を参照）。
+  永続 VK/PK artifact、canonical VK/PK key identity、bounded VK/PK cache、
+  final-MSM instrumentation は未実装・blocked（upstream に VK/PK serialization が
+  ない）。`orbits` feature と `prepare_zero_checks` probe は実装済み。
 - Udon/Bento proof-engine adapter、Bento artifact、Sensei 比較、decoded
   PK/workspace cache、Browser MT（Phase 4）。Udon native PoC と Browser ST
   Worker は実装済み。
@@ -850,18 +1027,77 @@ verify-only archive の prover symbol closure を確認する。ベンチマー�
 
 ### その他の制限
 
-- `zakura-verify-only` は upstream をコンパイルできるが、archive の
-  symbol closure を独立に監査したわけではない。CI で確認するまで
-  「verify-only closure 検証済み」と主張しない。
+- `zakura-verify-only` の archive symbol closure は
+  `ci/test_zakura_verifyonly.sh` と `ci/wasm/verify_only_policy.py` がローカル
+  CI で確認する。これはローカル policy / symbol 検査であり、第三者による
+  バイナリ監査・外部監査ではない。T16 の full 12 fixture suite、external
+  verify-only consumer、Bare 19-root link-only 検証を含む詳細は
+  [`engineering/zakura-verifyonly-coverage-122.md`](engineering/zakura-verifyonly-coverage-122.md)。
 - 外部回路 adapter は Rust の compile-time `external::ApprovedCircuit` +
   `external_circuit_ffi!` として実装済み。Nim/JS からの外部回路の実行時登録はない
   （`>= 0x1_0000` の raw `rustcrypto_zakura_prepare` は引き続き 27）。
-- circuit 4 の `domain_tag` は in-circuit 拘束されていない。
+- circuit 4 の `domain_tag` は in-circuit 拘束されていない。circuit 12 の
+  deterministic commitment は低 entropy 金額の秘匿を単独保証しない。
 - Nim `prove` は sizing 呼び出しで prover を実行しない（固定上限
   `MAX_PROOF_LEN` を返す）。実 proof は 1 回だけ生成する。
-- committed fixture / 公開 KAT / ベンチマーク数値はこの変更に含まれない。
+- Native/WASI の正式計測は全 12 built-in + external 3 profile を
+  [`engineering/zakura-benchmark-122-expanded.md`](engineering/zakura-benchmark-122-expanded.md)
+  と [`engineering/zakura-memory-lifecycle-measurement.md`](engineering/zakura-memory-lifecycle-measurement.md)
+  に記録済み。external k=14 は 5s warm p95 参考目標を超過し、性能保証・production SLO ではない。
+  lookup gadget は同一 k で proof が大きく遅いため opt-in prototype のみ（既定は boolean decomposition）、
+  orbits は既定不採用、Udon/Bento は PoC 隔離のまま、Native 既定は upstream multicore（single-thread
+  control は `RAYON_NUM_THREADS=1`）である。Pasta Poseidon は independent local reference
+  KAT を arity 2 のみに追加したが第三者 KAT / 監査ではない（note/nullifier の
+  `ConstantLength<4>` / `<3>` と外部 PRF は別 profile/experimental）。
 - セキュリティ監査は未実施。実資産用途は禁止。
 - BN254 との互換はない。Zcash ノード/ウォレット/コンセンサス移植ではない。
+
+### T13–T20 追加実装の現行仕様（2026-12-16）
+
+- **T13 runner/parser:** `ci/test_zakura.sh` は core prover 5 targets
+  （`zakura_application` / `zakura_codec_props` / `zakura_ffi_hardening` /
+  `zakura_poseidon_kat` / `zakura_range_lookup`）と verify-only 2 targets
+  （`zakura_codec_props` / `zakura_ffi_hardening`）を実行し、external は
+  `ci/parse_zakura_external_log.py`（suites `external` / `core-prover` /
+  `core-verify-only`）が `descriptor_binding` を含む 9 required targets を検査する。
+  missing/0 tests/failed/filtered/unexpected ignore/非0 exit は fail closed。
+  parser 回帰 21 tests、consolidation 13 tests。
+- **T14 transcript canonicality:** 共通 snapshot verifier は `CountingReader` で
+  transcript payload を完全消費する。内部に trailing byte を持つが `proof_len` を
+  正しく更新した envelope は `proof_validate` の構造検査を通っても
+  `verify` / `verifyPinned` は false（FFI status 8 `VERIFICATION_FAILED`）で拒否される。
+  malformed envelope のエラー status と既存 proof wire は不変。
+- **T15 entropy fail-closed:** `ci/test_zakura_entropy_fault.sh` が Native と
+  wasm32-wasip1（Wasmer）で 3 entropy failure tests と verify-only 3 tests を実実行し、
+  entropy 失敗は `RANDOM_FAILED` (19)、proof 非生成、固定 seed/時刻 fallback なし、
+  verify-only は entropy 不要で `prove` は `UNSUPPORTED_PROFILE` (27) を確認する。
+  3 target の製品 / verify-only archive に test-only hook symbol が含まれないことも
+  nm/llvm-nm で検査する。注入は cfg(test) seed 取得 seam の失敗であり、production
+  FFI/環境変数 backdoor ではない。
+- **T16 verify-only / Bare coverage:** 全12 built-in fixture（60 public files +
+  manifest、witness/PK なし）を `tests/fixtures/zakura/verifyonly/` に固定し、
+  Native/WASI 9 cases、external 3 profile verify-only consumer 63 checks×2 target、
+  Bare built-in probe 19 roots / 1,819,567 bytes の final link を検証する。
+  `ci/generate_zakura_verifyonly_fixtures.sh` / `ci/validate_zakura_verifyonly_fixtures.py` /
+  `ci/test_zakura_external_verifyonly.sh` を追加。Bare/external Bare は link-only で
+  実行 PASS ではない。
+- **T17 Native thread modes:** Native default は upstream multicore / rayon global
+  pool を維持（観測 threads 2/3/5/9 for 1/2/4/default）。single-worker control は
+  `RAYON_NUM_THREADS=1`。strict serial は CLI 選択不可で一時検証のみ。WASI は serial、
+  Bare は build/link-only。cross-mode proof interop は 1↔default 両方向で確認済み。
+- **T18 heavy k=14 opt-in profile:** `0x2_0002` / `0x2_0003` は k=14 の重い opt-in
+  external profile として維持し、[`ADR-0129`](adr/ADR-0129-zakura-highload-optin-profile.md)
+  に採否と 5s 超過理由を記録。T18 phase/profiling（gates 16/17、constraints 41/42、
+  `max_rows` 2,624/2,706、MockProver min feasible k=12 だが既存 `min_k=14` 契約は不変）、
+  Native default multicore formal candidate prove p50/p95
+  `0x2_0002` 1,396/1,849 ms・`0x2_0003` 1,556/1,784 ms（T08 1-worker baseline
+  7,122/7,713 ms・7,767/8,474 ms）を記録。5s warm p95 は参考値で SLO ではなく、
+  WASI/single-worker では超過する。orbits k>=13 decline、既定不採用。
+- **T19 weighted budget:** `DEFAULT_RESOURCE_BUDGET_UNITS = 1024` units
+  （prepared prover 4x / verify-only 1x、transient params 1x、prove 2x / verify 1x、
+  `k_weight=1<<(k-8)`）、超過は status 28。64 handles は別上限。RSS 保証ではなく
+  OOM/allocator abort を捕捉しない。before/after 計測は
+  [`engineering/zakura-resource-admission.md`](engineering/zakura-resource-admission.md)。
 
 ## セキュリティノート
 
@@ -869,20 +1105,35 @@ verify-only archive の prover symbol closure を確認する。ベンチマー�
   受けていない。proof の検証成功はアプリケーションの安全性を意味しない。
 - VK は handle が保持する信頼入力である。構造検証（magic・circuit id・
   header binding）は認可境界ではない。承認済み VK の同一性が必要な場合は
-  `verifyPinned` と独立配布した digest を使う。ただし現時点の `vkDigest` は
-  プロセス内 pin であり、永続 artifact の pin には使えない。
-- handle はプロセス内に閉じる。別プロセスの handle 値や、別プロセスで生成
-  した digest を再利用してはならない。
+  `verifyPinned` と独立配布した digest を使う。`vkDigest` は同一 pinned
+  upstream 4.0.0・同一ビルド/feature/target の fresh process 間で再現することを
+  cross-process probe で確認しているが、canonical VK wire ではなく永続 VK/PK
+  artifact の pin には使えない。
+- handle はプロセス内に閉じる。別プロセスの handle 値を再利用してはならない。
+  `vkDigest` を process 間で使う場合は独立承認と同一 upstream/build/target の
+  provenance を伴い、永続 VK/PK artifact として保存しない。
 - prover は `SysRng` から `StdRng` を seed する。固定 seed・時刻・
   `Math.random` への fallback はない。entropy 失敗は 19 で fail closed。
-- Rust 側は witness のコピーを `zeroize` する。Nim / JS / OS のコピー、
-  GC、crash dump までの消去は保証しない。秘密 witness は最小寿命で扱い、
-  必要なら呼び出し側でも消去する。
+  T15 で Native と wasm32-wasip1 の両方の実 prover RNG 失敗経路（cfg(test) seed 取得
+  seam）と verify-only の entropy 非要求・prove 27 を実行検証済み。
+- T14 の transcript 完全消費により、`proof_validate` が構造上受理し得る内部 trailing
+  payload も `verify` / `verifyPinned` は false、raw FFI は status 8 で拒否する。
+- T19 の weighted budget（既定 1024 units、超過 status 28）は admission 制御であり、
+  RSS/PK/VK/allocator の実メモリ上限を保証しない。64 handles 上限と params cache
+  4 entries / 16 MiB serialized-body cap は別上限である。
+- Rust 側は witness のコピーを `Zeroizing` ベースの RAII で保持し、成功・decode/proof error・
+  panic unwind の drop で `zeroize` する。Nim / JS / OS のコピー、decode 後回路/upstream 内部、
+  allocator abort、GC、crash dump までの消去は保証しない。秘密 witness は最小寿命で扱い、
+  必要なら呼び出し側でも消去する。entropy は共通 `SysRng -> StdRng` 経路で、失敗は 19 で fail closed。
 - upstream の field/curve/MSM/FFT は variable-time を含み得る。prover の
   witness/blinding に対する side-channel 耐性は保証しない。観測者モデルは
   アプリ側で定義する。
 - `Params` は `k` から決定的に再生成できる公開値であり、trusted SRS では
-  ない。cache はプロセス heap のみで、upgrade/終了で失われる。
+  ない。公開 params artifact（`RCZKURPS`）も独立に pin した manifest / digest と
+  照合して strict load する。cache はプロセス heap のみで、upgrade/終了で失われる。
+- `domain_tag`（circuit 4）は canonical field として decode・shape 検査されるが
+  in-circuit では拘束されていない。認可境界や domain separation に使う前に
+  アプリ側の回路で束縛する。
 - `fieldToU64` は利便性のための変換であり、値が u64 に収まることだけを
   検査する。回路の u64 range 制約の代用にはならない。
 - `zakura` と `halo2-ipa`（BN254）の proof・鍵・field・wire を混在させない。
@@ -914,6 +1165,45 @@ nm -g --defined-only dist/linux-x86_64/release/librust_crypto_ffi_zakura.a \
 cd /application
 bash ci/test_zakura.sh
 
+# cross-process identity probe（emit / verify）
+cd /application/rustcrypto-ffi
+cargo run --locked --release --no-default-features --features zakura \
+  --example zakura_identity_probe -- emit /tmp/zakura-id
+cargo run --locked --release --no-default-features --features zakura \
+  --example zakura_identity_probe -- verify /tmp/zakura-id
+
+# Native + Wasmer WASI 性能計測（runs>=20 / warmup>=2）
+cd /application
+bash ci/bench_zakura_native_wasi.sh
+bash ci/bench_zakura_external_native_wasi.sh
+bash ci/bench_zakura.sh
+
+# 追加の契約 / 分離 / verify-only / consumer / interop
+cd /application
+bash ci/test_zakura_isolation.sh
+bash ci/test_zakura_verifyonly.sh
+bash ci/test_zakura_c_header.sh
+bash ci/test_zakura_consumer.sh
+bash ci/test_zakura_release_tarball.sh
+bash ci/test_proof_interop.sh --profile zakura
+bash ci/test_zakura_external_nim.sh
+bash ci/test_zakura_external_verifyonly.sh
+bash ci/test_zakura_verifyonly_wasm.sh
+bash ci/test_zakura_entropy_fault.sh
+python3 ci/validate_zakura_verifyonly_fixtures.py tests/fixtures/zakura/verifyonly
+python3 ci/test_parse_zakura_external_log.py
+python3 ci/test_ci_consolidation.py
+bash ci/test_wasi_profiles.sh
+bash ci/build_bare_wasm_profiles.sh
+
+# T17 / T18 / T19 の設計・計測証跡（正式比較は runs>=20 / warmup>=2）
+bash ci/bench_zakura_execution_modes.sh
+bash ci/bench_zakura_highload_profiling.sh
+
+# 外部回路 example
+cd examples/zakura-external-circuit
+cargo test --locked
+
 # Nim consumer（bundle に zakura archive が必要）
 cd /application
 nim c -d:rustcryptoZakura your_app.nim
@@ -921,8 +1211,37 @@ nim c -d:rustcryptoZakura your_app.nim
 
 関連ドキュメント:
 
+- [`adr/ADR-0127-zakura-pasta-migration.md`](adr/ADR-0127-zakura-pasta-migration.md) —
+  #122 の Pasta 共通 Plonkish/IPA 移行決定・params artifact schema・VK digest 限界
+- [`adr/ADR-0128-zakura-hardening-and-u128-conservation.md`](adr/ADR-0128-zakura-hardening-and-u128-conservation.md) —
+  T01–T12 追加実装（descriptor binding、params canonical pin、handle 予約/admission、
+  witness RAII、circuit 12、interop、codec hardening、lookup/orbits/Udon/Bento 評価、Poseidon 検証）
+  と T13–T20 追補（runner/parser、transcript 完全消費、WASI entropy 実行検証、verify-only/Bare
+  coverage、Native thread modes、k=14 heavy profile、weighted budget、文書整合）
+- [`adr/ADR-0129-zakura-highload-optin-profile.md`](adr/ADR-0129-zakura-highload-optin-profile.md) —
+  k=14 external 2 profile の重い opt-in 位置付け・T18 profiling 採否・5s 超過理由
+- [`engineering/zakura-resource-admission.md`](engineering/zakura-resource-admission.md) —
+  T19 weighted budget 1024 units・admission・before/after lifecycle 計測
+- [`engineering/zakura-verifyonly-coverage-122.md`](engineering/zakura-verifyonly-coverage-122.md) —
+  T16 全12 verify-only fixture・external 3 profile verify-only・Bare 19 roots
+- [`engineering/zakura-native-execution-modes.md`](engineering/zakura-native-execution-modes.md) /
+  [`engineering/zakura-profiling-optimization-122.md`](engineering/zakura-profiling-optimization-122.md) —
+  T17 Native multicore/control 設計・実測、T18 高負荷 profiling と採否
+- [`engineering/zakura-codec-hardening.md`](engineering/zakura-codec-hardening.md)、
+  [`engineering/zakura-poseidon-verification.md`](engineering/zakura-poseidon-verification.md)、
+  [`engineering/zakura-range-lookup-evaluation.md`](engineering/zakura-range-lookup-evaluation.md)、
+  [`engineering/zakura-optimization-evaluation.md`](engineering/zakura-optimization-evaluation.md)、
+  [`engineering/zakura-external-consumer-evidence.md`](engineering/zakura-external-consumer-evidence.md)
+- [`engineering/zakura-capability-audit.md`](engineering/zakura-capability-audit.md) —
+  旧 Halo2 IPA/BN254 との capability parity 監査
+- [`engineering/zakura-security-review.md`](engineering/zakura-security-review.md) —
+  ローカルセキュリティレビュー（第三者監査ではない）
+- [`engineering/zakura-migration-guide.md`](engineering/zakura-migration-guide.md) —
+  consumer 移行ガイド・FRI 代替経路・rollback policy
+- [`engineering/zakura-evidence-122.md`](engineering/zakura-evidence-122.md) —
+  #122 の証跡・再現コマンド・未測定項目
 - [`adr/ADR-0105-zakura.md`](adr/ADR-0105-zakura.md) — 設計判断・upstream pin・
-  未実装 Phase・セキュリティ
+  未実装 Phase・セキュリティ（初期設計。#122 の更新は ADR-0127 を参照）
 - [`halo2-ipa.md`](halo2-ipa.md) — 既存 Halo2 IPA / BN254（別 profile）
 - [`halo2-kzg.md`](halo2-kzg.md) — Halo2 KZG / BN254（別 profile）
 - [`release-artifacts.md`](release-artifacts.md) — 方式別 archive の配布・pin

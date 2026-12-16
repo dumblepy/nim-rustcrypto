@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Static CI consolidation contracts (no Nim, Rust, Docker or network)."""
 
+import os
 from pathlib import Path
 import re
+import subprocess
+import sys
 import unittest
 
 from check_toolchain import parse_workflow
@@ -228,6 +231,118 @@ class ConsolidationContract(unittest.TestCase):
             "test_plonky3_minimal_deps.sh",
         ):
             self.assertIn(marker, app)
+
+    def test_zakura_core_targets_and_parser_regression_are_wired(self):
+        script = self.read_text("ci/test_zakura.sh")
+        for marker in (
+            "set -euo pipefail",
+            "run_checked_cargo_test_log core-prover core-prover",
+            "run_checked_cargo_test_log core-verify-only core-verify-only",
+            "run_checked_cargo_test_log external external",
+            "cargo test --locked --release --no-default-features --features zakura --lib",
+            "cargo test --locked --release --no-default-features --features zakura-verify-only --lib zakura::",
+            "--test zakura_application",
+            "--test zakura_codec_props",
+            "--test zakura_ffi_hardening",
+            "--test zakura_poseidon_kat",
+            "--test zakura_range_lookup",
+            '--suite "$parser_suite" "$active_test_log"',
+            'if ! "$@" 2>&1 | tee "$active_test_log"; then',
+            "examples/zakura-external-circuit/Cargo.toml",
+        ):
+            self.assertIn(marker, script, f"missing marker in ci/test_zakura.sh: {marker}")
+        verify_only_block = script.split("core_verify_only_targets=(", 1)[1].split(
+            ")", 1
+        )[0]
+        self.assertIn("--test zakura_codec_props", verify_only_block)
+        self.assertIn("--test zakura_ffi_hardening", verify_only_block)
+        for excluded in (
+            "--test zakura_application",
+            "--test zakura_poseidon_kat",
+            "--test zakura_range_lookup",
+        ):
+            self.assertNotIn(excluded, verify_only_block)
+
+        parser_source = self.read_text("ci/parse_zakura_external_log.py")
+        for marker in (
+            '"descriptor_binding"',
+            '"core-prover"',
+            '"core-verify-only"',
+            '"zakura_codec_props"',
+            '"zakura_ffi_hardening"',
+            '"zakura_poseidon_kat"',
+            '"zakura_range_lookup"',
+            '"benchmark_range_lookup_vs_boolean"',
+            '"dump_native_kat"',
+        ):
+            self.assertIn(marker, parser_source, f"missing marker in Zakura parser: {marker}")
+
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "ci/test_parse_zakura_external_log.py")],
+            capture_output=True,
+            text=True,
+            env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertRegex(result.stderr, r"Ran [1-9][0-9]* tests")
+
+    def test_zakura_external_budget_and_profile_bundle_contract(self):
+        native = self.read_text("ci/test_zakura.sh")
+        external_runner = native.split("run_external_zakura_tests() {", 1)[1].split("}", 1)[0]
+        self.assertIn("-- --test-threads=1", external_runner)
+        self.assertIn("run_checked_cargo_test_log external external", external_runner)
+        self.assertIn(
+            "cargo test --locked -- --test-threads=1",
+            self.read_text("rustcrypto.nimble"),
+        )
+
+        external = self.read_text("ci/test_zakura_external_nim.sh")
+        for marker in (
+            'local target="$1" dir="$core_vendor/$1/zakura"',
+            '--profile release --profile-label zakura --features full,zakura --policy any',
+            'verify --repo-root "$repo_root" --bundle "$dir"',
+            'prepare_core_bundle linux-x86_64',
+            'prepare_core_bundle wasm32-wasip1',
+            'core_isolation_check "$core_vendor/linux-x86_64/zakura" nm native',
+            'core_isolation_check "$core_vendor/wasm32-wasip1/zakura"',
+        ):
+            self.assertIn(marker, external)
+        self.assertNotIn('linux-x86_64/release" nm native', external)
+        self.assertLess(external.index("prepare_core_bundle wasm32-wasip1"),
+                        external.index("unset CARGO_TARGET_DIR"))
+        self.assertLess(external.index("prepare_core_bundle wasm32-wasip1"),
+                        external.index('core_isolation_check "$core_vendor/linux-x86_64/zakura"'))
+
+        wasi = self.read_text("ci/test_wasi_profiles.sh")
+        self.assertIn("ci/test_zakura_external_nim.sh --reuse-prepared", wasi)
+        self.assertLess(wasi.index('build_wasm_bundle zakura "full,zakura" any'),
+                        wasi.index("ci/test_zakura_external_nim.sh --reuse-prepared"))
+        self.assertLess(wasi.index("ci/test_proof_interop.sh --profile all"),
+                        wasi.index("ci/test_zakura_external_nim.sh --reuse-prepared"))
+
+    def test_zakura_runtime_gates_are_delegated_to_the_correct_stage(self):
+        native = self.read_text("ci/test_native_profiles.sh")
+        self.assertIn("run_step zakura bash ci/test_zakura.sh --native-only", native)
+        self.assertIn("run_step zakura-verifyonly bash ci/test_zakura_verifyonly.sh --native-only", native)
+        for path, helper in (
+            ("ci/test_zakura.sh", "test_zakura_entropy_fault.sh"),
+            ("ci/test_zakura_verifyonly.sh", "test_zakura_external_verifyonly.sh"),
+        ):
+            source = self.read_text(path)
+            self.assertIn("native_only=0", source)
+            self.assertIn('"--native-only"', source)
+            full_gate = source.split('if [[ "$native_only" == 0 ]]; then', 1)[1].split("else", 1)[0]
+            self.assertIn('bash "$repo_root/ci/' + helper + '"', full_gate)
+        wasi = self.read_text("ci/test_wasi_profiles.sh")
+        self.assertLess(wasi.index("bash ci/test_zakura_external_nim.sh --reuse-prepared"),
+                        wasi.index("bash ci/test_zakura_external_verifyonly.sh"))
+        self.assertIn("bash ci/test_zakura_entropy_fault.sh", wasi)
+        self.assertIn("bash ci/test_zakura_verifyonly_wasm.sh",
+                      self.read_text("ci/build_bare_wasm_profiles.sh"))
+        entropy = self.read_text("ci/test_zakura_entropy_fault.sh")
+        self.assertNotIn("/tmp/opencode/wasi-sdk", entropy)
+        self.assertNotIn("/tmp/opencode/wasmer-extract", entropy)
+        self.assertIn("wasi_validate_toolchain", entropy)
 
     def test_contract_job_and_helper(self):
         source = self.read_text("ci/test_contract.sh")
@@ -468,6 +583,11 @@ class ConsolidationContract(unittest.TestCase):
             "docker compose down --remove-orphans",
         ):
             self.assertIn(expected, commands)
+        self.assertIn("for attempt in 1 2 3 4 5", commands)
+        self.assertIn("429 Too Many Requests", commands)
+        self.assertIn('if docker compose build app 2>&1 | tee "$log"; then', commands)
+        self.assertIn('[[ "$attempt" == 5 ]]', commands)
+        self.assertIn("exit 1", commands)
         for full_gate in (
             "./test.sh",
             "nimble testWasi",

@@ -647,7 +647,16 @@ def main() -> None:
                 policy_id = spec["id"]
             except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
                 fail(f"verify-only bundle rejected: {error}")
-            forbidden_patterns.extend(re.compile(p) for p in spec["patterns"])
+            # Broad archive-scoped patterns (for example the lowercase
+            # `prover` module token) are enforced on the scheme archive by
+            # check_bundle(); final wasm still gets the high-confidence
+            # create_proof/keygen_pk/PK/secret-RNG patterns, mirroring
+            # check_wasm().  Upstream keygen_vk helpers such as
+            # SynthesisBackend/WitnessCollection remain allowed.
+            scoped = set(spec.get("archive_scoped_patterns", []))
+            forbidden_patterns.extend(
+                re.compile(p) for p in spec["patterns"] if p not in scoped
+            )
         elif looks_verify_only_profile(manifest.get("profile")):
             fail("unregistered verify-only policy")
         for archive_id, entry in sorted(manifest.get("archives", {}).items()):

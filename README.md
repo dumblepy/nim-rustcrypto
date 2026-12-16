@@ -136,15 +136,47 @@ An **independent, opt-in Zakura/Pasta namespace** (`zakura-halo2-proofs` 4.0.0,
 Vesta/IPA, Pasta Poseidon) is available as `rustcrypto/algorithm/zakura` with
 `-d:rustcryptoZakura` and a separately built `zakura` archive. Its fields,
 proofs, keys and wire magic are not interchangeable with the BN254 Halo2 IPA
-profile. Prepared keys are bounded process-local handles in this release; the
-canonical VK/PK artifact format is not implemented because upstream 4.0.0 has
-no public key serialization. A C header is provided at
-[`docs/zakura.h`](docs/zakura.h); `nimble fetchRustFfiZakura` installs the
-separately published opt-in bundle. The namespace also provides gadget circuits
-(conditional select, equality/non-zero, note commitment, nullifier,
-arbitrary-depth Merkle) and a Rust compile-time `ApprovedCircuit` external
-adapter. See [Zakura docs](docs/zakura.md) and
-[ADR-0105](docs/adr/ADR-0105-zakura.md).
+profile. The namespace provides **12 built-in circuits** (IDs 1–12, including
+u128 range/conservation and ID12 u128 2-in/2-out domain-bound commitment),
+gadget circuits, a Rust compile-time `ApprovedCircuit` external adapter, and an
+experimental **external example with 3 profiles** (`0x2_0002` two-path-u128,
+`0x2_0003` two-path-u128-prf, `0x2_0004` prf) exposing **15 C ABI roots** on
+Native and wasm32-wasip1. Prepared keys are bounded process-local handles;
+public params artifacts (`RCZKURPS`) support strict load/pin; canonical VK/PK
+artifacts remain blocked because upstream 4.0.0 has no public key
+serialization. A C header is provided at [`docs/zakura.h`](docs/zakura.h);
+`nimble fetchRustFfiZakura` installs the separately published opt-in bundle.
+
+Current local verification entrypoints are `ci/test_zakura.sh` (Rust core
+prover/verify-only integration targets, external parser with 9 required
+targets, Nim prover suite 13 cases, T15 entropy gate), `ci/test_zakura_verifyonly.sh`
+(Native/WASI verify-only suite 9 cases over all 12 fixtures / 60 public files +
+manifest, external 3-profile verify-only 63 checks×Native/WASI, external Bare
+link-only), `ci/test_proof_interop.sh --profile zakura` (12 cases each
+direction), `ci/test_zakura_external_nim.sh`, `ci/test_zakura_external_verifyonly.sh`,
+and `ci/test_zakura_entropy_fault.sh` (Native/WASI entropy failure fail-closed
+with status 19; verify-only prove status 27). T14 rejects trailing internal
+transcript payload with status 8; T17 keeps Native default multicore with
+`RAYON_NUM_THREADS=1` single-worker control and WASI serial; T18 k=14 external
+profiles are heavy opt-in profiles (ADR-0129, 5 s warm p95 is not an SLO);
+T19 weighted admission is 1024 units with a separate 64-handle bound and is not
+an RSS guarantee. Bare Wasm is build/link-only (verify-only probe 19 roots,
+1,819,567 bytes) and is not an execution PASS. Older Node/Browser/ICP and
+external-example "Nim not supported" records are historical/superseded by
+ADR-0126 and the current Nim/Native/WASI gates. Everything remains
+**experimental / un-audited / production-blocked**. See
+[Zakura docs](docs/zakura.md), [ADR-0105](docs/adr/ADR-0105-zakura.md),
+[ADR-0127 / #122 migration docs](docs/adr/ADR-0127-zakura-pasta-migration.md),
+[ADR-0128](docs/adr/ADR-0128-zakura-hardening-and-u128-conservation.md),
+[ADR-0129](docs/adr/ADR-0129-zakura-highload-optin-profile.md),
+[capability audit](docs/engineering/zakura-capability-audit.md),
+[security review](docs/engineering/zakura-security-review.md),
+[migration guide](docs/engineering/zakura-migration-guide.md),
+[evidence](docs/engineering/zakura-evidence-122.md),
+[verify-only coverage](docs/engineering/zakura-verifyonly-coverage-122.md),
+[Native execution modes](docs/engineering/zakura-native-execution-modes.md),
+[high-load profiling](docs/engineering/zakura-profiling-optimization-122.md),
+[resource admission](docs/engineering/zakura-resource-admission.md).
 
 The same profile now exposes a reusable **`Poseidon2Chip`** (pass already-assigned
 cells, copy-constrain them, publish only caller-selected cells) and a compile-time
@@ -295,7 +327,7 @@ per-protocol guides. Per-primitive and per-protocol guides (English):
 - [Plonky2 / Goldilocks / FRI verifier](docs/plonky2.md)
 - [Halo2 KZG / BN254 verifier (PSE/Axiom SHPLONK profile)](docs/halo2-kzg.md)（deprecated legacy opt-in）
 - [Halo2 IPA / BN254 (transparent, no trusted setup; circuits, Poseidon gates, params, benchmarks; historical wasm/Browser/ICP records)](docs/halo2-ipa.md)（deprecated legacy opt-in）
-- [Zakura / Pasta transparent ZKP namespace (opt-in; Vesta IPA, Poseidon preimage, u64/u128 range, value conservation, depth-32/arbitrary-depth Merkle, conditional/equality, note commitment/nullifier, compile-time external circuits; experimental; preferred Pasta migration path)](docs/zakura.md) — [ADR-0105](docs/adr/ADR-0105-zakura.md), [native benchmark](docs/engineering/zakura-performance.md), [Udon PoC](docs/engineering/zakura-udon-poc.md), [Sinsemilla evaluation](docs/engineering/zakura-sinsemilla-evaluation.md)
+- [Zakura / Pasta transparent ZKP namespace (opt-in; Vesta IPA, 12 built-in circuits, Poseidon preimage, u64/u128 range, value conservation, ID12 u128 domain-bound conservation, depth-32/arbitrary-depth Merkle, conditional/equality, note commitment/nullifier, compile-time external circuits with 3-profile example; experimental; preferred Pasta migration path)](docs/zakura.md) — [ADR-0105](docs/adr/ADR-0105-zakura.md), [ADR-0127 migration](docs/adr/ADR-0127-zakura-pasta-migration.md), [ADR-0128 hardening/u128 conservation](docs/adr/ADR-0128-zakura-hardening-and-u128-conservation.md), [ADR-0129 high-load opt-in profile](docs/adr/ADR-0129-zakura-highload-optin-profile.md), [capability audit](docs/engineering/zakura-capability-audit.md), [security review](docs/engineering/zakura-security-review.md), [migration guide](docs/engineering/zakura-migration-guide.md), [evidence 122](docs/engineering/zakura-evidence-122.md), [verify-only coverage](docs/engineering/zakura-verifyonly-coverage-122.md), [Native execution modes](docs/engineering/zakura-native-execution-modes.md), [high-load profiling](docs/engineering/zakura-profiling-optimization-122.md), [resource admission](docs/engineering/zakura-resource-admission.md), [expanded Native/WASI benchmark](docs/engineering/zakura-benchmark-122-expanded.md), [memory/lifecycle](docs/engineering/zakura-memory-lifecycle-measurement.md), [Poseidon verification](docs/engineering/zakura-poseidon-verification.md), [optimization evaluation](docs/engineering/zakura-optimization-evaluation.md), [Udon PoC](docs/engineering/zakura-udon-poc.md), [Sinsemilla evaluation](docs/engineering/zakura-sinsemilla-evaluation.md)
 - [Plonky3 generic AIR framework / application profile / independent fixed v1 legacy package (experimental; Goldilocks, Poseidon2, Merkle/u128 AIRs, native benchmarks, real WASM gate; preferred Goldilocks migration path)](docs/plonky3.md) — [ADR-0108](docs/adr/ADR-0108-plonky3-air-framework-boundary.md), [ADR-0109](docs/adr/ADR-0109-plonky3-air-framework-ownership.md)
 - [ZKP verifier dependencies, licenses, and target matrix](docs/zkp-dependencies.md)
 - [Bulletproofs R1CS / Ristretto255 single experimental profile (u128 composite circuits)](docs/bulletproofs-r1cs.md) — [ADR](docs/adr/ADR-0095-bulletproofs-r1cs.md), [benchmarks](docs/engineering/benchmarks-bulletproofs-r1cs.md)

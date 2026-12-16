@@ -18,6 +18,14 @@
 //!
 //! - `ZAKURA_MATRIX_RUNS` (default `3`): measured warm prove/verify runs.
 //! - `ZAKURA_MATRIX_WARM_RUNS` (default `5`): explicit warm-repeat runs.
+//! - `ZAKURA_MATRIX_WARMUP` (default `1`): untimed warmup prove/verify
+//!   iterations per measured handle.
+//! - `ZAKURA_MATRIX_ZERO_CHECK_KS` (default empty): optional comma-separated
+//!   `k` values for an upstream `prepare_zero_checks` capability probe.
+//! - `ZAKURA_MATRIX_RESOURCE_PROBE` (default `0`): when `1`, run an explicit
+//!   witness-length and `MAX_HANDLES` resource-limit probe at the end.
+//! - `ZAKURA_MATRIX_SKIP_AUX` (default `0`): when `1`, skip the explicit
+//!   warm-repeat and multi-handle scenarios for shorter measurement runs.
 //! - `ZAKURA_MATRIX_KS` (default `8,9,10,11,12`): cubic and range-u64 k sweep.
 //! - `ZAKURA_MATRIX_MERKLE_KS` (default `11`): fixed depth-32 Merkle k sweep.
 //! - `ZAKURA_MATRIX_ARB_MERKLE_KS` (default `11`): arbitrary-depth Merkle k
@@ -45,6 +53,7 @@
 
 use halo2_proofs::arithmetic::Field;
 use halo2_proofs::pasta::Fp;
+use rust_crypto_ffi::zakura::ZakuraError;
 use rust_crypto_ffi::zakura::circuits::{MERKLE_DEPTH, cubic_output, merkle_root};
 use rust_crypto_ffi::zakura::codec::{EnvelopeHeader, encode_field, encode_instances};
 use rust_crypto_ffi::zakura::gadget_circuits::{
@@ -52,10 +61,11 @@ use rust_crypto_ffi::zakura::gadget_circuits::{
 };
 use rust_crypto_ffi::zakura::profile::{
     CIRCUIT_ARBITRARY_DEPTH_MERKLE, CIRCUIT_CUBIC, CIRCUIT_MERKLE_MEMBERSHIP, CIRCUIT_RANGE_U64,
-    PROFILE_VESTA_IPA, profile_for,
+    MAX_WITNESS_LEN, PROFILE_VESTA_IPA, profile_for,
 };
 use rust_crypto_ffi::zakura::registry::{
-    DigestKind, digest_for_handle, prepare, prove, release, verify,
+    DigestKind, MAX_HANDLES, digest_for_handle, prepare, prepare_zero_checks, prove, release,
+    verify,
 };
 use std::collections::HashSet;
 use std::fs::File;
@@ -142,8 +152,16 @@ fn env_u32_list(name: &str, default: &str) -> Result<Vec<u32>, String> {
 struct Stats {
     runs: usize,
     p50_ms: f64,
+    p95_ms: f64,
     min_ms: f64,
     max_ms: f64,
+}
+
+fn percentile_nearest_rank(sorted: &[f64], pct: usize) -> f64 {
+    assert!(!sorted.is_empty(), "percentile requires at least one value");
+    assert!((1..=100).contains(&pct), "percentile must be in 1..=100");
+    let rank = (pct * sorted.len() + 99) / 100;
+    sorted[rank.saturating_sub(1).min(sorted.len() - 1)]
 }
 
 fn stats(mut values: Vec<f64>) -> Stats {
@@ -158,6 +176,7 @@ fn stats(mut values: Vec<f64>) -> Stats {
     Stats {
         runs,
         p50_ms,
+        p95_ms: percentile_nearest_rank(&values, 95),
         min_ms: values[0],
         max_ms: values[runs - 1],
     }
@@ -263,6 +282,7 @@ struct Row {
     verify_observed_accepts: Option<usize>,
     post_release_verify_ms: Option<f64>,
     post_release_verify_ok: Option<bool>,
+    zero_check_armed: Option<bool>,
     ok: bool,
     note: String,
 }
@@ -285,6 +305,7 @@ impl Row {
             verify_observed_accepts: None,
             post_release_verify_ms: None,
             post_release_verify_ok: None,
+            zero_check_armed: None,
             ok: false,
             note: String::new(),
         }
@@ -304,20 +325,24 @@ impl Row {
     }
 
     fn to_json(&self) -> String {
-        let (prove_runs, prove_p50, prove_min, prove_max) = stats_json(self.prove.as_ref());
-        let (verify_runs, verify_p50, verify_min, verify_max) = stats_json(self.verify.as_ref());
+        let (prove_runs, prove_p50, prove_p95, prove_min, prove_max) =
+            stats_json(self.prove.as_ref());
+        let (verify_runs, verify_p50, verify_p95, verify_min, verify_max) =
+            stats_json(self.verify.as_ref());
         format!(
             concat!(
                 "{{\"schema\":\"{}\",\"record\":\"measurement\",",
                 "\"scenario\":\"{}\",\"circuit\":\"{}\",\"circuit_id\":{},",
                 "\"k\":{},\"prepare_kind\":\"{}\",\"prepare_scope\":\"within_process\",",
                 "\"prepare_ms\":{},",
-                "\"prove_runs\":{},\"prove_p50_ms\":{},\"prove_min_ms\":{},\"prove_max_ms\":{},",
-                "\"verify_runs\":{},\"verify_p50_ms\":{},\"verify_min_ms\":{},",
-                "\"verify_max_ms\":{},",
+                "\"prove_runs\":{},\"prove_p50_ms\":{},\"prove_p95_ms\":{},",
+                "\"prove_min_ms\":{},\"prove_max_ms\":{},",
+                "\"verify_runs\":{},\"verify_p50_ms\":{},\"verify_p95_ms\":{},",
+                "\"verify_min_ms\":{},\"verify_max_ms\":{},",
                 "\"proof_bytes\":{},\"params_digest\":{},\"vk_digest\":{},",
                 "\"verify_expected\":{},\"verify_observed_accepts\":{},",
                 "\"post_release_verify_ms\":{},\"post_release_verify_ok\":{},",
+                "\"zero_check_armed\":{},",
                 "\"ok\":{},\"note\":\"{}\"}}"
             ),
             SCHEMA,
@@ -329,10 +354,12 @@ impl Row {
             opt_f64(self.prepare_ms),
             prove_runs,
             prove_p50,
+            prove_p95,
             prove_min,
             prove_max,
             verify_runs,
             verify_p50,
+            verify_p95,
             verify_min,
             verify_max,
             opt_usize(self.proof_bytes),
@@ -342,22 +369,25 @@ impl Row {
             opt_usize(self.verify_observed_accepts),
             opt_f64(self.post_release_verify_ms),
             opt_bool(self.post_release_verify_ok),
+            opt_bool(self.zero_check_armed),
             self.ok,
             json_escape(&self.note),
         )
     }
 }
 
-fn stats_json(stats: Option<&Stats>) -> (usize, String, String, String) {
+fn stats_json(stats: Option<&Stats>) -> (usize, String, String, String, String) {
     match stats {
         Some(stats) => (
             stats.runs,
             format!("{:.3}", stats.p50_ms),
+            format!("{:.3}", stats.p95_ms),
             format!("{:.3}", stats.min_ms),
             format!("{:.3}", stats.max_ms),
         ),
         None => (
             0,
+            "null".to_string(),
             "null".to_string(),
             "null".to_string(),
             "null".to_string(),
@@ -512,15 +542,21 @@ fn measure_handle(
     witness: &[u8],
     instances: &[u8],
     runs: usize,
+    warmup_runs: usize,
 ) -> Result<Measured, String> {
-    // One untimed warm-up proof so the first measured iteration does not carry
-    // one-time per-handle proving caches.
-    let warmup =
-        prove(handle, witness, instances).map_err(|error| format!("warmup prove: {error:?}"))?;
-    let warmup_ok =
-        verify(handle, &warmup, instances).map_err(|error| format!("warmup verify: {error:?}"))?;
-    if !warmup_ok {
-        return Err("warmup proof did not verify".to_string());
+    // Untimed warm-up proofs so measured iterations do not carry one-time
+    // per-handle proving caches.
+    for warmup_index in 0..warmup_runs {
+        let warmup = prove(handle, witness, instances)
+            .map_err(|error| format!("warmup prove {}: {error:?}", warmup_index + 1))?;
+        let warmup_ok = verify(handle, &warmup, instances)
+            .map_err(|error| format!("warmup verify {}: {error:?}", warmup_index + 1))?;
+        if !warmup_ok {
+            return Err(format!(
+                "warmup proof {} did not verify",
+                warmup_index + 1
+            ));
+        }
     }
 
     let mut prove_times = Vec::with_capacity(runs);
@@ -613,6 +649,7 @@ fn measure_case_k(
     case: &Case,
     k: u32,
     runs: usize,
+    warmup: usize,
     scenario: &'static str,
     note: String,
 ) {
@@ -652,7 +689,7 @@ fn measure_case_k(
         }
     };
 
-    let measured = measure_handle(prepared.handle, &case.witness, &instances, runs);
+    let measured = measure_handle(prepared.handle, &case.witness, &instances, runs, warmup);
     let release_result =
         release(prepared.handle).map_err(|error| format!("release failed: {error:?}"));
 
@@ -693,7 +730,14 @@ fn measure_case_k(
     }
 }
 
-fn sweep(runner: &mut Runner, case: &Case, ks: &[u32], runs: usize, scenario: &'static str) {
+fn sweep(
+    runner: &mut Runner,
+    case: &Case,
+    ks: &[u32],
+    runs: usize,
+    warmup: usize,
+    scenario: &'static str,
+) {
     for &k in ks {
         if runner.cap_reached() {
             runner.skip(Row::skipped(
@@ -719,11 +763,11 @@ fn sweep(runner: &mut Runner, case: &Case, ks: &[u32], runs: usize, scenario: &'
         } else {
             String::new()
         };
-        measure_case_k(runner, case, k, case_runs, scenario, note);
+        measure_case_k(runner, case, k, case_runs, warmup, scenario, note);
     }
 }
 
-fn run_multi_handle(runner: &mut Runner, case: &Case, k: u32, runs: usize) {
+fn run_multi_handle(runner: &mut Runner, case: &Case, k: u32, runs: usize, warmup: usize) {
     if !profile_accepts(case, k) {
         runner.skip(Row::skipped(
             "multi_handle",
@@ -768,8 +812,8 @@ fn run_multi_handle(runner: &mut Runner, case: &Case, k: u32, runs: usize) {
     };
 
     // Both handles are live while each proves.
-    let first_measured = measure_handle(first.handle, &case.witness, &instances, runs);
-    let second_measured = measure_handle(second.handle, &case.witness, &instances, runs);
+    let first_measured = measure_handle(first.handle, &case.witness, &instances, runs, warmup);
+    let second_measured = measure_handle(second.handle, &case.witness, &instances, runs, warmup);
     let first_release =
         release(first.handle).map_err(|error| format!("release handle A failed: {error:?}"));
 
@@ -988,6 +1032,152 @@ fn run_invalid_proof(runner: &mut Runner, case: &Case, k: u32, runs: usize) {
     }
 }
 
+fn run_zero_check_probe(runner: &mut Runner, case: &Case, k: u32) {
+    if !profile_accepts(case, k) {
+        runner.skip(Row::skipped(
+            "zero_check_capability",
+            case,
+            k,
+            "k rejected by profile",
+        ));
+        return;
+    }
+    if runner.cap_reached() {
+        runner.skip(Row::skipped(
+            "zero_check_capability",
+            case,
+            k,
+            "prepared-handle cap reached",
+        ));
+        return;
+    }
+    let prepared = match runner.prepare_one(case.circuit_id, k) {
+        Ok(prepared) => prepared,
+        Err(error) => {
+            let mut row = Row::skeleton("zero_check_capability", case, k);
+            row.note = format!("prepare failed: {error}");
+            runner.failure(row);
+            return;
+        }
+    };
+    let first = prepare_zero_checks(prepared.handle);
+    let second = prepare_zero_checks(prepared.handle);
+    let released = release(prepared.handle).map_err(|error| format!("release failed: {error:?}"));
+    let mut row = Row::skeleton("zero_check_capability", case, k);
+    row.stamp_prepare(&prepared);
+    match (first, second, released) {
+        (Ok(first), Ok(second), Ok(())) => {
+            row.zero_check_armed = Some(first);
+            row.note = format!(
+                "prepare_zero_checks first={first} second={second} (repeat is cached capability probe)"
+            );
+            if first == second {
+                row.ok = true;
+                runner.success(row);
+            } else {
+                row.note.push_str("; non-deterministic capability result");
+                runner.failure(row);
+            }
+        }
+        (first, second, released) => {
+            row.note = format!(
+                "prepare_zero_checks first={first:?} second={second:?} release={released:?}"
+            );
+            runner.failure(row);
+        }
+    }
+}
+
+fn run_resource_limit_probe(runner: &mut Runner, case: &Case, k: u32) {
+    if !profile_accepts(case, k) {
+        runner.skip(Row::skipped(
+            "resource_limit_probe",
+            case,
+            k,
+            "k rejected by profile",
+        ));
+        return;
+    }
+    let instances = case.instances(k);
+    let mut ok = true;
+    let mut parts = Vec::new();
+
+    runner.prepare_calls += 1;
+    match prepare(case.circuit_id, 1, k) {
+        Ok(handle) => {
+            let oversized = vec![0u8; MAX_WITNESS_LEN + 1];
+            match prove(handle, &oversized, &instances) {
+                Err(ZakuraError::ResourceLimit) => parts.push(format!(
+                    "witness_cap={MAX_WITNESS_LEN} oversized_rejected=ResourceLimit"
+                )),
+                other => {
+                    ok = false;
+                    parts.push(format!("oversized witness unexpected={other:?}"));
+                }
+            }
+            if let Err(error) = release(handle) {
+                ok = false;
+                parts.push(format!("witness probe release failed: {error:?}"));
+            }
+        }
+        Err(error) => {
+            ok = false;
+            parts.push(format!("witness probe prepare failed: {error:?}"));
+        }
+    }
+
+    let mut handles = Vec::with_capacity(MAX_HANDLES);
+    let mut rejection = None;
+    for index in 0..=MAX_HANDLES {
+        runner.prepare_calls += 1;
+        match prepare(case.circuit_id, 1, k) {
+            Ok(handle) => handles.push(handle),
+            Err(error) => {
+                rejection = Some((index, error));
+                break;
+            }
+        }
+    }
+    let cap_ok = handles.len() == MAX_HANDLES
+        && matches!(
+            &rejection,
+            Some((index, ZakuraError::ResourceLimit)) if *index == MAX_HANDLES
+        );
+    if cap_ok {
+        parts.push(format!(
+            "handle_cap={MAX_HANDLES} extra_rejected=ResourceLimit"
+        ));
+    } else {
+        ok = false;
+        parts.push(format!(
+            "handle cap unexpected live={} rejection={rejection:?}",
+            handles.len()
+        ));
+    }
+    let live = handles.len();
+    let mut release_failures = 0usize;
+    for handle in handles {
+        if release(handle).is_err() {
+            release_failures += 1;
+        }
+    }
+    if release_failures == 0 {
+        parts.push(format!("released_all={live}"));
+    } else {
+        ok = false;
+        parts.push(format!("release_failures={release_failures}"));
+    }
+
+    let mut row = Row::skeleton("resource_limit_probe", case, k);
+    row.note = parts.join("; ");
+    if ok {
+        row.ok = true;
+        runner.success(row);
+    } else {
+        runner.failure(row);
+    }
+}
+
 fn fmt_ms(value: Option<f64>) -> String {
     value
         .map(|value| format!("{value:.2}"))
@@ -1008,35 +1198,41 @@ fn row_runs(row: &Row) -> usize {
         .unwrap_or(0)
 }
 
-fn print_table(rows: &[Row], runs: usize, warm_runs: usize) {
-    println!("Zakura matrix benchmark ({SCHEMA}, runs={runs}, warm_runs={warm_runs})");
+fn print_table(rows: &[Row], runs: usize, warm_runs: usize, warmup: usize) {
+    println!(
+        "Zakura matrix benchmark ({SCHEMA}, runs={runs}, warm_runs={warm_runs}, warmup={warmup})"
+    );
     println!("single-process scope; no OS/page-cache isolation and no WASM/ICP path");
     println!();
     println!(
-        "{:<18} {:<24} {:>3} {:<14} {:>11} {:>10} {:>9} {:>10} {:>9} {:>8} {:>4}  note",
+        "{:<18} {:<24} {:>3} {:<14} {:>11} {:>10} {:>10} {:>9} {:>10} {:>10} {:>9} {:>8} {:>4}  note",
         "scenario",
         "circuit",
         "k",
         "prepare_for_k",
         "prepare_ms",
         "prove_p50",
+        "prove_p95",
         "prove_min",
         "verify_p50",
+        "verify_p95",
         "verify_min",
         "proof_B",
         "runs"
     );
     for row in rows {
         println!(
-            "{:<18} {:<24} {:>3} {:<14} {:>11} {:>10} {:>9} {:>10} {:>9} {:>8} {:>4}  {}",
+            "{:<18} {:<24} {:>3} {:<14} {:>11} {:>10} {:>10} {:>9} {:>10} {:>10} {:>9} {:>8} {:>4}  {}",
             row.scenario,
             row.circuit,
             row.k,
             row.prepare_kind,
             fmt_ms(row.prepare_ms),
             fmt_ms(row.prove.as_ref().map(|stats| stats.p50_ms)),
+            fmt_ms(row.prove.as_ref().map(|stats| stats.p95_ms)),
             fmt_ms(row.prove.as_ref().map(|stats| stats.min_ms)),
             fmt_ms(row.verify.as_ref().map(|stats| stats.p50_ms)),
+            fmt_ms(row.verify.as_ref().map(|stats| stats.p95_ms)),
             fmt_ms(row.verify.as_ref().map(|stats| stats.min_ms)),
             fmt_count(row.proof_bytes),
             row_runs(row),
@@ -1048,8 +1244,22 @@ fn print_table(rows: &[Row], runs: usize, warm_runs: usize) {
 fn main() {
     let runs = env_usize("ZAKURA_MATRIX_RUNS", 3).clamp(1, 50);
     let warm_runs = env_usize("ZAKURA_MATRIX_WARM_RUNS", 5).clamp(1, 20);
+    let warmup = env_usize("ZAKURA_MATRIX_WARMUP", 1).clamp(1, 20);
     let max_prepares = env_usize("ZAKURA_MATRIX_MAX_PREPARES", 32).clamp(1, 256);
+    let resource_probe = std::env::var("ZAKURA_MATRIX_RESOURCE_PROBE")
+        .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    let skip_aux = std::env::var("ZAKURA_MATRIX_SKIP_AUX")
+        .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
 
+    let zero_check_ks = match env_u32_list("ZAKURA_MATRIX_ZERO_CHECK_KS", "") {
+        Ok(values) => values,
+        Err(error) => {
+            eprintln!("error: {error}");
+            std::process::exit(2);
+        }
+    };
     let ks = match env_u32_list("ZAKURA_MATRIX_KS", "8,9,10,11,12") {
         Ok(values) => values,
         Err(error) => {
@@ -1082,19 +1292,24 @@ fn main() {
     let header = format!(
         concat!(
             "{{\"schema\":\"{}\",\"record\":\"run\",",
-            "\"runs\":{},\"warm_runs\":{},\"ks\":{},\"merkle_ks\":{},",
+            "\"runs\":{},\"warm_runs\":{},\"warmup\":{},\"ks\":{},\"merkle_ks\":{},",
             "\"arb_merkle_ks\":{},\"interleave_ks\":{},\"max_prepares\":{},",
+            "\"zero_check_ks\":{},\"resource_probe\":{},\"skip_aux\":{},",
             "\"target_arch\":\"{}\",\"target_os\":\"{}\",\"debug_assertions\":{},",
             "\"prepare_scope\":\"within_process\"}}"
         ),
         SCHEMA,
         runs,
         warm_runs,
+        warmup,
         json_u32_list(&ks),
         json_u32_list(&merkle_ks),
         json_u32_list(&arb_merkle_ks),
         json_u32_list(&interleave_ks),
         max_prepares,
+        json_u32_list(&zero_check_ks),
+        resource_probe,
+        skip_aux,
         std::env::consts::ARCH,
         std::env::consts::OS,
         cfg!(debug_assertions),
@@ -1130,45 +1345,59 @@ fn main() {
     }
 
     // Main k sweeps: cubic and u64 range, k=8..12 by default.
-    sweep(&mut runner, &cubic, &ks, runs, "k_sweep");
-    sweep(&mut runner, &range_u64, &ks, runs, "k_sweep");
+    sweep(&mut runner, &cubic, &ks, runs, warmup, "k_sweep");
+    sweep(&mut runner, &range_u64, &ks, runs, warmup, "k_sweep");
 
     // Merkle sweeps: fixed depth-32 is enabled at k=11 by default; k=12/13 and
     // the arbitrary-depth circuit are opt-in because keygen/params dominate.
-    sweep(&mut runner, &merkle, &merkle_ks, runs, "k_sweep");
+    sweep(&mut runner, &merkle, &merkle_ks, runs, warmup, "k_sweep");
     sweep(
         &mut runner,
         &arbitrary_merkle,
         &arb_merkle_ks,
         runs,
+        warmup,
         "k_sweep",
     );
 
     // Explicit warm prove/verify repetition on one handle.
     let representative_k = ks.first().copied().unwrap_or(8);
-    measure_case_k(
-        &mut runner,
-        &cubic,
-        representative_k,
-        warm_runs,
-        "warm_repeat",
-        format!("explicit {warm_runs} warm iterations on one handle"),
-    );
-    measure_case_k(
-        &mut runner,
-        &range_u64,
-        representative_k,
-        warm_runs,
-        "warm_repeat",
-        format!("explicit {warm_runs} warm iterations on one handle"),
-    );
+    if !skip_aux {
+        measure_case_k(
+            &mut runner,
+            &cubic,
+            representative_k,
+            warm_runs,
+            warmup,
+            "warm_repeat",
+            format!("explicit {warm_runs} warm iterations on one handle"),
+        );
+        measure_case_k(
+            &mut runner,
+            &range_u64,
+            representative_k,
+            warm_runs,
+            warmup,
+            "warm_repeat",
+            format!("explicit {warm_runs} warm iterations on one handle"),
+        );
 
-    // Two live handles for the same circuit/k, then release one and re-verify
-    // the other on the same handle.
-    run_multi_handle(&mut runner, &cubic, representative_k, runs);
+        // Two live handles for the same circuit/k, then release one and re-verify
+        // the other on the same handle.
+        run_multi_handle(&mut runner, &cubic, representative_k, runs, warmup);
+    }
 
     // Tampered-proof verify budget (not a worst-case claim).
     run_invalid_proof(&mut runner, &cubic, representative_k, runs);
+
+    // Optional capability and resource-limit probes used by the T11 evidence
+    // script. They are off by default so existing measurements are unchanged.
+    for &k in &zero_check_ks {
+        run_zero_check_probe(&mut runner, &cubic, k);
+    }
+    if resource_probe {
+        run_resource_limit_probe(&mut runner, &cubic, representative_k);
+    }
 
     let elapsed_ms = runner.start.elapsed().as_secs_f64() * 1000.0;
     let ok = runner.failures == 0 && runner.unexpected_accepts == 0 && runner.skipped == 0;
@@ -1189,7 +1418,7 @@ fn main() {
     );
     runner.jsonl.push(summary);
 
-    print_table(&runner.rows, runs, warm_runs);
+    print_table(&runner.rows, runs, warm_runs, warmup);
 
     let jsonl_path = std::env::var("ZAKURA_MATRIX_JSONL")
         .ok()

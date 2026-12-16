@@ -409,7 +409,16 @@ def verify_report(
             except (ValueError, OSError, subprocess.CalledProcessError) as error:
                 errors.append(f"verify-only wasm rejected: {error}")
         candidates = set(actual_symbols) | set(actual_export_map) | manifest_symbols
-        recomputed_hits = hits(spec, candidates)
+        # Mirror check_wasm(): broad archive-scoped tokens (for example the
+        # lowercase upstream `prover` module path in keygen_vk helpers) apply
+        # only to the scheme archive, not the final module. High-confidence
+        # create_proof/keygen_pk/PK/secret-RNG patterns still apply everywhere.
+        scoped = set(spec.get("archive_scoped_patterns", []))
+        final_spec = dict(spec)
+        final_spec["patterns"] = [
+            p for p in spec.get("patterns", []) if p not in scoped
+        ]
+        recomputed_hits = hits(final_spec, candidates)
         if recomputed_hits:
             errors.append(f"actual forbidden prover symbols present: {_format_hits(recomputed_hits)}")
     elif looks_verify_only_profile(profile):

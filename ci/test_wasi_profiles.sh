@@ -68,6 +68,9 @@ build_wasm_bundle legacy "full,bn254-legacy" legacy
 echo '==> Prepare opt-in Zakura wasm32-wasip1 bundle'
 build_wasm_bundle zakura "full,zakura" any
 
+echo '==> Prepare opt-in Zakura verify-only wasm32-wasip1 bundle'
+build_wasm_bundle zakura-verify-only "full,zakura-verify-only" any
+
 echo '==> Prepare opt-in Groth16/BLS12-381 prover wasm32-wasip1 bundle'
 build_wasm_bundle bls-prover "full,groth16-bls12381-prover" any
 
@@ -172,6 +175,16 @@ bash ci/test_wasi.sh --source tests/wasi/zakura_suite.nim \
   --policy any --nim-define rustcryptoZakura \
   --no-prepare-archives
 
+echo '==> Run opt-in Zakura verify-only WASI suite'
+bash ci/test_wasi.sh --source tests/wasi/zakura_verifyonly_suite.nim \
+  --features full,zakura-verify-only --profile-label zakura-verify-only \
+  --policy any --nim-define rustcryptoZakura --timeout 600 \
+  --require-symbol rustcrypto_zakura_verify \
+  --require-symbol rustcrypto_zakura_verify_pinned \
+  --require-symbol rustcrypto_zakura_prepare \
+  --require-symbol rustcrypto_zakura_encode_instances \
+  --no-prepare-archives
+
 echo '==> Run opt-in Groth16/BLS12-381 prover WASI suite'
 bash ci/test_wasi.sh --source tests/wasi/groth16_bls12381_prover_suite.nim \
   --features full,groth16-bls12381-prover --profile-label bls-prover \
@@ -185,3 +198,17 @@ bash ci/test_plonky3_app_wasi.sh
 
 echo '==> Run opt-in Bulletproofs R1CS WASI gate'
 bash ci/test_bulletproofs_wasi.sh
+
+echo '==> Run consumer-owned Zakura external circuits Native/WASI gate'
+bash ci/test_zakura_external_nim.sh --reuse-prepared
+
+# The external verify-only resolver also checks the prover archive identity,
+# so run it after the external prover consumer has built both staticlibs.
+echo '==> Run external Zakura verify-only Native/WASI consumer and Bare link closure (T16)'
+bash ci/test_zakura_external_verifyonly.sh
+
+# T15 includes exact Native and WASI fault-test inventories and all six
+# product archive scans. It requires the pinned SDK and Wasmer supplied by S2.
+# Run after other prepared-bundle consumers; it uses private split outputs.
+echo '==> Run Zakura Native/WASI entropy failure and product isolation (T15)'
+bash ci/test_zakura_entropy_fault.sh

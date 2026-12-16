@@ -378,7 +378,12 @@ def _zakura_policy() -> dict:
         {
             # Public C ABI roots such as rustcrypto_zakura_prove remain allowed;
             # the verify-only feature removes the internal prover/keygen path.
-            r"(?:create_proof|keygen_pk)",
+            r"(?:create_proof|keygen_pk|SecretWitness|new_prover_rng|prover_rng|random_cb)",
+            # Uppercase Prover roots/helpers are never part of verifier-only
+            # code; the lowercase `prover` module token is archive-scoped
+            # below because keygen_vk's shared SynthesisBackend helpers may
+            # legitimately reach the final module.
+            r"Prover",
             r"(?:Prover|prover)",
             _namespace_allow_pattern("rustcrypto_zakura_", allowed),
         }
@@ -725,7 +730,14 @@ def check_wasm(spec: dict, wasm_path: pathlib.Path | str, nm: pathlib.Path | str
     if not wasm_path.is_file() or wasm_path.stat().st_size == 0:
         raise ValueError(f"final wasm missing or empty: {wasm_path}")
     symbols = defined_symbols(nm, wasm_path, global_only=False)
-    found = hits(spec, symbols)
+    # Broad `archive_scoped_patterns` (for example the `prover` module token)
+    # are enforced only on the scheme archive.  Generic dependency code such as
+    # upstream keygen_vk's shared SynthesisBackend can legitimately contain
+    # helper symbols whose module path includes `prover`; high-confidence roots
+    # such as create_proof/keygen_pk remain forbidden in final modules.
+    scoped = set(spec.get("archive_scoped_patterns", []))
+    final_patterns = [p for p in spec.get("patterns", []) if p not in scoped]
+    found = _hits_patterns(final_patterns, symbols)
     if found:
         raise ValueError(f"forbidden symbols in final wasm: {_format_hits(found)}")
     roots = {symbol for symbol in symbols if symbol.startswith("rustcrypto_")}

@@ -1,0 +1,146 @@
+{
+  "schema_version": 1,
+  "profile": "zakura",
+  "profile_id": 1,
+  "codec_version": 1,
+  "provenance": {
+    "generated_by": "one-off deterministic Native Nim driver over the public Zakura API (prepare, encodeInstances, paramsArtifact, digest, sha256Hex); circuit witness/instance construction matches tests/interop/zakura_interop.nim buildCase",
+    "generated_from": "checked-out source tree (profile 1 codec 1)",
+    "regenerate": "Compile a temporary Native driver with --path:src -d:rustcryptoZakura that runs the same public API calls for all 12 cases, writes this JSON, review the full diff, then run PROOF_INTEROP_REUSE_PREPARED=0 bash ci/test_proof_interop.sh --profile zakura",
+    "witness_policy": "No witness bytes are stored, copied to exchange directories, or logged"
+  },
+  "circuits": {
+    "cubic": {
+      "circuit_id": 1,
+      "circuit_version": 1,
+      "k": 8,
+      "vk_digest": "0b2bc6d0df84f81d43119bac6dffcbd04ce591bce171bafaccf7ad6fc39bfcd9",
+      "params_digest": "d8f7f29d5d81a0195cbbb72ac40cad4bdd4e2a501d946635d2e986603c676f64",
+      "instances_sha256": "67f8b67b8bec38442fd4c6ab8eb10f98fd36a979e0e947ec23755c5b7e3a20d6",
+      "instances_bytes": 68,
+      "params_artifact_sha256": "24c34a99801314489d84022d4579481b6c5cf1377d61efe9b0f59860de41af15",
+      "params_artifact_bytes": 16516
+    },
+    "poseidon_preimage": {
+      "circuit_id": 2,
+      "circuit_version": 1,
+      "k": 8,
+      "vk_digest": "ff8e7e2397b0fbf79d3af879dd8acc74ac2929449fd7a9b65ecfc3654f1e18f7",
+      "params_digest": "d8f7f29d5d81a0195cbbb72ac40cad4bdd4e2a501d946635d2e986603c676f64",
+      "instances_sha256": "1be48ff246da300518e76196272e360cfe0509e36761c1eaf6bea8d994e887b6",
+      "instances_bytes": 68,
+      "params_artifact_sha256": "24c34a99801314489d84022d4579481b6c5cf1377d61efe9b0f59860de41af15",
+      "params_artifact_bytes": 16516
+    },
+    "range_u64": {
+      "circuit_id": 3,
+      "circuit_version": 1,
+      "k": 8,
+      "vk_digest": "75174196b3959cb31afc3e732524f92669f7a3efeb30e2057b2b2b3f343e1a1b",
+      "params_digest": "d8f7f29d5d81a0195cbbb72ac40cad4bdd4e2a501d946635d2e986603c676f64",
+      "instances_sha256": "57cad517e729ca0bb221c11c24671a11ea276a32136d298084261f8e4a95f26b",
+      "instances_bytes": 68,
+      "params_artifact_sha256": "24c34a99801314489d84022d4579481b6c5cf1377d61efe9b0f59860de41af15",
+      "params_artifact_bytes": 16516
+    },
+    "value_conservation": {
+      "circuit_id": 4,
+      "circuit_version": 1,
+      "k": 9,
+      "vk_digest": "83059beb340439c4b76b5cf682bd7c20c603927b8dad567f81cbb8609eabd9f5",
+      "params_digest": "6bb978302285e92849d21d11a87fcad80ed54c70b7cfec5c071effd180aeebbf",
+      "instances_sha256": "c3a4a92a99375664462af55af3f8aa2101cb78a125371442263e9d3937d672cb",
+      "instances_bytes": 100,
+      "params_artifact_sha256": "e1ca7422df258a3c9bfd74cf3eafa99e8eebef4d14b5681f8475e9ae9689460d",
+      "params_artifact_bytes": 32900
+    },
+    "merkle_membership": {
+      "circuit_id": 5,
+      "circuit_version": 1,
+      "k": 11,
+      "vk_digest": "39d823b7fa4b11cb7fc0601d1ba62bce643dfdc094900366f4efbce039fca57c",
+      "params_digest": "4fe9362e86474beabc681dfafb752b40e1745a0534251d0bcb349c33413deaca",
+      "instances_sha256": "a28e7c2b922c2184e95c170f4c9a7e00e7476ebe040747aaeeef9cba817b656b",
+      "instances_bytes": 68,
+      "params_artifact_sha256": "1681a1e8cee309283a1ef6c7c2288b300c3c5baf3933ece90cc3e1cefd356f80",
+      "params_artifact_bytes": 131204
+    },
+    "range_u128": {
+      "circuit_id": 6,
+      "circuit_version": 1,
+      "k": 9,
+      "vk_digest": "b81e1ec634eb3ab1f547071ff526dc714ecdc0cec01877873e89281c31bcfe93",
+      "params_digest": "6bb978302285e92849d21d11a87fcad80ed54c70b7cfec5c071effd180aeebbf",
+      "instances_sha256": "d03f785e069963a485017809a602266cf9842982585bd80d6b5ac1b8ca6513ce",
+      "instances_bytes": 68,
+      "params_artifact_sha256": "e1ca7422df258a3c9bfd74cf3eafa99e8eebef4d14b5681f8475e9ae9689460d",
+      "params_artifact_bytes": 32900
+    },
+    "conditional_select": {
+      "circuit_id": 7,
+      "circuit_version": 1,
+      "k": 8,
+      "vk_digest": "a3d22735357b6275b975c94f8a3ada6257b77bf109d7f41d314088e7af0bcebe",
+      "params_digest": "d8f7f29d5d81a0195cbbb72ac40cad4bdd4e2a501d946635d2e986603c676f64",
+      "instances_sha256": "247bcf82211189477afce285d2dd66f2443674c30878126001767a736e3d7212",
+      "instances_bytes": 68,
+      "params_artifact_sha256": "24c34a99801314489d84022d4579481b6c5cf1377d61efe9b0f59860de41af15",
+      "params_artifact_bytes": 16516
+    },
+    "equality_nonzero": {
+      "circuit_id": 8,
+      "circuit_version": 1,
+      "k": 8,
+      "vk_digest": "47661c282d274fc89d781d22aecd7b0ab591e13b2681cb19cb1e3754de1a6084",
+      "params_digest": "d8f7f29d5d81a0195cbbb72ac40cad4bdd4e2a501d946635d2e986603c676f64",
+      "instances_sha256": "57cfdfa7091676dff9bee2970046bcfebe41f5cbba7ccf3bc4b9269f9d391bfb",
+      "instances_bytes": 100,
+      "params_artifact_sha256": "24c34a99801314489d84022d4579481b6c5cf1377d61efe9b0f59860de41af15",
+      "params_artifact_bytes": 16516
+    },
+    "note_commitment": {
+      "circuit_id": 9,
+      "circuit_version": 1,
+      "k": 8,
+      "vk_digest": "d1787491c207793b135b711bcd03d9642cb5db8b42aba935759e9a800f05b07c",
+      "params_digest": "d8f7f29d5d81a0195cbbb72ac40cad4bdd4e2a501d946635d2e986603c676f64",
+      "instances_sha256": "2d3051e4180db6111b4ebc66571b555e306b266dabaf38ae445fb6ff22542b8a",
+      "instances_bytes": 132,
+      "params_artifact_sha256": "24c34a99801314489d84022d4579481b6c5cf1377d61efe9b0f59860de41af15",
+      "params_artifact_bytes": 16516
+    },
+    "nullifier": {
+      "circuit_id": 10,
+      "circuit_version": 1,
+      "k": 8,
+      "vk_digest": "1c7296aeb375fd32ef73093cf1d71a71ed3c026e8c23b1f387908ffee404b13b",
+      "params_digest": "d8f7f29d5d81a0195cbbb72ac40cad4bdd4e2a501d946635d2e986603c676f64",
+      "instances_sha256": "86f537a215d27c5c58e990d30b02e4c0f1c44e86bf73ade8a0f31d53d3d521e4",
+      "instances_bytes": 100,
+      "params_artifact_sha256": "24c34a99801314489d84022d4579481b6c5cf1377d61efe9b0f59860de41af15",
+      "params_artifact_bytes": 16516
+    },
+    "arbitrary_depth_merkle": {
+      "circuit_id": 11,
+      "circuit_version": 1,
+      "k": 11,
+      "vk_digest": "b2291a9f9bc9569bd4f7f40bf11fb504b21249f687d674ccbcb490295d528c6f",
+      "params_digest": "4fe9362e86474beabc681dfafb752b40e1745a0534251d0bcb349c33413deaca",
+      "instances_sha256": "96155708c3f4eda76256f1f68f836f7e75811ce422fe70c7cbf0ae9bd20af024",
+      "instances_bytes": 100,
+      "params_artifact_sha256": "1681a1e8cee309283a1ef6c7c2288b300c3c5baf3933ece90cc3e1cefd356f80",
+      "params_artifact_bytes": 131204
+    },
+    "u128_conservation": {
+      "circuit_id": 12,
+      "circuit_version": 1,
+      "k": 11,
+      "vk_digest": "7a36d346fd32a297c3e27d52fe5331377e33195299071bcaef43000d432178e7",
+      "params_digest": "4fe9362e86474beabc681dfafb752b40e1745a0534251d0bcb349c33413deaca",
+      "instances_sha256": "09b3d8b8a0456110095cde279471d2013ef7b8016c8a70c56f448d11ced8c615",
+      "instances_bytes": 164,
+      "params_artifact_sha256": "1681a1e8cee309283a1ef6c7c2288b300c3c5baf3933ece90cc3e1cefd356f80",
+      "params_artifact_bytes": 131204
+    }
+  }
+}

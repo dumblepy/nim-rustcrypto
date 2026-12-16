@@ -1,0 +1,15 @@
+# Zakura public params canonical generator digest manifest.
+# Source: pinned upstream zakura-halo2-proofs 4.0.0 deterministic Params::new(k).
+# profile=1 format_version=1 derivation_revision=1 upstream_encoding_version=1
+# params_digest = SHA-256("RCZKURPA" || k_be(4) || Params::write(k))
+# Update rules: bump the derivation/encoding revision, regenerate all entries
+# from the generator, review the diff, and keep code constants in sync.
+# Tests compare Rust constants, this manifest, and the generated k=8 fixture.
+k=8 digest=d8f7f29d5d81a0195cbbb72ac40cad4bdd4e2a501d946635d2e986603c676f64
+k=9 digest=6bb978302285e92849d21d11a87fcad80ed54c70b7cfec5c071effd180aeebbf
+k=10 digest=a7615f171200a78c26b00f33b7a0a1e44ae9261d83dcaeb50c7d24749daaf64d
+k=11 digest=4fe9362e86474beabc681dfafb752b40e1745a0534251d0bcb349c33413deaca
+k=12 digest=791273828d65b7f46ac4c6c275244c9a0bc22665655761e9d0f4bbb2a7874069
+k=13 digest=ec92d26d073aac449e3d75992d89dc9b0295020d7bb6075642de9c78315a78a2
+k=14 digest=252d5beb2333297f0c504c7e695a4f1f65d838515d4a08a5902c7581653952f5
+k=15 digest=5ef9c8a521f731c533651880014a2fd6d0d996bdd2fb821804092fa85114eeee
