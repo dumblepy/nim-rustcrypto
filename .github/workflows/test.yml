@@ -381,7 +381,26 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Build app image
-        run: docker compose build app
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$(mktemp)"
+          trap 'rm -f "$log"' EXIT
+          # Shared hosted runners can be temporarily rate-limited by Docker
+          # Hub's token endpoint. Retry only that external failure, not actual
+          # Dockerfile/build failures. The final failure remains fatal.
+          for attempt in 1 2 3 4 5; do
+            if docker compose build app 2>&1 | tee "$log"; then
+              exit 0
+            fi
+            if [[ "$attempt" == 5 ]] || ! grep -Fq '429 Too Many Requests' "$log"; then
+              exit 1
+            fi
+            delay=$((15 * (1 << (attempt - 1))))
+            echo "::warning::Docker Hub HTTP 429; retry $attempt/4 in ${delay}s"
+            sleep "$delay"
+          done
+          exit 1
 
       - name: Start app service
         run: docker compose up -d app

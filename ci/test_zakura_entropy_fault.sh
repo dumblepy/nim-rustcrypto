@@ -3,9 +3,9 @@
 # the Zakura namespace (T15a-d).
 #
 # What this script executes and enforces (all failures are fatal):
-#   1. Pinned toolchain validation via ci/lib/wasi_toolchain.sh.  When the
-#      environment leaves WASI_SDK_PATH / WASMER unset, the explicit container
-#      defaults are used (no arbitrary PATH or alternate-runtime fallback).
+#   1. Pinned toolchain validation via ci/lib/wasi_toolchain.sh, using its
+#      shared defaults and explicit environment overrides. No alternate
+#      runtime or missing-tool success path.
 #   2. Native and wasm32-wasip1 (Wasmer 7.6.0) execution of the three
 #      cfg(test) entropy-failure tests through the real prover RNG path:
 #        - zakura::registry::tests::entropy_failure_returns_random_failed_without_fallback
@@ -32,8 +32,8 @@
 #      FORCE_RNG_FAILURE, force_proof_error_for_test, FORCE_PROOF_ERROR, etc.).
 #
 # Environment:
-#   WASI_SDK_PATH   default /tmp/opencode/wasi-sdk (pinned WASI SDK 35)
-#   WASMER          default /tmp/opencode/wasmer-extract/bin/wasmer (pinned 7.6.0)
+#   WASI_SDK_PATH   default /opt/wasi-sdk (pinned WASI SDK 35)
+#   WASMER          default wasmer on PATH (pinned 7.6.0)
 #   CARGO_TARGET_DIR optional isolated Cargo target directory
 #   ZAKURA_ENTROPY_TIMEOUT optional per-Wasmer-run timeout in seconds (default 180)
 #
@@ -44,10 +44,8 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 crate_dir="$repo_root/rustcrypto-ffi"
 
-# Resolve the container-pinned tools explicitly.  These are defaults, not
-# fallbacks: validation below rejects a missing or mismatched toolchain.
-export WASI_SDK_PATH="${WASI_SDK_PATH:-/tmp/opencode/wasi-sdk}"
-export WASMER="${WASMER:-/tmp/opencode/wasmer-extract/bin/wasmer}"
+# The shared validator resolves and checks the configured toolchain;
+# never depend on an agent's private /tmp/opencode installation.
 timeout_seconds="${ZAKURA_ENTROPY_TIMEOUT:-180}"
 
 # shellcheck source=ci/lib/wasi_toolchain.sh

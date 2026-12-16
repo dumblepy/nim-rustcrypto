@@ -18,6 +18,16 @@
 # isolated staging target dir instead of the shared `rustcrypto-ffi/target`.
 set -euo pipefail
 
+# Standalone defaults to the complete gate. The consolidated S1 runner
+# explicitly delegates cross-target runtime work to S2 and Bare closure to S3.
+native_only=0
+case $# in
+  0) ;;
+  1) [[ "$1" == "--native-only" ]] || { echo "usage: $0 [--native-only]" >&2; exit 2; }
+     native_only=1 ;;
+  *) echo "usage: $0 [--native-only]" >&2; exit 2 ;;
+esac
+
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 crate_dir="$repo_root/rustcrypto-ffi"
 
@@ -174,11 +184,15 @@ if ! python3 "$repo_root/ci/validate_test_cases.py" \
   fail "Native Zakura verify-only case inventory validation failed"
 fi
 
-echo "==> Bare Wasm Zakura verify-only build/link closure"
-bash "$repo_root/ci/test_zakura_verifyonly_wasm.sh"
+if [[ "$native_only" == 0 ]]; then
+  echo "==> Bare Wasm Zakura verify-only build/link closure"
+  bash "$repo_root/ci/test_zakura_verifyonly_wasm.sh"
 
-echo "==> External verify-only consumer gate (Native/WASI runtime + Bare link-only)"
-ZAKURA_EXTERNAL_VERIFYONLY_TIMEOUT="${ZAKURA_EXTERNAL_VERIFYONLY_TIMEOUT:-600}" \
-  bash "$repo_root/ci/test_zakura_external_verifyonly.sh"
+  echo "==> External verify-only consumer gate (Native/WASI runtime + Bare link-only)"
+  ZAKURA_EXTERNAL_VERIFYONLY_TIMEOUT="${ZAKURA_EXTERNAL_VERIFYONLY_TIMEOUT:-600}" \
+    bash "$repo_root/ci/test_zakura_external_verifyonly.sh"
+else
+  echo "==> S1 Native: external verify-only delegated to S2; core Bare closure delegated to S3"
+fi
 
 echo "==> Zakura verify-only closure passed ($native_target)"

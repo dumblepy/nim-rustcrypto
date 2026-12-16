@@ -20,7 +20,7 @@
 #   * All profiles share the job CARGO_TARGET_DIR so repeated Cargo builds
 #     reuse compiled dependencies instead of duplicating compilation.
 #   * Opt-in wasm build-only checks are skipped only through explicit
-#     --native-only flags on the Halo2/Poseidon helper scripts. Standalone
+#     --native-only flags on the Halo2/Poseidon/Zakura helper scripts. Standalone
 #     invocation of those scripts keeps its full default behavior. Their wasm
 #     build/link and archive coverage is provided by S2/S3.
 #   * Reports are written under S1_PROFILE_ARTIFACT_DIR (default
@@ -94,7 +94,7 @@ run_lean() {
 
 run_zakura() {
   echo "NOTE: Zakura wasm32-unknown-unknown/wasm32-wasip1 archive build/link coverage is delegated to S3 (ci/build_bare_wasm_profiles.sh, R10.4); ci/test_zakura.sh also runs the external-circuit example regression."
-  run_step zakura bash ci/test_zakura.sh
+  run_step zakura bash ci/test_zakura.sh --native-only
 }
 
 run_zakura_isolation() {
@@ -102,7 +102,7 @@ run_zakura_isolation() {
 }
 
 run_zakura_verifyonly() {
-  run_step zakura-verifyonly bash ci/test_zakura_verifyonly.sh
+  run_step zakura-verifyonly bash ci/test_zakura_verifyonly.sh --native-only
 }
 
 run_zakura_c_header() {

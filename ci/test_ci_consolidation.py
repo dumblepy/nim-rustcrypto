@@ -320,6 +320,30 @@ class ConsolidationContract(unittest.TestCase):
         self.assertLess(wasi.index("ci/test_proof_interop.sh --profile all"),
                         wasi.index("ci/test_zakura_external_nim.sh --reuse-prepared"))
 
+    def test_zakura_runtime_gates_are_delegated_to_the_correct_stage(self):
+        native = self.read_text("ci/test_native_profiles.sh")
+        self.assertIn("run_step zakura bash ci/test_zakura.sh --native-only", native)
+        self.assertIn("run_step zakura-verifyonly bash ci/test_zakura_verifyonly.sh --native-only", native)
+        for path, helper in (
+            ("ci/test_zakura.sh", "test_zakura_entropy_fault.sh"),
+            ("ci/test_zakura_verifyonly.sh", "test_zakura_external_verifyonly.sh"),
+        ):
+            source = self.read_text(path)
+            self.assertIn("native_only=0", source)
+            self.assertIn('"--native-only"', source)
+            full_gate = source.split('if [[ "$native_only" == 0 ]]; then', 1)[1].split("else", 1)[0]
+            self.assertIn('bash "$repo_root/ci/' + helper + '"', full_gate)
+        wasi = self.read_text("ci/test_wasi_profiles.sh")
+        self.assertLess(wasi.index("bash ci/test_zakura_external_nim.sh --reuse-prepared"),
+                        wasi.index("bash ci/test_zakura_external_verifyonly.sh"))
+        self.assertIn("bash ci/test_zakura_entropy_fault.sh", wasi)
+        self.assertIn("bash ci/test_zakura_verifyonly_wasm.sh",
+                      self.read_text("ci/build_bare_wasm_profiles.sh"))
+        entropy = self.read_text("ci/test_zakura_entropy_fault.sh")
+        self.assertNotIn("/tmp/opencode/wasi-sdk", entropy)
+        self.assertNotIn("/tmp/opencode/wasmer-extract", entropy)
+        self.assertIn("wasi_validate_toolchain", entropy)
+
     def test_contract_job_and_helper(self):
         source = self.read_text("ci/test_contract.sh")
         for marker in (
@@ -559,6 +583,11 @@ class ConsolidationContract(unittest.TestCase):
             "docker compose down --remove-orphans",
         ):
             self.assertIn(expected, commands)
+        self.assertIn("for attempt in 1 2 3 4 5", commands)
+        self.assertIn("429 Too Many Requests", commands)
+        self.assertIn('if docker compose build app 2>&1 | tee "$log"; then', commands)
+        self.assertIn('[[ "$attempt" == 5 ]]', commands)
+        self.assertIn("exit 1", commands)
         for full_gate in (
             "./test.sh",
             "nimble testWasi",

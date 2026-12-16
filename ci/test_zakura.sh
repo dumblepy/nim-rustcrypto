@@ -6,6 +6,16 @@
 # integration tests with `-d:rustcryptoZakura`.
 set -euo pipefail
 
+# Standalone defaults to the complete gate. The consolidated S1 runner
+# explicitly delegates cross-target runtime work to S2 and Bare closure to S3.
+native_only=0
+case $# in
+  0) ;;
+  1) [[ "$1" == "--native-only" ]] || { echo "usage: $0 [--native-only]" >&2; exit 2; }
+     native_only=1 ;;
+  *) echo "usage: $0 [--native-only]" >&2; exit 2 ;;
+esac
+
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 crate_dir="$repo_root/rustcrypto-ffi"
 cargo_target_dir="${CARGO_TARGET_DIR:-$crate_dir/target}"
@@ -197,8 +207,14 @@ bash "$repo_root/ci/test_zakura_identity.sh"
 echo "==> External Zakura circuit runtime (P2 0x2_0003 / 0x2_0004)"
 bash "$repo_root/ci/test_zakura_external_runtime.sh"
 
-echo "==> Zakura Native/WASI entropy failure and product isolation (T15)"
-bash "$repo_root/ci/test_zakura_entropy_fault.sh"
+if [[ "$native_only" == 0 ]]; then
+  echo "==> Zakura Native/WASI entropy failure and product isolation (T15)"
+  bash "$repo_root/ci/test_zakura_entropy_fault.sh"
+else
+  # The core Native lib/FFI tests above still execute the entropy failure
+  # paths. The full T15 inventory + product scans belong to the S2 gate.
+  echo "==> S1 Native: full T15 cross-target gate delegated to ci/test_wasi_profiles.sh"
+fi
 
 echo "==> Umbrella import smoke"
 # `nim check` skips the compile-time `staticExec` archive resolver, so compile

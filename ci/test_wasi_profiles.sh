@@ -201,3 +201,14 @@ bash ci/test_bulletproofs_wasi.sh
 
 echo '==> Run consumer-owned Zakura external circuits Native/WASI gate'
 bash ci/test_zakura_external_nim.sh --reuse-prepared
+
+# The external verify-only resolver also checks the prover archive identity,
+# so run it after the external prover consumer has built both staticlibs.
+echo '==> Run external Zakura verify-only Native/WASI consumer and Bare link closure (T16)'
+bash ci/test_zakura_external_verifyonly.sh
+
+# T15 includes exact Native and WASI fault-test inventories and all six
+# product archive scans. It requires the pinned SDK and Wasmer supplied by S2.
+# Run after other prepared-bundle consumers; it uses private split outputs.
+echo '==> Run Zakura Native/WASI entropy failure and product isolation (T15)'
+bash ci/test_zakura_entropy_fault.sh
