@@ -18,6 +18,10 @@
 # memory (never written or logged), proves/verifies on both targets, and
 # exchanges Native<->WASI proofs through temporary public-proof files only.
 #
+# Usage: bash ci/test_zakura_external_nim.sh [--reuse-prepared]
+# Standalone mode builds the named Zakura core bundles; the consolidated S2
+# runner passes --reuse-prepared after proof interop has prepared Native.
+# Neither mode scans an unrelated standard release bundle.
 # Environment:
 #   WASI_SDK_PATH (default /opt/wasi-sdk; pinned 35)
 #   WASMER        (default wasmer; pinned 7.6.0)
@@ -37,13 +41,46 @@ fail() {
   exit 1
 }
 
+reuse_prepared=0
+case $# in
+  0) ;;
+  1) [[ "$1" == "--reuse-prepared" ]] || fail "unknown argument: $1"
+     reuse_prepared=1 ;;
+  *) fail "usage: $0 [--reuse-prepared]" ;;
+esac
+
 for tool in cargo rustc python3 timeout nm; do
   command -v "$tool" >/dev/null 2>&1 || fail "required tool not found on PATH: $tool"
 done
-unset CARGO_TARGET_DIR
 
 # Fail closed on the pinned Nim, Rust host, WASI SDK and Wasmer toolchains.
 wasi_validate_toolchain
+
+# The opt-in core bundle is installed under its profile label, not under
+# release. In S2, test_wasi_profiles.sh builds WASI/zakura and interop
+# builds Native/zakura; validate those exact installed bundles and their
+# prepared identities. A standalone call must not rely on a previous S1.
+core_vendor="$repo_root/src/rustcrypto/vendor/rustcrypto-ffi"
+prepared_helper="$repo_root/ci/lib/prepared_bundle.py"
+prepare_core_bundle() {
+  local target="$1" dir="$core_vendor/$1/zakura"
+  if [[ "$reuse_prepared" == "0" ]]; then
+    bash "$repo_root/ci/build_test_archives.sh" --target "$target" \
+      --profile release --profile-label zakura --features full,zakura --policy any ||
+      fail "core archive build failed for $target/zakura"
+  fi
+  [[ -f "$dir/manifest.json" ]] || fail "core Zakura manifest missing: $dir/manifest.json"
+  python3 "$prepared_helper" verify --repo-root "$repo_root" --bundle "$dir" \
+    --target "$target" --profile release --profile-label zakura \
+    --features full,zakura --policy any ||
+    fail "core Zakura prepared identity validation failed for $target/zakura"
+}
+prepare_core_bundle linux-x86_64
+prepare_core_bundle wasm32-wasip1
+
+# Consumer staticlibs are built in the example's own target directory.
+# Keep the caller's CARGO_TARGET_DIR until core preparation is complete.
+unset CARGO_TARGET_DIR
 
 run_timeout="${ZAKURA_EXTERNAL_NIM_TIMEOUT:-1800}"
 if ! [[ "$run_timeout" =~ ^[1-9][0-9]*$ ]]; then
@@ -56,7 +93,9 @@ run_limited() {
   timeout --signal=TERM --kill-after=15 "$seconds" "$@"
 }
 
-tmp="$(mktemp -d "${TMPDIR:-/tmp/opencode}/zakura-external-nim.XXXXXX")"
+temp_base="${TMPDIR:-/tmp/opencode}"
+mkdir -p "$temp_base"
+tmp="$(mktemp -d "$temp_base/zakura-external-nim.XXXXXX")"
 cleanup() {
   rm -rf "$tmp"
 }
@@ -262,8 +301,8 @@ core_isolation_check() {
   fi
   echo "core archive isolation PASS ($label)"
 }
-core_isolation_check "$repo_root/src/rustcrypto/vendor/rustcrypto-ffi/linux-x86_64/release" nm native
-core_isolation_check "$repo_root/src/rustcrypto/vendor/rustcrypto-ffi/wasm32-wasip1/release" \
+core_isolation_check "$core_vendor/linux-x86_64/zakura" nm native
+core_isolation_check "$core_vendor/wasm32-wasip1/zakura" \
   "$WASI_SDK_PATH/bin/llvm-nm" wasi
 
 echo "==> regenerating public fixtures with export_external_circuit_fixtures"

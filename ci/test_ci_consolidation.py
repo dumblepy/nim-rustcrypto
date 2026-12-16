@@ -286,6 +286,40 @@ class ConsolidationContract(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertRegex(result.stderr, r"Ran [1-9][0-9]* tests")
 
+    def test_zakura_external_budget_and_profile_bundle_contract(self):
+        native = self.read_text("ci/test_zakura.sh")
+        external_runner = native.split("run_external_zakura_tests() {", 1)[1].split("}", 1)[0]
+        self.assertIn("-- --test-threads=1", external_runner)
+        self.assertIn("run_checked_cargo_test_log external external", external_runner)
+        self.assertIn(
+            "cargo test --locked -- --test-threads=1",
+            self.read_text("rustcrypto.nimble"),
+        )
+
+        external = self.read_text("ci/test_zakura_external_nim.sh")
+        for marker in (
+            'local target="$1" dir="$core_vendor/$1/zakura"',
+            '--profile release --profile-label zakura --features full,zakura --policy any',
+            'verify --repo-root "$repo_root" --bundle "$dir"',
+            'prepare_core_bundle linux-x86_64',
+            'prepare_core_bundle wasm32-wasip1',
+            'core_isolation_check "$core_vendor/linux-x86_64/zakura" nm native',
+            'core_isolation_check "$core_vendor/wasm32-wasip1/zakura"',
+        ):
+            self.assertIn(marker, external)
+        self.assertNotIn('linux-x86_64/release" nm native', external)
+        self.assertLess(external.index("prepare_core_bundle wasm32-wasip1"),
+                        external.index("unset CARGO_TARGET_DIR"))
+        self.assertLess(external.index("prepare_core_bundle wasm32-wasip1"),
+                        external.index('core_isolation_check "$core_vendor/linux-x86_64/zakura"'))
+
+        wasi = self.read_text("ci/test_wasi_profiles.sh")
+        self.assertIn("ci/test_zakura_external_nim.sh --reuse-prepared", wasi)
+        self.assertLess(wasi.index('build_wasm_bundle zakura "full,zakura" any'),
+                        wasi.index("ci/test_zakura_external_nim.sh --reuse-prepared"))
+        self.assertLess(wasi.index("ci/test_proof_interop.sh --profile all"),
+                        wasi.index("ci/test_zakura_external_nim.sh --reuse-prepared"))
+
     def test_contract_job_and_helper(self):
         source = self.read_text("ci/test_contract.sh")
         for marker in (

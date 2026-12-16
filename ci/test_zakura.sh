@@ -114,11 +114,18 @@ run_core_verify_only_integration_tests() {
 # default; ci/parse_zakura_external_log.py asserts that all nine required
 # targets actually executed with a non-zero test count, rejecting missing,
 # zero-test, failed, filtered and unexpected ignored results.
+#
+# T19's weighted budget is process-global. Independent k=14 roundtrip
+# tests must not compete for it merely because libtest picks several
+# worker threads on a larger runner (RESOURCE_LIMIT=28). Run the external
+# test cases serially; explicit concurrency/resource tests still spawn
+# their own threads and the production budget is unchanged.
 # ---------------------------------------------------------------------------
 run_external_zakura_tests() {
   run_checked_cargo_test_log external external \
     env CARGO_TERM_COLOR=never cargo test --locked --release --color never \
-    --manifest-path "$repo_root/examples/zakura-external-circuit/Cargo.toml"
+    --manifest-path "$repo_root/examples/zakura-external-circuit/Cargo.toml" \
+    -- --test-threads=1
 }
 
 # Historical test seam retained for manual validation of the cargo|tee|parser

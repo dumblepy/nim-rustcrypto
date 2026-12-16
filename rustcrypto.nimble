@@ -95,7 +95,7 @@ task testZakuraIdentity, "Prove cross-process deterministic Zakura params/VK ide
   exec "bash ci/test_zakura_identity.sh"
 
 task testZakuraExternalCircuit, "Run the standalone Pasta external-circuit example":
-  exec "cd examples/zakura-external-circuit && cargo test --locked"
+  exec "cd examples/zakura-external-circuit && cargo test --locked -- --test-threads=1"
 
 task testFeatureContract, "Run the Cargo required-features / feature-closure contract (M02/M03 regression)":
   exec "bash ci/test_feature_contract.sh"
