@@ -2,6 +2,10 @@
 description: 122-security-設計実装-halo2-ipabn254-を-zakura-pasta-ipa-に移行し外部回路nativewasi-性能wasm-build-を整備 ブランチでの開発時に読み込む
 alwaysApply: false
 ---
+## 現在の作業指示（2026-12-16 追補）
+
+**旧 Z0–Z5 の完了報告後に追加された未完了タスク T01–T12 / TF を、本ファイル末尾「追加実装指示書」に従って自律実装すること。** 旧完了記録は基準 revision の履歴であり、追加作業の終了判定には使用しない。追加チェックリストが現在の進捗の正本。
+
 ## 開発環境・完了条件（2026-12-16、規範）
 
 - 作業・実行環境は開発用 Docker コンテナ内の Ubuntu（コンテナの native Linux アーキテクチャ、既存開発イメージでは x86_64）のみ。リポジトリ、ローカル fixture、固定 toolchain（Nim/Rust/Cargo、WASI SDK、Wasmer、Python、LLVM 等）を使用する。Docker daemon や入れ子のコンテナ起動を要求しない。
@@ -234,10 +238,185 @@ blocked を維持し、ローカル Gate A–D の完了を本番承認や安全
    WitnessCollection` の generic helper を含む場合があるが、`create_proof` / `keygen_pk` /
    `Prover` root / PK / prover RNG は含まれない（policy/report で確認）。
 
-### 完了判定
+### 基準 revision の完了判定（履歴、追加タスクの完了判定ではない）
 
 ローカル Gate A（design/legacy isolation）、B（new profile/consumer/negative tests）、
 C（Ubuntu Native/WASI performance と Bare Wasm link）、D（ローカル差分・安全性レビューと
 evidence report）の実装・検証条件を満たした。上記の upstream blocker・未実施の外部検証・
 本番承認・公開 release は別責務であり、未実施を PASS としない。以降も experimental /
 production-blocked を維持する。
+
+---
+
+## 追加実装指示書：T01–T12（2026-12-16、規範的・未着手）
+
+### 0. 位置づけ・作業開始・終了条件
+
+基準 HEAD: `039d72c5c3d4a7e3a84ff5c5012bdd0c5b23031d`。上記 Z0–Z5 / Gate A–D の完了記録は当時のローカル検証の履歴として保持する。本追補の T01–T12 はその後のソースレビューで特定した追加作業であり、旧チェック済み項目だけで現在の完了を宣言してはならない。T01/T02 は最優先の信頼境界修正、T03–T07 は安全性・機能・相互運用の必須強化、T08–T12 は測定・評価まで必須（T10/T11 の最適化採用自体は条件付き）。ここでの P0/P1/P2 は本ブランチ内優先度であり ADR-0114 の方式選択優先度とは別。
+
+- AGENTS.md、project.mdc、branch.mdc、本ファイル全体、Issue #122/#128、ADR-0127、evidence/security review/capability audit を読み、HEAD、作業ツリー、固定 toolchain と既存 runner の引数を確認する。既存変更を破棄しない。対象は Ubuntu 開発コンテナ内のみ。Docker daemon、外部 runner、GitHub Actions、macOS、Node/JS/Browser/ICP/mobile runtime、公開 release、外部監査を要求しない。
+- TDD: 各タスクの未充足契約に対する再現テストを先に追加し、修正前の失敗（または既存の観測）を記録する。Rust 内部試験→方式別 archive→Nim 共通 suite の Native/WASI→適用可能な Bare build/link の順。既存 runner を再利用し JS 基盤を復活させない。
+- 既存 profile 1 / codec 1 / circuit ID 1–11、C ABI/status、既存の proof/instances/params wire を無断変更しない。新回路は未使用 ID/revision を割当てる。必要な新 digest domain や wire revision は ADR と互換性テストを先に追加し、旧 pin を新しい意味へ暗黙変換しない。旧 BN254 の標準構成復帰を禁止する。
+- 実装可能な未完了タスクがあれば自律的に進める。順序: T01/T02 → T03/T04/T07 → T12/T05/T10 → T06 → T08/T09/T11 → 最終監査（独立作業は並行可）。各項目の実装と受入試験が揃った時だけチェックを付ける。評価タスクは再現可能な測定と理由付き採否で完了し、採用しない場合も試験を省略しない。必須実行の失敗・timeout・0 cases・未実行は PASS にしない。
+- upstream canonical VK/PK codec 不在、外部監査等は既存 production blocker のまま。安全な永続鍵を捏造しない。依存する #123 の未完成など真の blocker は原因・試行・再開条件を記録し、独立実装は続ける。全体が終わるまで experimental / production-blocked を維持する。git add / git commit 操作は禁止（AGENTS.md）。
+
+### 1. 進捗チェックリスト（現在の正規進捗）
+
+- [ ] T01 [P0] 外部 circuit digest / handle binding と衝突拒否
+- [ ] T02 [P0] 決定的 params の真正性・cache 一貫性
+- [ ] T03 [P1] handle 予約 / keygen・params 並行処理 / resource limit
+- [ ] T04 [P1] witness RAII zeroization / entropy failure
+- [ ] T05 [P1] 汎用 u128 2x2 composite と明示 domain binding
+- [ ] T06 [P1] Native↔WASI 双方向 interop の拡張
+- [ ] T07 [P1] codec / raw FFI / malformed fuzz hardening
+- [ ] T08 [P2] 同一 Nim source の全 built-in + external composite 性能計測
+- [ ] T09 [P2] WASI host RSS / guest linear memory / lifecycle 計測
+- [ ] T10 [P2] 汎用 range lookup gadget の実装・比較評価
+- [ ] T11 [P2] Native parallel / orbits / Udon / Bento の比較・採否
+- [ ] T12 [P2] Pasta Poseidon hash の独立ローカル検証
+- [ ] TF [必須] S1/S2/S3 回帰、配布契約、ドキュメント整合、最終差分監査
+
+### 2. T01 [P0] 外部回路の descriptor / circuit digest binding
+
+根拠: `rustcrypto-ffi/src/zakura/external.rs` の `static_profile`, `to_circuit_profile`, `checked_external_handle`、`registry.rs` の `PreparedKeys`。現状 digest は profile cache key にはあるが CircuitProfile に変換すると落ち、typed handle check は id/version のみ。shape が同じ別 descriptor を区別できない。これは実際の proof 偽造を立証したものではないが Z1 の境界欠落。
+
+- [ ] T01a: PreparedKeys に built-in/external の区別と外部 descriptor identity（少なくとも id/version/circuit_digest、shape、実際の k）を保持する。外部 prepare で compile-time の C::PROFILE からのみ設定し、proof や caller の自己申告から採用しない。typed adapter の prove/verify/verifyPinned と該当 digest/validate entrypoint を列挙して共通照合へ集約する。照合した Arc snapshot を処理まで保持し、handle の再解決による TOCTOU を避ける。
+- [ ] T01b: 同じ process 内で登録された同一 id/version に対し異なる digest または descriptor shape を明示拒否する。重複登録が同一契約なら再利用可。別バイナリ・別 process の衝突まで検出できるとは主張しない。既存 registry の上限と lock poison の fail-closed を維持し、同時登録の競合を試験する。
+- [ ] T01c: 既存 VK digest framing を無断変更せず、独立した descriptor pin と VK/params pin の組を承認根拠として明文化する。新しい combined binding が必要なら domain/revision を分離し、旧 v1 digest はそのまま保持。外部 descriptor は canonical VK identity の代替ではない。
+- [ ] T01d: 同一 ID/version/shape・異なる digest、同一 ID/version・異なる shape、built-in shadow、別 handle、wrong pin、正しい同一 descriptor の再 prepare を Rust と example FFI で試験する。外部 wrapper を通じて異なる回路の handle を受理しないこと、通常の正しい proof と verify-only が壊れないことを確認する。
+
+主な変更先: zakura/{external,registry,profile,ffi}.rs、examples/zakura-external-circuit/tests/、docs/zakura.md、ADR-0127 または追補 ADR。
+
+### 3. T02 [P0] params artifact の真正性 / cache 一貫性
+
+根拠: registry.rs の `parse_validated_params_artifact`, `load_params_artifact`, `ParamsCache::insert`, `params_for`。再 serialize と body hash は構文的正当性であり、決定的 generator 由来を単独では証明しない。cache が k のみで既存 Arc を返すため、入力 digest と実際に使う params が一致する契約を明示する必要がある。実際に不正点列を upstream が受理するかはテストで確かめる。
+
+- [ ] T02a: 公開 params の正本を pinned upstream Params::new(k) と derivation/encoding revision に固定する。全許容 k の正規 digest を再現可能な generator とローカル fixture/manifest から独立に pin するか、正規再生成結果と比較する（性能計測で方式選択）。初回に untrusted artifact の digest を正本として登録する TOFU を禁止。fixture 更新には明示 revision、再生成照合、レビューを要求する。
+- [ ] T02b: サイズ cap・header・embedded k・checked length・body hash・期待 digest 長と承認済み digest を可能な限り高価な curve decode より前に検証し、その後 checked decode / canonical 再 serialize を行う。validate と load の API 契約を明確にし、strict validate は非正規 generator artifact を成功扱いしない。expected digest は caller が信頼した別設定から渡し、artifact 自身から作った値だけで承認しない。
+- [ ] T02c: cache key/entry に profile、derivation、encoding revision、k、正規 digest の identity を保持。cache hit / insert / concurrent insert で実際に返す Arc と digest の一致を検証する。同一 identity slot に異なる digest を入れず、既存 entry を無断置換しない。不正 load は cache/handle を変更せず、silent fallback をしない。load 後の prepare/handle digest を照合。
+- [ ] T02d: 正規点の並べ替え等、構文上 canonical でも generator 由来でない artifact（body SHA と自己申告 expected digest を再計算したもの）の拒否を試験する。bad hash/length/k/profile/revision、wrong pin、cold/warm、eviction、同時 load、load 後の prepare の一致を検証する。テストは局所 cache/fixture を利用し順序依存を排除。C ABI と共通 Nim API でも reject/status/不変条件を観測する。
+
+主な変更先: zakura/{codec,registry,ffi}.rs、tests/fixtures/zakura、tests/algorithm/test_zakura.nim、tests/ffi/zakura_smoke.c。RCZKURPS wire は維持し、真正性仕様・fixture provenance を docs に追記。
+
+### 4. T03 [P1] resource / concurrency / lifecycle
+
+- [ ] T03a: built-in/external 共通の RAII reservation を作る。入力と descriptor の軽量検証後、params generation / keygen 前に handle slot を予約し、live + pending <= MAX_HANDLES (64) を常時保証する。commit 時だけ handle 公開、エラー・unwind・早期 return で予約解放。handle の再利用/衝突を避け、上限超過は既存 RESOURCE_LIMIT。verify-only も同じ制限。
+- [ ] T03b: 同時 keygen の許容数と総コスト（k や feature）を明示して bounded admission を実装する。既定は保守的な制限、変更は計測と ADR に基づく。params の同一 identity の cache miss は Native で single-flight 等により重複生成を抑え、WASI single-thread で deadlock しない。global mutex を暗号演算中に保持しない。失敗時の待機解消・lock poison・eviction を扱う。
+- [ ] T03c: cache 16 MiB は serialized bytes の管理上限であり RSS/PK/VK/Arc の実メモリ上限ではない。live key/処理中 Arc/cache/一時 allocation の範囲を区別して budget/accounting を設計し、実装可能な allocation は checked arithmetic / try_reserve 等で既存 status にする。upstream allocator abort や OS OOM を捕捉できると主張しない。
+- [ ] T03d: 64 slots と 65 番目の早期拒否、失敗・unwind 後の再予約、同一 k 並行 prepare、release 後 stale handle、処理中 Arc の寿命、cache eviction、poison の fail-closed を軽量な注入 seam/局所 registry と実 API で試験。単に多数の高 k keygen を並列実行してコンテナを OOM にしない。Nim lifecycle 回帰を Native/WASI で実行。
+
+### 5. T04 [P1] witness zeroization / entropy
+
+- [ ] T04a: registry::prove / external::prove_external の Rust-owned 一時 witness copy を `zeroize::Zeroizing` 等の RAII へ移行し、通常成功/失敗と panic unwind 時の drop を保証する。decode 後の回路オブジェクト・upstream copy・caller/Nim/OS/abort は別境界として明記し、無理な全メモリ消去保証はしない。不要コピーや logging を追加しない。
+- [ ] T04b: test-only drop observer または安全な scoped buffer seam を使い、decode error / proof error / external decoder unwind での cleanup を検証。解放済みポインタ読み取りや製品への secret logging を禁止。panic=abort target は unwind 検証と区別する。
+- [ ] T04c: built-in/external の SysRng seed 経路を共通化または同じ契約に揃え、test-only failure injection を設計する。entropy 失敗は RANDOM_FAILED(19)、proof output を成功扱いせず、固定 seed / 時刻 / fallback を禁止。verify-only は entropy を要求しない。Native/WASI で利用できるローカル test harness を用い実際の prover error 経路を検証し、WASI host syscall 障害そのものを再現できない場合は注入境界を明示する。
+- [ ] T04d: test-only hook を製品 archive/export に含めない（cfg/test-only harness、feature/symbol closure を検査）。既存 ABI と sizing call 契約、verify-only prove rejection、共通 Nim suite を回帰。
+
+### 6. T05 [P1] 汎用 u128 2-in / 2-out 回路と domain binding
+
+根拠: 既存 ID4 は u64 で、domain_tag が in-circuit で意味的に束縛されない旨を security review §9 に記録済み。external two_path_u128 の limb/carry 技法を再利用し、既存 ID4 の意味を変更しない。Note、資産台帳、所有権、nullifier のアプリ固有機能は取り込まない。
+
+- [ ] T05a: 未使用 built-in circuit ID / version を確保し、witness/public instance の field order、endianness、u128 limb/carry、sum overflow policy、domain binding の意味を ADR に固定。数学的整数として 2in=2out を検証する。合計は 129-bit limb+carry で表現するか、明示的に u128 上限超過を拒否し、どちらか一つを仕様とする。
+- [ ] T05b: domain は単に公開 instance へ値を載せる/同じ値を自由 witness と等置するだけでは意味的な束縛にならない。用途を汎用の statement commitment として定義し、承認済み Pasta hash contract (#123/T12) で domain と該当 statement の値を拘束する（例: 固定 framing の domain-bound commitment を caller が独立に指定して検証）。必要な hash が未承認なら無断 sponge/PRF を作らず独立の conservation 実装と試験を先行し、binding 部分を BLOCKED と記録。ID4 の警告を維持。
+- [ ] T05c: 0,1,2^64,2^128-1、7+11=5+13、1 増額、carry/overflow、非 boolean、out-of-range limb、wrong domain/commitment、unused witness を MockProver で制約レベル検証する。encoding reject のみで健全性を主張しない。実 proof でも independently expected instances に対する正負を確認。
+- [ ] T05d: profile/circuitInfo/witness codec/dispatch/Nim marker API/C header/manifest を必要に応じて更新。新 circuit の Native/WASI、verify-only fixture、Bare final link、T06/T08 の対象化。既存 ID1–11 の regression fixture と wire を維持する。
+
+### 7. T06 [P1] 双方向 interop と外部 consumer
+
+- [ ] T06a: `tests/interop/zakura_interop.nim` と `ci/test_proof_interop.sh` を拡張し、既存 cubic/poseidon-preimage/value-conservation に加え range-u64/u128、Merkle32、conditional-select、equality/nonzero、note/nullifier（synthetic demo）、arbitrary-depth-Merkle、T05 の新回路を共通 fixture として全 built-in を網羅。固定件数 3 の record_direction/validator/inventory を実際の列挙と同期する。
+- [ ] T06b: 各回路で Native producer→Wasmer verifier と逆方向を別 process で実行。proof / public instances / params artifact / profile / digest を交換するが、承認 VK/params/descriptor と期待 public inputs は producer の出力だけを信じず、レビュー済み fixture または独立なローカル生成・設定から取得する。wrong key/circuit/k/profile/version、tamper、wrong expected instances、wrong digest、trailing / malformed を拒否。proof byte 同一性（乱数使用）を要求しない。
+- [ ] T06c: examples/zakura-external-circuit の compile-time adapter（少なくとも two_path_u128 と PRF composite の対応 profile）をローカル Nim consumer と方式別 archive で Native/WASI 実行できる形にする。既存 example/ABI を再利用し、fixture の digest/shape を独立 pin。prove 対応 profile は双方向、verify-only は fixture 正負と closure。外部 circuit は built-in ID に見せかけない。WASI 実装不能な profile は理由を確認し BLOCKED とする（ICP runtime は不要）。
+- [ ] T06d: tests/inventory、entrypoint audit、case validator、capability/interop coverage docs を更新。全ケース、両方向、exit=0、failed=0 を強制し、skip/timeout を PASS にしない。S3 は compile/link/static のみ。
+
+### 8. T07 [P1] codec / FFI hardening
+
+- [ ] T07a: codec.rs / ffi.rs / external.rs の proof/instances/params header, count, offset, total, length を棚卸し。checked conversion/add/mul、cap-before-allocation/decode、canonical field/group、exact EOF を統一する。u32→usize は wasm32 で表現可能だが、後続演算 overflow / offset / allocation を含め 32-bit 境界を回帰。既存 status 番号と false/exception 区別を維持。
+- [ ] T07b: 既存 codec property test に正規 fixture の構造化 mutation を追加。max+1、u32::MAX、truncation 全境界、trailing、bad magic/version/profile/k/count、noncanonical、hash 再計算済み invalid params、nested length を bounded deterministic corpus で試験。fuzz runner が利用可能なら bounded fuzz を追加、固定 seed/実行数/再現入力を記録。秘密 witness を corpus にしない。
+- [ ] T07c: C ABI の NULL+len、0 length、size query、short/exact capacity、out_len、sentinel/canary、エラー時の output 契約を raw FFI で検証。任意無効 pointer を dereference する試験は行わない。外部 adapter と built-in の意味を揃える。ABI panic guard を回帰。
+- [ ] T07d: Rust 内部 corpus に加え、公開 API の観測可能な負例は Native/WASI 同一 Nim suite、Wasm32 checked arithmetic は S2 実行で確認。S3 link と import/export も回帰。
+
+### 9. T08 [P2] 性能計測対象の拡張
+
+基準: zakura-benchmark-122.md/.jsonl、tests/wasi/zakura_bench.nim、ci/bench_zakura_native_wasi.sh。従来は Native/WASI 4 built-in（cubic、preimage、range-u64、value conservation）のみ。
+
+- [ ] T08a: 既存 source/runner に残り7 built-in と T05 の新回路を追加。T06 の外部 consumer fixture も同一 statement / 同一 security target の Native/WASI benchmark に追加（別 driver の場合も両 target 共通 source）。高 k を含め CPU/memory limit を明示し、個別 process / timeout を管理する。従来の4回路比較を維持。
+- [ ] T08b: process cold、params miss/hit、deterministic keygen/prepare、warm prove/verify、invalid rejection を分け、可能な区間は instrument する。分離計測できない区間を推定値で埋めない。runs>=20、warmup>=2、nearest-rank p50/p95、全 proof を検証、statement/digest/size 一致確認。native/wasi security parameters と constraint/rows/k を揃える。
+- [ ] T08c: target、feature、toolchain、commit、Cargo.lock hash、CPU/メモリ制限、fixture ID/revision、profile/VK/params digest、proof/public/params/Wasm bytes、peak memory を JSONL に保持。canonical VK/PK wire size は upstream blocker につき null + reason。5s warm p95 は参考目標、超過は原因分析と ADR を記録し制約や k を無断で弱めない。smoke と正式計測を分離、過去のデータを上書きする前に履歴を保持する。
+
+### 10. T09 [P2] WASI メモリ / lifecycle 測定
+
+- [ ] T09a: `ci/bench_zakura_native_wasi.sh` の実際の Wasmer subprocess の peak RSS を Linux の time -v、wait4/getrusage 等の利用可能な方法で取得する。build/compiler の RSS、別 process の最大値を Wasmer の値として記録しない。単一 process / per-circuit / per-run の scope と units を明示。
+- [ ] T09b: guest linear memory の最大 page 数を Wasm32 memory.size の計測用 hook または既存 Wasmer の機能で取得する。page×65536 の linear memory capacity と allocator 使用量・host RSS は別指標。sampling の場合は sampled peak と明示、正確な最大値を保証しない。計測 hook を製品 ABI に入れない。取得不能な指標は実行済み調査と理由・代替を明記し null とし、値を捏造しない。
+- [ ] T09c: cold/warm、複数 handle（安全な件数）、release、cache eviction での live/cached bytes と process RSS/linear memory を記録。release 後に OS RSS が減ることを必須にしない（allocator reserve / Wasm grow-only）。T03 budget と照合。JSONL schema validation を更新し、Native/WASI の欠落を区別する。
+
+### 11. T10 [P2] range/lookup gadget
+
+- [ ] T10a: 旧 halo2_range_lookup.rs を能力比較だけに使い、upstream Zakura 4.0.0 Pasta の lookup API と既存 bit-decomposition を調査する。Rust の再利用可能な range gadget として 4/8-bit limb table、u64/u128、端数 bit、running sum / recomposition を設計。外部 ApprovedCircuit で使える API、table enable/disabled row の契約を文書化。BN254 backend に依存しない。
+- [ ] T10b: upstream の公開 API で安全に実装可能なら opt-in/prototype として実装し、0/max/max+1、limb overflow、悪意ある selector/disabled row、非canonical witness、recomposition mismatch の MockProver 正負と実 proof を追加。lookup table を置くだけで range が保証されるとしない。
+- [ ] T10c: 同一 statement/security/k を基準に、必要 rows/k の違いも明示して boolean decomposition と速度/RSS/size を比較する。改善が不十分または upstream 制約があれば既存方式維持と理由を ADR に記録。採用時は新 ID/revision と公開契約が必要なら追加、既存回路を silently 差し替えない。試作不能を PASS とせず、再現できる非対応判定を残す。
+
+### 12. T11 [P2] 最適化の比較評価
+
+- [ ] T11a: Cargo.toml/lock と既存 examples/zakura_matrix_bench.rs, zakura_udon_poc.rs, zakura_bento_poc.rs、ci/bench_zakura_matrix.sh を読み、実際の single-thread/multicore feature graph を target ごとに確認する。Native が multicore build なら thread 数と実行モードを測定し、single-thread という表示だけで判断しない。対応する Native parallel の thread 数別比較、zakura-orbits-experimental の prepared zero-check 有効/無効（k threshold と capability）を測定。
+- [ ] T11b: zakura-udon-experimental / zakura-bento-poc は既存 PoC の isolated benchmark として Native、対応可能なら WASI で実行。field/FFT/MSM/Pod layout 等の同等演算結果を確認し、PoC の数値を end-to-end proof の速度向上と混同しない。既存 proof engine へ強制統合しない。正式比較は runs>=20/warmup>=2、smoke は別記。
+- [ ] T11c: Native parallel/orbits の proof 正負、pinned identity、entropy、resource limits と verify-only closure を確認する。WASI に threads/JS を新設しない。非対応 feature/target は実際の build 結果と理由を残す。既定変更は安全性・再現性・利益を示す ADR がある場合のみ。default に採用しない判断も測定と根拠で完了可。
+
+### 13. T12 [P2] Pasta Poseidon 独立ローカル検証（T05 の依存）
+
+- [ ] T12a: #123、docs の HP-3 / P128Pow5T3、upstream pin を確認し、Pasta Fp modulus、rate/capacity、round constants、MDS、S-box、exact arity/domain/padding、byte→field の canonical 契約を固定する。既存 arity2 を優先し、BN254 Poseidon2 と同一出力を約束しない。
+- [ ] T12b: 公開され承認された constants/spec から別経路の小さなローカル参照実装または独立計算 fixture を作成し、provenance と生成コマンドを保存。比較対象と同じ hash API を呼んで独立 KAT としない。0/1/最大 canonical field、順序変更、wrong domain/arity、非canonical 入力を検証。既存公開 vector がローカルにあれば照合するが、第三者 KAT / 第三者監査と偽称しない。
+- [ ] T12c: native hash、in-circuit assigned cell、独立期待値を照合し、secret witness が公開 instance へ余分に露出しないこと、caller が必要な出力を constrain_instance することを MockProver と実 proof で確認。Nim から観測可能な KAT は同一 suite で S1/S2。未承認 sponge/PRF/arity は unsupported、T05 は承認済み contract に限定する。
+
+### 14. TF 最終ローカル受入ゲート・記録
+
+以下は repo root (/application) で実行する基準コマンド。先に現行 task/helper の引数、必要 profile、固定 toolchain (ci/toolchain.env) を読み、既存正規入口を優先する。環境変数はコンテナ内実在 path を設定し、ダウンロード済み archive や以前の成功ログで今回の実行を代替しない。
+
+~~~sh
+git rev-parse HEAD
+git status --short
+git diff --check
+# Rust 内部・raw FFI・Nim Native と external local example
+bash ci/test_zakura.sh
+bash ci/test_zakura_identity.sh
+bash ci/test_zakura_verifyonly.sh
+bash ci/test_zakura_isolation.sh
+bash ci/test_zakura_c_header.sh
+bash ci/test_zakura_consumer.sh
+bash ci/test_zakura_release_tarball.sh
+# 同一 Nim suite の S2（WASMER / WASI_SDK_PATH は固定環境に合わせる）
+bash ci/test_wasi.sh --source tests/wasi/zakura_suite.nim --features full,zakura --profile-label zakura --policy any --nim-define rustcryptoZakura
+bash ci/test_wasi.sh --source tests/wasi/zakura_verifyonly_suite.nim --features full,zakura-verify-only --profile-label zakura-verify-only --policy any --nim-define rustcryptoZakura --require-symbol rustcrypto_zakura_verify --require-symbol rustcrypto_zakura_verify_pinned
+bash ci/test_proof_interop.sh --profile zakura
+# S3: build/link/静的検査のみ
+bash ci/test_zakura_wasm_archive.sh
+ZAKURA_WASM_TARGET=wasm32-wasip1 bash ci/test_zakura_wasm_archive.sh
+bash ci/test_zakura_verifyonly_wasm.sh
+# 正規入口: オプトイン対象を含む既存 task/profile 設定を確認して実行
+nimble test
+nimble testWasi
+nimble buildWasm
+# 配布・entrypoint・symbol policy
+python3 ci/test_validate_test_cases.py
+python3 ci/test_audit_test_entrypoints.py
+python3 ci/audit_test_entrypoints.py
+python3 ci/wasm/test_verify_only_policy.py
+python3 ci/wasm/test_verify_report.py
+python3 ci/test_ci_consolidation.py
+# benchmark
+bash ci/bench_zakura_native_wasi.sh
+bash ci/bench_zakura.sh
+~~~
+
+- [ ] TF-a: 上記の適用可能な全 gate と T01–T12 の追加テストを実行。narrow minimal,zakura / zakura-verify-only の cargo tree --locked、方式別 archive/manifest/symbol ownership/linkOrder、fresh local Nim consumer、tarball、Bare final imports/exports を検査。BN254/halo2-axiom roots を narrow Zakura に混入させない。verify-only に create_proof/keygen_pk/Prover/secret RNG を含めない。ABI 互換の unsupported prove stub や VK keygen の共有 helper は既存 policy で区別し、安易に allowlist を拡張しない。
+- [ ] TF-b: docs/zakura.md, docs/zakura.h, README, ADR、zakura-capability-audit.md、zakura-security-review.md、zakura-migration-guide.md、zakura-evidence-122.md、zakura-benchmark-122.md/.jsonl、wasi-capability-table / proof-interop-coverage / inventory を差分に応じ同期する。既存証跡は基準 revision 付きで保持し、新しい結果と混ぜない。未測定・非対応・production blocker を明示する。
+- [ ] TF-c: AGENTS.md の最終監査に従って全チェック項目・実装・テスト・wire/ABI 互換・security policy を照合。作業ツリー差分を確認し、無関係変更、test-only hook の漏出、未検証 PASS、機能の無断削除、旧 BN254 fallback を排除。全必須項目を満たすまで「追加実装完了」としない。
+
+### 15. 追加実装の進捗記録（エージェントが更新）
+
+初期状態: 2026-12-16 / T01–T12・TF 未着手。本追補は静的レビューに基づく指示であり、追加テスト実行の証跡ではない。最初の実行対象は T01a–d、次は T02a–d。各タスク完了時に次を追記し、上記親/子チェックリストを更新する。
+
+| 日付・対象 revision / 作業差分 | Task ID | 状態 (TODO / IN PROGRESS / PASS / FAIL / BLOCKED / 評価完了・不採用) | 変更・受入条件・実行コマンド・toolchain・target/feature・件数/exit・測定値または blocker/再開条件 |
+|---|---|---|---|
+| 2026-12-16 / 039d72c | T01–T12, TF | TODO | 静的レビューによる追加指示。追加実装・追加検証は未実施。 |
+
+参考（ローカル正本）: docs/adr/ADR-0127-zakura-pasta-migration.md、docs/engineering/zakura-{security-review,capability-audit,evidence-122,benchmark-122,migration-guide}.md、docs/zakura.md、rustcrypto-ffi/src/zakura/、examples/zakura-external-circuit/、tests/interop/zakura_interop.nim、tests/wasi/zakura_bench.nim。
