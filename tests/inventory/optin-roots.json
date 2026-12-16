@@ -503,6 +503,12 @@
           "suite": "Zakura",
           "test": "released handles raise and invalid k is rejected",
           "required": true
+        },
+        {
+          "case_id": "zakura.012",
+          "suite": "Zakura",
+          "test": "u128 conservation with domain commitment roundtrip at k=11",
+          "required": true
         }
       ]
     },
@@ -1097,6 +1103,60 @@
           "case_id": "zakura_interop.003",
           "suite": "Zakura proof exchange",
           "test": "value_conservation",
+          "required": true
+        },
+        {
+          "case_id": "zakura_interop.004",
+          "suite": "Zakura proof exchange",
+          "test": "range_u64",
+          "required": true
+        },
+        {
+          "case_id": "zakura_interop.005",
+          "suite": "Zakura proof exchange",
+          "test": "merkle_membership",
+          "required": true
+        },
+        {
+          "case_id": "zakura_interop.006",
+          "suite": "Zakura proof exchange",
+          "test": "range_u128",
+          "required": true
+        },
+        {
+          "case_id": "zakura_interop.007",
+          "suite": "Zakura proof exchange",
+          "test": "conditional_select",
+          "required": true
+        },
+        {
+          "case_id": "zakura_interop.008",
+          "suite": "Zakura proof exchange",
+          "test": "equality_nonzero",
+          "required": true
+        },
+        {
+          "case_id": "zakura_interop.009",
+          "suite": "Zakura proof exchange",
+          "test": "note_commitment",
+          "required": true
+        },
+        {
+          "case_id": "zakura_interop.010",
+          "suite": "Zakura proof exchange",
+          "test": "nullifier",
+          "required": true
+        },
+        {
+          "case_id": "zakura_interop.011",
+          "suite": "Zakura proof exchange",
+          "test": "arbitrary_depth_merkle",
+          "required": true
+        },
+        {
+          "case_id": "zakura_interop.012",
+          "suite": "Zakura proof exchange",
+          "test": "u128_conservation",
           "required": true
         }
       ]

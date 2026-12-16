@@ -38,8 +38,7 @@ const
   ZakuraExternalMaxProofLen* = 1_048_576
 
 type
-  ZakuraExternalError* = object of CatchableError
-    status*: cint
+  ZakuraExternalError* = object of ZakuraExternalConsumerError
 
   ZakuraExternalPrepared* = object
     handle*: uint64
@@ -156,6 +155,19 @@ proc vkDigest*(prepared: ZakuraExternalPrepared): seq[byte] =
     raiseStatus(status, "vkDigest")
   result.setLen(int(length))
 
+proc paramsDigest*(prepared: ZakuraExternalPrepared): seq[byte] =
+  ## 32-byte deterministic params digest (DigestKind::Params == 0).
+  var length: csize_t
+  let sized = zakuraHandleDigestRaw(prepared.handle, 0'u32, nil, 0, addr length)
+  if sized notin [0.cint, 1.cint]:
+    raiseStatus(sized, "paramsDigest sizing")
+  result = newSeq[byte](int(length))
+  let status = zakuraHandleDigestRaw(
+    prepared.handle, 0'u32, bytesPtr(result), csize_t(result.len), addr length)
+  if status != 0:
+    raiseStatus(status, "paramsDigest")
+  result.setLen(int(length))
+
 proc release*(prepared: var ZakuraExternalPrepared) =
   ## Releases through the core manifest-linked entry point.  A second release
   ## returns a non-zero status (invalid parameter) instead of panicking.
@@ -222,25 +234,25 @@ proc verifyPinned*(
 # `.prove`, `.verify`, `.verifyPinned`, `.encodeInstances`.
 proc prepare*(namespace: typedesc[ZakuraExternalPrf],
               k: uint32 = ZakuraExternalK): ZakuraExternalPrepared =
-  prepare(k)
+  zakura_external_prf.prepare(k)
 
 proc prove*(namespace: typedesc[ZakuraExternalPrf],
             prepared: ZakuraExternalPrepared,
             witness: seq[byte], instances: seq[byte]): seq[byte] =
-  prove(prepared, witness, instances)
+  zakura_external_prf.prove(prepared, witness, instances)
 
 proc verify*(namespace: typedesc[ZakuraExternalPrf],
              prepared: ZakuraExternalPrepared,
              proof: seq[byte], instances: seq[byte]): bool =
-  verify(prepared, proof, instances)
+  zakura_external_prf.verify(prepared, proof, instances)
 
 proc verifyPinned*(namespace: typedesc[ZakuraExternalPrf],
                    prepared: ZakuraExternalPrepared,
                    vkDigest: seq[byte], proof: seq[byte],
                    instances: seq[byte]): bool =
-  verifyPinned(prepared, vkDigest, proof, instances)
+  zakura_external_prf.verifyPinned(prepared, vkDigest, proof, instances)
 
 proc encodeInstances*(namespace: typedesc[ZakuraExternalPrf],
                       values: seq[byte],
                       k: uint32 = ZakuraExternalK): seq[byte] =
-  encodeInstances(values, k)
+  zakura_external_prf.encodeInstances(values, k)

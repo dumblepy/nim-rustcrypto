@@ -1,5 +1,12 @@
 ## Raw C ABI declarations for the optional `zakura` archive.
 ##
+## Handles are process-local `uint64` values bounded to 64 live+pending slots;
+## prepare reserves before keygen, failures/unwinds release the reservation, the
+## 65th slot returns RESOURCE_LIMIT (28), and stale/released handles return
+## INVALID_PARAMETER (15).  Params artifact validate/load reject malformed or
+## non-generator artifacts (INVALID_CIRCUIT_DATA = 25); load additionally
+## requires the independent expected digest before mutating the cache.
+##
 ## Link registration comes from the manifest-aware resolver.  The archive is
 ## only present in bundles built with `--features full,zakura`; importing this
 ## module without such a bundle fails closed in the resolver.

@@ -14,13 +14,27 @@ use super::registry;
 use crate::{
     RUSTCRYPTO_ERR_INVALID_LENGTH, RUSTCRYPTO_ERR_INVALID_WITNESS,
     RUSTCRYPTO_ERR_NULL_INPUT_WITH_DATA, RUSTCRYPTO_ERR_NULL_OUTPUT,
-    RUSTCRYPTO_ERR_OUTPUT_TOO_SHORT, RUSTCRYPTO_ERR_VERIFICATION_FAILED, RUSTCRYPTO_OK,
+    RUSTCRYPTO_ERR_OUTPUT_TOO_SHORT, RUSTCRYPTO_ERR_RESOURCE_LIMIT,
+    RUSTCRYPTO_ERR_VERIFICATION_FAILED, RUSTCRYPTO_OK,
 };
 use core::ffi::c_int;
 use halo2_proofs::arithmetic::Field;
 use halo2_proofs::pasta::Fp;
 use halo2_proofs::pasta::group::ff::PrimeField;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+
+const MAX_PROOF_BLOB_LEN: usize = match MAX_PROOF_LEN.checked_add(64) {
+    Some(value) => value,
+    None => usize::MAX,
+};
+const MAX_INSTANCE_VALUES_BLOB_LEN: usize = match MAX_INSTANCE_VALUES.checked_mul(FIELD_LEN) {
+    Some(value) => value,
+    None => usize::MAX,
+};
+const MAX_INSTANCE_BLOB_LEN: usize = match MAX_INSTANCE_VALUES_BLOB_LEN.checked_add(64) {
+    Some(value) => value,
+    None => usize::MAX,
+};
 
 /// Profile capability bits.
 pub const ZAKURA_CAP_PREPARE: u32 = 1 << 0;
@@ -196,7 +210,10 @@ pub extern "C" fn rustcrypto_zakura_circuit_info_at(
             return RUSTCRYPTO_ERR_NULL_OUTPUT;
         }
         let profiles = builtin_profiles();
-        let Some(profile) = profiles.get(index as usize) else {
+        let Some(profile) = usize::try_from(index)
+            .ok()
+            .and_then(|index| profiles.get(index))
+        else {
             return super::ZakuraError::UnknownCircuit.status();
         };
         unsafe {
@@ -371,7 +388,7 @@ pub extern "C" fn rustcrypto_zakura_prove(
         // The bounded fixed maximum is the only value reported here.
         if proof_out.is_null() {
             unsafe {
-                *proof_len = MAX_PROOF_LEN + 64;
+                *proof_len = MAX_PROOF_BLOB_LEN;
             }
             return RUSTCRYPTO_ERR_NULL_OUTPUT;
         }
@@ -379,11 +396,7 @@ pub extern "C" fn rustcrypto_zakura_prove(
             Ok(value) => value,
             Err(status) => return status,
         };
-        let instances = match read_input(
-            instances,
-            instances_len,
-            MAX_INSTANCE_VALUES * FIELD_LEN + 64,
-        ) {
+        let instances = match read_input(instances, instances_len, MAX_INSTANCE_BLOB_LEN) {
             Ok(value) => value,
             Err(status) => return status,
         };
@@ -405,15 +418,11 @@ pub extern "C" fn rustcrypto_zakura_verify(
     instances_len: usize,
 ) -> c_int {
     guard(|| {
-        let proof = match read_input(proof, proof_len, MAX_PROOF_LEN + 64) {
+        let proof = match read_input(proof, proof_len, MAX_PROOF_BLOB_LEN) {
             Ok(value) => value,
             Err(status) => return status,
         };
-        let instances = match read_input(
-            instances,
-            instances_len,
-            MAX_INSTANCE_VALUES * FIELD_LEN + 64,
-        ) {
+        let instances = match read_input(instances, instances_len, MAX_INSTANCE_BLOB_LEN) {
             Ok(value) => value,
             Err(status) => return status,
         };
@@ -444,15 +453,11 @@ pub extern "C" fn rustcrypto_zakura_verify_pinned(
             Ok(value) => value,
             Err(status) => return status,
         };
-        let proof = match read_input(proof, proof_len, MAX_PROOF_LEN + 64) {
+        let proof = match read_input(proof, proof_len, MAX_PROOF_BLOB_LEN) {
             Ok(value) => value,
             Err(status) => return status,
         };
-        let instances = match read_input(
-            instances,
-            instances_len,
-            MAX_INSTANCE_VALUES * FIELD_LEN + 64,
-        ) {
+        let instances = match read_input(instances, instances_len, MAX_INSTANCE_BLOB_LEN) {
             Ok(value) => value,
             Err(status) => return status,
         };
@@ -490,7 +495,7 @@ pub extern "C" fn rustcrypto_zakura_vk_validate_pinned(
 #[unsafe(no_mangle)]
 pub extern "C" fn rustcrypto_zakura_proof_validate(proof: *const u8, proof_len: usize) -> c_int {
     guard(|| {
-        let proof = match read_input(proof, proof_len, MAX_PROOF_LEN + 64) {
+        let proof = match read_input(proof, proof_len, MAX_PROOF_BLOB_LEN) {
             Ok(value) => value,
             Err(status) => return status,
         };
@@ -508,11 +513,7 @@ pub extern "C" fn rustcrypto_zakura_instances_validate(
     instances_len: usize,
 ) -> c_int {
     guard(|| {
-        let instances = match read_input(
-            instances,
-            instances_len,
-            MAX_INSTANCE_VALUES * FIELD_LEN + 64,
-        ) {
+        let instances = match read_input(instances, instances_len, MAX_INSTANCE_BLOB_LEN) {
             Ok(value) => value,
             Err(status) => return status,
         };
@@ -543,14 +544,21 @@ pub extern "C" fn rustcrypto_zakura_encode_instances(
             return super::ZakuraError::UnknownCircuit.status();
         };
         let expected = profile.instance_value_count();
-        if values_len != expected * FIELD_LEN {
+        let expected_bytes = match expected.checked_mul(FIELD_LEN) {
+            Some(bytes) => bytes,
+            None => return RUSTCRYPTO_ERR_INVALID_LENGTH,
+        };
+        if values_len != expected_bytes {
             return RUSTCRYPTO_ERR_INVALID_WITNESS;
         }
-        let values_bytes = match read_input(values, values_len, MAX_INSTANCE_VALUES * FIELD_LEN) {
+        let values_bytes = match read_input(values, values_len, MAX_INSTANCE_VALUES_BLOB_LEN) {
             Ok(value) => value,
             Err(status) => return status,
         };
-        let mut decoded = Vec::with_capacity(expected);
+        let mut decoded = Vec::new();
+        if decoded.try_reserve_exact(expected).is_err() {
+            return RUSTCRYPTO_ERR_RESOURCE_LIMIT;
+        }
         for chunk in values_bytes.chunks_exact(FIELD_LEN) {
             match decode_field(chunk) {
                 Ok(value) => decoded.push(value),
@@ -883,11 +891,13 @@ pub extern "C" fn rustcrypto_zakura_arbitrary_merkle_root(
 ) -> c_int {
     guard(|| {
         use super::gadget_circuits::ARBITRARY_DEPTH_MERKLE_MAX_DEPTH as MAX_DEPTH;
+        let depth = match usize::try_from(depth) {
+            Ok(depth) if depth > 0 && depth <= MAX_DEPTH => depth,
+            _ => return RUSTCRYPTO_ERR_INVALID_LENGTH,
+        };
         if leaf_len != FIELD_LEN
             || siblings_len != MAX_DEPTH * FIELD_LEN
             || directions_len != MAX_DEPTH
-            || depth == 0
-            || depth as usize > MAX_DEPTH
         {
             return RUSTCRYPTO_ERR_INVALID_LENGTH;
         }
@@ -930,7 +940,7 @@ pub extern "C" fn rustcrypto_zakura_arbitrary_merkle_root(
             leaf,
             &sibling_values,
             &direction_values,
-            depth as usize,
+            depth,
         );
         let encoded = encode_field(root);
         unsafe {
@@ -964,7 +974,7 @@ pub extern "C" fn rustcrypto_zakura_field_to_u64(
     out: *mut u64,
 ) -> c_int {
     guard(|| {
-        if input_len != FIELD_LEN || out.is_null() {
+        if input_len != FIELD_LEN {
             return RUSTCRYPTO_ERR_INVALID_LENGTH;
         }
         let input = match read_input(input, input_len, FIELD_LEN) {
@@ -980,6 +990,9 @@ pub extern "C" fn rustcrypto_zakura_field_to_u64(
         bytes.copy_from_slice(repr.as_ref());
         if bytes[8..].iter().any(|byte| *byte != 0) {
             return super::ZakuraError::InvalidFieldElement.status();
+        }
+        if out.is_null() {
+            return RUSTCRYPTO_ERR_NULL_OUTPUT;
         }
         let mut low = [0u8; 8];
         low.copy_from_slice(&bytes[..8]);
@@ -1478,5 +1491,106 @@ mod tests {
             ),
             RUSTCRYPTO_ERR_INVALID_LENGTH
         );
+    }
+
+    #[test]
+    fn params_artifact_c_abi_rejects_non_generator_artifact() {
+        let canonical_digest = registry::params_digest(8).unwrap();
+        let mut artifact = registry::params_artifact(8).unwrap();
+        // Permute two canonical points and recompute the body SHA-256 so the
+        // envelope is syntactically self-consistent but not generator output.
+        let first = artifact[68..100].to_vec();
+        let second = artifact[100..132].to_vec();
+        artifact[68..100].copy_from_slice(&second);
+        artifact[100..132].copy_from_slice(&first);
+        let body_hash = {
+            let body = &artifact[super::super::profile::PARAMS_ARTIFACT_HEADER_LEN..];
+            super::super::codec::sha256(body)
+        };
+        artifact[32..64].copy_from_slice(&body_hash);
+        let body = &artifact[super::super::profile::PARAMS_ARTIFACT_HEADER_LEN..];
+        let mut input = Vec::new();
+        input.extend_from_slice(super::super::codec::PARAMS_MAGIC);
+        input.extend_from_slice(&8u32.to_be_bytes());
+        input.extend_from_slice(body);
+        let self_digest = super::super::codec::sha256(&input);
+        assert_ne!(self_digest, canonical_digest);
+
+        let mut out_digest = [0u8; DIGEST_LEN];
+        let mut digest_len = 0usize;
+        assert_eq!(
+            rustcrypto_zakura_params_artifact_validate(
+                artifact.as_ptr(),
+                artifact.len(),
+                out_digest.as_mut_ptr(),
+                out_digest.len(),
+                &mut digest_len,
+            ),
+            crate::RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA
+        );
+        assert_eq!(
+            rustcrypto_zakura_params_artifact_load(
+                artifact.as_ptr(),
+                artifact.len(),
+                self_digest.as_ptr(),
+                self_digest.len(),
+            ),
+            crate::RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA
+        );
+        assert_eq!(
+            rustcrypto_zakura_params_artifact_load(
+                artifact.as_ptr(),
+                artifact.len(),
+                canonical_digest.as_ptr(),
+                canonical_digest.len(),
+            ),
+            crate::RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA
+        );
+        // The canonical slot remains usable and unchanged.
+        assert_eq!(registry::params_digest(8).unwrap(), canonical_digest);
+    }
+
+    #[test]
+    fn c_abi_panic_guard_returns_panic_without_touching_output() {
+        let sentinel = 0xDEAD_BEEF_CAFE_BABEu64;
+        let mut handle = sentinel;
+        // k=15 is not used by other unit fixtures, so this is a cold params miss.
+        registry::force_params_generation_panic_once_for_test();
+        assert_eq!(
+            rustcrypto_zakura_prepare(CIRCUIT_CUBIC, 1, 15, &mut handle),
+            crate::RUSTCRYPTO_ERR_PANIC
+        );
+        assert_eq!(handle, sentinel);
+    }
+
+    #[cfg(not(feature = "zakura-verify-only"))]
+    #[test]
+    fn c_abi_entropy_failure_returns_random_failed() {
+        let mut handle = 0u64;
+        assert_eq!(
+            rustcrypto_zakura_prepare(CIRCUIT_CUBIC, 1, 8, &mut handle),
+            RUSTCRYPTO_OK
+        );
+        let x = Fp::from(3);
+        let instances = encode_instance_values(CIRCUIT_CUBIC, 1, 8, &[cubic_output(x)]);
+        let witness = encode_field(x);
+        let mut output = [0u8; 64];
+        let mut out_len = 0usize;
+        let failure = registry::force_rng_failure_for_test();
+        assert_eq!(
+            rustcrypto_zakura_prove(
+                handle,
+                witness.as_ptr(),
+                witness.len(),
+                instances.as_ptr(),
+                instances.len(),
+                output.as_mut_ptr(),
+                output.len(),
+                &mut out_len,
+            ),
+            crate::RUSTCRYPTO_ERR_RANDOM_FAILED
+        );
+        drop(failure);
+        assert_eq!(rustcrypto_zakura_release(handle), RUSTCRYPTO_OK);
     }
 }

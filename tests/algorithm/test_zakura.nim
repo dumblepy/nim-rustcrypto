@@ -4,10 +4,24 @@
 ## separately built `zakura` archive, so build/sync it first and run with
 ## `-d:rustcryptoZakura`.
 
-import std/[unittest, strutils]
+import std/[json, unittest, strutils]
 import ../support/test_event_formatter
 
 import rustcrypto/algorithm/zakura
+import rustcrypto/algorithm/sha256
+
+const PoseidonKatFixture = staticRead("../fixtures/zakura/poseidon_kat.json")
+
+proc bytesToString(data: openArray[byte]): string =
+  result = newString(data.len)
+  for index, value in data:
+    result[index] = char(value)
+
+proc fieldFromHex(hex: string): array[32, byte] =
+  if hex.len != 64:
+    raise newException(ValueError, "field hex must be 64 chars")
+  for index in 0 ..< 32:
+    result[index] = byte(parseHexInt(hex[2 * index .. 2 * index + 1]))
 
 proc smallField(value: byte): array[32, byte] =
   ## Canonical big-endian `Fp` encoding of a small unsigned value.
@@ -120,6 +134,18 @@ suite "Zakura":
     check merkle.instanceColumns == 1'u32
     check merkle.instanceValues == 1'u32
 
+    check ord(zcU128Conservation) == 12
+    check ZakuraMaxCircuitId == 12'u32
+    check ZakuraU128ConservationWitnessLen == 96
+    let u128Conservation = Zakura.circuitInfo(zcU128Conservation)
+    check u128Conservation.circuitId == 12'u32
+    check u128Conservation.circuitVersion == 1'u32
+    check u128Conservation.minK == 11'u32
+    check u128Conservation.maxK == 15'u32
+    check u128Conservation.witnessLen == 96'u32
+    check u128Conservation.instanceColumns == 1'u32
+    check u128Conservation.instanceValues == 4'u32
+
   test "cubic roundtrip at k=8 and tamper/negative paths":
     let x = smallField(3)
     for index in 0 ..< 31:
@@ -166,6 +192,65 @@ suite "Zakura":
       discard Zakura.validateParamsArtifact(truncatedArtifact)
     expect ZakuraError:
       Zakura.loadParamsArtifact(truncatedArtifact, artifactDigest)
+
+    # T02: a syntactically canonical but non-generator artifact (two point
+    # entries swapped, body SHA-256 and caller-supplied expected digest both
+    # recomputed) must be rejected and must not disturb the canonical cache.
+    block:
+      var reordered = newSeq[byte](artifact.len)
+      for index, value in artifact:
+        reordered[index] = value
+      const bodyStart = 64
+      var first: array[32, byte]
+      for index in 0 ..< 32:
+        first[index] = reordered[bodyStart + 4 + index]
+      for index in 0 ..< 32:
+        reordered[bodyStart + 4 + index] =
+          reordered[bodyStart + 4 + 32 + index]
+      for index in 0 ..< 32:
+        reordered[bodyStart + 4 + 32 + index] = first[index]
+      var bodyBytes = newSeq[byte](reordered.len - bodyStart)
+      for index in 0 ..< bodyBytes.len:
+        bodyBytes[index] = reordered[bodyStart + index]
+      let bodyHash = sha256(bytesToString(bodyBytes))
+      for index in 0 ..< 32:
+        reordered[32 + index] = bodyHash[index]
+      var selfDigestInput = "RCZKURPA"
+      selfDigestInput.add char(0)
+      selfDigestInput.add char(0)
+      selfDigestInput.add char(0)
+      selfDigestInput.add char(8)
+      selfDigestInput.add bytesToString(bodyBytes)
+      let selfDigestBytes = sha256(selfDigestInput)
+      var selfDigestArray: array[32, byte]
+      for index in 0 ..< 32:
+        selfDigestArray[index] = selfDigestBytes[index]
+      check selfDigestArray != artifactDigest.toBytes()
+      let selfDigest = ZakuraDigest(selfDigestArray)
+      var rejected = false
+      try:
+        discard Zakura.validateParamsArtifact(reordered)
+      except ZakuraError as error:
+        rejected = true
+        # RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA
+        check error.code == 25
+      check rejected
+      rejected = false
+      try:
+        Zakura.loadParamsArtifact(reordered, selfDigest)
+      except ZakuraError as error:
+        rejected = true
+        check error.code == 25
+      check rejected
+      rejected = false
+      try:
+        Zakura.loadParamsArtifact(reordered, artifactDigest)
+      except ZakuraError as error:
+        rejected = true
+        check error.code == 25
+      check rejected
+      check Zakura.paramsDigest(8) == artifactDigest
+      check Zakura.validateParamsArtifact(artifact) == artifactDigest
     # Without the experimental orbits archive this is a documented no-op.
     check keys.prepareZeroChecks() == false
 
@@ -203,6 +288,49 @@ suite "Zakura":
     let first = smallField(7)
     let second = smallField(11)
     let digest = Zakura.poseidonPreimageDigest([first, second])
+
+    # Independent local Poseidon reference KAT (arity-2 Pasta Fp, HP-3).
+    # The fixture is staticRead-embedded so Native and WASI share the exact
+    # same vectors and expected values; it is not a third-party KAT.
+    let kat = parseJson(PoseidonKatFixture)
+    check kat["schema"].getStr == "zakura-poseidon-kat-v1"
+    check kat["field"].getStr == "pasta_fp"
+    check kat["arity"].getInt == 2
+    let vectors = kat["vectors"]
+    check vectors.len == 10
+    var sevenElevenMatched = false
+    for vector in vectors:
+      let inputHex = vector["input_hex"].getStr
+      let outputHex = vector["output_hex"].getStr
+      check inputHex.len == 128
+      let katFirst = fieldFromHex(inputHex[0 ..< 64])
+      let katSecond = fieldFromHex(inputHex[64 ..< 128])
+      let expected = fieldFromHex(outputHex)
+      check Zakura.poseidonPreimageDigest([katFirst, katSecond]) == expected
+      if vector["name"].getStr == "seven_eleven":
+        sevenElevenMatched = true
+        check katFirst == first
+        check katSecond == second
+        check expected == digest
+    check sevenElevenMatched
+
+    # Unsupported arity is rejected by the public API wrapper.
+    expect ValueError:
+      discard Zakura.poseidonPreimageDigest([first])
+    expect ValueError:
+      discard Zakura.poseidonPreimageDigest([first, second, first])
+    # A noncanonical field encoding (the modulus itself) is rejected fail-closed.
+    let modulus = fieldFromHex(
+      "40000000000000000000000000000000224698fc094cf91b992d30ed00000001"
+    )
+    var noncanonicalRejected = false
+    try:
+      discard Zakura.poseidonPreimageDigest([modulus, second])
+    except ZakuraError as error:
+      noncanonicalRejected = true
+      # RUSTCRYPTO_ERR_INVALID_FIELD_ELEMENT
+      check error.code == 20
+    check noncanonicalRejected
 
     let keys = Zakura.prepare(zcPoseidonPreimage, k = 8)
     defer:
@@ -258,6 +386,46 @@ suite "Zakura":
     check Zakura.verify(keys, proof, instances) == true
     check Zakura.verifyPinned(keys, keys.vkDigest(), proof, instances) == true
 
+
+  test "u128 conservation with domain commitment roundtrip at k=11":
+    let k = 11'u32
+    let domain = Zakura.u64ToField(0x5a4b3c2d'u64)
+    let totalIn = Zakura.u128ToField(18'u64, 0'u64)
+    let totalOut = Zakura.u128ToField(18'u64, 0'u64)
+    let commitment = Zakura.u128ConservationCommitment(
+      domain,
+      7'u64, 0'u64, 11'u64, 0'u64, 5'u64, 0'u64, 13'u64, 0'u64,
+    )
+    let witness = Zakura.u128ConservationWitness(
+      domain,
+      7'u64, 0'u64, 11'u64, 0'u64, 5'u64, 0'u64, 13'u64, 0'u64,
+    )
+    check witness.len == ZakuraU128ConservationWitnessLen
+    # ASCII "RCZP-U128-CONSV1" as big-endian u128: high=first 8 bytes, low=last 8.
+    check Zakura.u128ConservationDomainTag() ==
+      Zakura.u128ToField(0x382d434f4e535631'u64, 0x52435a502d553132'u64)
+
+    let keys = Zakura.prepare(zcU128Conservation, k = k)
+    defer:
+      keys.release()
+
+    let instances = Zakura.encodeInstances(
+      zcU128Conservation, k, [totalIn, totalOut, domain, commitment]
+    )
+    let proof = Zakura.prove(keys, witness, instances)
+    check proof.bytes.len > 0
+    check Zakura.verify(keys, proof, instances) == true
+    check Zakura.verifyPinned(keys, keys.vkDigest(), proof, instances) == true
+
+    var tamperedBytes = proof.bytes
+    tamperedBytes[^1] = tamperedBytes[^1] xor 1'u8
+    check Zakura.verify(keys, ZakuraProof(bytes: tamperedBytes), instances) == false
+
+    let wrongDomain = Zakura.u64ToField(0x5a4b3c2e'u64)
+    let wrongInstances = Zakura.encodeInstances(
+      zcU128Conservation, k, [totalIn, totalOut, wrongDomain, commitment]
+    )
+    check Zakura.verify(keys, proof, wrongInstances) == false
 
   test "u128 range roundtrip at k=9":
     # (1 << 100) + 0x12345678: low = 0x12345678, high = 1 << 36.

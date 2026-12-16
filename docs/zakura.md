@@ -115,7 +115,7 @@ vendored patch はない。
 
 ## profile と組み込み回路
 
-`profile` id は `1`、組み込み circuit は `u32` の ID `1..=11` を受け付ける。
+`profile` id は `1`、組み込み circuit は `u32` の ID `1..=12` を受け付ける。
 外部回路 ID の下限は `0x1_0000`（`EXTERNAL_CIRCUIT_ID_BASE`）で、consumer crate が
 compile-time の `external::ApprovedCircuit` + `external_circuit_ffi!` で登録する
 （後述の[外部回路](#外部回路compile-time-adapter)）。raw
@@ -136,13 +136,14 @@ compile-time の `external::ApprovedCircuit` + `external_circuit_ffi!` で登録
 | 9 | `note-commitment` | 1 | 8..=15 | 72 bytes（`amount u64 LE \|\| owner \|\| randomness`） | 3 値 `[owner, domain, commitment]` | `commitment = Poseidon_{ConstantLength<4>}(domain, amount, owner, randomness)` |
 | 10 | `nullifier` | 1 | 8..=15 | 64 bytes（`commitment \|\| owner_secret`） | 2 値 `[domain, nullifier]` | `nullifier = Poseidon_{ConstantLength<3>}(domain, commitment, owner_secret)` |
 | 11 | `arbitrary-depth-merkle` | 1 | 11..=15 | 1089 bytes（`depth \|\| leaf \|\| sibling[32][32] \|\| direction[32]`） | 2 値 `[root, depth]` | depth 1..=32。未使用 level は sibling=0 / direction=0 の canonical zero padding |
+| 12 | `u128-conservation-2x2-domain` | 1 | 11..=15 | 96 bytes（LE `u128` × 4: `in0,in1,out0,out1` \|\| canonical BE `Fp` `domain`） | 4 値 `[total_in, total_out, domain, statement_commitment]` | 4 金額と両合計は 128-bit 範囲拘束。`in0+in1 == total_in`、`out0+out1 == total_out`、`total_in == total_out`、`total_in/out >= 2^128` は constraint level で拒否。`domain` は instance 2 に束縛し、`statement_commitment` は承認済み arity-2 Pasta Poseidon chain で `domain,total_in,total_out,in0,in1,out0,out1` を拘束（instance 3） |
 
 補足:
 
 - すべての外部 field 値は **canonical 32-byte big-endian** で、modulus 以上の
   値は `INVALID_FIELD_ELEMENT` (20) として拒否する。u64 witness だけは
   little-endian 8 bytes である。
-- `k` はグローバルに `8..=15`、circuit 4 だけ `9..=15`。`k` が範囲外・
+- `k` はグローバルに `8..=15`、circuit 4 は `9..=15`、circuit 12 は `11..=15`。`k` が範囲外・
   未満・未知回路は `prepare` が拒否する。
 - circuit 2 の Poseidon は upstream Pasta Poseidon（`P128Pow5T3`）であり、
   既存 BN254 Poseidon1/Poseidon2 とは定数・体・digest が異なる。
@@ -151,6 +152,11 @@ compile-time の `external::ApprovedCircuit` + `external_circuit_ffi!` で登録
   いない**。拘束されるのは `total_out` のみである。domain tag を認可境界や
   domain separation として使う場合は、アプリ側の回路で明示的に拘束するまで
   信用してはならない。
+- circuit 12 はこの警告と別に、固定 `DOMAIN_TAG = Fp::from_u128(u128::from_be_bytes(*b"RCZP-U128-CONSV1"))`
+  と `arity-2` Pasta Poseidon chain（`P(DOMAIN_TAG,domain) -> P(...,total_in) ->
+  P(...,total_out) -> P(...,in0) -> P(...,in1) -> P(...,out0) -> P(...,out1)`）を
+  用いて domain と全 statement 値を in-circuit で束縛する。`statement_commitment` は
+  呼び出し側が期待 public instance として独立に渡す。
 - 組み込み回路は `SimpleFloorPlanner` と `without_witnesses()` を使い、
   witness の値で layout を変えない。
 - circuit id の追加は Rust ソース変更とレビューを要する。入力バイト列から
@@ -169,7 +175,7 @@ type-first 形式である。raw pointer と長さは公開しない。
 
 | 型 | 内容 |
 |---|---|
-| `ZakuraCircuit` | `zcCubic`(1) / `zcPoseidonPreimage`(2) / `zcRangeU64`(3) / `zcValueConservation`(4) / `zcMerkleMembership`(5) / `zcRangeU128`(6) / `zcConditionalSelect`(7) / `zcEqualityNonzero`(8) / `zcNoteCommitment`(9) / `zcNullifier`(10) / `zcArbitraryDepthMerkle`(11) |
+| `ZakuraCircuit` | `zcCubic`(1) / `zcPoseidonPreimage`(2) / `zcRangeU64`(3) / `zcValueConservation`(4) / `zcMerkleMembership`(5) / `zcRangeU128`(6) / `zcConditionalSelect`(7) / `zcEqualityNonzero`(8) / `zcNoteCommitment`(9) / `zcNullifier`(10) / `zcArbitraryDepthMerkle`(11) / `zcU128Conservation`(12) |
 | `ZakuraPreparedKeys` | プロセス内 handle（`handle: uint64`）。明示的に `release` する |
 | `ZakuraProof` | canonical `RCZKURPF` envelope（`bytes: seq[byte]`） |
 | `ZakuraInstances` | canonical `RCZKURIN` envelope（`bytes: seq[byte]`） |
@@ -315,6 +321,7 @@ field inversion を行いません。
 | `keys.release()` | `void` | handle を破棄。二重 release は raise |
 | `keys.vkDigest()` / `keys.paramsDigest()` / `keys.pkDigest()` | `ZakuraDigest` | 承認済み binding / params pin 用 digest（下記） |
 | `Zakura.paramsDigest(k)` | `ZakuraDigest` | 決定的 params digest（params を生成し得る） |
+| `Zakura.paramsArtifact(k)` / `validateParamsArtifact(artifact)` / `loadParamsArtifact(artifact, expected)` | `seq[byte]` / `ZakuraDigest` / `void` | strict `RCZKURPS` artifact 生成・canonical pinned validate・pinned load |
 | `Zakura.encodeInstances(circuit, k, values, circuitVersion = 0)` | `ZakuraInstances` | canonical instances |
 | `Zakura.prove(keys, witness, instances)` | `ZakuraProof` | proof 生成。witness は秘密 |
 | `Zakura.verify(keys, proof, instances)` | `bool` | handle の VK を信頼する低レベル検証 |
@@ -328,6 +335,7 @@ field inversion を行いません。
 | `Zakura.noteCommitment(domain,amount,owner,randomness)` / `noteCommitmentWitness(...)` | `array[32]/array[72, byte]` | note commitment と witness |
 | `Zakura.nullifier(domain,commitment,ownerSecret)` / `nullifierWitness(...)` | `array[32]/array[64, byte]` | domain-separated nullifier |
 | `Zakura.arbitraryMerkleRoot(...)` / `arbitraryMerkleWitness(depth,...)` | `array[32]/seq[byte]` | depth 1..=32 Merkle（zero padding） |
+| `Zakura.u128ConservationWitness(...)` / `u128ConservationCommitment(...)` / `u128ConservationDomainTag()` | `seq[byte]` / `array[32, byte]` / `array[32, byte]` | circuit 12 の 96B witness、7-step arity-2 Poseidon commitment、固定 domain tag |
 | `keys.prepareZeroChecks()` | `bool` | upstream prepared zero-check cache を arm（性能 probe。orbits off/decline は false） |
 | `Zakura.u64ToField(value)` / `fieldToU64(value)` | `array[32, byte]` / `uint64` | 公開値の変換 |
 | `Zakura.u64Witness(value)` / `u128Witness(low, high)` / `fieldWitness(x)` / `preimageWitness(a, b)` | `array[8/16/32/64, byte]` | witness 組み立て helper |
@@ -372,8 +380,11 @@ let proof = prove_external::<MyCircuit>(handle, witness, instances)?;
 ```
 
 `external_circuit_ffi!` はアプリ側 crate で C ABI entry point を生成します。
-外部 ID は `0x1_0000` 以上で、built-in ID の shadow は拒否されます。独立 crate
-間の ID 重複はアプリが一意性を保証する必要があります（runtime では検出不能）。
+外部 ID は `0x1_0000` 以上で、built-in ID の shadow は拒否されます。同一 process 内で
+同一 id/version に異なる `circuit_digest` または instance shape を登録すると
+`VersionMismatch` (32) で拒否され、同一契約の重複登録のみ共有されます。独立 crate 間の
+ID 衝突や descriptor provenance の承認は consumer が source/revision/build provenance と
+out-of-band pin で保証します（proof/caller の自己申告を承認根拠にしない）。
 
 #### External circuit example（実験的・未監査）
 
@@ -482,6 +493,15 @@ caller 所有で、`out_len` に必要長を書き込む 2 回呼び出し規約
   認可判断を変えない。
 - `release` 後も、実行中の呼び出しが `Arc` を保持している間は鍵が生存する。
   新しい呼び出しは handle を解決できないため失敗する。
+- `PreparedKeys` は built-in / external の `CircuitDescriptor`（origin、id、version、
+  `circuit_digest`、shape、実 `k`）を保持する。external descriptor は compile-time
+  `C::PROFILE` からのみ設定され、typed/FFI 経路は解決済み `Arc` snapshot に対して共通照合する。
+  同一 process の同一 id/version で digest または shape が異なる登録は `VersionMismatch` (32) で拒否、
+  built-in shadow は `InvalidParameter` (15)、profile 64 超過は `ResourceLimit` (28)。
+- handle は keygen 前に RAII reservation で予約し、live + pending <= 64 を常時保証する。
+  同時 keygen/params generation は `MAX_CONCURRENT_KEYGEN = 1` の bounded admission と
+  single-flight で制御し、失敗/unwind 時に予約と waiter を解放する。crypto 中に global mutex を保持しない。
+  16 MiB は serialized params body bytes の cache 上限であり RSS/PK/VK/Arc の実メモリ上限ではない。
 
 ### verify-only ビルド
 
@@ -579,6 +599,13 @@ magic "RCZKURPS" (8)
   `sha256(body)` 不一致をすべて拒否し、部分 params を返さず cache にも入れない。
 - pinned load は `params_digest = SHA256("RCZKURPA" || k_be(4) || body)` と照合する。
   承認済み digest は独立した manifest / 配布経路で固定する。
+- 正本は pinned upstream `Params::new(k)` と derivation/encoding revision で、`k=8..=15` の
+  canonical digest を実装定数と `tests/fixtures/zakura/params_digests.txt` に pin する。
+  validate は header/size/hash/expected digest 長を curve decode より前に検査した後、checked
+  `Params::read`・canonical 再 serialize・canonical pinned digest 一致を確認する。
+  構文的に正しい点列並べ替え等の非生成 artifact は `InvalidCircuitData` (25) で拒否する（TOFU 禁止）。
+- cache は `(profile, derivation_revision, encoding_version, k, canonical_digest)` を identity とし、
+  返却 `Arc` の digest 一致・同一 slot の別 digest 拒否・失敗 load 非変更・concurrent insert を検証する。
 - C ABI: `rustcrypto_zakura_params_artifact` /
   `rustcrypto_zakura_params_artifact_validate` /
   `rustcrypto_zakura_params_artifact_load`。capability は
@@ -934,9 +961,14 @@ verify-only archive の prover symbol closure を確認する。ベンチマー�
 - circuit 4 の `domain_tag` は in-circuit 拘束されていない。
 - Nim `prove` は sizing 呼び出しで prover を実行しない（固定上限
   `MAX_PROOF_LEN` を返す）。実 proof は 1 回だけ生成する。
-- 正式な Native/WASI p50/p95・cold/warm・peak memory 計測は未測定/別途更新。
-  既存の 2026-12-08 native probe 値は履歴参考値であり性能保証ではない
-  （[`engineering/zakura-evidence-122.md`](engineering/zakura-evidence-122.md)）。
+- Native/WASI の正式計測は全 12 built-in + external 3 profile を
+  [`engineering/zakura-benchmark-122-expanded.md`](engineering/zakura-benchmark-122-expanded.md)
+  と [`engineering/zakura-memory-lifecycle-measurement.md`](engineering/zakura-memory-lifecycle-measurement.md)
+  に記録済み。external k=14 は 5s warm p95 参考目標を超過し、性能保証・production SLO ではない。
+  lookup gadget は同一 k で proof が大きく遅いため opt-in prototype のみ（既定は boolean decomposition）、
+  orbits は既定不採用、Udon/Bento は PoC 隔離のまま、Native 既定は upstream multicore（single-thread
+  control は `RAYON_NUM_THREADS=1`）である。Pasta Poseidon は独立ローカル参照 KAT を追加したが
+  第三者 KAT / 監査ではない。
 - セキュリティ監査は未実施。実資産用途は禁止。
 - BN254 との互換はない。Zcash ノード/ウォレット/コンセンサス移植ではない。
 
@@ -955,9 +987,10 @@ verify-only archive の prover symbol closure を確認する。ベンチマー�
   provenance を伴い、永続 VK/PK artifact として保存しない。
 - prover は `SysRng` から `StdRng` を seed する。固定 seed・時刻・
   `Math.random` への fallback はない。entropy 失敗は 19 で fail closed。
-- Rust 側は witness のコピーを `zeroize` する。Nim / JS / OS のコピー、
-  GC、crash dump までの消去は保証しない。秘密 witness は最小寿命で扱い、
-  必要なら呼び出し側でも消去する。
+- Rust 側は witness のコピーを `Zeroizing` ベースの RAII で保持し、成功・decode/proof error・
+  panic unwind の drop で `zeroize` する。Nim / JS / OS のコピー、decode 後回路/upstream 内部、
+  allocator abort、GC、crash dump までの消去は保証しない。秘密 witness は最小寿命で扱い、
+  必要なら呼び出し側でも消去する。entropy は共通 `SysRng -> StdRng` 経路で、失敗は 19 で fail closed。
 - upstream の field/curve/MSM/FFT は variable-time を含み得る。prover の
   witness/blinding に対する side-channel 耐性は保証しない。観測者モデルは
   アプリ側で定義する。
@@ -1008,6 +1041,8 @@ cargo run --locked --release --no-default-features --features zakura \
 # Native + Wasmer WASI 性能計測（runs>=20 / warmup>=2）
 cd /application
 bash ci/bench_zakura_native_wasi.sh
+bash ci/bench_zakura_external_native_wasi.sh
+bash ci/bench_zakura.sh
 
 # 追加の契約 / 分離 / verify-only / consumer / interop
 cd /application
@@ -1017,6 +1052,7 @@ bash ci/test_zakura_c_header.sh
 bash ci/test_zakura_consumer.sh
 bash ci/test_zakura_release_tarball.sh
 bash ci/test_proof_interop.sh --profile zakura
+bash ci/test_zakura_external_nim.sh
 bash ci/test_wasi_profiles.sh
 bash ci/build_bare_wasm_profiles.sh
 
@@ -1033,6 +1069,14 @@ nim c -d:rustcryptoZakura your_app.nim
 
 - [`adr/ADR-0127-zakura-pasta-migration.md`](adr/ADR-0127-zakura-pasta-migration.md) —
   #122 の Pasta 共通 Plonkish/IPA 移行決定・params artifact schema・VK digest 限界
+- [`adr/ADR-0128-zakura-hardening-and-u128-conservation.md`](adr/ADR-0128-zakura-hardening-and-u128-conservation.md) —
+  T01–T12 追加実装（descriptor binding、params canonical pin、handle 予約/admission、
+  witness RAII、circuit 12、interop、codec hardening、lookup/orbits/Udon/Bento 評価、Poseidon 検証）
+- [`engineering/zakura-codec-hardening.md`](engineering/zakura-codec-hardening.md)、
+  [`engineering/zakura-poseidon-verification.md`](engineering/zakura-poseidon-verification.md)、
+  [`engineering/zakura-range-lookup-evaluation.md`](engineering/zakura-range-lookup-evaluation.md)、
+  [`engineering/zakura-optimization-evaluation.md`](engineering/zakura-optimization-evaluation.md)、
+  [`engineering/zakura-external-consumer-evidence.md`](engineering/zakura-external-consumer-evidence.md)
 - [`engineering/zakura-capability-audit.md`](engineering/zakura-capability-audit.md) —
   旧 Halo2 IPA/BN254 との capability parity 監査
 - [`engineering/zakura-security-review.md`](engineering/zakura-security-review.md) —

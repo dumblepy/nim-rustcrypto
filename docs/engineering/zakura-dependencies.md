@@ -50,5 +50,6 @@ BN254 field/curve types.
 - License metadata is taken from crates.io/upstream manifests; a formal NOTICE
   bundle and generated SBOM are not yet produced.
 - The wrapper is experimental, unaudited, and must not be used for real assets.
-- `params_artifact` (`RCZKURPS`) は strict/pinned load 可能な公開 params artifact（count 4 + 16 MiB LRU cache）を提供する。
+- `params_artifact` (`RCZKURPS`) は strict/pinned load 可能な公開 params artifact（canonical `Params::new(k)` digest を `k=8..=15` で pin、full-identity cache、count 4 + 16 MiB serialized body cap）を提供する。
+- T01–T12 追加実装では新規 Cargo 依存を追加していない。T10 lookup prototype は既存 `zakura-halo2-gadgets` の公開 API/自前 Pasta `Fp` 回路のみ、T12 独立参照は外部 crate を使わない。
 - `vkDigest` は pinned upstream 4.0.0・同一 build/target の fresh process 間で再現する framed identity だが、`Debug(vk.pinned())` 依存であり canonical VK wire / 永続 VK/PK artifact ではない。

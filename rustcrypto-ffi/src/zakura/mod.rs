@@ -11,6 +11,17 @@
 //!   key handles ([`registry`]),
 //! - the `rustcrypto_zakura_*` C ABI ([`ffi`]).
 //!
+//! Trust boundaries: prepared handles bind the trusted built-in/compile-time
+//! external descriptor (id/version/origin/digest/shape/k) together with the
+//! pinned canonical `params_digest` and unchanged v1 `vk_digest`.  Public
+//! params artifacts are validated against the pinned deterministic
+//! `Params::new(k)` digests (k=8..15); cache sizes count serialized body bytes
+//! only (count 4, 16 MiB) and are not an RSS/PK/VK/Arc bound.  The handle table
+//! bounds live+pending to 64 with RAII reservations before keygen, and costly
+//! params/keygen work admits `MAX_CONCURRENT_KEYGEN` operations (default 1).
+//! Secret witness copies use RAII zeroization in prover builds; OS entropy
+//! failure returns `RandomFailed` (no fallback) and verify-only needs none.
+//!
 //! Upstream `zakura-halo2-proofs` 4.0.0 has no public VK/PK serialization, so
 //! the first integration keeps prepared keys in bounded handles instead of
 //! inventing a non-upstream key format.  See `docs/adr/ADR-0105-zakura.md`.
@@ -21,6 +32,7 @@ pub mod external;
 pub mod ffi;
 pub mod gadget_circuits;
 pub mod profile;
+pub mod range_lookup;
 pub mod registry;
 
 use core::ffi::c_int;
@@ -101,13 +113,15 @@ pub use external::{
 };
 pub use profile::{
     CIRCUIT_CUBIC, CIRCUIT_MERKLE_MEMBERSHIP, CIRCUIT_POSEIDON_PREIMAGE, CIRCUIT_RANGE_U64,
-    CIRCUIT_RANGE_U128, CIRCUIT_VALUE_CONSERVATION, EXTERNAL_CIRCUIT_ID_BASE, MAX_K,
-    MAX_PARAMS_ARTIFACT_LEN, MAX_PROOF_LEN, MAX_WITNESS_LEN, MIN_K,
-    PARAMS_ARTIFACT_DERIVATION_REVISION, PARAMS_ARTIFACT_FORMAT_VERSION,
+    CIRCUIT_RANGE_U128, CIRCUIT_VALUE_CONSERVATION, CircuitDescriptor, CircuitOrigin,
+    EXTERNAL_CIRCUIT_ID_BASE, MAX_K, MAX_PARAMS_ARTIFACT_LEN, MAX_PROOF_LEN, MAX_WITNESS_LEN,
+    MIN_K, PARAMS_ARTIFACT_DERIVATION_REVISION, PARAMS_ARTIFACT_FORMAT_VERSION,
     PARAMS_ARTIFACT_HEADER_LEN, PARAMS_ARTIFACT_UPSTREAM_ENCODING_VERSION, PROFILE_VESTA_IPA,
+    canonical_params_digest,
 };
 pub use registry::{
-    DigestKind, MAX_HANDLES, MAX_PARAMS_CACHE, MAX_PARAMS_CACHE_BYTES, ParamsCacheStats,
+    DigestKind, MAX_CONCURRENT_KEYGEN, MAX_HANDLES, MAX_PARAMS_CACHE, MAX_PARAMS_CACHE_BYTES,
+    ParamsCacheStats,
     PreparedKeys, digest_for_handle, encode_builtin_instances, load_params_artifact,
     params_artifact, params_cache_stats, params_digest, prepare, prepare_zero_checks, prepared,
     prove, release, validate_instances, validate_params_artifact, validate_proof,

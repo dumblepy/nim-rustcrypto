@@ -7,6 +7,17 @@
  * Field elements are canonical 32-byte big-endian Pasta `Fp` encodings;
  * proofs and public instances are opaque `RCZKURPF` / `RCZKURIN` envelopes.
  * Prepared keys are process-local `uint64_t` handles, never wire artifacts.
+ * The process-local handle table bounds live + pending reservations to 64:
+ * prepare reserves its slot before params generation/keygen, publishes the
+ * handle only on success, and releases the reservation on error or unwind.
+ * A 65th concurrent/held handle returns RUSTCRYPTO_ERR_RESOURCE_LIMIT (28);
+ * stale/released/unknown handles return RUSTCRYPTO_ERR_INVALID_PARAMETER (15).
+ * Retained key snapshots stay alive for an operation already in progress.
+ * Verify-only builds share the same handle bound and expose no prover RNG.
+ *
+ * Prover entropy failure (OS/WASI CSPRNG unavailable) fails closed with
+ * RUSTCRYPTO_ERR_RANDOM_FAILED (19); no fixed-seed/clock fallback is used.
+ * Verify-only calls do not require entropy.
  *
  * See docs/zakura.md for the profile, wire format and lifecycle rules.
  *
@@ -78,7 +89,7 @@ extern "C" {
 /* Current proof/instances/params envelope revision. */
 #define ZAKURA_CODEC_VERSION 1u
 
-/* Built-in circuit ids (1..=11).  Ids >= ZAKURA_EXTERNAL_CIRCUIT_ID_BASE
+/* Built-in circuit ids (1..=12).  Ids >= ZAKURA_EXTERNAL_CIRCUIT_ID_BASE
  * are reserved for compile-time external adapters and are rejected as
  * RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE (27) in this build. */
 #define ZAKURA_CIRCUIT_CUBIC 1u
@@ -92,6 +103,8 @@ extern "C" {
 #define ZAKURA_CIRCUIT_NOTE_COMMITMENT 9u
 #define ZAKURA_CIRCUIT_NULLIFIER 10u
 #define ZAKURA_CIRCUIT_ARBITRARY_DEPTH_MERKLE 11u
+/* u128 2-in/2-out conservation with domain-bound Poseidon commitment (v1). */
+#define ZAKURA_CIRCUIT_U128_CONSERVATION 12u
 #define ZAKURA_EXTERNAL_CIRCUIT_ID_BASE 0x10000u
 
 /* ------------------------------------------------------------------------- */
@@ -160,7 +173,7 @@ uint32_t rustcrypto_zakura_circuit_count(void);
 int rustcrypto_zakura_circuit_info_at(uint32_t index, ZakuraCircuitInfo *out);
 
 /* ------------------------------------------------------------------------- */
-/* Prepared-key handles (process-local, release explicitly).                 */
+/* Prepared-key handles (process-local, release explicitly; 64 live+pending).*/
 /* ------------------------------------------------------------------------- */
 int rustcrypto_zakura_prepare(uint32_t circuit_id, uint32_t circuit_version,
                               uint32_t k, uint64_t *handle_out);
@@ -174,10 +187,17 @@ int rustcrypto_zakura_params_digest(uint32_t k, uint8_t *out, size_t out_cap,
 /*
  * Strict public params artifact (`RCZKURPS`): a 64-byte header
  * (magic/version/profile/derivation/upstream-encoding/k/body_len/sha256(body))
- * followed by the upstream `Params::write` body.  `validate` rejects malformed,
- * truncated, trailing-byte or noncanonical encodings and writes the 32-byte
- * params digest.  `load` additionally requires the caller's independently
- * pinned expected digest to match before caching the params.
+ * followed by the upstream `Params::write` body.  The canonical trust anchor
+ * is the pinned deterministic upstream `Params::new(k)` digest for k=8..15:
+ * `validate` checks header/length/body SHA-256 and that pinned canonical digest
+ * before curve point decoding, then re-decodes and re-serializes canonically.
+ * A syntactically self-consistent non-generator point sequence/permutation is
+ * rejected with RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA (25) and writes the 32-byte
+ * params digest only on success.  `load` also requires the caller's
+ * independently trusted expected digest/length to match before any cache
+ * mutation; wrong pins/length return RUSTCRYPTO_ERR_INVALID_PARAMETER (15) or
+ * RUSTCRYPTO_ERR_INVALID_LENGTH (9), and failed loads leave the bounded
+ * (count 4 / 16 MiB serialized-body bytes) cache unchanged.
  */
 int rustcrypto_zakura_params_artifact(uint32_t k, uint8_t *out,
                                       size_t out_cap, size_t *out_len);

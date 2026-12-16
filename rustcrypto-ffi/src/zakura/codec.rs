@@ -74,6 +74,9 @@ impl EnvelopeHeader {
         if profile != PROFILE_VESTA_IPA {
             return Err(ZakuraError::UnsupportedProfile);
         }
+        if !(MIN_K..=MAX_K).contains(&k) {
+            return Err(ZakuraError::InvalidParameter);
+        }
         Ok(Self {
             version: CODEC_VERSION,
             profile,
@@ -100,12 +103,18 @@ impl EnvelopeHeader {
         if profile != PROFILE_VESTA_IPA {
             return Err(ZakuraError::UnsupportedProfile);
         }
+        let circuit_id = input.u32()?;
+        let circuit_version = input.u32()?;
+        let k = input.u32()?;
+        if !(MIN_K..=MAX_K).contains(&k) {
+            return Err(ZakuraError::InvalidParameter);
+        }
         Ok(Self {
             version,
             profile,
-            circuit_id: input.u32()?,
-            circuit_version: input.u32()?,
-            k: input.u32()?,
+            circuit_id,
+            circuit_version,
+            k,
         })
     }
 
@@ -148,9 +157,9 @@ pub fn decode_u64_le(input: &[u8]) -> Result<u64, ZakuraError> {
     if input.len() != 8 {
         return Err(ZakuraError::InvalidLength);
     }
-    Ok(u64::from_le_bytes(
-        input.try_into().expect("checked length"),
-    ))
+    let mut bytes = [0u8; 8];
+    bytes.copy_from_slice(input);
+    Ok(u64::from_le_bytes(bytes))
 }
 
 /// Appends a `u32` in big-endian order.
@@ -164,7 +173,13 @@ pub fn encode_proof(header: &EnvelopeHeader, proof: &[u8]) -> Result<Vec<u8>, Za
         return Err(ZakuraError::ResourceLimit);
     }
     let proof_len = u32::try_from(proof.len()).map_err(|_| ZakuraError::ResourceLimit)?;
-    let mut out = Vec::with_capacity(8 + 24 + proof.len());
+    let capacity = 8usize
+        .checked_add(24)
+        .and_then(|len| len.checked_add(proof.len()))
+        .ok_or(ZakuraError::ResourceLimit)?;
+    let mut out = Vec::new();
+    out.try_reserve_exact(capacity)
+        .map_err(|_| ZakuraError::ResourceLimit)?;
     out.extend_from_slice(PROOF_MAGIC);
     header.write(&mut out);
     put_u32(&mut out, proof_len);
@@ -188,7 +203,7 @@ pub fn parse_proof(input: &[u8]) -> Result<ProofEnvelope<'_>, ZakuraError> {
         return Err(ZakuraError::InvalidProofFormat);
     }
     let header = EnvelopeHeader::read(&mut reader)?;
-    let len = reader.u32()? as usize;
+    let len = usize::try_from(reader.u32()?).map_err(|_| ZakuraError::ResourceLimit)?;
     if len > MAX_PROOF_LEN {
         return Err(ZakuraError::ResourceLimit);
     }
@@ -207,11 +222,31 @@ pub fn encode_instances(
     if columns.len() > MAX_INSTANCE_COLUMNS {
         return Err(ZakuraError::InvalidPublicInputCount);
     }
-    let total: usize = columns.iter().map(Vec::len).sum();
+    let total = columns
+        .iter()
+        .try_fold(0usize, |acc, column| acc.checked_add(column.len()))
+        .ok_or(ZakuraError::InvalidPublicInputCount)?;
     if total > MAX_INSTANCE_VALUES {
         return Err(ZakuraError::InvalidPublicInputCount);
     }
-    let mut out = Vec::with_capacity(8 + 24 + 4 + columns.len() * 4 + total * FIELD_LEN);
+    let capacity = 8usize
+        .checked_add(24)
+        .and_then(|len| len.checked_add(4))
+        .and_then(|len| {
+            columns
+                .len()
+                .checked_mul(4)
+                .and_then(|header| len.checked_add(header))
+        })
+        .and_then(|len| {
+            total
+                .checked_mul(FIELD_LEN)
+                .and_then(|values| len.checked_add(values))
+        })
+        .ok_or(ZakuraError::ResourceLimit)?;
+    let mut out = Vec::new();
+    out.try_reserve_exact(capacity)
+        .map_err(|_| ZakuraError::ResourceLimit)?;
     out.extend_from_slice(INSTANCES_MAGIC);
     header.write(&mut out);
     put_u32(
@@ -246,14 +281,19 @@ pub fn parse_instances(input: &[u8]) -> Result<InstancesEnvelope, ZakuraError> {
         return Err(ZakuraError::InvalidPublicInputCount);
     }
     let header = EnvelopeHeader::read(&mut reader)?;
-    let column_count = reader.u32()? as usize;
+    let column_count = usize::try_from(reader.u32()?)
+        .map_err(|_| ZakuraError::InvalidPublicInputCount)?;
     if column_count > MAX_INSTANCE_COLUMNS {
         return Err(ZakuraError::InvalidPublicInputCount);
     }
-    let mut columns = Vec::with_capacity(column_count);
+    let mut columns = Vec::new();
+    columns
+        .try_reserve_exact(column_count)
+        .map_err(|_| ZakuraError::ResourceLimit)?;
     let mut total = 0usize;
     for _ in 0..column_count {
-        let value_count = reader.u32()? as usize;
+        let value_count = usize::try_from(reader.u32()?)
+            .map_err(|_| ZakuraError::InvalidPublicInputCount)?;
         if value_count > MAX_INSTANCE_VALUES {
             return Err(ZakuraError::InvalidPublicInputCount);
         }
@@ -263,7 +303,10 @@ pub fn parse_instances(input: &[u8]) -> Result<InstancesEnvelope, ZakuraError> {
         if total > MAX_INSTANCE_VALUES {
             return Err(ZakuraError::InvalidPublicInputCount);
         }
-        let mut column = Vec::with_capacity(value_count);
+        let mut column = Vec::new();
+        column
+            .try_reserve_exact(value_count)
+            .map_err(|_| ZakuraError::ResourceLimit)?;
         for _ in 0..value_count {
             column.push(decode_field(reader.take(FIELD_LEN)?)?);
         }
@@ -331,16 +374,19 @@ impl<'a> Reader<'a> {
         if end > self.input.len() {
             return Err(ZakuraError::InvalidLength);
         }
-        let slice = &self.input[self.offset..end];
+        let slice = self
+            .input
+            .get(self.offset..end)
+            .ok_or(ZakuraError::InvalidLength)?;
         self.offset = end;
         Ok(slice)
     }
 
     fn u32(&mut self) -> Result<u32, ZakuraError> {
         let bytes = self.take(4)?;
-        Ok(u32::from_be_bytes(
-            bytes.try_into().expect("checked u32 length"),
-        ))
+        let mut raw = [0u8; 4];
+        raw.copy_from_slice(bytes);
+        Ok(u32::from_be_bytes(raw))
     }
 
     fn is_empty(&self) -> bool {
@@ -419,7 +465,8 @@ pub(crate) fn parse_params_artifact_header(
     if !(MIN_K..=MAX_K).contains(&k) {
         return Err(ZakuraError::InvalidParameter);
     }
-    let body_len = reader.u32().map_err(|_| ZakuraError::InvalidCircuitData)? as usize;
+    let body_len = usize::try_from(reader.u32().map_err(|_| ZakuraError::InvalidCircuitData)?)
+        .map_err(|_| ZakuraError::InvalidCircuitData)?;
     let expected_body_len = params_artifact_body_len(k)?;
     if body_len != expected_body_len {
         return Err(ZakuraError::InvalidCircuitData);
@@ -444,8 +491,9 @@ pub(crate) fn parse_params_artifact_header(
     if !digest_eq(&body_sha256, &sha256(body)) {
         return Err(ZakuraError::InvalidCircuitData);
     }
+    let embedded_k_bytes = body.get(..4).ok_or(ZakuraError::InvalidCircuitData)?;
     let embedded_k = u32::from_le_bytes(
-        body[..4]
+        embedded_k_bytes
             .try_into()
             .map_err(|_| ZakuraError::InvalidCircuitData)?,
     );
@@ -536,6 +584,60 @@ mod tests {
         );
         assert_eq!(
             validate_instance_shape(profile, &[]),
+            Err(ZakuraError::InvalidPublicInputCount)
+        );
+    }
+
+    #[test]
+    fn envelopes_reject_bad_k_and_u32_length_boundaries() {
+        for k in [0, MIN_K - 1, MAX_K + 1, u32::MAX] {
+            assert_eq!(
+                EnvelopeHeader::new(PROFILE_VESTA_IPA, 1, 1, k),
+                Err(ZakuraError::InvalidParameter)
+            );
+        }
+        let header = header();
+        let valid_proof = encode_proof(&header, &[1, 2, 3]).unwrap();
+        for k in [0, MIN_K - 1, MAX_K + 1, u32::MAX] {
+            let mut bad_k = valid_proof.clone();
+            bad_k[24..28].copy_from_slice(&k.to_be_bytes());
+            assert_eq!(parse_proof(&bad_k), Err(ZakuraError::InvalidParameter));
+        }
+        for len in [MAX_PROOF_LEN as u32 + 1, u32::MAX] {
+            let mut bad_len = valid_proof.clone();
+            bad_len[28..32].copy_from_slice(&len.to_be_bytes());
+            assert_eq!(parse_proof(&bad_len), Err(ZakuraError::ResourceLimit));
+        }
+        let mut truncated_len = valid_proof;
+        truncated_len[28..32].copy_from_slice(&(MAX_PROOF_LEN as u32).to_be_bytes());
+        assert_eq!(parse_proof(&truncated_len), Err(ZakuraError::InvalidLength));
+
+        let valid_instances = encode_instances(&header, &[vec![Fp::from(1)]]).unwrap();
+        for k in [0, MIN_K - 1, MAX_K + 1, u32::MAX] {
+            let mut bad_k = valid_instances.clone();
+            bad_k[24..28].copy_from_slice(&k.to_be_bytes());
+            assert_eq!(
+                parse_instances(&bad_k),
+                Err(ZakuraError::InvalidParameter)
+            );
+        }
+        for count in [MAX_INSTANCE_COLUMNS as u32 + 1, u32::MAX] {
+            let mut bad_columns = valid_instances.clone();
+            bad_columns[28..32].copy_from_slice(&count.to_be_bytes());
+            assert_eq!(
+                parse_instances(&bad_columns),
+                Err(ZakuraError::InvalidPublicInputCount)
+            );
+        }
+        let mut bad_values = valid_instances;
+        bad_values[32..36].copy_from_slice(&(MAX_INSTANCE_VALUES as u32 + 1).to_be_bytes());
+        assert_eq!(
+            parse_instances(&bad_values),
+            Err(ZakuraError::InvalidPublicInputCount)
+        );
+        bad_values[32..36].copy_from_slice(&u32::MAX.to_be_bytes());
+        assert_eq!(
+            parse_instances(&bad_values),
             Err(ZakuraError::InvalidPublicInputCount)
         );
     }

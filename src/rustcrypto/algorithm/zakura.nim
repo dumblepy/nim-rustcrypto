@@ -5,9 +5,10 @@
 ## canonical Pasta `Fp` encoding, circuits, transcript and IPA verification;
 ## Nim only marshals bounded byte buffers.
 ##
-## **Scope:** the Vesta/IPA profile with 11 reviewed built-in circuits
-## (cubic, Poseidon preimage, range lookup, Merkle, composite and note/nullifier
-## helpers).  Prepared keys live in process-local handles because upstream
+## **Scope:** the Vesta/IPA profile with 12 reviewed built-in circuits
+## (cubic, Poseidon preimage, range lookup, Merkle, composite, note/nullifier
+## helpers and u128 conservation with a domain-bound statement commitment).
+## Prepared keys live in process-local handles because upstream
 ## `zakura-halo2-proofs` 4.0.0 has no public VK/PK wire format; public params
 ## have a strict `RCZKURPS` artifact.  Browser WASM, Udon/Bento adapters and
 ## ICP verifier packaging are tracked in `docs/adr/ADR-0127-zakura-pasta-migration.md`.
@@ -36,6 +37,7 @@ type
     zcNoteCommitment = 9
     zcNullifier = 10
     zcArbitraryDepthMerkle = 11
+    zcU128Conservation = 12
 
   ZakuraProfileInfo* = object
     profileId*: uint32
@@ -77,7 +79,9 @@ const
   ZakuraFieldLen* = 32
   ZakuraDigestLen* = 32
   ZakuraMerkleDepth* = 32
-  ZakuraMaxCircuitId* = 11'u32
+  ZakuraU128ConservationWitnessLen* = 96
+  ZakuraU128ConservationDomainTag* = "RCZP-U128-CONSV1"
+  ZakuraMaxCircuitId* = 12'u32
   ZakuraExternalCircuitIdBase* = 0x1_0000'u32
   ZakuraCapPrepare* = 1'u32 shl 0
   ZakuraCapProve* = 1'u32 shl 1
@@ -185,6 +189,9 @@ proc prepare*(
   ##
   ## `circuitVersion = 0` selects the profile's reviewed version (currently 1).
   ## The returned handle is process-local and must be released explicitly.
+  ## Prepare reserves one of at most 64 live+pending handle slots before params
+  ## generation/keygen; failure or unwind releases the reservation and the 65th
+  ## handle raises a ResourceLimit ZakuraError (RUSTCRYPTO_ERR_RESOURCE_LIMIT).
   var version = circuitVersion
   if version == 0:
     version = Z.circuitInfo(circuit).circuitVersion
@@ -195,7 +202,9 @@ proc prepare*(
   ZakuraPreparedKeys(handle: handle)
 
 proc release*(keys: ZakuraPreparedKeys) =
-  ## Releases a prepared-key handle.  Releasing twice raises.
+  ## Releases a prepared-key handle.  Releasing twice or using a stale handle
+  ## raises (INVALID_PARAMETER).  An Arc snapshot already retained by an
+  ## in-flight prove/verify operation remains valid until that operation ends.
   checkStatus(zakuraReleaseRaw(keys.handle))
 
 proc handleDigest(keys: ZakuraPreparedKeys, kind: uint32): ZakuraDigest =
@@ -247,7 +256,9 @@ proc paramsArtifact*(Z: typedesc[Zakura], k: uint32): seq[byte] =
   ## Encodes the strict public params artifact (`RCZKURPS`) for `k`.
   ##
   ## The header is 64 bytes followed by the upstream `Params::write` body.
-  ## The returned bytes are public values and are caller-owned.
+  ## The returned bytes are public values and are caller-owned.  The body is
+  ## deterministic `Params::new(k)` output pinned by the canonical digest table
+  ## (profile=1, derivation=1, upstream encoding=1, k=8..15).
   var length: csize_t
   let first = zakuraParamsArtifactRaw(k, nil, 0, addr length)
   if first != RustCryptoErrNullOutput:
@@ -270,6 +281,10 @@ proc validateParamsArtifact*(
     Z: typedesc[Zakura], artifact: openArray[byte]
 ): ZakuraDigest =
   ## Strictly validates a public params artifact and returns its params digest.
+  ##
+  ## Rejects malformed/truncated/trailing/noncanonical artifacts and also
+  ## syntactically self-consistent non-generator point sequences such as a
+  ## permuted canonical body with recomputed body SHA-256 (INVALID_CIRCUIT_DATA).
   var length: csize_t
   let first = zakuraParamsArtifactValidateRaw(
     if artifact.len == 0: nil else: cast[ptr uint8](unsafeAddr artifact[0]),
@@ -304,7 +319,11 @@ proc loadParamsArtifact*(
 ) =
   ## Strictly validates and pins a public params artifact into the cache.
   ##
-  ## `expectedDigest` must come from an independently approved manifest.
+  ## `expectedDigest` must come from an independently approved manifest, never
+  ## from the artifact itself.  Non-generator/noncanonical artifacts and wrong
+  ## pins raise without mutating the cache or any prepared handle.  The cache is
+  ## bounded by count 4 and 16 MiB of serialized body bytes (not RSS/PK/VK/Arc
+  ## heap); eviction is LRU and does not change trust decisions.
   let expected = expectedDigest.toBytes()
   checkStatus(
     zakuraParamsArtifactLoadRaw(
@@ -386,8 +405,11 @@ proc prove*(
   ): ZakuraProof =
   ## Creates a zero-knowledge proof for the prepared circuit.
   ##
-  ## The witness is secret.  It is copied into the Rust boundary and zeroized
-  ## there; this Nim sequence remains the caller's responsibility.
+  ## The witness is secret.  It is copied into Rust-owned RAII storage and
+  ## zeroized on success/error/unwind; the caller's Nim buffer is separate and
+  ## remains the caller's responsibility.  Entropy failure raises RandomFailed
+  ## (RUSTCRYPTO_ERR_RANDOM_FAILED) with no fixed-seed/time fallback.  In a
+  ## verify-only build this raises UnsupportedCapability before any prover work.
   var length: csize_t
   let first = zakuraProveRaw(
     keys.handle,
@@ -426,6 +448,10 @@ proc verify*(
   ): bool =
   ## Verifies with a trusted prepared key.  Returns `false` for an invalid
   ## proof and raises for malformed input or backend errors.
+  ##
+  ## The handle's trusted descriptor snapshot is retained for the operation;
+  ## verify/verifyPinned do not require OS entropy and keep the same 64-handle
+  ## lifecycle bound (including verify-only builds).
   let status = zakuraVerifyRaw(
     keys.handle,
     if proof.bytes.len == 0: nil else: cast[ptr uint8](unsafeAddr proof.bytes[0]),
@@ -449,6 +475,13 @@ proc verifyPinned*(
   ): bool =
   ## Recommended verifier entry point: the VK digest must match the
   ## independently approved value before any proof work is accepted.
+  ##
+  ## Approved identity combines the trusted descriptor pin (built-in profile or
+  ## compile-time external profile including circuit digest), the pinned
+  ## canonical params digest, and the unchanged v1 VK digest.  The handle must
+  ## belong to the caller's expected descriptor; verify/verifyPinned do not
+  ## require entropy and do not mutate cache/handle state.  A wrong pin raises
+  ## VerifyingKeyMismatch; a tampered proof returns false.
   let digest = approvedVkDigest.toBytes()
   let status = zakuraVerifyPinnedRaw(
     keys.handle,
@@ -779,3 +812,74 @@ proc preimageWitness*(
   for index in 0 ..< ZakuraFieldLen:
     result[index] = first[index]
     result[ZakuraFieldLen + index] = second[index]
+
+proc u128ConservationDomainTag*(Z: typedesc[Zakura]): array[32, byte] =
+  ## Canonical 32-byte big-endian `Fp` encoding of the fixed ASCII tag
+  ## `RCZP-U128-CONSV1` interpreted as a big-endian u128 (16 leading zero bytes).
+  for index in 0 ..< 16:
+    result[16 + index] = byte(ord(ZakuraU128ConservationDomainTag[index]))
+
+proc u128ConservationWitness*(
+    Z: typedesc[Zakura],
+    domain: array[32, byte],
+    in0Low, in0High, in1Low, in1High,
+    out0Low, out0High, out1Low, out1High: uint64,
+  ): array[96, byte] =
+  ## Witness for `zcU128Conservation`:
+  ## `in0(16B LE) || in1(16B LE) || out0(16B LE) || out1(16B LE) || domain(32B BE)`.
+  let in0 = Zakura.u128Witness(in0Low, in0High)
+  let in1 = Zakura.u128Witness(in1Low, in1High)
+  let out0 = Zakura.u128Witness(out0Low, out0High)
+  let out1 = Zakura.u128Witness(out1Low, out1High)
+  for index in 0 ..< 16:
+    result[index] = in0[index]
+    result[16 + index] = in1[index]
+    result[32 + index] = out0[index]
+    result[48 + index] = out1[index]
+  for index in 0 ..< ZakuraFieldLen:
+    result[64 + index] = domain[index]
+
+proc addU128Parts(
+    lowA, highA, lowB, highB: uint64
+  ): tuple[low, high: uint64] =
+  let low = lowA + lowB
+  let carry = if low < lowA: 1'u64 else: 0'u64
+  let highPartial = highA + highB
+  let carryA = highPartial < highA
+  let high = highPartial + carry
+  let carryB = high < highPartial
+  if carryA or carryB:
+    raise newException(ValueError, "zakura: u128 conservation total overflow")
+  (low, high)
+
+proc u128ConservationCommitment*(
+    Z: typedesc[Zakura],
+    domain: array[32, byte],
+    in0Low, in0High, in1Low, in1High,
+    out0Low, out0High, out1Low, out1High: uint64,
+  ): array[32, byte] =
+  ## Domain-bound statement commitment for `zcU128Conservation`.
+  ##
+  ## Approved Pasta Poseidon arity-2 (`ConstantLength<2>`) chain over the fixed
+  ## framing: `P(tag, domain)`, then totals `in0+in1`, `out0+out1`, then
+  ## `in0`, `in1`, `out0`, `out1`.  `tag` is the canonical `Fp` encoding of
+  ## ASCII `RCZP-U128-CONSV1`; totals must fit in u128.
+  let (totalInLow, totalInHigh) =
+    addU128Parts(in0Low, in0High, in1Low, in1High)
+  let (totalOutLow, totalOutHigh) =
+    addU128Parts(out0Low, out0High, out1Low, out1High)
+  let h0 = Zakura.poseidonPreimageDigest(
+    [Zakura.u128ConservationDomainTag(), domain]
+  )
+  let h1 = Zakura.poseidonPreimageDigest(
+    [h0, Zakura.u128ToField(totalInLow, totalInHigh)]
+  )
+  let h2 = Zakura.poseidonPreimageDigest(
+    [h1, Zakura.u128ToField(totalOutLow, totalOutHigh)]
+  )
+  let h3 = Zakura.poseidonPreimageDigest([h2, Zakura.u128ToField(in0Low, in0High)])
+  let h4 = Zakura.poseidonPreimageDigest([h3, Zakura.u128ToField(in1Low, in1High)])
+  let h5 = Zakura.poseidonPreimageDigest(
+    [h4, Zakura.u128ToField(out0Low, out0High)]
+  )
+  Zakura.poseidonPreimageDigest([h5, Zakura.u128ToField(out1Low, out1High)])

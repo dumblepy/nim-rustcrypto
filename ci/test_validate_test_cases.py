@@ -192,8 +192,8 @@ class ValidatorTests(unittest.TestCase):
             ("wasi", "bls-verifier", "groth16_bls12381_interop", 4),
             ("native", "bls-prover", "groth16_bls12381_interop", 4),
             ("native", "bls-verifier", "groth16_bls12381_interop", 4),
-            ("native", "zakura", "zakura_interop", 3),
-            ("wasi", "zakura", "zakura_interop", 3),
+            ("native", "zakura", "zakura_interop", 12),
+            ("wasi", "zakura", "zakura_interop", 12),
             ("native", "plonky3-app", "plonky3_app_interop", 3),
             ("wasi", "plonky3-app", "plonky3_app_interop", 3),
             ("native", "plonky3-app-verify-only", "plonky3_app_interop", 3),
@@ -204,7 +204,7 @@ class ValidatorTests(unittest.TestCase):
             ("wasi", "legacy", "groth16_bn254_interop", 2),
             ("native", "legacy", "halo2_ipa_interop", 2),
             ("wasi", "legacy", "halo2_ipa_interop", 2),
-            ("wasi", "zakura", "zakura_suite", 11),
+            ("wasi", "zakura", "zakura_suite", 12),
             ("wasi", "bulletproofs_r1cs", "bulletproofs_suite", 12),
             ("wasi", "plonky3-app", "plonky3_app_suite", 26),
             ("wasi", "plonky3-app", "plonky3_app_typed_suite", 13),
@@ -225,7 +225,7 @@ class ValidatorTests(unittest.TestCase):
                     count,
                 )
         modules = load_inventory_modules()
-        self.assertEqual(sum(len(m["cases"]) for m in modules), 500)
+        self.assertEqual(sum(len(m["cases"]) for m in modules), 510)
         for module in modules:
             self.assertTrue(module["suite_id"])
             self.assertTrue(module["targets"])
@@ -259,7 +259,7 @@ class ValidatorTests(unittest.TestCase):
         self.assertEqual(len(modules), 66)
         sources = [module["source"] for module in modules]
         self.assertEqual(len(sources), len(set(sources)))
-        self.assertEqual(sum(len(module["cases"]) for module in modules), 500)
+        self.assertEqual(sum(len(module["cases"]) for module in modules), 510)
         group_cases = {}
         for module in modules:
             group_cases[module["group"]] = (

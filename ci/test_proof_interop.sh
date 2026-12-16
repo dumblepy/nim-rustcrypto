@@ -533,10 +533,37 @@ run_zakura() {
   local entry="zakura_interop"
   local files=(
     cubic.proof cubic.instances cubic.vkdigest cubic.paramsdigest
+    cubic.params.artifact
     poseidon_preimage.proof poseidon_preimage.instances
     poseidon_preimage.vkdigest poseidon_preimage.paramsdigest
+    poseidon_preimage.params.artifact
+    range_u64.proof range_u64.instances range_u64.vkdigest
+    range_u64.paramsdigest range_u64.params.artifact
     value_conservation.proof value_conservation.instances
     value_conservation.vkdigest value_conservation.paramsdigest
+    value_conservation.params.artifact
+    merkle_membership.proof merkle_membership.instances
+    merkle_membership.vkdigest merkle_membership.paramsdigest
+    merkle_membership.params.artifact
+    range_u128.proof range_u128.instances range_u128.vkdigest
+    range_u128.paramsdigest range_u128.params.artifact
+    conditional_select.proof conditional_select.instances
+    conditional_select.vkdigest conditional_select.paramsdigest
+    conditional_select.params.artifact
+    equality_nonzero.proof equality_nonzero.instances
+    equality_nonzero.vkdigest equality_nonzero.paramsdigest
+    equality_nonzero.params.artifact
+    note_commitment.proof note_commitment.instances
+    note_commitment.vkdigest note_commitment.paramsdigest
+    note_commitment.params.artifact
+    nullifier.proof nullifier.instances nullifier.vkdigest
+    nullifier.paramsdigest nullifier.params.artifact
+    arbitrary_depth_merkle.proof arbitrary_depth_merkle.instances
+    arbitrary_depth_merkle.vkdigest arbitrary_depth_merkle.paramsdigest
+    arbitrary_depth_merkle.params.artifact
+    u128_conservation.proof u128_conservation.instances
+    u128_conservation.vkdigest u128_conservation.paramsdigest
+    u128_conservation.params.artifact
   )
 
   echo "==> [zakura] building source archives"
@@ -575,7 +602,7 @@ run_zakura() {
     "--volume=$pdir/exchange-native:/exchange" -- /exchange
   validate_log wasi zakura zakura_interop "$pdir/wasi-verifier.stdout"
   check_exchange native "$pdir/exchange-native"
-  record_direction zakura "native->wasi" 3
+  record_direction zakura "native->wasi" 12
 
   echo "==> [zakura] WASI-produced proofs verified by Native"
   check_exchange wasi "$pdir/exchange-wasi"
@@ -583,9 +610,9 @@ run_zakura() {
     "$pdir/exchange-wasi"
   validate_log native zakura zakura_interop "$pdir/native-verifier.log"
   check_exchange wasi "$pdir/exchange-wasi"
-  record_direction zakura "wasi->native" 3
-  require_directions zakura 3 "native->wasi" "wasi->native"
-  echo "PASS proof interop profile=zakura cases=3 native->wasi=3 wasi->native=3"
+  record_direction zakura "wasi->native" 12
+  require_directions zakura 12 "native->wasi" "wasi->native"
+  echo "PASS proof interop profile=zakura cases=12 native->wasi=12 wasi->native=12"
 }
 
 run_plonky3_app() {
@@ -926,7 +953,7 @@ if [[ "$profile" == "all" ]]; then
   run_halo2_ipa
   [[ -s "$direction_ledger" ]] || fail "no interop directions were recorded"
   test_artifact_set_phase summary || fail "failed to set artifact phase"
-  # Generic direction ledger covers 5 profiles (22 cases); the nested BLS
+  # Generic direction ledger covers 5 profiles (40 cases); the nested BLS
   # exchange verified above contributes 8 more cases (4 per direction).
   TEST_ARTIFACT_TESTS_EXECUTED="$(( $(awk -F'\t' '{sum += $3} END {print sum + 0}' "$direction_ledger") + 8 ))"
   TEST_ARTIFACT_TESTS_FAILED=0

@@ -139,8 +139,10 @@ processes or cold starts. See `docs/zakura.md` and ADR-0105 for details.
 - No production use and no security, performance, or audit claim.
 - The PRF in `src/prf.rs` is an experimental keyed-sponge construction with
   self-generated regression vectors only; there is no third-party KAT.
-- No BN254/Zcash compatibility, no runtime circuit loading, no Nim/JS external
-  circuit registration.
+- No BN254/Zcash compatibility, no runtime circuit loading, and no built-in
+  library registration of these external circuits. The Nim/C ABI wrappers stay
+  example-local and link the consumer-owned staticlib through the example
+  manifest; no JS/Worker/PocketIC runtime is part of the current test gate.
 - The circuit id and digest are example values; a real application must pick a
   unique id/version and pin the digest out of band.
 
@@ -164,10 +166,10 @@ native keeps `features = ["batch", "multicore"]`, wasm32 uses `["batch"]` only
 `maybe_rayon` / `current_num_threads` failure was a feature-selection issue, not
 a constraint or witness defect, and no longer reproduces.
 
-**Compile is not runtime.** These wasm results are `cargo check`/`cargo build`
-only: no prepare/prove/verify has been executed on wasm, and the `k`, memory and
-verifier paths are unmeasured. The external-circuit C ABI / Nim / Node / Worker /
-WASI / ICP adapters are still missing (S05). See
+**Historical S03 note:** those wasm results were `cargo check`/`cargo build`
+only at the time. The S05 runtime adapters and T06c Native/WASI Nim consumer
+below supersede this for the local C ABI/Nim/WASI path; Browser/Node/ICP
+adapters are not part of the current #128 local gate. See
 [docs/engineering/pasta-wasm-target.md](../../docs/engineering/pasta-wasm-target.md).
 
 The circuit is not linked into the core library or the `plonky3_app` bundle;
@@ -182,8 +184,8 @@ the core archive bundle is unchanged.
 
 | target | status | entry point |
 |---|---|---|
-| native C ABI | **PASS** | `src/ffi.rs` → `zakura_external_prf_{prepare,prove,verify,verify_pinned,instances}` in `target/release/libzakura_external_circuit.a` |
-| Nim | **PASS** | `nim/zakura_external_prf.nim` raw + type-first wrapper, example-local manifest link |
+| native C ABI | **PASS** | `src/ffi.rs` → `zakura_external_{two_path_u128,prf,prf_unit}_{prepare,prove,verify,verify_pinned,instances}` in `target/release/libzakura_external_circuit.a` |
+| Nim Native/WASI | **PASS** | example-local Nim wrappers + same-source Native and wasm32-wasip1 `nim/external_consumer.nim`; see T06c section below |
 | Node WASM | **PASS** | `examples/zakura-external-circuit-wasm` + `web/zakura-external-circuit/smoke.mjs` |
 | Browser Worker | **PASS** | `web/zakura-external-circuit/worker.mjs`, real headless Chromium, no COOP/COEP |
 | WASI verify-only | **PASS** | `examples/zakura-external-circuit-wasi`, Node WASI preview1 |
@@ -199,3 +201,47 @@ verify ≈0.6 s; linear memory ≈555 MB. These are smoke timings, not performan
 evidence. See
 [docs/engineering/pasta-prf-target-runtime.md](../../docs/engineering/pasta-prf-target-runtime.md)
 for commands, raw results, negatives, archive ownership and the ICP blocker.
+
+## Native/WASI Nim consumer gate (T06c, 2026-12-16)
+
+The consumer-owned crate now exposes all three external profiles through
+15 C ABI roots (five per profile) in the same `libzakura_external_circuit.a`:
+
+- `0x2_0002` (`two-path-u128`, k=14, 4 public values):
+  `zakura_external_two_path_u128_{prepare,prove,verify,verify_pinned,instances}`
+- `0x2_0003` (`two-path-u128-prf`, k=14, 6 public values):
+  `zakura_external_prf_{prepare,prove,verify,verify_pinned,instances}`
+- `0x2_0004` (`prf`, k=8, 1 public value):
+  `zakura_external_prf_unit_{prepare,prove,verify,verify_pinned,instances}`
+
+These are consumer-owned example symbols, never built-in `rustcrypto_zakura_*`
+external-circuit roots; the core archive bundle contains none of them. The core
+`rustcrypto_zakura_release` / `rustcrypto_zakura_handle_digest` entry points come
+from the normal manifest-linked core archive.
+
+Nim bindings live under `nim/`: `zakura_external_two_path_u128.nim`,
+`zakura_external_prf.nim`, `zakura_external_prf_unit.nim`, and the shared
+type-first consumer `external_consumer.nim`. The same Nim source compiles and
+runs on Native Linux x86_64 and wasm32-wasip1/Wasmer 7.6.0. It staticRead-embeds
+the checked-in public fixtures under `tests/fixtures/zakura/external/` (with an
+independent `manifest.json` pin), constructs deterministic synthetic witnesses
+in memory (never written or logged), verifies fixtures and negatives, proves,
+and exchanges fresh public proof files Native↔WASI in separate processes.
+
+```sh
+export WASI_SDK_PATH=${WASI_SDK_PATH:-/tmp/opencode/wasi-sdk}
+export WASMER=${WASMER:-/tmp/opencode/wasmer-extract/bin/wasmer}
+bash ci/test_zakura_external_nim.sh
+```
+
+The gate validates the fixture manifest and regenerates public fixtures via
+`cargo run --example export_external_circuit_fixtures` to confirm pinned digests
+and shapes, builds both target staticlibs, checks the exact 15-root symbol set,
+checks core-archive isolation, then runs Native and WASI consumer processes and
+the reverse proof-direction verification. It requires the pinned Rust/Nim/WASI
+toolchain and fails closed on missing tools, fixtures, roots or proof checks.
+`ci/test_wasi_profiles.sh` invokes this gate in the S2 environment (where WASI
+SDK/Wasmer are configured), leaving the Native-only `ci/test_zakura.sh` gate
+independent of WASI environment variables. Historical Node/Browser/ICP adapter
+sources are not part of the current test gate; experimental / not audited / no
+production claim remains.

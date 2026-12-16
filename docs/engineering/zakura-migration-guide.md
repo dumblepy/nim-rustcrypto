@@ -90,6 +90,9 @@ bash ci/test_zakura_verifyonly.sh
 bash ci/test_zakura_release_tarball.sh
 ```
 
+- external consumer の規約と Native/WASI 検証は
+  [`zakura-external-consumer-evidence.md`](zakura-external-consumer-evidence.md)、
+  全 12 回路 interop は [`proof-interop-coverage.md`](proof-interop-coverage.md) を参照。
 - 配布 archive は `librust_crypto_ffi_zakura.a` + `librust_crypto_ffi_common.a`。
   集約 `.a` を consumer にリンクしない。手動 `--passL` を書かず、manifest resolver
   （`linkRustCryptoArchive("zakura")`）経由で解決する。
@@ -99,7 +102,7 @@ bash ci/test_zakura_release_tarball.sh
 
 ## 3. 組み込み回路の対応表（意味の同等性と非対応）
 
-Zakura の組み込み回路は 11 個（id 1–11、`zakura/profile.rs` が正本）。
+Zakura の組み込み回路は 12 個（id 1–12、`zakura/profile.rs` が正本）。T05 で ID12 `u128-conservation-2x2-domain` を追加し、既存 ID1–11 の意味・wire は変更しない。
 旧 Halo2 IPA/BN254 の組み込み回路は cubic（id 1）と Poseidon2 hash（arity 0..=12、
 id `0x100 + arity`）であり、それ以外は外部回路 example / gadget の組み合わせで
 構成されていた。**wire・field・hash が異なるため、どの行も旧 proof / VK / PK /
@@ -115,7 +118,8 @@ witness / instance をそのまま持ち込む「自動マッピング」では�
 | 外部 example の conditional select / equality | 組み込み `conditional-select`（id 7）、`equality-nonzero`（id 8） | boolean select / equality の概念は対応 | witness schema と field が異なる。旧 instance の再利用不可 |
 | 外部 example の note / nullifier demo | 組み込み `note-commitment`（id 9）、`nullifier`（id 10） | デモ部品として対応 | wallet ownership / nullifier uniqueness / replay 防止 / ledger を保証しない。consumer の新 protocol で設計 |
 | 旧 external composite（u128 / Merkle / hash chain） | 外部例 `0x2_0002`（2-path Merkle32 + u128 + fee）、`0x2_0003`（+ PRF×2、k=14）、`0x2_0004`（PRF 単体、k=8） | consumer 例として参考にできる | library の組み込み API ではない。consumer が自 crate で `ApprovedCircuit` を compile-time 登録する。PRF は single `Fp` で generic bound 約 `2^-127.5`（strict 128-bit ではない） |
-| Halo2 IPA params artifact `RCH2PAR1` | 公開 params artifact `RCZKURPS` | 決定的公開 params を strict load / pin する概念 | wire schema・magic・version・`k` 範囲・digest が異なる。旧 artifact を読み替えない |
+| Halo2 IPA params artifact `RCH2PAR1` | 公開 params artifact `RCZKURPS` | 決定的公開 params を strict load / pin する概念 | wire schema・magic・version・`k` 範囲・digest が異なる。旧 artifact を読み替えない。`k=8..=15` canonical digest を pin し非生成 artifact を拒否、cache は full identity key |
+| 旧 u64 value conservation / 自由 domain tag | 組み込み `u128-conservation-2x2-domain`（id 12、k=11..=15、public `[total_in,total_out,domain,statement_commitment]`） | u128 2-in/2-out conservation + 承認済み arity-2 Pasta Poseidon chain で domain/全値を束縛 | 既存 ID4 は u64 専用で `domain_tag` 非拘束警告を維持。ID12 の witness 96B / public 4 値と旧 circuit の wire は非互換 |
 
 **禁止:** 旧 proof / root / nullifier / commitment / VK / PK / params を新 profile の
 型・field・wire に cast / reduce / truncate / 再解釈すること。旧 proof の検証成功を
@@ -366,12 +370,27 @@ Pasta IPA は EC-DLP 依存の古典暗号候補であり、長期の新規資�
 - 資産・台帳の rollback 手順と承認は consumer の独立責務であり、ライブラリは関与
   しない。
 
-## 10. 関連リンク
+## 10. 追加実装（T01–T12）の利用者向け注意
+
+- external descriptor は compile-time `C::PROFILE` の id/version/`circuit_digest`/shape で束縛され、
+  同一 process 内の同一 id/version で別 digest/shape を登録すると `VersionMismatch` (32) で拒否されます。
+  承認済み identity は descriptor pin + params pin + VK digest の組で管理し、proof の自己申告を信頼しません。
+- handle は keygen 前に予約され live+pending <= 64、同時 keygen は bounded admission (default 1) です。
+  witness は Rust 側 RAII で zeroize されますが caller/Nim/OS/abort のコピーは呼び出し側責任です。
+- Native/WASI の性能・memory/lifecycle は
+  [`zakura-benchmark-122-expanded.md`](zakura-benchmark-122-expanded.md) /
+  [`zakura-memory-lifecycle-measurement.md`](zakura-memory-lifecycle-measurement.md) を参照。external k=14 は 5s 参考目標を超過し、
+  性能保証ではありません。lookup prototype は既定不採用、orbits 既定不採用、Udon/Bento は PoC 隔離のままです。
+- Pasta Poseidon arity2 は独立ローカル参照 KAT（[`zakura-poseidon-verification.md`](zakura-poseidon-verification.md)）を追加しましたが
+  第三者 KAT / 監査ではありません。
+
+## 11. 関連リンク
 
 - [ADR-0127](../adr/ADR-0127-zakura-pasta-migration.md)
 - [ADR-0105](../adr/ADR-0105-zakura.md) / [ADR-0114](../adr/ADR-0114-migration-priority.md)
 - [capability audit](zakura-capability-audit.md) / [security review](zakura-security-review.md)
 - [evidence 122](zakura-evidence-122.md)
+- [ADR-0128](../adr/ADR-0128-zakura-hardening-and-u128-conservation.md)
 - [docs/zakura.md](../zakura.md) / [docs/zakura.h](../zakura.h)
 - [docs/halo2-ipa.md](../halo2-ipa.md)（deprecated legacy opt-in）
 - [docs/migration-bn254-field-profiles.md](../migration-bn254-field-profiles.md)

@@ -196,3 +196,6 @@ bash ci/test_plonky3_app_wasi.sh
 
 echo '==> Run opt-in Bulletproofs R1CS WASI gate'
 bash ci/test_bulletproofs_wasi.sh
+
+echo '==> Run consumer-owned Zakura external circuits Native/WASI gate'
+bash ci/test_zakura_external_nim.sh

@@ -1,4 +1,4 @@
-# Proof Native↔WASI 相互運用カバレッジ表（R03 / T04）
+# Proof Native↔WASI 相互運用カバレッジ表（R03 / T04、T06a-d 更新）
 
 - 対象: Issue #128 R03（`docs/engineering/test-platform-completion-design.md` §5）
 - 正規 runner: `ci/test_proof_interop.sh --profile <profile>`（BLS は既存の
@@ -36,13 +36,41 @@
 - `ci/test_proof_interop.sh` は profile ごとに方向台帳
   (`directions.tsv`) を記録し、宣言した全方向が期待 case 数で 1 回ずつ実行され
   なかった場合に失敗する。
+- **Zakura 全 built-in 12 回路（T06a/b/d）**: `tests/fixtures/zakura/interop_expected.json`
+  が回路ごとの circuit id/version、k、VK digest、params digest、public instances
+  の SHA-256/長さ、`RCZKURPS` params artifact の SHA-256/長さを独立 pin する。
+  producer は `Zakura.paramsArtifact(k)` で artifact を生成して exchange へ書き、
+  consumer は pin 済み fixture を `staticRead` で読み、交換された vkdigest /
+  paramsdigest sidecar と artifact の SHA-256、独立構築した期待 instances、
+  artifact の `validateParamsArtifact` / `loadParamsArtifact` を照合したうえで、
+  ローカル `prepare` の `vkDigest` / `paramsDigest` が pin と一致することを
+  **proof 検証より前に**確認する。producer の出力だけを承認根拠にしない。
+  proof は乱数を含むため byte 一致を要求しない。witness は producer プロセス外へ
+  書かず、exchange は 1 回路につき proof / instances / vkdigest / paramsdigest /
+  params.artifact の 5 ファイル + sidecar のみ。
+  `interop_expected.json` は checked-out の公開 API
+  (`Zakura.prepare` / `encodeInstances` / `paramsArtifact` / `digest` /
+  `sha256Hex`) を使う一時的な Native Nim driver から決定的に一度生成して
+  review・pin したものであり（`provenance` field に生成元・再生成手順を記録）、
+  更新時は同じ生成手順と差分レビューを要求する。検証コマンドは
+  `PROOF_INTEROP_REUSE_PREPARED=0 bash ci/test_proof_interop.sh --profile zakura`
+  （WASI SDK / Wasmer を固定環境に設定）。fixture 生成に witness の保存や
+  ログ出力は含めない。
+  12 回路すべてで以下を両方向に拒否する: proof 改ざん、truncated / trailing /
+  malformed proof、不正な形式の instances（truncated / trailing / malformed）、
+  誤った public instances、誤った pinned VK digest（code 23）、別 circuit/k の
+  prepared key、proof と instances の envelope に対する version/profile/
+  circuit/version/k 改ざん。`zcU128Conservation`（id 12, k=11）は
+  `u128ConservationDomainTag` / `u128ConservationCommitment` /
+  `u128ConservationWitness` を使った 2-in/2-out + domain-bound statement
+  commitment の positive/negative を含む。
 
 ## Profile 別 interop 実装状況
 
 | Profile / API | Public surface | Native/WASI producer | Driver / runner | 実装済み方向 | Fresh proof と negative 検証 |
 |---|---|---|---|---|---|
 | Groth16/BLS12-381 verifier/prover v2 | `rustcrypto/algorithm/groth16_bls12381{, _prover}` | 両方あり（WASI は `full,groth16-bls12381-prover`） | `tests/interop/groth16_bls12381_interop.nim` / `ci/test_groth16_bls12381_interop.sh` | Native→WASI 4 cases、WASI→Native 4 cases | square / Poseidon / Merkle32 / PRF を producer が fresh setup+prove、consumer は verifier-only bundle。tamper（先頭/末尾）、truncated、wrong public、wrong profile byte、別 VK、vkDigest 不一致、released prepared key 拒否。exchange は vk/proof/public（PK/witness 非出力）+ sidecar |
-| Zakura built-in reviewed circuits | `rustcrypto/algorithm/zakura` (`Zakura.prepare/prove/verify/verifyPinned`) | 両方あり（`full,zakura`、`-d:rustcryptoZakura`） | `tests/interop/zakura_interop.nim` / `ci/test_proof_interop.sh --profile zakura` | Native→WASI 3 cases、WASI→Native 3 cases | cubic(k=8) / Poseidon preimage(k=8) / value conservation(k=9)。producer は fresh prove、consumer は同じ deterministic prepare を独立実行し vkDigest/paramsDigest を照合。tamper、truncated、wrong instances、wrong pinned VK digest、別 circuit/k の prepared key と pinned VK 不一致を拒否。exchange は proof/instances/vkdigest/paramsdigest + sidecar（witness 非出力） |
+| Zakura built-in reviewed circuits（全 12） | `rustcrypto/algorithm/zakura` (`Zakura.prepare/prove/verify/verifyPinned` / `paramsArtifact` / `validateParamsArtifact` / `loadParamsArtifact`) | 両方あり（`full,zakura`、`-d:rustcryptoZakura`） | `tests/interop/zakura_interop.nim` / `ci/test_proof_interop.sh --profile zakura` | Native→WASI 12 cases、WASI→Native 12 cases | cubic(1,k=8)、Poseidon preimage(2,k=8)、u64 range(3,k=8)、value conservation(4,k=9)、Merkle32(5,k=11)、u128 range(6,k=9)、conditional select(7,k=8)、equality/nonzero(8,k=8)、note commitment(9,k=8)、nullifier(10,k=8)、arbitrary-depth Merkle(11,k=11)、u128 conservation(12,k=11, domain commitment)。`tests/fixtures/zakura/interop_expected.json` の pin に対し producer は fresh prove + params artifact 出力、consumer は同じ deterministic prepare を独立実行し、pinned VK/params/instances/params artifact を信頼して検証。各回路で tamper、truncated/trailing/malformed proof、malformed instances、wrong instances、wrong pinned VK digest(code 23)、別 circuit/k の prepared key、envelope の version/profile/circuit/version/k 改ざんを拒否。exchange は proof/instances/vkdigest/paramsdigest/params.artifact + sidecar（witness 非出力、計 60 files） |
 | Plonky3 application AIR（external AIR registry） | `rustcrypto/algorithm/plonky3_app` + `examples/plonky3-external-air/nim/plonky3_app_example` | 両方あり（prover bundle）。consumer は verify-only bundle も使用 | `tests/interop/plonky3_app_interop.nim` / `ci/test_proof_interop.sh --profile plonky3-app` | Native→WASI 3 cases、WASI→Native 3 cases | AIR 6 `spend_u128` / AIR 8 `spend_u128_prf` / AIR 9 `prf_unit`。producer は prover bundle で fixture witness から fresh prove、consumer は verify-only bundle（`rustCryptoProfile=plonky3-app-verify-only`、prover symbol 不在を nm 検査）で検証。tamper、truncated、wrong public value、wrong profile byte、wrong AIR byte を拒否。exchange は proof/public + sidecar（witness 非出力、consumer preopen は public のみ） |
 | Bulletproofs R1CS | `rustcrypto/algorithm/bulletproofs_r1cs` (`BulletproofsR1cs` / `BulletproofsR1csProver`) | 両方あり（`full,bulletproofs-r1cs-poc`、`-d:rustcryptoBulletproofsR1csPoc`） | `tests/interop/bulletproofs_r1cs_interop.nim` / `ci/test_proof_interop.sh --profile bulletproofs-r1cs` | Native→WASI 2 cases、WASI→Native 2 cases | composite と range128。Rust example が circuit/public/context と一時 witness を生成し、producer は fresh prove。consumer は witness なしで独立 verify。tamper、truncated、circuit id 改ざん（構造は valid だが別 circuit）、wrong public（composite）/ public input 数不一致（range128）、wrong context を拒否。exchange は proof のみ + sidecar |
 | BN254 legacy Groth16 | `rustcrypto/algorithm/groth16` + `groth16_prover`（Native のみ prover） | Native のみ（WASI Nim prover は意図的除外） | `tests/interop/groth16_bn254_interop.nim` / `ci/test_proof_interop.sh --profile groth16-bn254` | Native→WASI 2 cases（WASI→Native は producer 非対応） | square / Poseidon を Native producer が fresh setup+prove。WASI verifier-only が verify。tamper、profile byte 改ざん、truncated、wrong public、tampered VK、別 circuit VK 不一致を拒否。exchange は vk/proof/public + sidecar（PK/witness 非出力） |
@@ -69,10 +97,10 @@
 | `web/plonky3-fresh-consumer/smoke.mjs`, `ci/test_plonky3_fresh_consumer_web.sh` | fresh AIR prove/verify/改ざん/entropy fail-closed | `ci/test_plonky3_fresh_consumer.sh`（Native consumer、Rust/tamper）、`ci/test_plonky3_fresh_air_consumer.sh`、Rust entropy/fail-closed 内部テスト | 既存の代替 gate 維持（WASI fresh-consumer 専用 gate は未追加、capability として誇張しない） |
 | `ci/test_plonky3.sh`, `ci/plonky3_wasi_smoke.mjs`, `web/plonky3-legacy*` | 旧 fixed v1 Plonky3 verify | 旧 adapter 削除（PR #109）。現行は Plonky3 application interop + WASI suites + `ci/test_plonky3_removed_nim_api.sh` / boundary gate | 旧 API 非対応を明示、現行 profile で代替 |
 | `ci/test_bulletproofs_r1cs.sh` の Node/Worker smoke、`web/bulletproofs-r1cs/*` | composite/range128 prove/verify、改ざん/context/public/proof/非 canonical 拒否 | `ci/test_proof_interop.sh --profile bulletproofs-r1cs`（各方向 2 cases、fresh proof）、Native/WASI `test_bulletproofs_r1cs.nim` 12 tests、Bare final link gate | 実装済み |
-| `ci/test_zakura_web.sh`, `ci/test_zakura_browser.sh`, `web/zakura-prover/*` | Zakura built-in circuit prepare/prove/verify/verifyPinned、改ざん/wrong public/wrong vk digest | `ci/test_proof_interop.sh --profile zakura`（各方向 3 cases、fresh proof）、Native/WASI `test_zakura.nim` 11 tests、Bare build gate | 実装済み |
-| `ci/test_zakura_external_runtime.sh`, `web/zakura-external-circuit/*`, `examples/zakura-external-circuit-ic-verifier*` | P2 external circuit prepare/prove/verify/verifyPinned、改ざん拒否、verify-only 閉包 | `ci/test_zakura_external_runtime.sh`（Rust example の Native 0x2_0004 fixture 生成 + verify-only canister build/link）、`examples/zakura-external-circuit` の cargo tests、`ci/test_zakura.sh` | consumer-owned example のため library interop 対象外。Native/WASI runtime interop は未実装（誇張しない） |
-| `ci/test_halo2_ipa_external_wasm.sh`, `ci/test_halo2_ipa_external_ic.sh`, `web/halo2-ipa-external-circuit/*`, `web/ic-*` | external ChainCircuit prepare/prove/verify/改ざん拒否 | `examples/halo2-ipa-external-circuit` の Rust テストと既存 build/link 契約、Halo2 IPA core interop | consumer-owned external circuit のため library interop 対象外。環境非依存の core 検証は上記 Halo2 IPA interop で維持 |
+| `ci/test_zakura_web.sh`, `ci/test_zakura_browser.sh`, `web/zakura-prover/*` | Zakura built-in circuit prepare/prove/verify/verifyPinned、改ざん/wrong public/wrong vk digest | `ci/test_proof_interop.sh --profile zakura`（全 12 回路・各方向 12 cases、fresh proof）、Native/WASI `test_zakura.nim` 12 tests（独立 Poseidon KAT と u128 conservation fixture 含む）、Bare build gate | 実装済み |
+| `ci/test_zakura_external_runtime.sh`, `web/zakura-external-circuit/*`, `examples/zakura-external-circuit-ic-verifier*` | P2 external circuit prepare/prove/verify/verifyPinned、改ざん拒否、verify-only 閉包 | `ci/test_zakura_external_runtime.sh`、`examples/zakura-external-circuit` の cargo tests、`ci/test_zakura.sh`、`ci/test_zakura_external_nim.sh`（Native↔WASI 同一 Nim consumer、0x2_0002/0x2_0003/0x2_0004、proof 交換両方向、fixture pin/negative/core archive isolation） | 実装済み（consumer-owned example のため library interop とは別 gate。`ci/test_wasi_profiles.sh` の S2 から実行） |
 | `ci/test_zakura_external_runtime.sh` 旧 entropy-failure/Worker/ICP、`web/*/entropy-failure*` | entropy failure 時 fail-closed | Rust 内部 tests / fail-closed 契約（capability table の RNG 経路分離）、Nim `RustCryptoErrRandomFailed` 経路 | 環境固有 harness は撤去。Rust/Nim fail-closed 契約を維持し、固定 seed fallback なし |
+| `ci/test_halo2_ipa_external_wasm.sh`, `ci/test_halo2_ipa_external_ic.sh`, `web/halo2-ipa-external-circuit/*`, `web/ic-*` | external ChainCircuit prepare/prove/verify/改ざん拒否 | `examples/halo2-ipa-external-circuit` の Rust テストと既存 build/link 契約、Halo2 IPA core interop | consumer-owned external circuit のため library interop 対象外。環境非依存の core 検証は上記 Halo2 IPA interop で維持 |
 
 ## 実行コマンド
 
@@ -87,6 +115,7 @@ bash ci/test_proof_interop.sh --profile plonky3-app
 bash ci/test_proof_interop.sh --profile bulletproofs-r1cs
 bash ci/test_proof_interop.sh --profile groth16-bn254
 bash ci/test_proof_interop.sh --profile halo2-ipa
+bash ci/test_zakura_external_nim.sh
 
 # 全実装 profile + runner 契約 selftest
 bash ci/test_proof_interop.sh --profile all
@@ -128,13 +157,14 @@ S2 WASI release job で、既存の BLS 単独ステップを次の一括ステ�
 | Command | 検証ログ（validator） | 最終出力 |
 |---|---|---|
 | `bash ci/test_groth16_bls12381_interop.sh` | native `bls-prover` 4 cases / wasi `bls-prover` 4 cases / wasi `bls-verifier` 4 cases / native `bls-verifier` 4 cases すべて `test inventory: PASS` | `PASS Groth16/BLS12-381 Native <-> WASI proof exchange (4 cases each direction)` |
-| `bash ci/test_proof_interop.sh --profile zakura` | native/wasi `zakura` `zakura_interop` 各 3 cases PASS（producer/consumer + 両方向） | `PASS proof interop profile=zakura cases=3 native->wasi=3 wasi->native=3` |
+| `bash ci/test_proof_interop.sh --profile zakura`（T06 更新後） | native/wasi `zakura` `zakura_interop` 各 12 cases PASS（producer/consumer + 両方向、全 12 回路） | `PASS proof interop profile=zakura cases=12 native->wasi=12 wasi->native=12` |
+| `bash ci/test_zakura_external_nim.sh`（T06c、`ci/test_wasi_profiles.sh` からも実行） | fixture manifest/regeneration、15 consumer roots、core archive isolation、Native/WASI consumer と逆方向 verify の全 negative/PASS | `native consumer PASS: checks=56 failed=0 profiles=3 prove=pass` / `WASI consumer PASS: checks=59 failed=0 profiles=3 prove=pass` / `native reverse verify PASS: checks=50 failed=0 profiles=3 prove=skipped` / `Zakura external Nim consumer gate passed (Native <-> WASI)` |
 | `bash ci/test_proof_interop.sh --profile plonky3-app` | native/wasi `plonky3-app` 3 cases + native/wasi `plonky3-app-verify-only` 3 cases PASS（verify-only wasm の prover symbol 不在検査 PASS） | `PASS proof interop profile=plonky3-app cases=3 native->wasi=3 wasi->native=3` |
 | `bash ci/test_proof_interop.sh --profile bulletproofs-r1cs` | native/wasi `bulletproofs_r1cs` `bulletproofs_r1cs_interop` 各 2 cases PASS（producer/consumer + 両方向） | `PASS proof interop profile=bulletproofs-r1cs cases=2 native->wasi=2 wasi->native=2` |
 | `bash ci/test_proof_interop.sh --profile groth16-bn254` | native `legacy` `groth16_bn254_interop` 2 cases PASS（Native producer）、wasi `legacy` 2 cases PASS（WASI verifier） | `PASS proof interop profile=groth16-bn254 cases=2 native->wasi=2 wasi->native=unsupported` |
 | `bash ci/test_proof_interop.sh --profile halo2-ipa` | native/wasi `legacy` `halo2_ipa_interop` 各 2 cases PASS（producer/consumer + 両方向） | `PASS proof interop profile=halo2-ipa cases=2 native->wasi=2 wasi->native=2` |
 | `bash ci/test_proof_interop_contract.sh` | selftest: exchange artifact missing/tamper/truncated/extra、missing direction、zero-case direction、zero-case structured log、producer/consumer failure、timeout をすべて拒否 | `PASS proof interop contract selftest` / `PASS proof interop runner contract checks` |
-| `nimble testProofInterop -y`（`--profile all` 相当） | 上記 6 profile（11 方向・延べ 30 case）の全 validator ログを一括実行しすべて PASS | `PASS proof interop profile=all implemented=6/6 directions=9`（generic runner の台帳 9 方向 + 既存 BLS script 内の方向 marker 2 方向） |
+| `nimble testProofInterop -y`（`--profile all` 相当、T06 以前の基準記録） | 6 profile（11 方向・延べ 30 case）の全 validator ログを一括実行しすべて PASS | `PASS proof interop profile=all implemented=6/6 directions=9`（generic runner の台帳 9 方向 + 既存 BLS script 内の方向 marker 2 方向）。T06 更新後は Zakura が各方向 12 cases となり `--profile all` は延べ 48 case 相当（全体再実行は TF-a で確認） |
 
 ### 負例証跡（各実測内で PASS、失敗は gate 非ゼロ）
 
@@ -142,9 +172,13 @@ S2 WASI release job で、既存の BLS 単独ステップを次の一括ステ�
   truncated proof、wrong public input、wrong profile byte、別 circuit の VK、
   改ざん VK、released prepared key を拒否。exchange の全 12 artifact + origin +
   sidecar の SHA-256 を両方向で `OK` 確認。
-- Zakura: 3 circuit で proof 改ざん、truncated proof、wrong instances、
-  改ざん pinned VK digest（`ZakuraError`）、別 circuit/k の prepared key と
-  pinned VK の不一致を拒否。
+- Zakura: 全 12 circuit で proof 末尾改ざん、truncated / trailing / malformed
+  proof、truncated / trailing / malformed instances、wrong public instances、
+  改ざん pinned VK digest（`ZakuraError` code 23）、別 circuit/k の prepared key
+  と pinned VK の不一致、proof/instances envelope の version / profile /
+  circuit / circuit_version / k 改ざんを拒否。exchange の 60 public artifact
+  (12 × proof/instances/vkdigest/paramsdigest/params.artifact) は両方向とも
+  sidecar SHA-256 を確認し、witness/secret/PK を含まない。
 - Plonky3 application: 3 AIR で proof 中央 byte 改ざん、truncated proof、
   wrong public value、wrong profile id byte、wrong AIR id byte を拒否。
   consumer は verify-only bundle で実行し、`rustcrypto_plonky3_app_prove` が
@@ -159,10 +193,34 @@ S2 WASI release job で、既存の BLS 単独ステップを次の一括ステ�
 
 ### Inventory / audit / shell 検証
 
-- `python3 ci/test_validate_test_cases.py`: 8 tests OK（inventory 総数 494 cases）
+- `python3 ci/test_validate_test_cases.py`: 10 tests OK（inventory 総数 510 cases）
 - `python3 ci/test_audit_test_entrypoints.py`: 5 tests OK
-- `python3 ci/audit_test_entrypoints.py`: `PASS modules=65 cases=494 entries=24`
-- `bash -n ci/test_proof_interop.sh ci/test_proof_interop_contract.sh ci/test_groth16_bls12381_interop.sh`: PASS
+- `python3 ci/audit_test_entrypoints.py`: `PASS modules=66 cases=510 entries=25`
+- `bash -n ci/test_proof_interop.sh ci/test_proof_interop_contract.sh ci/test_groth16_bls12381_interop.sh ci/test_wasi_profiles.sh`: PASS
+- `bash ci/test_proof_interop_contract.sh`: `PASS proof interop contract selftest` / `PASS proof interop runner contract checks`
+- `python3 ci/test_ci_consolidation.py`: 12 tests OK
+- `python3 ci/wasm/test_verify_only_policy.py`: 45 tests OK
+
+### T05/T12/T06 追加検証（2026-12-16、ローカル）
+
+- Native `tests/algorithm/test_zakura.nim`（`-d:rustcryptoZakura`、`zakura_suite`）:
+  12 cases PASS。T12c の独立 arity-2 Poseidon KAT 10 vectors（`poseidon_kat.json`、
+  `staticRead`）を既存 Poseidon test 内で検証し、arity 不正（`ValueError`）と
+  modulus 非canonical 入力（`ZakuraError` code 20）も拒否。
+- WASI `tests/wasi/zakura_suite.nim`（wasm32-wasip1 / Wasmer 7.6.0）:
+  12 tests PASS（wasm 6,167,460 bytes）。
+- Native/WASI `tests/wasi/zakura_verifyonly_suite.nim`
+  （`full,zakura-verify-only`）: 各 6 cases PASS（WASI wasm 4,599,436 bytes）。
+  cubic と u128_conservation fixture の positive/tamper/wrong instances/
+  wrong VK digest (code 23)/params artifact strict validate/load を検証。
+- `bash ci/test_proof_interop.sh --profile zakura`
+  （`PROOF_INTEROP_REUSE_PREPARED=0`、fresh archive build）:
+  `PASS proof interop profile=zakura cases=12 native->wasi=12 wasi->native=12`。
+- `bash ci/test_zakura_external_nim.sh`（Native↔WASI consumer-owned external
+  0x2_0002/0x2_0003/0x2_0004）: fixture manifest + 15 C ABI roots + core archive
+  isolation PASS、Native consumer checks=56 failed=0、WASI consumer checks=59
+  failed=0、Native reverse verify checks=50 failed=0、
+  `Zakura external Nim consumer gate passed (Native <-> WASI)`。
 
 ### 未実装・非対応（R03 の主張範囲）
 
@@ -174,9 +232,12 @@ S2 WASI release job で、既存の BLS 単独ステップを次の一括ステ�
   prover が存在しない（または API 削除済み）ため fresh proof を作れない。
   それぞれ既存 Native/WASI fixture 正負検証・scheme separation・removed API
   gate を代替として維持し、未対応方向を成功と主張しない。
-- consumer-owned external circuit example（Zakura P2 external circuit、Halo2 IPA
-  external ChainCircuit）は library の配布 profile ではないため、今回の
-  Native↔WASI fresh exchange driver には含めていない。既存の Rust example /
-  build-link gate を維持し、残件として明記する。
+- consumer-owned external circuit example のうち Zakura P2 external circuit
+  （0x2_0002 / 0x2_0003 / 0x2_0004）は library の配布 profile ではないため、
+  library の `test_proof_interop.sh` には含めず、専用の
+  `ci/test_zakura_external_nim.sh` で同一 Nim consumer の Native↔WASI 両方向
+  proof 交換と fixture pin/negative/core archive isolation を検証する
+  （S2 の `ci/test_wasi_profiles.sh` から呼び出す）。Halo2 IPA external
+  ChainCircuit は従来の Rust example / build-link gate を維持する。
 - T01 の旧 Web/PRF/ICP matrix のうち環境固有の Browser/Node WASI/PocketIC 実行
   自体は対象外（T07 撤去方針を維持）。環境非依存ケースの対応は上表のとおり。

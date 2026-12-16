@@ -10,11 +10,20 @@
 //!
 //! # Collision and shadow rules
 //!
-//! - Ids below [`EXTERNAL_CIRCUIT_ID_BASE`] are rejected, so a built-in
-//!   circuit can never be shadowed.
-//! - Duplicate external ids cannot be detected at runtime across independent
-//!   crates.  The application MUST choose a unique id/version per concrete
-//!   circuit; linking two adapters with the same id is an application bug.
+//! - Ids below [`EXTERNAL_CIRCUIT_ID_BASE`] are rejected with
+//!   `InvalidParameter`, so a built-in circuit can never be shadowed.
+//! - Within one process, registering the same `(circuit_id,
+//!   circuit_version)` with a different circuit digest or descriptor shape is
+//!   rejected explicitly with `VersionMismatch`.  An identical contract shares
+//!   the same static profile; the bounded registration table returns
+//!   `ResourceLimit` after 64 distinct registrations.  Cross-process/cross-crate
+//!   collisions are not detectable here, so applications still choose unique
+//!   ids/versions and pin digests out of band.
+//! - Every external handle operation checks the retained handle snapshot
+//!   against the compile-time `C::PROFILE` descriptor (origin, id, version,
+//!   digest, shape, `k` bounds) and keeps that `Arc` through crypto instead of
+//!   re-resolving the handle (no TOCTOU).  Descriptor mismatch/conflict maps to
+//!   `VersionMismatch`; an unknown/stale handle maps to `InvalidHandle`.
 //! - Nothing loads circuit code from bytes: the concrete Rust type is the only
 //!   source of truth for witness decoding.
 //!
@@ -28,8 +37,9 @@ use super::ZakuraError;
 use super::codec::encode_proof;
 use super::codec::{EnvelopeHeader, decode_field, encode_instances, validate_instance_shape};
 use super::profile::{
-    CircuitProfile, DIGEST_LEN, EXTERNAL_CIRCUIT_ID_BASE, FIELD_LEN, MAX_INSTANCE_COLUMNS,
-    MAX_INSTANCE_VALUES, MAX_K, MAX_PROOF_LEN, MAX_WITNESS_LEN, MIN_K, PROFILE_VESTA_IPA,
+    CircuitDescriptor, CircuitOrigin, CircuitProfile, DIGEST_LEN, EXTERNAL_CIRCUIT_ID_BASE,
+    FIELD_LEN, MAX_INSTANCE_COLUMNS, MAX_INSTANCE_VALUES, MAX_K, MAX_PROOF_LEN, MAX_WITNESS_LEN,
+    MIN_K, PROFILE_VESTA_IPA,
 };
 use super::registry::{self, PreparedKeys};
 use crate::{
@@ -47,8 +57,6 @@ use halo2_proofs::transcript::{Blake2bWrite, Challenge255};
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, OnceLock};
-#[cfg(not(feature = "zakura-verify-only"))]
-use zeroize::Zeroize;
 
 /// Maximum accepted instances envelope size for the C ABI.
 const MAX_INSTANCES_BLOB_LEN: usize = MAX_INSTANCE_VALUES * FIELD_LEN + 64;
@@ -172,44 +180,84 @@ pub trait ApprovedCircuit: Circuit<Fp> + Default + Sync {
     fn from_witness(witness: &[u8]) -> Result<Self, ZakuraError>;
 }
 
-fn profile_cache() -> &'static Mutex<HashMap<(u32, u32, [u8; DIGEST_LEN]), &'static CircuitProfile>>
-{
-    static CACHE: OnceLock<Mutex<HashMap<(u32, u32, [u8; DIGEST_LEN]), &'static CircuitProfile>>> =
+/// Trusted descriptor snapshot for a compile-time external profile.
+fn descriptor_for_external(external: &ExternalCircuitProfile) -> CircuitDescriptor {
+    CircuitDescriptor {
+        origin: CircuitOrigin::External,
+        circuit_id: external.circuit_id,
+        circuit_version: external.circuit_version,
+        circuit_digest: Some(external.circuit_digest),
+        min_k: external.min_k,
+        max_k: external.max_k,
+        instance_columns: external.instance_columns,
+        witness_len: external.witness_len,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct RegisteredExternalProfile {
+    descriptor: CircuitDescriptor,
+    profile: &'static CircuitProfile,
+}
+
+fn profile_cache() -> &'static Mutex<HashMap<(u32, u32), RegisteredExternalProfile>> {
+    static CACHE: OnceLock<Mutex<HashMap<(u32, u32), RegisteredExternalProfile>>> =
         OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Returns a process-lifetime [`CircuitProfile`] for `C` (bounded cache).
-///
-/// `PreparedKeys` stores a `&'static CircuitProfile`, so the converted profile
-/// is leaked once per distinct (id, version, digest) triple.  The cache keeps
-/// this bounded for the lifetime of the process.
-fn static_profile<C: ApprovedCircuit>() -> Result<&'static CircuitProfile, ZakuraError> {
-    let external = C::PROFILE;
+fn registered_profile_in(
+    cache: &mut HashMap<(u32, u32), RegisteredExternalProfile>,
+    external: &ExternalCircuitProfile,
+) -> Result<&'static CircuitProfile, ZakuraError> {
     external.validate()?;
     if external.circuit_version != 1 {
         return Err(ZakuraError::VersionMismatch);
     }
-    let key = (
-        external.circuit_id,
-        external.circuit_version,
-        external.circuit_digest,
-    );
-    let mut cache = profile_cache()
-        .lock()
-        .map_err(|_| ZakuraError::InternalError)?;
-    if let Some(profile) = cache.get(&key) {
-        return Ok(*profile);
+    let key = (external.circuit_id, external.circuit_version);
+    let expected = descriptor_for_external(external);
+    if let Some(existing) = cache.get(&key) {
+        if existing.descriptor == expected {
+            return Ok(existing.profile);
+        }
+        return Err(ZakuraError::VersionMismatch);
     }
     if cache.len() >= 64 {
         return Err(ZakuraError::ResourceLimit);
     }
     let profile: &'static CircuitProfile = Box::leak(Box::new(external.to_circuit_profile()));
-    cache.insert(key, profile);
+    cache.insert(
+        key,
+        RegisteredExternalProfile {
+            descriptor: expected,
+            profile,
+        },
+    );
     Ok(profile)
 }
 
-/// Resolves a handle and requires it to belong to `C`'s external profile.
+fn register_external_profile(
+    cache: &Mutex<HashMap<(u32, u32), RegisteredExternalProfile>>,
+    external: &ExternalCircuitProfile,
+) -> Result<&'static CircuitProfile, ZakuraError> {
+    let mut guard = cache.lock().map_err(|_| ZakuraError::InternalError)?;
+    registered_profile_in(&mut guard, external)
+}
+
+/// Returns a process-lifetime [`CircuitProfile`] for `C` (bounded cache).
+///
+/// The registration is keyed by `(circuit_id, circuit_version)` so two
+/// descriptors with the same id/version but different digest or shape are
+/// rejected (`VersionMismatch`) instead of silently coexisting.  `PreparedKeys`
+/// stores a `&'static CircuitProfile`, so the converted profile is leaked once
+/// per distinct contract; the cache keeps this bounded (64 entries,
+/// `ResourceLimit` beyond that).
+fn static_profile<C: ApprovedCircuit>() -> Result<&'static CircuitProfile, ZakuraError> {
+    register_external_profile(profile_cache(), &C::PROFILE)
+}
+
+/// Resolves a handle and requires its retained snapshot to match `C`'s
+/// compile-time descriptor (origin/id/version/digest/shape/k bounds).
 fn checked_external_handle<C: ApprovedCircuit>(
     handle: u64,
 ) -> Result<Arc<PreparedKeys>, ZakuraError> {
@@ -219,20 +267,11 @@ fn checked_external_handle<C: ApprovedCircuit>(
         return Err(ZakuraError::VersionMismatch);
     }
     let prepared = registry::prepared(handle)?;
-    if prepared.circuit_id() != external.circuit_id
-        || prepared.circuit_version() != external.circuit_version
-    {
+    let expected = descriptor_for_external(&external);
+    if !prepared.matches_descriptor(&expected) {
         return Err(ZakuraError::VersionMismatch);
     }
     Ok(prepared)
-}
-
-#[cfg(not(feature = "zakura-verify-only"))]
-fn new_rng() -> Result<rand10::rngs::StdRng, ZakuraError> {
-    use rand10::SeedableRng;
-    use rand10::rngs::{StdRng, SysRng};
-    let mut sys = SysRng;
-    StdRng::try_from_rng(&mut sys).map_err(|_| ZakuraError::RandomFailed)
 }
 
 /// Deterministically prepares keys and inserts them into the shared bounded
@@ -245,15 +284,20 @@ where
     let external = C::PROFILE;
     external.validate_binding(k)?;
     let profile = static_profile::<C>()?;
-    let params = registry::params_for(k)?;
+    // Reserve the bounded handle slot before params generation/keygen so the
+    // 65th caller fails early with ResourceLimit and failures/unwinds release
+    // the reservation.
+    let reservation = registry::reserve_handle()?;
+    let (params, params_digest) = registry::params_for_entry(k)?;
     let (vk, pk) = registry::keygen_for(&params, &C::default())?;
-    let params_digest = registry::params_digest_for(&params, k)?;
     let vk_digest = registry::compute_vk_digest(profile, k, &params_digest, &vk);
     let pk_digest = registry::compute_pk_digest(profile, k, &vk_digest);
+    let descriptor = descriptor_for_external(&external);
 
     #[cfg(not(feature = "zakura-verify-only"))]
     let prepared = PreparedKeys::from_parts(
         profile,
+        descriptor,
         k,
         params,
         vk,
@@ -265,10 +309,19 @@ where
     #[cfg(feature = "zakura-verify-only")]
     let prepared = {
         let _ = pk;
-        PreparedKeys::from_parts(profile, k, params, vk, params_digest, vk_digest, pk_digest)
+        PreparedKeys::from_parts(
+            profile,
+            descriptor,
+            k,
+            params,
+            vk,
+            params_digest,
+            vk_digest,
+            pk_digest,
+        )
     };
 
-    registry::insert_prepared(prepared)
+    reservation.commit(Arc::new(prepared))
 }
 
 /// Proves an approved external circuit with a prepared handle.
@@ -298,9 +351,6 @@ where
             return Err(ZakuraError::InvalidLength);
         }
         let prepared = checked_external_handle::<C>(handle)?;
-        if prepared.profile() != &external.to_circuit_profile() {
-            return Err(ZakuraError::VersionMismatch);
-        }
         let columns = registry::decode_instances_checked(&prepared, instances)?;
         let header = EnvelopeHeader::new(
             PROFILE_VESTA_IPA,
@@ -310,19 +360,13 @@ where
         )?;
         let pk = prepared.pk().ok_or(ZakuraError::UnsupportedCapability)?;
 
-        let mut witness_copy = witness.to_vec();
-        let circuit = match C::from_witness(&witness_copy) {
-            Ok(circuit) => circuit,
-            Err(error) => {
-                witness_copy.zeroize();
-                return Err(error);
-            }
-        };
-        witness_copy.zeroize();
+        let witness_copy = registry::SecretWitness::copy_from(witness)?;
+        let circuit = C::from_witness(witness_copy.as_slice())?;
+        drop(witness_copy);
 
         let refs: Vec<&[Fp]> = columns.iter().map(|column| column.as_slice()).collect();
         let instance_sets: [&[&[Fp]]; 1] = [refs.as_slice()];
-        let mut rng = new_rng()?;
+        let mut rng = registry::new_prover_rng()?;
         let mut transcript = Blake2bWrite::<
             Vec<u8>,
             super::registry::Curve,
@@ -471,9 +515,10 @@ pub fn ffi_verify<C: ApprovedCircuit>(
     instances_len: usize,
 ) -> c_int {
     guard(|| {
-        if let Err(error) = checked_external_handle::<C>(handle) {
-            return error.status();
-        }
+        let prepared = match checked_external_handle::<C>(handle) {
+            Ok(prepared) => prepared,
+            Err(error) => return error.status(),
+        };
         let proof = match read_input(proof, proof_len, MAX_PROOF_LEN + 64) {
             Ok(value) => value,
             Err(status) => return status,
@@ -482,7 +527,7 @@ pub fn ffi_verify<C: ApprovedCircuit>(
             Ok(value) => value,
             Err(status) => return status,
         };
-        match registry::verify(handle, proof, instances) {
+        match registry::verify_prepared_snapshot(&prepared, proof, instances) {
             Ok(true) => RUSTCRYPTO_OK,
             Ok(false) => RUSTCRYPTO_ERR_VERIFICATION_FAILED,
             Err(error) => error.status(),
@@ -509,9 +554,10 @@ pub fn ffi_verify_pinned<C: ApprovedCircuit>(
             Ok(value) => value,
             Err(status) => return status,
         };
-        if let Err(error) = checked_external_handle::<C>(handle) {
-            return error.status();
-        }
+        let prepared = match checked_external_handle::<C>(handle) {
+            Ok(prepared) => prepared,
+            Err(error) => return error.status(),
+        };
         let proof = match read_input(proof, proof_len, MAX_PROOF_LEN + 64) {
             Ok(value) => value,
             Err(status) => return status,
@@ -520,7 +566,7 @@ pub fn ffi_verify_pinned<C: ApprovedCircuit>(
             Ok(value) => value,
             Err(status) => return status,
         };
-        match registry::verify_pinned(handle, digest, proof, instances) {
+        match registry::verify_pinned_prepared_snapshot(&prepared, digest, proof, instances) {
             Ok(true) => RUSTCRYPTO_OK,
             Ok(false) => RUSTCRYPTO_ERR_VERIFICATION_FAILED,
             Err(error) => error.status(),
@@ -793,6 +839,180 @@ mod tests {
         }
     }
 
+    macro_rules! double_variant {
+        ($name:ident, $id:expr, $digest:expr, $columns:expr, $witness_len:expr) => {
+            #[derive(Clone, Debug, Default)]
+            struct $name {
+                inner: DoubleCircuit,
+            }
+
+            impl Circuit<Fp> for $name {
+                type Config = DoubleConfig;
+                type FloorPlanner = SimpleFloorPlanner;
+
+                fn without_witnesses(&self) -> Self {
+                    Self {
+                        inner: DoubleCircuit::default(),
+                    }
+                }
+
+                fn configure(meta: &mut ConstraintSystem<Fp>) -> Self::Config {
+                    <DoubleCircuit as Circuit<Fp>>::configure(meta)
+                }
+
+                fn synthesize(
+                    &self,
+                    config: Self::Config,
+                    layouter: impl Layouter<Fp>,
+                ) -> Result<(), Error> {
+                    <DoubleCircuit as Circuit<Fp>>::synthesize(&self.inner, config, layouter)
+                }
+            }
+
+            impl ApprovedCircuit for $name {
+                const PROFILE: ExternalCircuitProfile = ExternalCircuitProfile::new(
+                    $id,
+                    1,
+                    stringify!($name),
+                    8,
+                    10,
+                    $columns,
+                    $witness_len,
+                    $digest,
+                );
+
+                fn from_witness(witness: &[u8]) -> Result<Self, ZakuraError> {
+                    Ok(Self {
+                        inner: <DoubleCircuit as ApprovedCircuit>::from_witness(witness)?,
+                    })
+                }
+            }
+        };
+    }
+
+    // Same id/version/shape as `DoubleCircuit`, different digest.
+    double_variant!(
+        AltDigestCircuit,
+        TEST_CIRCUIT_ID,
+        [0x22; DIGEST_LEN],
+        &[1],
+        TEST_WITNESS_LEN
+    );
+    // Same id/version/digest as `DoubleCircuit`, different instance shape.
+    double_variant!(
+        AltShapeCircuit,
+        TEST_CIRCUIT_ID,
+        [0x11; DIGEST_LEN],
+        &[2],
+        TEST_WITNESS_LEN
+    );
+    // Dedicated ids for registration-conflict tests (never shared with the
+    // example circuits so parallel tests cannot observe each other's state).
+    double_variant!(
+        ConflictDigestA,
+        0x3_3001,
+        [0xa1; DIGEST_LEN],
+        &[1],
+        TEST_WITNESS_LEN
+    );
+    double_variant!(
+        ConflictDigestB,
+        0x3_3001,
+        [0xb1; DIGEST_LEN],
+        &[1],
+        TEST_WITNESS_LEN
+    );
+    double_variant!(
+        ConflictShapeA,
+        0x3_3002,
+        [0xc1; DIGEST_LEN],
+        &[1],
+        TEST_WITNESS_LEN
+    );
+    double_variant!(
+        ConflictShapeB,
+        0x3_3002,
+        [0xc1; DIGEST_LEN],
+        &[2],
+        TEST_WITNESS_LEN
+    );
+    double_variant!(
+        ShadowBuiltInCircuit,
+        CIRCUIT_CUBIC,
+        [0xd1; DIGEST_LEN],
+        &[1],
+        TEST_WITNESS_LEN
+    );
+
+    #[cfg(not(feature = "zakura-verify-only"))]
+    #[derive(Clone, Debug, Default)]
+    struct PanicDecoderCircuit {
+        inner: DoubleCircuit,
+    }
+
+    #[cfg(not(feature = "zakura-verify-only"))]
+    impl Circuit<Fp> for PanicDecoderCircuit {
+        type Config = DoubleConfig;
+        type FloorPlanner = SimpleFloorPlanner;
+
+        fn without_witnesses(&self) -> Self {
+            Self {
+                inner: DoubleCircuit::default(),
+            }
+        }
+
+        fn configure(meta: &mut ConstraintSystem<Fp>) -> Self::Config {
+            <DoubleCircuit as Circuit<Fp>>::configure(meta)
+        }
+
+        fn synthesize(
+            &self,
+            config: Self::Config,
+            layouter: impl Layouter<Fp>,
+        ) -> Result<(), Error> {
+            <DoubleCircuit as Circuit<Fp>>::synthesize(&self.inner, config, layouter)
+        }
+    }
+
+    #[cfg(not(feature = "zakura-verify-only"))]
+    impl ApprovedCircuit for PanicDecoderCircuit {
+        const PROFILE: ExternalCircuitProfile = ExternalCircuitProfile::new(
+            0x3_3003,
+            1,
+            "panic-decoder",
+            8,
+            10,
+            &[1],
+            TEST_WITNESS_LEN,
+            [0xe1; DIGEST_LEN],
+        );
+
+        fn from_witness(_witness: &[u8]) -> Result<Self, ZakuraError> {
+            panic!("test external decoder panic");
+        }
+    }
+
+    mod alt_ffi {
+        use super::{AltDigestCircuit, AltShapeCircuit};
+
+        crate::external_circuit_ffi!(
+            AltDigestCircuit,
+            prepare = alt_digest_prepare,
+            prove = alt_digest_prove,
+            verify = alt_digest_verify,
+            verify_pinned = alt_digest_verify_pinned,
+            instances = alt_digest_instances,
+        );
+        crate::external_circuit_ffi!(
+            AltShapeCircuit,
+            prepare = alt_shape_prepare,
+            prove = alt_shape_prove,
+            verify = alt_shape_verify,
+            verify_pinned = alt_shape_verify_pinned,
+            instances = alt_shape_instances,
+        );
+    }
+
     #[cfg(not(feature = "zakura-verify-only"))]
     fn instances(output: Fp, k: u32) -> Vec<u8> {
         encode_external_instances::<DoubleCircuit>(k, &[vec![output]]).expect("instances")
@@ -1029,6 +1249,295 @@ mod tests {
         assert_eq!(
             DoubleCircuit::PROFILE.validate_binding(11),
             Err(ZakuraError::InvalidParameter)
+        );
+    }
+
+    #[test]
+    fn same_process_conflicting_descriptor_registration_is_rejected() {
+        use std::sync::{Arc, Barrier};
+        // Concurrent registration of the same id/version with different digest.
+        let barrier = Arc::new(Barrier::new(2));
+        let (first, second) = std::thread::scope(|scope| {
+            let b1 = Arc::clone(&barrier);
+            let t1 = scope.spawn(move || {
+                b1.wait();
+                static_profile::<ConflictDigestA>()
+            });
+            let b2 = Arc::clone(&barrier);
+            let t2 = scope.spawn(move || {
+                b2.wait();
+                static_profile::<ConflictDigestB>()
+            });
+            (t1.join().unwrap(), t2.join().unwrap())
+        });
+        match (first, second) {
+            (Ok(_), Err(ZakuraError::VersionMismatch))
+            | (Err(ZakuraError::VersionMismatch), Ok(_)) => {}
+            other => panic!("unexpected concurrent registration outcome: {other:?}"),
+        }
+
+        // Identical duplicate contract shares the static profile.
+        let first_again = static_profile::<ConflictDigestA>().ok();
+        let second_again = static_profile::<ConflictDigestB>().ok();
+        assert!(first_again.is_some() || second_again.is_some());
+        assert!(first_again.is_none() || second_again.is_none());
+
+        // Same id/version but a different descriptor shape is rejected.
+        assert!(static_profile::<ConflictShapeA>().is_ok());
+        assert!(matches!(
+            static_profile::<ConflictShapeB>(),
+            Err(ZakuraError::VersionMismatch)
+        ));
+        assert!(static_profile::<ConflictShapeA>().is_ok());
+        assert_eq!(
+            static_profile::<ShadowBuiltInCircuit>(),
+            Err(ZakuraError::InvalidParameter)
+        );
+    }
+
+    #[cfg(not(feature = "zakura-verify-only"))]
+    #[test]
+    fn descriptor_mismatch_rejects_handles_and_same_descriptor_reprepare_works() {
+        let k = 8;
+        let handle = prepare_external::<DoubleCircuit>(k).expect("prepare");
+        let x = Fp::from(3);
+        let output = x + x;
+        let instance_blob = instances(output, k);
+        let witness_blob = witness(x);
+        let proof =
+            prove_external::<DoubleCircuit>(handle, &witness_blob, &instance_blob).expect("prove");
+        let vk_digest = registry::digest_for_handle(handle, registry::DigestKind::VerifyingKey)
+            .expect("vk digest");
+
+        // Same id/version/shape but different digest: both typed prove and the
+        // C ABI wrappers reject the handle before proof/instance decoding.
+        assert_eq!(
+            prove_external::<AltDigestCircuit>(handle, &witness_blob, &instance_blob),
+            Err(ZakuraError::VersionMismatch)
+        );
+        assert_eq!(
+            alt_ffi::alt_digest_verify(handle, proof.as_ptr(), proof.len(), instance_blob.as_ptr(), instance_blob.len()),
+            crate::RUSTCRYPTO_ERR_VERSION_MISMATCH
+        );
+        assert_eq!(
+            alt_ffi::alt_digest_verify_pinned(
+                handle,
+                vk_digest.as_ptr(),
+                vk_digest.len(),
+                proof.as_ptr(),
+                proof.len(),
+                instance_blob.as_ptr(),
+                instance_blob.len(),
+            ),
+            crate::RUSTCRYPTO_ERR_VERSION_MISMATCH
+        );
+
+        // Same id/version/digest but different shape is also rejected.
+        assert_eq!(
+            prove_external::<AltShapeCircuit>(handle, &witness_blob, &instance_blob),
+            Err(ZakuraError::VersionMismatch)
+        );
+        assert_eq!(
+            alt_ffi::alt_shape_verify(handle, proof.as_ptr(), proof.len(), instance_blob.as_ptr(), instance_blob.len()),
+            crate::RUSTCRYPTO_ERR_VERSION_MISMATCH
+        );
+
+        // Correct wrapper: normal proof verification and wrong/correct pin.
+        assert_eq!(
+            double_ffi::double_ext_verify(
+                handle,
+                proof.as_ptr(),
+                proof.len(),
+                instance_blob.as_ptr(),
+                instance_blob.len(),
+            ),
+            RUSTCRYPTO_OK
+        );
+        let mut wrong_digest = vk_digest;
+        wrong_digest[0] ^= 1;
+        assert_eq!(
+            double_ffi::double_ext_verify_pinned(
+                handle,
+                wrong_digest.as_ptr(),
+                wrong_digest.len(),
+                proof.as_ptr(),
+                proof.len(),
+                instance_blob.as_ptr(),
+                instance_blob.len(),
+            ),
+            crate::RUSTCRYPTO_ERR_INVALID_VERIFYING_KEY
+        );
+        assert_eq!(
+            double_ffi::double_ext_verify_pinned(
+                handle,
+                vk_digest.as_ptr(),
+                vk_digest.len(),
+                proof.as_ptr(),
+                proof.len(),
+                instance_blob.as_ptr(),
+                instance_blob.len(),
+            ),
+            RUSTCRYPTO_OK
+        );
+
+        // Re-preparing the identical compile-time descriptor is accepted and
+        // yields the same pinned VK identity; the old proof verifies with the
+        // fresh handle as well.
+        let handle2 = prepare_external::<DoubleCircuit>(k).expect("re-prepare");
+        assert_ne!(handle, handle2);
+        let vk_digest2 = registry::digest_for_handle(handle2, registry::DigestKind::VerifyingKey)
+            .expect("vk digest 2");
+        assert_eq!(vk_digest, vk_digest2);
+        assert!(registry::verify(handle2, &proof, &instance_blob).unwrap());
+        assert_eq!(
+            double_ffi::double_ext_verify_pinned(
+                handle2,
+                vk_digest2.as_ptr(),
+                vk_digest2.len(),
+                proof.as_ptr(),
+                proof.len(),
+                instance_blob.as_ptr(),
+                instance_blob.len(),
+            ),
+            RUSTCRYPTO_OK
+        );
+
+        assert_eq!(
+            prepare_external::<ShadowBuiltInCircuit>(k),
+            Err(ZakuraError::InvalidParameter)
+        );
+        registry::release(handle).unwrap();
+        registry::release(handle2).unwrap();
+    }
+
+    #[cfg(not(feature = "zakura-verify-only"))]
+    #[test]
+    fn external_entropy_failure_is_fail_closed() {
+        let k = 8;
+        let handle = prepare_external::<DoubleCircuit>(k).expect("prepare");
+        let x = Fp::from(4);
+        let instance_blob = instances(x + x, k);
+        let witness_blob = witness(x);
+        let failure = registry::force_rng_failure_for_test();
+        assert_eq!(
+            prove_external::<DoubleCircuit>(handle, &witness_blob, &instance_blob),
+            Err(ZakuraError::RandomFailed)
+        );
+        assert_eq!(
+            ZakuraError::RandomFailed.status(),
+            crate::RUSTCRYPTO_ERR_RANDOM_FAILED
+        );
+        drop(failure);
+        let proof =
+            prove_external::<DoubleCircuit>(handle, &witness_blob, &instance_blob).unwrap();
+        assert!(registry::verify(handle, &proof, &instance_blob).unwrap());
+        registry::release(handle).unwrap();
+    }
+
+    #[cfg(not(feature = "zakura-verify-only"))]
+    #[test]
+    fn external_decoder_panic_unwind_zeroizes_witness_copy() {
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+        let k = 8;
+        let handle = prepare_external::<PanicDecoderCircuit>(k).expect("prepare");
+        let instance_blob =
+            encode_external_instances::<PanicDecoderCircuit>(k, &[vec![Fp::from(2)]])
+                .expect("instances");
+        let witness_blob = witness(Fp::from(1));
+        let observer = registry::observe_witness_drops_for_test();
+        let outcome = catch_unwind(AssertUnwindSafe(|| {
+            prove_external::<PanicDecoderCircuit>(handle, &witness_blob, &instance_blob)
+        }));
+        assert!(outcome.is_err());
+        assert_eq!(observer.take(), vec![true]);
+        registry::release(handle).unwrap();
+    }
+
+    #[test]
+    fn external_profile_registration_limit_conflict_and_poison_fail_closed() {
+        use std::collections::HashMap;
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+        let cache = Mutex::new(HashMap::new());
+        let mut leaked = Vec::new();
+        for index in 0..64u32 {
+            let external = ExternalCircuitProfile::new(
+                0x4_0000 + index,
+                1,
+                "conflict-limit-test",
+                8,
+                10,
+                &[1],
+                TEST_WITNESS_LEN,
+                [index as u8; DIGEST_LEN],
+            );
+            leaked.push(register_external_profile(&cache, &external).unwrap());
+        }
+        let overflow = ExternalCircuitProfile::new(
+            0x4_1000,
+            1,
+            "overflow",
+            8,
+            10,
+            &[1],
+            TEST_WITNESS_LEN,
+            [0xee; DIGEST_LEN],
+        );
+        assert_eq!(
+            register_external_profile(&cache, &overflow),
+            Err(ZakuraError::ResourceLimit)
+        );
+
+        let duplicate = ExternalCircuitProfile::new(
+            0x4_0000,
+            1,
+            "different-name-same-contract",
+            8,
+            10,
+            &[1],
+            TEST_WITNESS_LEN,
+            [0u8; DIGEST_LEN],
+        );
+        assert!(core::ptr::eq(
+            register_external_profile(&cache, &duplicate).unwrap(),
+            leaked[0]
+        ));
+        let digest_conflict = ExternalCircuitProfile::new(
+            0x4_0000,
+            1,
+            "digest-conflict",
+            8,
+            10,
+            &[1],
+            TEST_WITNESS_LEN,
+            [0xff; DIGEST_LEN],
+        );
+        assert_eq!(
+            register_external_profile(&cache, &digest_conflict),
+            Err(ZakuraError::VersionMismatch)
+        );
+        let shape_conflict = ExternalCircuitProfile::new(
+            0x4_0000,
+            1,
+            "shape-conflict",
+            8,
+            10,
+            &[2],
+            TEST_WITNESS_LEN,
+            [0u8; DIGEST_LEN],
+        );
+        assert_eq!(
+            register_external_profile(&cache, &shape_conflict),
+            Err(ZakuraError::VersionMismatch)
+        );
+
+        let poisoned = Mutex::new(HashMap::new());
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            let _guard = poisoned.lock().unwrap();
+            panic!("poison external profile cache");
+        }));
+        assert_eq!(
+            register_external_profile(&poisoned, &duplicate),
+            Err(ZakuraError::InternalError)
         );
     }
 }

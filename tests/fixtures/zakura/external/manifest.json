@@ -1,0 +1,117 @@
+{
+  "circuits": {
+    "prf": {
+      "circuit_digest": "9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f",
+      "circuit_id": 131076,
+      "circuit_version": 1,
+      "fixture_k": 8,
+      "instance_columns": [
+        1
+      ],
+      "instances": {
+        "bytes": 68,
+        "file": "prf.instances",
+        "sha256": "26fa55d40609e45182e4515806c1c9ccf2f9d03325a6e6b2820157e1a76ebf0a"
+      },
+      "k_max": 8,
+      "k_min": 8,
+      "name": "prf",
+      "params_digest": {
+        "bytes": 65,
+        "file": "prf.params_digest",
+        "hex": "d8f7f29d5d81a0195cbbb72ac40cad4bdd4e2a501d946635d2e986603c676f64",
+        "sha256": "aa54a6a7fd5046c49286da11760cd6232c180e0b112d5ebd3a61691770cbf315"
+      },
+      "proof": {
+        "bytes": 2848,
+        "file": "prf.proof",
+        "sha256": "eb663e40e9660a9cca1e201ffa65b3ebb03cc9444452524dd2a2863e21056348"
+      },
+      "public_values": 1,
+      "vk_digest": {
+        "bytes": 65,
+        "file": "prf.vk_digest",
+        "hex": "af136621eddf0aa319b612165c5c86454da3246072c4f97a4fedc49faf69585b",
+        "sha256": "4454ad7335a9bc956d67a1cb192ff06a934ae1a213580346a4fe4965a316bff1"
+      },
+      "witness_len": 96
+    },
+    "two-path-u128": {
+      "circuit_digest": "7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c",
+      "circuit_id": 131074,
+      "circuit_version": 1,
+      "fixture_k": 14,
+      "instance_columns": [
+        4
+      ],
+      "instances": {
+        "bytes": 164,
+        "file": "two-path-u128.instances",
+        "sha256": "75e8b3c084c833182a118ad6e8460f4487819e604ae81687a1a1cf32f2ff05e4"
+      },
+      "k_max": 15,
+      "k_min": 14,
+      "name": "two-path-u128",
+      "params_digest": {
+        "bytes": 65,
+        "file": "two-path-u128.params_digest",
+        "hex": "252d5beb2333297f0c504c7e695a4f1f65d838515d4a08a5902c7581653952f5",
+        "sha256": "930a53ac751657487dfa3e7a324b35a36a6698b30ea6421b163e1688f921927b"
+      },
+      "proof": {
+        "bytes": 7232,
+        "file": "two-path-u128.proof",
+        "sha256": "444d01f16f74078d4ecfe753162ff20ef16ac43bf8aa2cd757463db40e2ae890"
+      },
+      "public_values": 4,
+      "vk_digest": {
+        "bytes": 65,
+        "file": "two-path-u128.vk_digest",
+        "hex": "3596320486bdb9082f905a76c882497823de3a11f6d04666de2b80b8de3cce69",
+        "sha256": "2e4e35259222d2423d496d99b9b28a036b61bc97cf4cfa40cb990530e6bd1fc9"
+      },
+      "witness_len": 2256
+    },
+    "two-path-u128-prf": {
+      "circuit_digest": "9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e",
+      "circuit_id": 131075,
+      "circuit_version": 1,
+      "fixture_k": 14,
+      "instance_columns": [
+        6
+      ],
+      "instances": {
+        "bytes": 228,
+        "file": "two-path-u128-prf.instances",
+        "sha256": "f16275a2f8ad470a46460a134ca90c0a05dea043068be869672e6aa2d600cb07"
+      },
+      "k_max": 15,
+      "k_min": 14,
+      "name": "two-path-u128-prf",
+      "params_digest": {
+        "bytes": 65,
+        "file": "two-path-u128-prf.params_digest",
+        "hex": "252d5beb2333297f0c504c7e695a4f1f65d838515d4a08a5902c7581653952f5",
+        "sha256": "930a53ac751657487dfa3e7a324b35a36a6698b30ea6421b163e1688f921927b"
+      },
+      "proof": {
+        "bytes": 7744,
+        "file": "two-path-u128-prf.proof",
+        "sha256": "cddcaea5036cbde4315e9ab4e3448478e5abe2c8585b54e14cc54c8f9ecaf700"
+      },
+      "public_values": 6,
+      "vk_digest": {
+        "bytes": 65,
+        "file": "two-path-u128-prf.vk_digest",
+        "hex": "d121f1e7825509903a0ec18ee030795e956c7e9d74c80e73fa44290d79dafcb8",
+        "sha256": "91d97a275b4b62d398ad64c4c0a9e0ab8a8ba64a7db991f8af402cba332ca74e"
+      },
+      "witness_len": 2320
+    }
+  },
+  "description": "Public proof/instances/vk_digest/params_digest fixtures for the consumer-owned external circuits. Witness bytes are not stored here; the Nim consumer constructs deterministic synthetic test-only witnesses in memory.",
+  "generator": "cargo run --locked --release --example export_external_circuit_fixtures -- <out-dir> (from examples/zakura-external-circuit)",
+  "revision": "zakura-external-consumer-fixtures-v1",
+  "schemaVersion": 1,
+  "witness_policy": "No witness or secret material is written to fixture files, manifest, logs, or provenance."
+}

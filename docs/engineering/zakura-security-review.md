@@ -375,3 +375,63 @@ field として decode・shape 検査されるだけで、ゲートに constrain
 - [docs/engineering/zakura-evidence-122.md](zakura-evidence-122.md)
 - [docs/engineering/security-and-regression.md](security-and-regression.md)（旧 Halo2 IPA の historical レビュー）
 - [docs/engineering/pasta-prf.md](pasta-prf.md)
+
+
+## 15. T01–T12 追加実装のローカルレビュー追補（2026-12-16）
+
+- **外部回路 descriptor binding（T01）**: `PreparedKeys` が compile-time `C::PROFILE` 由来の
+  `CircuitDescriptor`（origin/id/version/circuit_digest/shape/実 k）を保持し、typed/FFI の
+  prove/verify/verifyPinned/digest/validate を共通照合へ集約。解決済み `Arc` snapshot を処理まで
+  保持して handle 再解決 TOCTOU を排除した。同一 process の同一 id/version で digest または shape が
+  異なる登録は `VersionMismatch` (32) で拒否し、built-in shadow (15)・profile 64 上限 (28)・
+  poisoned lock (`PANIC=-1`) を維持する。既存 vk/params digest framing は不変であり、承認済み
+  identity は **(descriptor pin + params pin + VK digest)** の組であって descriptor は canonical VK
+  identity の代替ではない。別バイナリ/別 process の ID 衝突は引き続き consumer の provenance 責務。
+- **params artifact 真正性（T02）**: `Params::new(k)` 由来の canonical digest を `k=8..=15` で pin し、
+  header/size/hash/expected digest 長を curve decode 前に検査後、checked `Params::read`・canonical
+  再 serialize・canonical pinned digest 一致を確認する。構文的に正しい点並べ替え等の非生成 artifact は
+  `InvalidCircuitData` (25) で拒否する。cache key に profile/derivation/encoding/k/canonical digest を
+  含め、同一 slot の別 digest 拒否・返却 Arc の digest 一致・失敗 load の非変更・concurrent insert・
+  on-miss single-flight を検証した。
+- **handle 予約 / concurrency（T03）**: keygen 前に RAII `HandleReservation` を取得し
+  live+pending <= 64 を常時保証、成功時のみ公開、error/unwind/早期 return で解放。同時 keygen は
+  `MAX_CONCURRENT_KEYGEN=1` の bounded admission（Mutex+Condvar+RAII）で、失敗時に waiter を起こし
+  crypto 中に global mutex を保持しない。lock poison は fail closed。`16 MiB` は serialized params
+  body の cache 上限であり RSS/PK/VK/Arc/一時 allocation の実メモリ上限ではない。checked arithmetic /
+  `try_reserve` 可能箇所は既存 status に写像するが allocator abort/OS OOM は捕捉不能。
+- **witness zeroization / entropy（T04）**: Rust-owned witness copy を `Zeroizing` ベースの
+  `SecretWitness` RAII に統一し、decode error / proof error / 成功 / panic unwind の drop で zeroize
+  することを test-only drop observer / unwinding fixture で確認した。caller/Nim/OS、decode 後回路、
+  upstream 内部コピー、allocator abort / `panic=abort` は別境界として保証しない。built-in/external の
+  `SysRng -> StdRng` を共通化し、test-only failure injection で `RandomFailed` (19) と proof 非成功・
+  fallback 不在を確認。hook は `cfg(test)` のみで製品 archive/export に含まれない。verify-only は
+  entropy 不要。
+- **circuit 12 & domain binding（T05）**: ID12 `u128-conservation-2x2-domain` は 4 金額＋両合計を
+  128-bit 範囲拘束し、field 上の合計等式・`total_in==total_out`・`>=2^128` overflow 拒否を
+  constraint level で検証する。domain は固定 `DOMAIN_TAG` と承認済み arity-2 Pasta Poseidon chain で
+  `domain,total_in,total_out,in0,in1,out0,out1` を in-circuit 束縛し、commitment を public instance 3 に
+  載せる。witness encoding reject だけに依存しない adversarial MockProver と実 proof 負例を追加した。
+  既存 ID4 の `domain_tag` 非拘束警告は維持する。
+- **interop / external consumer（T06）**: 全 12 built-in の Native↔WASI 各 12 cases で、consumer は
+  pinned `interop_expected.json` の VK/params digest/instances hash/params artifact hash を proof 検証前に
+  照合し、params artifact を validate/load pinned する。tamper/truncate/trailing/malformed/wrong
+  instances/wrong digest/wrong handle/envelope header mutation を拒否し、witness は交換しない。
+  external 3 profile の Nim consumer は Native/WASI 同一 source で 15 C ABI roots・fixture 独立 pin・
+  core archive 非混入・witness 非保存を確認した。
+- **codec / raw FFI hardening（T07）**: `usize::try_from`、checked add/mul、cap-before-allocation/decode、
+  exact EOF を統一し、proof/instances/params の境界 corpus と raw FFI の NULL+len/0-length/size query/
+  short/exact/out_len/canary/error-output を検証した。`EnvelopeHeader` の `k` 範囲検査を追加し、
+  `field_to_u64` の valid input + NULL output を `NULL_OUTPUT` (1) に統一。既存 wire/status/false vs
+  exception 契約は不変。無効 pointer は dereference しない。
+- **性能・memory 証跡（T08/T09）**: 全 12 built-in + external 3 profile の Native/WASI p50/p95、
+  Wasmer 実 subprocess peak RSS（`wait4`）、WASI sampled `memory.size` pages（capacity であり allocator
+  使用量ではない）、multi-handle/release/cache eviction lifecycle を記録した。external k=14 は 5s
+  warm p95 参考目標を超過し、性能非保証・experimental / production-blocked を維持する。Native 既定は
+  upstream multicore で、`RAYON_NUM_THREADS=1` を single-thread control とする（T11）。
+- **lookup / optimization / Poseidon（T10–T12）**: lookup prototype は同一 k で prove が遅く proof も
+  大きいため既定不採用、boolean decomposition を維持。orbits は既定不採用、Udon/Bento は PoC 隔離。
+  Pasta Poseidon arity-2 は独立ローカル参照 KAT を追加したが第三者 KAT/監査ではなく、未承認
+  sponge/PRF/arity は unsupported のまま。
+- **残 blocker**: canonical VK/PK 永続 artifact（upstream 4.0.0 に serialization なし）、第三者監査・
+  第三者 KAT・cross-implementation、production 承認、公開 release、Browser/JS/ICP/mobile 実行は
+  引き続き blocked / 対象外。既存の security review §13 の制限は維持される。

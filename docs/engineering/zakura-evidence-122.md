@@ -212,3 +212,58 @@ bash ci/bench_zakura_native_wasi.sh
 - [test-platform-runbook.md](test-platform-runbook.md)
 - [wasi-capability-table.md](wasi-capability-table.md)
 - [proof-interop-coverage.md](proof-interop-coverage.md)
+
+
+## 9. T01–T12 / TF 追加実装の証跡（2026-12-16、追加指示書）
+
+基準 revision `039d72c` の上に追加された T01–T12 / TF のローカル実装・検証結果。
+§1–§8 の Z0–Z5 記録は基準 revision の履歴として保持し、本節の結果と混同しない。
+**experimental / 未監査 / production-blocked は維持する。**
+
+### 9.1 実装・タスク別結果
+
+| Task | 実装・受入内容 | 検証結果 |
+|---|---|---|
+| T01 | `CircuitDescriptor` による built-in/external descriptor binding、typed/FFI 共通照合と `Arc` snapshot 保持、同一 id/version の digest/shape 衝突拒否、descriptor pin + params pin + VK digest の承認組を文書化（ADR-0128）。 | `examples/zakura-external-circuit/tests/descriptor_binding.rs` 2 passed、external example 合計 63 passed / 1 allowed ignore（required 8 target 61 + descriptor_binding 2）、Nim/WASI 回帰 PASS。 |
+| T02 | `Params::new(k)` canonical digest を k=8..=15 で実装定数 + `tests/fixtures/zakura/params_digests.txt` に pin。curve decode 前に header/cap/hash/expected digest を検査し、非生成点列並べ替え等を `InvalidCircuitData` (25) で拒否。cache key を profile/derivation/encoding/k/canonical digest に拡張し single-flight/overwrite 拒否/失敗時非変更。 | Rust params/cache tests、C ABI `params_artifact_c_abi_rejects_non_generator_artifact`、Nim 共通 suite の non-generator artifact 拒否を含む既存 12 cases PASS。 |
+| T03 | RAII `HandleReservation` で keygen 前に slot 予約し live+pending <= 64、成功時のみ公開。`MAX_CONCURRENT_KEYGEN=1` bounded admission + Condvar single-flight、失敗 wakeup、poison fail-closed。16 MiB は serialized params body cap であり RSS/PK/VK/Arc 上限ではないと明記。 | 予約/64 limit/early reject/失敗後再予約/digest 衝突/cache miss single-flight/eviction/poison 注入テスト PASS。 |
+| T04 | `SecretWitness` を `Zeroizing` RAII 化し decode error/proof error/success/unwind drop で zeroize。built-in/external RNG を共通化し `RandomFailed` (19)、test-only hook は `cfg(test)` のみ。 | decode error/unwind/entropy failure tests、製品 `nm` に hook なし、verify-only は entropy 不要。Rust tests 102/79 PASS。 |
+| T05 | 新 designed built-in ID12 `u128-conservation-2x2-domain`（k=11..=15、witness 96B、public `[total_in,total_out,domain,statement_commitment]`、row 774、proof 3936B）。4 金額+両合計の 128-bit range、field sum、`total_in==total_out`、`>=2^128` constraint-level reject。固定 `DOMAIN_TAG = Fp::from_u128(u128::from_be_bytes(*b"RCZP-U128-CONSV1"))` と承認済み arity-2 Pasta Poseidon chain（domain,total_in,total_out,in0,in1,out0,out1）を in-circuit 束縛。 | Rust lib 136 passed / 1 ignored、verify-only 88 passed、wasm target 4 種 check PASS、Nim 新 case `"u128 conservation with domain commitment roundtrip at k=11"` PASS、fixture `tests/fixtures/zakura/u128_conservation.*` pinned 検証 PASS。 |
+| T06 | 全 12 built-in の Native↔WASI interop（各方向 12 cases）、pinned `interop_expected.json`、params artifact 交換/validate/load pinned、全 negative（tamper/truncate/trailing/malformed/wrong instances/digest/handle/envelope header）。external `0x2_0002` C ABI roots 追加と 3 profile Native/WASI 共通 Nim consumer（15 roots、fixture 独立 pin、witness 非保存、core isolation、双方向 proof 検証）。inventory 66 modules / 510 cases / entries=25。 | `ci/test_proof_interop.sh --profile zakura`: `PASS profile=zakura cases=12 native->wasi=12 wasi->native=12`。`ci/test_zakura_external_nim.sh`: Native 56 checks / WASI 59 checks / Native reverse 50 checks 全 FAILED=0、core isolation PASS。 |
+| T07 | codec の u32→usize checked conversion、checked add/mul、cap-before-allocation/decode、exact EOF、header k 検査。ffi の blob cap checked const、try_reserve_exact、NULL/0/size/short/exact/out_len/canary/error 契約、`field_to_u64` valid+NULL output を `NULL_OUTPUT` (1) に統一。固定 seed corpus（20k random + 4k mutation + 2k structured boundary + params 全境界）。 | codec_props 7 passed、ffi_hardening 6 passed、lib 111 passed / 1 ignored、verify-only 88 passed、wasm32 check PASS、Native/WASI 共通 suite PASS。 |
+| T08 | 同一 Nim source を全 12 built-in + external 3 profile に拡張、runs=20 / warmup=2 / nearest-rank p50/p95、cold/prepare/params cache state/warm/invalid、全 proof verify+verifyPinned、Native/WASI statement/digest/size 一致、schema v2。既存基準 docs/jsonl は履歴保持。 | `ci/bench_zakura_native_wasi.sh`: exit 0、68 built-in/lifecycle records + external 6 records = 74 records。Rust probe 12 records も `zakura-benchmark-122-rust-expanded.jsonl` に保存。 |
+| T09 | Wasmer 実 subprocess の isolated `wait4` peak RSS、WASI `__builtin_wasm_memory_size(0)` hook（製品 ABI 外）による sampled linear memory max pages、Native `/proc/self/status`、4 handles/release/cache eviction (k=8..12 revisit) lifecycle。 | Built-in Native RSS 48,864 KiB / Wasmer RSS 194,408 KiB / WASI max 628 pages (41,156,608 B)。External Native RSS 555,056 KiB / Wasmer RSS 690,840 KiB / WASI max 8,465 pages (554,762,240 B)。詳細は `zakura-benchmark-122-expanded.md` / `zakura-memory-lifecycle-measurement.md`。 |
+| T10 | Upstream 4.0.0 lookup API audit、`zakura::range_lookup` 4/8-bit opt-in prototype（u64/u128/remainder/running-sum/recomposition、table row0=zero、disabled-row zero、selector 契約）、MockProver adversarial と実 proof tests、k=9 比較。 | integration 12 passed / 1 ignored（比較 bench は ignored 実行）、lib 111 passed / 1 ignored、verify-only compile PASS。同一 k=9 で prove 遅延・proof 1856 vs 1696 B のため**既定不採用**、boolean decomposition 維持。 |
+| T11 | feature graph/thread 実測（Native default rayon 9 threads / `RAYON_NUM_THREADS=1` single control）、orbits prepared zero-check capability k8..12 true / k13..15 false、orbits の速度改善なし、Udon/Bento Native/WASI PoC 検証、88 JSONL records。 | 88 JSONL records、baseline/orbits identity probe 相互 verify PASS、orbits verify-only closure PASS、Udon 539 checks / Bento PASS、WASI forced multicore build 失敗を確認。既定採用なし。 |
+| T12 | Pasta Fp / P128Pow5T3 width3 rate2 capacity1 R_F8 R_P56 x^5 / ConstantLength<2> 仕様固定、upstream constants/MDS provenance SHA、独立 Python + Rust 4x64 limb 参照実装で 10 vectors KAT、MockProver/実 proof/非canonical/arity 拒否、Nim Native/WASI KAT。 | `zakura_poseidon_kat` 6 passed、circuits tests 19 passed、Nim 共通 suite 12 cases Native/WASI PASS。第三者 KAT / 監査ではない。 |
+
+### 9.2 性能・memory の要点（追加実装）
+
+- 全 12 built-in の Native/WASI 計測で statement/digest/size が target 間で一致し、全 positive proof
+  検証・verifyPinned 成功・tampered proof 20/20 拒否を確認した。Built-in 最大 warm p95 は WASI
+  `u128-conservation` prove 3,702.472 ms で 5s 参考値未満。
+- Built-in Native は `RAYON_NUM_THREADS=1`、WASI は serial（threads なし）。
+- External `0x2_0003` k=14 は 5s warm p95 参考目標を超過（Native 7.7–8.5 s、WASI 38.0–41.1 s）。
+  原因分析と将来 profiling 方針を `zakura-benchmark-122-expanded.md` に記録し、安全性・制約・k を
+  弱めず experimental / production-blocked を維持する。
+- Native default は upstream multicore（実測 OS threads default 9 / `RAYON_NUM_THREADS=1` 2）。
+  single-thread 再現 control は `RAYON_NUM_THREADS=1`。orbits / Udon / Bento は既定不採用。
+
+### 9.3 最終ローカル統合ゲート（TF）結果
+
+- Native S1: `bash ci/test_zakura.sh` PASS（Rust lib 136 passed / 1 ignored、verify-only 88 passed、
+  codec props 7、ffi hardening 6、application 1、external 8 required targets 63 passed / 1 allowed ignore
+  相当、Nim 12 cases、identity/runtime PASS）。`ci/test_zakura_identity.sh` PASS。
+- `ci/test_zakura_verifyonly.sh` PASS（33 roots、prover symbol 不在、Native 6 cases、Bare verify-only
+  link/report PASS）。`ci/test_zakura_isolation.sh`、`ci/test_zakura_c_header.sh`（33 symbols、
+  circuits=12）、`ci/test_zakura_consumer.sh`、`ci/test_zakura_release_tarball.sh` すべて PASS。
+- `ci/test_zakura_external_nim.sh`: Native 56 / WASI 59 / reverse 50 checks PASS（15 external roots）。
+- WASI S2: `tests/wasi/zakura_suite.nim` 12 cases PASS、verify-only suite 6 cases PASS、
+  `ci/test_proof_interop.sh --profile zakura` 12 cases 各方向 PASS。
+- S3: `bash ci/test_zakura_verifyonly_wasm.sh` PASS、`ci/test_zakura_wasm_archive.sh`（unknown-unknown /
+  wasip1）PASS（33 roots、実行しない）。
+- Python contracts: validate 10 / audit 5（`PASS modules=66 cases=510 entries=25`）/ verify-only policy 45 /
+  verify_report 12 / CI consolidation 12 テスト PASS。
+- `nimble test -y` / `nimble testWasi -y` / `nimble buildWasm -y`: すべて PASS（Native test discovery、WASI algorithm+roots suite、Bare Wasm final link/probe validation-only）。
+- narrow feature isolation: `cargo tree --locked --no-default-features --features minimal,zakura` と `full,zakura-verify-only` で `bn254` / `ark-bn254` / `halo2-axiom` / `grumpkin` の依存なしを確認。`git diff --check` PASS。
+- 詳細な最終実行ログは branch rule の進捗表および各 T 別 docs に記載する。
