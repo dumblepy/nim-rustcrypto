@@ -1,0 +1,121 @@
+---
+description: 121-security-設計実装-halo2-kzgbn254-shplonk-の廃止と-pasta-ipafri-への移行 ブランチでの開発時に読み込む
+alwaysApply: false
+---
+## 開発環境・完了条件（2026-12-16、規範）
+
+- 作業・実行環境は開発用 Docker コンテナ内の Ubuntu（コンテナの native Linux アーキテクチャ、既存開発イメージでは x86_64）のみ。リポジトリ、ローカル fixture、固定 toolchain（Nim/Rust/Cargo、WASI SDK、Wasmer、Python、LLVM 等）を使用する。Docker daemon や入れ子のコンテナ起動を要求しない。
+- #128 の S1（Ubuntu native Nim/Rust）、S2（同じ Nim suite を wasm32-wasip1 に compile/link してコンテナ内 Wasmer で実行）、S3（wasm32-unknown-unknown の final build/link と静的検証のみ）を適用可能な profile で実施。正規 nimble tasks と ci/ helper をコンテナ内から直接呼ぶ。必要な profile の archive/feature/FFI/negative/entropy/verify-only/相互運用契約は維持する。
+- GitHub Actions の実行・結果取得、PR 作成/マージ、外部 runner、macOS/別アーキテクチャの実機、ブラウザ/JS/ICP/mobile runtime、外部サービス・実資産・第三者 consumer の実環境試験、外部監査の実施、公開 release/tag/asset upload、管理者による承認取得は本 Issue の作業・完了条件に含めない。workflow ファイルは実装変更に必要な場合のみローカルで編集・静的照合する。別 OS/外部環境のサポート保証は変更しない。
+- fresh consumer はリポジトリ内 example またはコンテナ内一時ディレクトリ・隔離 Nimble 環境でローカル source/archive を使用する。公開済み commit/package や外部 consumer へのアクセスを成功条件にしない。配布検証はローカル staging/tarball/checksum/install まで。
+- 結果はローカルの再現コマンド、toolchain、対象 profile/target、ケース数・exit status、必要な実測値、差分監査を branch rule と docs に記録する。適用対象の失敗・未実行を PASS としない。外部検証は本 Issue の完了判定と分離し、未実施を本番承認や安全性の証明とみなさない。
+
+## #128 との整合：コンテナ内検証
+
+**規範的変更:** #128 の Nim 中心のテスト方針を本 Issue に適用する。以下の旧仕様のうち実行環境・テストツール・CI・性能測定に関する矛盾は本改訂および #128 を優先する。暗号設計、移行順序、セキュリティ、監査、API/ABI、独立した承認済み VK/descriptor、negative test、配布契約の要件は変更しない。
+
+- S1: Native（開発コンテナ内 Ubuntu）で Nim 公開 API の共通単体テストを実行する。Nim から観測できない内部不変条件・raw FFI・codec/property/fuzz 等の Rust テストを必要な範囲で維持。
+- S2: 同じ Nim suite/fixture を wasm32-wasip1 に compile/link し、固定版 Wasmer で実行する。prover 対応 profile は Native→WASI と WASI→Native の proof 相互検証、verify-only は対応する fixture の正負検証を行う。
+- S3: wasm32-unknown-unknown は方式別 archive/manifest と Nim consumer の最終 Wasm link、import/export、feature/symbol closure を検証する（実行しない）。ICP verify-only の既存 build/配布契約と prover・秘密 RNG roots 不在は維持するが、ICP host API の実行保証ではない。
+- Node.js/npm/npx、JS/TS テスト、Playwright、Chromium/Worker、Node WASI、wasm-bindgen CLI、JS PocketIC を新設・再導入せず、受入条件にしない。Browser/JS/ICP/mobile 固有の実行・性能は利用側の別統合責務とし、別途明示された公開契約の必要性が判明すれば別 Issue で扱う。過去の実測は履歴として保持し、Wasmer で代替実測したと主張しない。
+- 既存 JS テストの KAT・異常系・entropy failure・zeroization・lifecycle・cross-profile/相互運用等は #128 T01–T07 の coverage mapping に従い Nim/Rust/build gate に移植または同等検証への参照を記録してから撤去する。既存公開 API/配布済み feature を理由なく削除しない。
+- #128 の正規 task（nimble test、nimble testWasi、nimble buildWasm）および profile 別共通 helper を再利用する。#128 の PoC・代替 gate が未完成の場合は独立実装を進め、検証依存を BLOCKED と記録する。新 JS 基盤で迂回せず、既存 gate の先行削除や未実行 PASS を禁止する。
+- 性能証跡は Native/WASI の同一 statement/security target で cold/warm、p50/p95、proof/key/params/Wasm bytes、peak memory 等を測る。Wasm build-only の成果物サイズは実測可。測定はコンテナ内 Native/WASI のみ。安全性・制約を性能のために弱めない。
+
+## 実装順序の改訂（2026-12-10）
+
+**規範的追補（2026-12-10、maintainer 方針）**: #115 および [ADR-0114](https://github.com/dumblepy/nim-rustcrypto/blob/c7b4eacb7863af074a70ae7d341c65ce70bfbacd/docs/adr/ADR-0114-migration-priority.md) の優先順位を採用する。P0 = BN254 廃止（標準配布から外し、明示 legacy 期間を経て削除）、P1 = Goldilocks / Plonky3 Hiding FRI、P2 = Pasta / Zakura IPA、P3 = BLS12-381（上位候補では statement・相互運用・target・security 要件を満たせない場合の fallback）。これは評価順序であり安全性・本番採用の保証ではない。方式固有の暗号構造を尊重し、Groth16 を維持する場合は pairing が必要、PLONKish の意味を IPA/AIR に移す場合は別 profile とする。各候補の作業は並行可。代替方式や hash gadget の未完成は P0 の延期理由にしない。採用できなければ非対応として廃止し、BN254 へ戻さない。BN254 Fr hash を曲線 DLP 警告だけで破壊されたとは言わないが、プロジェクトの廃止方針として標準構成から除外し、履歴互換のみに限定する。旧 proof/root/PK/VK/params の cast/reduce/再解釈・silent fallback・旧 proof による新規資産認可は禁止。
+
+以下の既存仕様は実装・検証の詳細および履歴として保持する。この追補と矛盾する優先度、作業順、legacy/default の扱い、依存関係は本追補を優先し、branch rule / ADR / README / CI を実装時に同期する。既存の安全性・ローカル性能・negative test 要件は弱めない。外部監査は開発完了と分離する。
+
+- P0: Halo2 KZG/BN254 SHPLONK、BN254 SRS/codec/fixture の標準配布を #115 Stage C で停止し、Stage D で削除する。移行例や動的 VK の未完成は廃止の blocker にしない。
+- P1: Goldilocks / Plonky3 external AIR に lookup/copy/selector/gate/instance 制約を再記述し、同一 statement の positive/negative、独立 public inputs、hiding、pinned AIR descriptor を検証する。
+- P2: Plonkish 回路の構造を維持する場合は #122 の Zakura/Pasta IPA を使用。compile-time ApprovedCircuit、pinned VK/params、外部 consumer adapter を共通化。data-only KZG VK をそのまま受理する機能は提供しない。動的 VK が必要なら別 capability gate。
+- P3: KZG/SHPLONK 相互運用が不可欠で P1/P2 を満たせない場合だけ BLS12-381 backend を別 profile として検討。upstream の実際の対応、SRS provenance、transcript/multi-opening、checked codec、ローカルの安全性レビューと target 実測が必須。未達なら非対応。#124 の Groth16 hash は本 Issue の前提にしない。
+
+#124 ブランチ [c7b4eac](https://github.com/dumblepy/nim-rustcrypto/commit/c7b4eacb7863af074a70ae7d341c65ce70bfbacd) の Stage A/B を #115 で統合し、標準 bundle の BN254 KZG roots 不在と fresh consumer を確認する。旧 proof/VK/SRS 互換を主張しない。
+
+---
+
+## 現状・対象
+[docs/halo2-kzg.md](https://github.com/dumblepy/nim-rustcrypto/blob/main/docs/halo2-kzg.md): snark-verifier 0.2.7 + vendored halo2-axiom 0.5.3、KzgAs<Bn254,Bdfg21>、Blake2b transcript、data-only PlonkProtocol、RCH2P1/RCH2V1、verifier-only。Rust src/halo2.rs、src/rustcrypto/algorithm/halo2.nim と ffi/halo2_kzg.nim、fixtures、ci/test_halo2_wasm.sh。
+## 設計決定
+- Halo2KzgBn254 を legacy 化。優先移行は同じ Plonkish circuit semantics を既存 Zakura Vesta/Fp IPA (#105) に再構築。SHPLONK を IPA に置換して既存 proof を受理することは不可。KZG SRS、VK、bincode PlonkProtocol、transcript/proof は全て新 profile と非互換。
+- 現行 KZG は data-only 外部 VK を受理するが Zcash系 IPA の VK deserialize 制約がある。Zakura の compile-time ApprovedCircuit / pinned VK を利用し、任意外部 VK bytes を安全に受ける機能を捏造しない。外部 circuit consumer には回路コード、instance schema、k、circuit digest を承認登録する移行ガイド。動的 VK が必須なら separate adoption gate。
+- KZG interop が不可欠な場合にのみ BLS12-381 上の監査可能な backend（snark-verifier/halo2-axiom の trait/serialization 対応可否を実際に検証）を PoC。新 SRS ceremony、params digest、subgroup/identity、KZG multi-opening/transcript binding、Nim Native/WASI verify と Bare Wasm verifier final link が必須。独自 KZG/SHPLONK 実装は行わない。BLS12-381 は ECC 非依存ではない。
+- 長期は Plonky3 external AIR への移行例を用意。lookup/copy/selector/gate/instance constraints を再記述し ZK masking を監査。外部 producer の置換も必要。
+## 実装順・完了条件
+- [ ] P0 legacy feature/archive/symbol/deprecation の設計、現行 fixture 保持。
+- [ ] P1 既存単一/複数 instance fixture と等価な Pasta IPA circuit、lookup/range/composite、独立 public inputs を確認。外部 circuit で pinned digest 不一致、instance 列数・順序・長さの改変拒否。
+- [ ] P1 data-only KZG consumer の capability gap / 移行不能ケースを ADR に明記。KZG/BLS12-381 を作るか否かの判断を証拠付きで行う。
+- [ ] P2 Native Nim ↔ Wasmer/WASI の proof 相互検証（対応 profile）、Bare Wasm final link、WASM archive closure、コンテナ内性能・安全性回帰、外部 producer 向け guide の作成。旧 proof/params/VK の新 profile への混入を拒否。
+
+## 共通方針（親 Issue #115）
+2026-12-06 の [Ethereum Foundation BN254 security warning](https://blog.ethereum.org/en/2026/12/06/bn254-security-warning) を受けた予防的移行。公開された警告は古典攻撃も対象とするが、AIによる具体的な攻撃手法・完全解読の公開実証を意味しない。[CFRG pairing-friendly curves draft-16](https://datatracker.ietf.org/doc/draft-irtf-cfrg-pairing-friendly-curves/16/) の従来推定も参照し、別曲線を無条件に安全としない。長期の新規資産用途は EC-DLP 非依存の full-ZK FRI を優先し、Pasta IPA / BLS12-381 は従来型の条件付き候補とする。既存 API を別方式へ暗黙切替しない。
+
+## 共通ローカル受入ゲート
+- 既存 BN254 proof API は deprecated、明示 legacy opt-in のみ。旧 proof の検証成功は履歴互換であって、新規発行・支出認可の根拠にしない。旧 proof の再帰ラップでは安全性は回復しない。
+- 新 profile は scheme/curve/field/PCS/transcript/version/circuit digest/承認済み VK・params を明示。鍵・proof・public inputs の混用や mod reduction による移行、silent fallback を禁止。旧互換を維持する範囲と major release 方針は #115 と整合。
+- #128 の S1 Native Ubuntu（コンテナ内 Linux x86_64）、S2 Nim WASI (wasm32-wasip1 / Wasmer) の共通機能テスト、S3 wasm32-unknown-unknown の Nim consumer 最終 build/link と static validation を必須とする。乱数不足は fail closed。verify-only に prover/keygen（verifier 用 VK 生成は区別）/secret RNG roots を含めない。Nim/FFI/Cargo feature/archive manifest・symbol closure・fresh consumer を確認。ICP 対応 build の verify-only 境界は維持し、実行は保証しない。
+- 同一 statement・同一 security target（古典128-bit目標、下回る場合は明示し本番非承認）で Native/WASI の p50/p95、cold/warm、proof/public bytes、PK/VK/params/WASM size、peak memory を記録。コンテナ内 warm p95 <=5s を設計上の参考値とし、CPU/メモリ制限を明記する。実測のない値は保証しない。性能を理由に制約や安全性を下げない。
+- upstream version/revision/license/SBOM、既知の脆弱性・監査情報（リポジトリ内で確認可能な資料）を記録する。ローカルの暗号設計・FFI/codec/回路差分をレビューし、未確認の監査情報を捏造しない。実装完了を production-ready と表示しない。
+- positive / negative / cross-profile / malformed / resource exhaustion / fuzz、独立 public-input binding、承認済み circuit/params digest、非canonical encoding、trailing bytes、panic/FFI error を試験する。実資産状態・note/root/nullifier の移行は consumer 側の別責務。
+
+---
+
+## 実装担当エージェント向け仕様（2026-12-10 追補、規範的）
+
+### 0. 背景・作業開始時の前提
+本リポジトリは Rust 暗号ライブラリを C ABI/static archive と Nim wrapper で提供する汎用ライブラリ。下流利用例はクライアントの Browser/WASM prover と Internet Computer (IC) Canister 内の決定的 verify-only だが、ライブラリの実行検証は #128 の Native/WASI、汎用 Wasm は build/link に限定する。盾付き UTXO は consumer の例であり、台帳・資産・Note 仕様をこの汎用ライブラリに取り込まない。BN254 は新規資産用途の安全性前提として採用しない。Pasta IPA と BLS12-381 は限定的な古典暗号移行先であって耐量子・AI耐性の保証ではない。FRI は別の暗号仮定であり full-ZK 構成と hash、FS、soundness の評価が必要。
+参照基準: [main cb31b97](https://github.com/dumblepy/nim-rustcrypto/tree/cb31b97ff984a6842e2d249b951494e3771fdd6f)。実装前に HEAD と差分、AGENTS.md、.agent/rules/project.mdc、.agent/rules/branch.mdc、該当 branch rule を読み、今回の要件をブランチのチェックリストに反映。既存作業を上書きしない。各 Phase は実装・検証・進捗更新を繰り返す。既存テストの失敗は baseline と新規回帰に分ける。自動 git add/commit は AGENTS.md に従い行わない。
+親 #115 は共通 legacy policy、#123 は field/hash 契約、#122 は Pasta IPA capability、#119 は Groth16、#120/#121 は移行 adapter/example。並行作業時には親と該当 Issue を読み、共有ファイルの所有範囲を調整する。本 Issue の完了を他 Issue の未検証実装に依存させない。必要な依存が未完成なら interface/fixture と独立テストを先に実施し、integration gate は BLOCKED とする。
+
+### 1. 共通の境界・移行規則
+| 層 | 変更箇所 | 必須契約 |
+|---|---|---|
+| Rust | rustcrypto-ffi/src, Cargo.toml/lock | upstream の field/group/PCS/entropy を使う。旧 profile は明示 legacy。新 profile に旧 backend を静かにリンクしない |
+| C ABI | src/lib.rs, 各 ffi module, docs header | 既存 status number を再利用、追加のみ。pointer+length、caller-owned output、size query は実際の既存規約に合わせる |
+| Nim | src/rustcrypto.nim, src/rustcrypto/algorithm/{ffi.nim,ffi/,各方式}, ffi/link.nim | 明示 marker/profile、例外と false を区別。旧 API の意味・wire は変更しない。legacy は opt-in の導入手順を明文化 |
+| 配布 | rustcrypto-ffi/tools/{archives.json,build_archives.py}, manifest/resolver, rustcrypto.nimble, .github/workflows/{test,release}.yml | 新 profile は narrow archive/feature。verify-only と prover を別にする。旧 fixture との互換性と symbol ownership/forbidden symbols を確認 |
+| Consumer | examples/, tests/, docs/ | 新 profile を使う独立 consumer example をコンテナ内で Rust/Nim からビルド可能。アプリ固有ロジックは外部 crate。既存 web/ の公開 example は契約を確認して扱い、JS テストを新設しない |
+
+重要: 過去の記述の tools/archives.json はリポジトリルートではなく rustcrypto-ffi/tools/archives.json を指す。full/default 現在は BN254 依存を含むため、新 profile の隔離確認は --no-default-features を使う。full の互換性切替は #115 の責務。新 default からの排除をテストで証明するまでは「廃止完了」としない。
+- Proof は任意の数学的 statement ではなく承認済み circuit に対する statement を証明する。trusted config/manifest は caller の設定または build-time pin で独立取得し、proof 内に同梱された VK/digest/profile を承認根拠にしない。expected public input は verifier caller が外部から渡す。proof のコピーのみを信じない。
+- 新 profile/codec ID は既存 registry を検索して衝突を避け ADR に固定。scheme, curve/field, protocol, transcript, hash profile, circuit revision, public schema, params/key provenance, size limits を manifest に記録。既存 v1 wire は再解釈しない。新 digest の framing を固定（長さ・型・順序・domain）、試験 vector を配布する。VK の cryptographic identity が保証されない暫定 digest を永続 pin としない。
+- 外部入力は bytes cap→header/version/profile→checked add/mul で count/length→canonical field/group/subgroup→shape/digest→crypto verify の順。内部 transcript/point は upstream checked parser を使用し、panic を ABI の外に出さない。null pointer+nonzero length、zero-length contract、oversize、overflow、trailing bytes、出力不足をテスト。失敗時に部分鍵/部分 proof を返さない。valid encoding だが不成立は verification failed、malformed は既存 status で区別（Nim false/ValueError の現契約に合わせる）。
+- Prover entropy は 対象の Native OS / WASI の CSPRNG、失敗時に固定 seed/時刻へ fallback しない。テスト用 RNG/setup は test/example に隔離し本番 export に含めない。witness/secret を logs/benchmark/fixture/provenance に書かない。caller buffers の寿命と zeroization の限界を文書化する。verify-only は秘密 RNG/PK/prove/setup roots を除き決定的に実行する。
+
+### 2. 共通試験仕様・性能ゲート
+同一意味の synthetic fixture を backend ごとに作る（異なる field の hash 値や wire の一致を要求しない）。cubic y=x^3+x+5 (x=3→35)、range u128 (0,1,2^64,2^128-1; out of range は制約で reject)、depth32 Merkle の左右 path と wrong root、2-in/2-out value conservation (7+11=5+13、1増額、桁上がり、overflow)、秘密 witness を含む composite。総和は数学的整数として定義、u128 出力に収まらない総和は limb/carry で表現するか明示拒否し仕様に固定。2^128 を表現不能な witness encoding の reject だけで range constraint の健全性を証明したとしない。constraint-level adversarial test を追加。dummy path がある場合は boolean enable、inactive の canonical zero、少なくとも1 real input、real input 重複防止の責務を明記。アプリの所有権/nullifier/replay はこの synthetic fixture だけで本番保証しない。
+試験順序（repo root、既存 script の引数と prerequisites を必ず先に読む）:
+~~~sh
+git rev-parse HEAD
+git status --short
+git grep -nEi 'bn254|bn256|alt_bn128|genshi|ark_bn254|grumpkin'
+cd rustcrypto-ffi
+cargo metadata --locked --format-version 1
+cargo tree --locked --no-default-features -e features
+# 実装した feature 名を明示して cargo test --locked --no-default-features --features <feature>
+# 2つの wasm target でも同じ profile の build/check を実施
+cd ..
+bash ci/test_archive_split.sh
+bash ci/test_release_consumer.sh
+~~~
+追加のローカル command は方式別節を参照。Nim native/WASI consumer と Bare Wasm link probe は #128 の正規 Nimble tasks と ci/ helper をコンテナ内で直接実行し、未実行を PASS としない。新規 script は ci/ 以下に追加しローカルで直接呼べるようにする。cargo tree -e features と llvm-nm/nm、manifest symbolOwners/dependencies/linkOrder、fresh consumer の最終リンクで legacy roots 不在を確認。crate 名だけでなく curve-dependent reachable code を判定する。
+Native/WASI の実行対応 profile で positive fixture、tamper、wrong key/curve/profile/circuit/version/k/params/public inputs、malformed/oversized を共通 Nim suite で実行する。verify-only の proof 生成拒否と symbol closure を両方確認。Bare Wasm は最終 link と import/export/closure のみ。Browser/Node/ICP/mobile 実行は対象外であり実行 PASS としない。必須ケースの実行不能は BLOCKED、理由と再開条件。明示非対応は #128 の capability table に記録。
+測定レポート schema: commit, Cargo.lock hash, toolchain, target triple, features, hardware/OS/Wasmer version, fixture/profile/circuit digest, statement/constraints/rows, security model/parameters, cold/warm, runs>=20（smoke は別ラベル）, warmup>=2, p50/p95, setup/keygen/prepare/prove/verify, proof/public/params/VK/PK/WASM bytes, peak memory, invalid-proof rejection cost。証明を毎回検証し、不正 proof を成功サンプルに含めない。コンテナ内 warm p95 5s は設計目標。外部環境の計測は行わない。目標を超えたら原因計測と ADR、セキュリティ・制約を弱めない。
+
+### 3. 成果物と完了判定
+- docs/adr に方式別 ADR（本 Issue 番号を付す）、docs/<方式>.md 更新、README/docs index/zkp-dependencies/release-artifacts 更新、docs/engineering に再現コマンドと evidence report。コード、ABI、fixture、example、ローカル検証コマンドと基準 commit を添える。
+- Gate A = design/legacy isolation; B = local new profile/consumer/negative tests; C = Ubuntu Native/WASI performance と Bare Wasm link; D = ローカル差分・安全性レビューと evidence report。A–D のローカル完了を本 Issue の完了とする。独立監査・本番採用・公開 release は別の運用判断であり、experimental / production-blocked の表示は維持する。
+- ローカルの実装報告に変更ファイル、API/ABI/wire breaking changes、security assumptions、テストコマンドと結果、performance、残 blocker、rollout/rollback を記載。旧 BN254 の資産承認へ rollback しない。Phase の未達・拒否理由を branch rule に明記する。
+
+### 4. Halo2 KZG / SHPLONK の具体的移行
+**現行:** src/halo2.rs は snark-verifier 0.2.7 / vendored halo2-axiom 0.5.3 の PlonkVerifier<KzgAs<Bn254,Bdfg21>>。params RCH2P1: 328B = 8+64+128+128; VK RCH2V1: 8B + u32 BE len (1..2MiB) + bincode fixed-int PlonkProtocol<G1Affine>。Nim Halo2KzgBn254.verify(params,vk,proof,publicInstances) と validate helpers。data-only verifier で回路を compile-time に必要としない点が IPA との決定的な capability 差。
+**K0:** docs/halo2-kzg.md と rustcrypto-ffi/examples/{halo2_fixture.rs,halo2_fixture_multi.rs,support/halo2_fixture.rs}、tests/fixtures/halo2_kzg_bn254_{v1,multi_v1}.hex、tests/algorithm/test_halo2{,_multi,_umbrella}.nim を基に現行 instance 列 shape/bounds・error status・SRS point checks を表に固定。既存 proof parser/VK codec は legacy のみ変更せず、legacy opt-in を #115 と実施。legacy vendored patch は #122 と調整し他 consumer の利用が残るまで削除しない。
+**K1:** 元 circuit source から Zakura Vesta/Fp IPA へ移植。Halo2 layouter/configure/synthesize の API 差、copy constraints/equality-enabled columns、selectors, rotations, lookup table/conditional enable、blinding rows を比較。旧 Fr constants、hash、point encodings は #123 の新 field 契約に置換。single/multi-instance fixture を外部 ApprovedCircuit に実装し instance_columns に列ごとの正確な長さを指定。public values を caller から独立に与え verifyPinned。新 profile の registry、PK/VK/params、transcript proof を別管理。
+**K2:** data-only vs approved-circuit migration matrix を作成。任意の旧 VK bytes の import は提供しない。外部 consumer が元 circuit を提供できない場合は「新 profile へ変換不可、legacy history verification のみ」と明記。新 wire を旧 RCH2P1/RCH2V1 と混用しない。Zakura upstream が安全な VK serialization を提供しない場合の正規経路は compile-time circuit + deterministic keygen + cross-runtime approved key identity（#122）。独自 bincode VK や transcript の再実装は禁止。
+**K3:** KZG が必要な場合のみ BLS12-381 generic support の spike。snark-verifier/KzgAs/Bdfg21、halo2curves、G1/G2/Fr、pairing、protocol codec が実際に generic かを compile/prove/verify で確認。既存 SRS 再利用禁止、approved ceremony と subgroup/identity handling、WASM verifier の profile 分離。依存 fork が必要で監査できない場合は不採用。原則、新 KZG は mandatory deliverable にしない。
+**K4:** Plonky3 AIR への移行例（同じ multi-public schema と lookup/copy relation）。lookup は実際に制約を設けるか explicit range decomposition で等価性を示し、単に witness generation で検査しない。Hiding FRI/descriptor pin を使用。
+**K5 試験:** 旧 ci/test_halo2_wasm.sh の暗号・安全性 regression を #128 の Nim Native/WASI suite と Bare Wasm final link に移植し、cargo test --locked --lib halo2（legacy feature）、cargo test --locked --test halo2_multi_fixture / halo2_robustness（現行ファイル）、Nim single/multi fixture。新 IPA tests は #122 と #128 の共通 Nim Native/WASI suite、非 JS の verify-only/consumer/build gate（旧 ci/test_zakura.sh / ci/test_zakura_verifyonly.sh の後継）を使用。Browser/ICP 実行 script は要求しない。列数違い、列交換、長さ、wrong k/VK/params、malformed bincode、非 canonical scalar、wrong subgroup/identity、証明末尾付加、oversize を拒否。元の KZG proof が新 IPA/FRI で検証されないことを明示テスト。
+**受入:** K0/K1/K2/K4/K5、K3 採否 ADR、ローカル安全性レビューと experimental 境界の記録。既存 KZG verifier のデータ互換性を保持しながら新資産用途に使わない境界を示す。
