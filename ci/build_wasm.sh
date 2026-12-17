@@ -21,6 +21,8 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 # shellcheck source=ci/lib/test_artifacts.sh
 source "$repo_root/ci/lib/test_artifacts.sh"
+# shellcheck source=ci/lib/shared_archive_lock.sh
+source "$repo_root/ci/lib/shared_archive_lock.sh"
 
 work_dir=""
 TEST_ARTIFACT_FAILURE_REASON="none"
@@ -252,12 +254,16 @@ TEST_ARTIFACT_PHASE="toolchain"
 TEST_ARTIFACT_FAILURE_REASON="none"
 
 cleanup_bare() {
+  local status=0
   if [[ -n "${work_dir:-}" && -e "$work_dir" ]]; then
     if ! rm -rf -- "$work_dir"; then
-      return 1
+      status=1
     fi
   fi
-  return 0
+  if ! shared_archive_lock_release; then
+    status=1
+  fi
+  return "$status"
 }
 # Install the shared EXIT trap before the workspace is created so early
 # validation failures save metadata only (no fabricated logs/wasm).
@@ -345,6 +351,12 @@ test_artifact_add_file "manifest-check.json" "$work_dir/manifest-check.json" || 
   fail "failed to register manifest check report artifact"
 test_artifact_add_file "report.json" "$work_dir/report.json" || \
   fail "failed to register final report artifact"
+
+# Hold/reuse the shared archive workspace lock across manifest resolution,
+# compile, final link and static validation.
+if ! shared_archive_lock_acquire "$repo_root"; then
+  fail "failed to acquire shared archive lock"
+fi
 
 test_artifact_set_phase archive
 bundle_validated_by=""

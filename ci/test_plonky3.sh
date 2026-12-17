@@ -18,6 +18,8 @@ set -euo pipefail
 
 run_benchmarks="${PLONKY3_RUN_BENCHMARKS:-1}"
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+# shellcheck source=ci/lib/shared_archive_lock.sh
+source "$repo_root/ci/lib/shared_archive_lock.sh"
 out_dir="${1:-$repo_root/.plonky3-ci}"
 mkdir -p "$out_dir"
 out_dir="$(cd "$out_dir" && pwd -P)"
@@ -25,6 +27,19 @@ cargo_target="${CARGO_TARGET_DIR:-$out_dir/cargo-target}"
 mkdir -p "$cargo_target"
 cargo_target="$(cd "$cargo_target" && pwd -P)"
 export CARGO_TARGET_DIR="$cargo_target"
+
+cleanup_plonky3() {
+  local status=$?
+  if ! shared_archive_lock_release; then
+    if [[ "$status" -eq 0 ]]; then status=1; fi
+  fi
+  exit "$status"
+}
+trap cleanup_plonky3 EXIT
+if ! shared_archive_lock_acquire "$repo_root"; then
+  echo "test_plonky3: ERROR: failed to acquire shared archive lock" >&2
+  exit 1
+fi
 
 legacy_dir="${PLONKY3_LEGACY_DIR:-$repo_root/examples/plonky3-legacy-air}"
 legacy_manifest="$legacy_dir/Cargo.toml"

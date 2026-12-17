@@ -70,6 +70,8 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$repo_root/ci/lib/wasi_toolchain.sh"
 # shellcheck source=ci/lib/wasi_artifacts.sh
 source "$repo_root/ci/lib/wasi_artifacts.sh"
+# shellcheck source=ci/lib/shared_archive_lock.sh
+source "$repo_root/ci/lib/shared_archive_lock.sh"
 
 suite="algorithm"
 source_override=""
@@ -231,6 +233,9 @@ cleanup() {
       if [[ "$status" -eq 0 ]]; then status=1; fi
     fi
   fi
+  if ! shared_archive_lock_release; then
+    if [[ "$status" -eq 0 ]]; then status=1; fi
+  fi
   exit "$status"
 }
 trap cleanup EXIT
@@ -300,6 +305,11 @@ cargo_version="$(awk -F'"' '/^[[:space:]]*version[[:space:]]*=/{print $2; exit}'
 [[ -n "$cargo_version" ]] || fail "failed to read package version from $cargo_toml"
 
 phase=archive
+# Hold/reuse the shared archive workspace lock across archive preparation,
+# resolver lookup, Nim compile/link and consumer execution.
+if ! shared_archive_lock_acquire "$repo_root"; then
+  fail "failed to acquire shared archive lock"
+fi
 if [[ "$prepare_archives" -eq 1 ]]; then
   build_args=(
     --target wasm32-wasip1
@@ -433,6 +443,7 @@ case "$suite_source" in
   "$repo_root"/tests/wasi/plonky3_app_verify_only_suite.nim) formal_entry="plonky3_app_verify_only_suite" ;;
   "$repo_root"/examples/plonky3-external-air/nim/air_prf_smoke.nim) formal_entry="air_prf_smoke" ;;
   "$repo_root"/tests/wasi/halo2_kzg_migration_fri_suite.nim) formal_entry="halo2_kzg_migration_fri_suite" ;;
+  "$repo_root"/tests/wasi/halo2_kzg_migration_fri_verify_only_suite.nim) formal_entry="halo2_kzg_migration_fri_verify_only_suite" ;;
   "$repo_root"/tests/interop/groth16_bls12381_interop.nim) formal_entry="groth16_bls12381_interop" ;;
 esac
 if [[ "$suite" == "custom" ]]; then

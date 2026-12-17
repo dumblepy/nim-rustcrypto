@@ -67,6 +67,8 @@ fi
 
 source "$repo_root/ci/lib/wasi_toolchain.sh"
 source "$repo_root/ci/lib/test_artifacts.sh"
+# shellcheck source=ci/lib/shared_archive_lock.sh
+source "$repo_root/ci/lib/shared_archive_lock.sh"
 TEST_ARTIFACT_ROOT="${PROOF_INTEROP_ARTIFACT_DIR:-}"
 TEST_ARTIFACT_TARGET="native+wasi"
 TEST_ARTIFACT_PROFILE="$profile"
@@ -79,12 +81,19 @@ TEST_ARTIFACT_PHASE="toolchain"
 TEST_ARTIFACT_FAILURE_REASON="none"
 work=""
 cleanup_interop() {
+  local status=0
   if [[ "${PROOF_INTEROP_KEEP_WORK:-0}" == "1" ]]; then
     echo "test_proof_interop: kept work directory $work" >&2
   elif [[ -n "$work" && -d "$work" ]]; then
-    rm -rf "$work"
+    if ! rm -rf -- "$work"; then
+      echo "test_proof_interop: ERROR: failed to remove work directory $work" >&2
+      status=1
+    fi
   fi
-  return 0
+  if ! shared_archive_lock_release; then
+    status=1
+  fi
+  return "$status"
 }
 test_artifact_install_exit_trap cleanup_interop || {
   echo "test_proof_interop: ERROR: failed to install artifact EXIT trap" >&2
@@ -104,6 +113,9 @@ else
   for tool in timeout python3 cargo rustc; do
     wasi_require_command "$tool"
   done
+  if ! shared_archive_lock_acquire "$repo_root"; then
+    fail "failed to acquire shared archive lock"
+  fi
 fi
 
 temp_base="${TMPDIR:-/tmp/opencode}"

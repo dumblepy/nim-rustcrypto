@@ -17,6 +17,8 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=ci/lib/shared_archive_lock.sh
+source "$repo_root/ci/lib/shared_archive_lock.sh"
 
 if [[ $# -ge 1 ]]; then
   out_dir="$1"
@@ -25,6 +27,22 @@ else
 fi
 mkdir -p "$out_dir"
 out_dir="$(cd "$out_dir" && pwd)"
+
+cleanup_plonky3_application() {
+  local status=$?
+  if ! shared_archive_lock_release; then
+    if [[ "$status" -eq 0 ]]; then status=1; fi
+  fi
+  exit "$status"
+}
+trap cleanup_plonky3_application EXIT
+
+# Hold the shared archive workspace lock for the entire application gate:
+# bundle builds, dev tests, fresh consumers, tamper checks and symbol audits.
+if ! shared_archive_lock_acquire "$repo_root"; then
+  echo "test_plonky3_application: ERROR: failed to acquire shared archive lock" >&2
+  exit 1
+fi
 
 cargo_target="${CARGO_TARGET_DIR:-$out_dir/cargo-target}"
 mkdir -p "$cargo_target"

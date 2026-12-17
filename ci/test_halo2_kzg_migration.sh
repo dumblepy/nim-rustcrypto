@@ -49,6 +49,8 @@ fixture_dir="$repo_root/tests/fixtures/halo2_kzg_migration"
 
 # shellcheck source=ci/lib/wasi_toolchain.sh
 source "$repo_root/ci/lib/wasi_toolchain.sh"
+# shellcheck source=ci/lib/shared_archive_lock.sh
+source "$repo_root/ci/lib/shared_archive_lock.sh"
 
 fail() {
   printf 'test_halo2_kzg_migration: ERROR: %s\n' "$*" >&2
@@ -123,10 +125,22 @@ tmp="$(mktemp -d "$tmp_base/halo2-kzg-migration-gate.XXXXXX")" ||
   fail "failed to create temp workspace under $tmp_base"
 cleanup() {
   local status=$?
-  rm -rf -- "$tmp"
+  if ! rm -rf -- "$tmp"; then
+    echo "test_halo2_kzg_migration: ERROR: failed to remove workspace: $tmp" >&2
+    if [[ "$status" -eq 0 ]]; then status=1; fi
+  fi
+  if ! shared_archive_lock_release; then
+    if [[ "$status" -eq 0 ]]; then status=1; fi
+  fi
   exit "$status"
 }
 trap cleanup EXIT
+
+# Hold/reuse the shared archive workspace lock from core archive preparation
+# through all Native/WASI/Bare consumers and audits.
+if ! shared_archive_lock_acquire "$repo_root"; then
+  fail "failed to acquire shared archive lock"
+fi
 
 validate_fixture_manifest() {
   [[ -d "$fixture_dir" ]] || fail "fixture directory missing: $fixture_dir"

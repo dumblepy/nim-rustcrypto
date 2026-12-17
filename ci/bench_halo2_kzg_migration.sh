@@ -682,6 +682,8 @@ import re
 
 SCHEMA_V2 = "halo2-kzg-migration-bench-v2"
 SCHEMA_V1 = "halo2-kzg-migration-bench-v1"
+T10_REVISION = "t10-single-call-prove-v1"
+FRI_PROVIDER_MAX_PROOF_LEN = 1 << 20
 IPA_IMPL = "halo2-kzg-migration-pasta-ipa"
 FRI_IMPL = "plonky3-external-air-fri"
 FRI_DESCRIPTOR_DIGEST = "614a7cb760bfb3b5c5f579ed7057bf8ddea1864ab8945aaa38c8aadbc0d06eed"
@@ -751,7 +753,7 @@ def expected_params_artifact_bytes(k):
     return 64 + 4 + (((1 << k) * 2) + 2) * 32
 
 
-# ---- legacy v1 history ----------------------------------------------------
+# ---- preserved history: 4 old v1 + 6 T07 v2 baseline = 10 lines --------
 out_path = os.environ["H2K_OUT"]
 default_out = os.environ["H2K_DEFAULT_OUT"]
 history_source = out_path if os.path.exists(out_path) else default_out
@@ -759,20 +761,49 @@ if not os.path.exists(history_source):
     fail(f"legacy history JSONL missing: {history_source}")
 with open(history_source, "rb") as handle:
     source_bytes = handle.read()
-v1_lines = []
-v1_records = []
-for line in source_bytes.splitlines(keepends=True):
-    if not line.strip():
-        continue
+source_lines = [
+    line for line in source_bytes.splitlines(keepends=True) if line.strip()
+]
+if len(source_lines) < 10:
+    fail(f"expected at least 10 preserved baseline records in {history_source}, got {len(source_lines)}")
+source_records = []
+for index, line in enumerate(source_lines):
+    if not line.endswith(b"\n"):
+        fail(f"history line {index + 1} in {history_source} lacks a trailing newline")
     try:
         obj = json.loads(line.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         fail(f"invalid JSON in history source {history_source}: {exc}")
-    if obj.get("schema") == SCHEMA_V1:
-        v1_lines.append(line if line.endswith(b"\n") else line + b"\n")
-        v1_records.append(obj)
-if len(v1_lines) != 4:
-    fail(f"expected 4 preserved v1 history records in {history_source}, got {len(v1_lines)}")
+    schema = obj.get("schema")
+    if schema == SCHEMA_V1:
+        source_records.append((index, line, obj, "v1"))
+    elif schema == SCHEMA_V2:
+        if obj.get("benchmark_revision") == T10_REVISION:
+            source_records.append((index, line, obj, "t10"))
+        else:
+            source_records.append((index, line, obj, "baseline_v2"))
+    else:
+        fail(f"unexpected history schema {schema!r} in {history_source} line {index + 1}")
+first_ten = source_records[:10]
+if [entry[3] for entry in first_ten] != ["v1"] * 4 + ["baseline_v2"] * 6:
+    fail(
+        "history layout must begin with 4 v1 records followed by 6 T07 v2 baseline "
+        f"records in {history_source}"
+    )
+for _, _, _, kind in source_records[10:]:
+    if kind != "t10":
+        fail(f"unexpected non-T10 record after the preserved 10 baseline lines in {history_source}")
+previous_t10_count = len(source_records) - 10
+if previous_t10_count not in (0, 6):
+    fail(
+        f"expected 0 or 6 previously written T10 records in {history_source}, got {previous_t10_count}"
+    )
+v1_entries = first_ten[:4]
+baseline_v2_entries = first_ten[4:]
+v1_lines = [entry[1] for entry in v1_entries]
+baseline_v2_lines = [entry[1] for entry in baseline_v2_entries]
+v1_records = [entry[2] for entry in v1_entries]
+baseline_v2_records = [entry[2] for entry in baseline_v2_entries]
 pairs = {(r.get("target"), r.get("circuit")) for r in v1_records}
 if pairs != {("native", "single"), ("native", "multi"),
              ("wasi", "single"), ("wasi", "multi")}:
@@ -792,7 +823,21 @@ for r in v1_records:
             fail("legacy v1 single identity/proof size mismatch")
     if r.get("runs", 0) < 20 or r.get("warmup", 0) < 2:
         fail("legacy v1 history runs/warmup below minimum")
-v1_bytes = b"".join(v1_lines)
+baseline_v2_pairs = {(r.get("target"), r.get("circuit")) for r in baseline_v2_records}
+if baseline_v2_pairs != {
+    ("native", "single"), ("native", "multi"), ("native", "fri"),
+    ("wasi", "single"), ("wasi", "multi"), ("wasi", "fri"),
+}:
+    fail("preserved T07 v2 baseline target/circuit set mismatch")
+for r in baseline_v2_records:
+    if r.get("record") != "halo2-kzg-migration-profile":
+        fail("preserved T07 v2 baseline record type mismatch")
+    if r.get("benchmark_revision") is not None:
+        fail("preserved T07 v2 baseline must not carry a T10 revision marker")
+    if r.get("runs", 0) < 20 or r.get("warmup", 0) < 2:
+        fail("preserved T07 v2 baseline runs/warmup below minimum")
+preserved_lines = v1_lines + baseline_v2_lines
+preserved_bytes = b"".join(preserved_lines)
 
 
 # ---- fixture / lock / host metadata --------------------------------------
@@ -1008,6 +1053,13 @@ for label, target, circuit, kind in case_specs:
     item = dict(raw_records[label])
     peak_rss, rss_source = load_rss(label)
     item.update(common_metadata)
+    item["benchmark_revision"] = T10_REVISION
+    item["measurement_phase"] = "t10-post-single-call-prove"
+    item["baseline_reference"] = (
+        "t07-v2-baseline preserved byte-for-byte in the first 10 JSONL lines "
+        "(4 v1 history + 6 T07 v2 records)"
+    )
+    item["prove_calls_per_invocation"] = 1
     if kind == "ipa":
         item["features"] = (
             "halo2-kzg-migration example default prover (rustcrypto-ffi feature zakura); "
@@ -1031,7 +1083,20 @@ for label, target, circuit, kind in case_specs:
         )
         item["prove_boundary_note"] = (
             "IPA prove is measured through the Halo2KzgSingle/Halo2KzgMulti typed wrapper, which "
-            "queries the proof length with a nil output call and then performs one proving call"
+            "queries the proof length with a nil output call and then performs one proving call "
+            "(boundary unchanged by T10b)"
+        )
+        item["initial_buffer_capacity_rule"] = (
+            "unchanged IPA typed wrapper: nil-output proof length query followed by one exact-size proving call (T07 boundary unchanged)"
+        )
+        item["initial_buffer_capacity_bytes"] = int(item["proof_bytes"])
+        item["initial_buffer_allocation_note"] = (
+            "IPA is unaffected by the Plonky3Backend.prove output buffer change; "
+            "initial output capacity equals the exact proof length"
+        )
+        item["invocation_count_evidence"] = (
+            "unchanged IPA wrapper contract: nil-output proof length query + one proving call; "
+            "T07 baseline boundary preserved"
         )
         item["runner"] = (
             "nim-native-release-consuming-migration-staticlib" if target == "native"
@@ -1085,11 +1150,36 @@ for label, target, circuit, kind in case_specs:
             "are JSON null with explicit reasons, not zero"
         )
         item["prove_boundary_note"] = (
-            "FRI prove is measured through the existing typed Halo2KzgMigrationFri.prove -> "
-            "Plonky3Backend.prove boundary, whose caller buffer grows from 4096 B by doubling; the "
-            "C ABI prove entry recomputes the full proof on OUTPUT_TOO_SHORT, so a ~165 KiB proof "
-            "performs repeated full proof work (~7 attempts) per call; no constraints, blinding or "
-            "security parameters were weakened by this benchmark"
+            "FRI prove is measured through the typed Halo2KzgMigrationFri.prove -> "
+            "Plonky3Backend.prove boundary; T10b allocates the validated provider maxProofLen "
+            "(1048576 B) once and invokes providerProve exactly once (synthetic tests assert "
+            "call count == 1); OUTPUT_TOO_SHORT at the cap raises without retry/partial return; "
+            "no constraints, blinding or security parameters were weakened by this benchmark"
+        )
+        provider_max_proof_len = require_int(
+            item, "provider_max_proof_len_bytes", f"raw {label}"
+        )
+        if provider_max_proof_len != FRI_PROVIDER_MAX_PROOF_LEN:
+            fail(
+                f"FRI provider_max_proof_len_bytes mismatch for {label}: "
+                f"{provider_max_proof_len} != {FRI_PROVIDER_MAX_PROOF_LEN}"
+            )
+        item["initial_buffer_capacity_rule"] = (
+            "T10b: Plonky3Backend.prove allocates the validated provider maxProofLen once "
+            "and invokes providerProve exactly once; no grow retry"
+        )
+        item["initial_buffer_capacity_bytes"] = provider_max_proof_len
+        item["initial_buffer_allocation_note"] = (
+            "T10b bounds the output allocation at the validated provider maxProofLen "
+            "(1048576 B = 1 MiB, global cap); old T07 grew from 4096 B to fit ~165 KiB "
+            "proofs (256 KiB at fit). Disclosed memory increase: up to 1 MiB transient "
+            "output buffer per prove call (+<=786432 B vs ~165 KiB fit) instead of repeated "
+            "full proving; bounded <= 1 MiB, constraints/blinding/security unchanged"
+        )
+        item["invocation_count_evidence"] = (
+            "synthetic ScriptedProveProvider tests plonky3_app_provider.010-014 assert "
+            "providerProve call count == 1 and initial capacity == validated maxProofLen "
+            "(Native/WASI); real FRI path adds no product telemetry"
         )
         item["runner"] = (
             "nim-native-release-consuming-plonky3-external-air-staticlib" if target == "native"
@@ -1212,6 +1302,16 @@ def validate_common(record, path, target, circuit, kind):
                   "runner", "target_triple", "peak_rss_source", "peak_rss_scope",
                   "memory_scope", "artifact_size_note", "dirty_state_note"):
         require_str(record, field, path)
+    if record.get("benchmark_revision") != T10_REVISION:
+        fail(f"benchmark_revision mismatch in {path}")
+    if record.get("measurement_phase") != "t10-post-single-call-prove":
+        fail(f"measurement_phase mismatch in {path}")
+    for field in ("baseline_reference", "initial_buffer_capacity_rule",
+                  "initial_buffer_allocation_note", "invocation_count_evidence"):
+        require_str(record, field, path)
+    if require_int(record, "prove_calls_per_invocation", path, 1) != 1:
+        fail(f"prove_calls_per_invocation must be 1 in {path}")
+    initial_capacity = require_int(record, "initial_buffer_capacity_bytes", path, 1)
     if require_int(record, "peak_rss_kib", path, 1) <= 0:
         fail(f"peak_rss_kib invalid in {path}")
     if record.get("commit") != os.environ["H2K_COMMIT"] or not re.fullmatch(r"[0-9a-f]{40}", record.get("commit", "")):
@@ -1302,6 +1402,16 @@ def validate_common(record, path, target, circuit, kind):
         require_reason(record, "keygen_ms", "keygen_unavailable_reason", path)
         if record.get("double_release_rejected") is not True:
             fail(f"IPA double_release_rejected missing in {path}")
+        if initial_capacity != record["proof_bytes"]:
+            fail(f"IPA initial_buffer_capacity_bytes mismatch in {path}")
+        if record.get("provider_max_proof_len_bytes") is not None:
+            fail(f"IPA provider_max_proof_len_bytes must be absent/null in {path}")
+        if "unchanged" not in record["initial_buffer_capacity_rule"] or "IPA" not in record["initial_buffer_capacity_rule"]:
+            fail(f"IPA initial buffer rule missing unchanged marker in {path}")
+        if "unaffected" not in record["initial_buffer_allocation_note"]:
+            fail(f"IPA initial buffer disclosure mismatch in {path}")
+        if "IPA" not in record["invocation_count_evidence"]:
+            fail(f"IPA invocation evidence mismatch in {path}")
     else:
         require_number(record, "setup_ms", path)
         for field in ("setup_warm_mean_ms", "setup_warm_min_ms", "setup_warm_max_ms"):
@@ -1326,6 +1436,17 @@ def validate_common(record, path, target, circuit, kind):
         require_str(record, "prepare_unavailable_reason", path)
         require_reason(record, "keygen_ms", "keygen_unavailable_reason", path)
         require_reason(record, "double_release_rejected", "double_release_unavailable_reason", path)
+        provider_max_proof_len = require_int(record, "provider_max_proof_len_bytes", path, 1)
+        if provider_max_proof_len != FRI_PROVIDER_MAX_PROOF_LEN:
+            fail(f"FRI provider_max_proof_len_bytes mismatch in {path}")
+        if initial_capacity != FRI_PROVIDER_MAX_PROOF_LEN:
+            fail(f"FRI initial_buffer_capacity_bytes mismatch in {path}")
+        if "maxProofLen" not in record["initial_buffer_capacity_rule"]:
+            fail(f"FRI initial buffer rule missing maxProofLen in {path}")
+        if "1 MiB" not in record["initial_buffer_allocation_note"] or "Disclosed memory increase" not in record["initial_buffer_allocation_note"]:
+            fail(f"FRI initial buffer memory disclosure missing in {path}")
+        if "plonky3_app_provider" not in record["invocation_count_evidence"]:
+            fail(f"FRI invocation evidence missing synthetic test mapping in {path}")
         # FRI descriptor fields
         if record.get("descriptor_digest") != FRI_DESCRIPTOR_DIGEST:
             fail(f"FRI descriptor_digest mismatch in {path}")
@@ -1528,6 +1649,10 @@ PARITY_FIELDS = (
     "commit", "dirty", "dirty_path_count", "cargo_lock_sha256",
     "example_cargo_lock_sha256", "plonky3_example_cargo_lock_sha256",
     "native_rayon_num_threads", "runs_requirement", "benchmark_timeout_seconds",
+    "benchmark_revision", "measurement_phase", "baseline_reference",
+    "initial_buffer_capacity_rule", "initial_buffer_capacity_bytes",
+    "initial_buffer_allocation_note", "prove_calls_per_invocation",
+    "invocation_count_evidence", "provider_max_proof_len_bytes",
 )
 by_key = {}
 for item in merged_records:
@@ -1584,11 +1709,11 @@ for label, target, circuit, kind in case_specs:
         fail(f"duplicate/missing merged record for {label}")
     ordered.append(matches[0])
 
-# ---- write preserving v1 history byte-for-byte ---------------------------
+# ---- write preserving the 10 baseline records byte-for-byte --------------
 tmp_path = out_path + ".tmp"
 try:
     with open(tmp_path, "wb") as handle:
-        handle.write(v1_bytes)
+        handle.write(preserved_bytes)
         for item in ordered:
             handle.write((json.dumps(item, separators=(",", ":"), ensure_ascii=True) + "\n").encode("utf-8"))
     os.replace(tmp_path, out_path)
@@ -1601,10 +1726,10 @@ except OSError as error:
 
 with open(out_path, "rb") as handle:
     final_bytes = handle.read()
-if not final_bytes.startswith(v1_bytes):
-    fail("preserved v1 history records are not byte-for-byte at the top of output")
+if not final_bytes.startswith(preserved_bytes):
+    fail("preserved 10 baseline records (4 v1 + 6 T07 v2) are not byte-for-byte at the top of output")
 final_lines = final_bytes.splitlines()
-if len(final_lines) != 4 + len(ordered):
+if len(final_lines) != len(preserved_lines) + len(ordered):
     fail(f"unexpected JSONL line count after write: {len(final_lines)}")
 for line in final_lines:
     try:
@@ -1677,10 +1802,10 @@ for target, impl, circuit, prove_p95, verify_p95 in over_5s:
         f"prove_p95_ms={prove_p95:.3f} verify_p95_ms={verify_p95:.3f} "
         f"note={next(i['warm_p95_over_5s_note'] for i in ordered if i['target']==target and i['implementation']==impl and i['circuit']==circuit)}"
     )
-print(f"wrote {len(ordered)} new v2 records preserving {len(v1_lines)} v1 history records to {out_path}")
+print(f"wrote {len(ordered)} new T10 v2 records preserving {len(preserved_lines)} baseline records (4 v1 + 6 T07 v2) to {out_path}")
 print(
-    f"records: old_v1={len(v1_lines)} new_v2={len(ordered)} "
-    f"total={len(v1_lines) + len(ordered)} "
+    f"records: old_v1={len(v1_lines)} old_v2_baseline={len(baseline_v2_lines)} "
+    f"new_t10_v2={len(ordered)} total={len(preserved_lines) + len(ordered)} "
     f"fixture_manifest_sha256_ipa={ipa_manifest_sha} "
     f"fixture_manifest_sha256_fri={fri_manifest_sha}"
 )

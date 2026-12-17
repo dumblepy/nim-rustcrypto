@@ -298,6 +298,10 @@ proc main() =
   let witness = friWitness(1'u64)
   if witness.len != WitnessLen:
     fail("deterministic synthetic FRI witness length mismatch")
+  let providerMaxProofLen = Plonky3ExampleBackend.maxProofLen
+  if providerMaxProofLen <= Plonky3AppHeaderLen or
+      providerMaxProofLen > Plonky3AppMaxProofLen:
+    fail("FRI provider maxProofLen is outside the validated bounds")
 
   var maxLinearPages: uint32 = 0
 
@@ -568,6 +572,7 @@ proc main() =
     ",\"double_release_rejected\":null" &
     ",\"double_release_unavailable_reason\":\"" & DoubleReleaseUnavailableReason & "\"" &
     ",\"proof_bytes\":" & $proofMaxBytes &
+    ",\"provider_max_proof_len_bytes\":" & $providerMaxProofLen &
     ",\"proof_bytes_min\":" & $proofMinBytes &
     ",\"proof_bytes_max\":" & $proofMaxBytes &
     ",\"proof_bytes_variable\":true" &

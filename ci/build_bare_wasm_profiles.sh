@@ -3,7 +3,22 @@
 # Shared by pull-request and release CI; no alternative or optional runtime.
 set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=ci/lib/shared_archive_lock.sh
+source "$repo_root/ci/lib/shared_archive_lock.sh"
 cd "$repo_root"
+
+cleanup_bare_profiles() {
+  local status=$?
+  if ! shared_archive_lock_release; then
+    if [[ "$status" -eq 0 ]]; then status=1; fi
+  fi
+  exit "$status"
+}
+trap cleanup_bare_profiles EXIT
+if ! shared_archive_lock_acquire "$repo_root"; then
+  echo "build_bare_wasm_profiles: ERROR: failed to acquire shared archive lock" >&2
+  exit 1
+fi
 
 echo '==> Build wasm32-unknown-unknown per-algorithm archives'
 bash ci/build_test_archives.sh --target wasm32-unknown-unknown --profile release --policy standard

@@ -30,6 +30,8 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
 source "$repo_root/ci/lib/wasi_toolchain.sh"
+# shellcheck source=ci/lib/shared_archive_lock.sh
+source "$repo_root/ci/lib/shared_archive_lock.sh"
 
 if [[ -z "${WASI_SDK_PATH:-}" ]]; then
   export WASI_SDK_PATH=/tmp/opencode/wasi-sdk
@@ -61,15 +63,42 @@ case "$(uname -s)-$(uname -m)" in
   *) fail "unsupported native target for this gate: $(uname -s)-$(uname -m)" ;;
 esac
 
+# T12a fixture preflight: fail fast before acquiring the shared archive lock
+# and before any bundle build or Nim compile.  In a Git checkout the default
+# `auto` mode enforces tracked fixture files.  An isolated git-archive or
+# candidate snapshot (no `.git`) can supply a reviewed tracked inventory via
+# HALO2_KZG_MIGRATION_FRI_TRACKED_INVENTORY to require tracked-source proof.
+preflight_args=(--repo-root "$repo_root" --mode "${HALO2_KZG_MIGRATION_FRI_PREFLIGHT_MODE:-auto}")
+if [[ -n "${HALO2_KZG_MIGRATION_FRI_TRACKED_INVENTORY:-}" ]]; then
+  preflight_args+=(--tracked-inventory "$HALO2_KZG_MIGRATION_FRI_TRACKED_INVENTORY")
+fi
+if ! python3 "$repo_root/ci/halo2_kzg_migration_fri_fixture_preflight.py" \
+    "${preflight_args[@]}"; then
+  fail "FRI fixture preflight failed"
+fi
+
 temp_base="${TMPDIR:-/tmp/opencode}"
 mkdir -p "$temp_base"
 work="$(mktemp -d "$temp_base/rustcrypto-halo2-kzg-migration-fri.XXXXXX")"
 cleanup() {
   local status=$?
-  rm -rf "$work"
+  if ! rm -rf -- "$work"; then
+    echo "test_halo2_kzg_migration_fri: ERROR: failed to remove workspace: $work" >&2
+    if [[ "$status" -eq 0 ]]; then status=1; fi
+  fi
+  if ! shared_archive_lock_release; then
+    if [[ "$status" -eq 0 ]]; then status=1; fi
+  fi
   exit "$status"
 }
 trap cleanup EXIT
+
+# Hold the shared archive workspace lock for the complete prepare -> validate
+# -> consumer compile/link/closure/audit lifetime of this gate.  Nested bundle
+# builders, test_wasi.sh and test_proof_interop.sh reuse this lock reentrantly.
+if ! shared_archive_lock_acquire "$repo_root"; then
+  fail "failed to acquire shared archive lock"
+fi
 
 run_limited() {
   local seconds="$1"

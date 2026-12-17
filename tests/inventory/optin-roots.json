@@ -913,6 +913,54 @@
           "suite": "optional provider capabilities",
           "test": "optional sponge and merkle hooks are reusable",
           "required": true
+        },
+        {
+          "case_id": "plonky3_app_provider.010",
+          "suite": "single-call generic prove contract",
+          "test": "165 KiB proof allocates declared cap once and invokes provider once",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_provider.011",
+          "suite": "single-call generic prove contract",
+          "test": "small and exact-cap proofs return exact written bytes with one call",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_provider.012",
+          "suite": "single-call generic prove contract",
+          "test": "OUTPUT_TOO_SHORT at the declared cap fails once without retry",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_provider.013",
+          "suite": "single-call generic prove contract",
+          "test": "OK with invalid written length fails closed without partial proof",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_provider.014",
+          "suite": "single-call generic prove contract",
+          "test": "invalid status and entropy failure map without retry",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_provider.015",
+          "suite": "single-call generic prove contract",
+          "test": "invalid provider metadata is rejected before any provider call",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_provider.016",
+          "suite": "single-call generic prove contract",
+          "test": "invalid inputs are rejected before any provider call",
+          "required": true
+        },
+        {
+          "case_id": "plonky3_app_provider.017",
+          "suite": "single-call generic prove contract",
+          "test": "non-canonical public bytes are delegated to the provider without retry",
+          "required": true
         }
       ]
     },

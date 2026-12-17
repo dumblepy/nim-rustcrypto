@@ -17,6 +17,8 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
+# shellcheck source=ci/lib/shared_archive_lock.sh
+source "$repo_root/ci/lib/shared_archive_lock.sh"
 reuse_prepared="${RUSTCRYPTO_REUSE_PREPARED_BUNDLES:-0}"
 case "$reuse_prepared" in
   0|1) ;;
@@ -36,10 +38,23 @@ mkdir -p "$temp_base"
 work_root="$(mktemp -d "$temp_base/rustcrypto-plonky3-app-wasi.XXXXXX")"
 cleanup() {
   local status=$?
-  rm -rf "$work_root"
+  if ! rm -rf -- "$work_root"; then
+    echo "test_plonky3_app_wasi: ERROR: failed to remove workspace: $work_root" >&2
+    if [[ "$status" -eq 0 ]]; then status=1; fi
+  fi
+  if ! shared_archive_lock_release; then
+    if [[ "$status" -eq 0 ]]; then status=1; fi
+  fi
   exit "$status"
 }
 trap cleanup EXIT
+
+# Hold/reuse the shared archive workspace lock across bundle preparation,
+# identity verification and all WASI consumer suites.
+if ! shared_archive_lock_acquire "$repo_root"; then
+  echo "test_plonky3_app_wasi: ERROR: failed to acquire shared archive lock" >&2
+  exit 1
+fi
 
 fixtures="$work_root/fixtures"
 witnesses="$work_root/witnesses"

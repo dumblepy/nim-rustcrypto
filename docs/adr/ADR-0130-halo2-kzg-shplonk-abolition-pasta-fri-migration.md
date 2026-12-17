@@ -1,8 +1,8 @@
 # ADR-0130: Halo2 KZG/BN254 SHPLONK の新規用途廃止と Pasta IPA / Goldilocks FRI 移行（#121）
 
-- Status: **Accepted（ローカル設計・検証のみ: 2026-12-17 に T01–T08 を実装・検証し、Gate A–D をローカル完了と再判定済み。experimental / 未監査 / production-blocked。外部監査・本番承認・公開 release・Browser/JS/ICP/macOS 等の外部検証は対象外で未実施・PASS ではない）**
+- Status: **Accepted（ローカル設計・検証のみ: 2026-12-17 に T01–T11 を実装・検証し、T12 は候補 snapshot 検証まで PASS。正式な committed clean checkout 検証は maintainer の commit 後再検証待ちで pending のため、#121 最終ローカル受入は未完了。experimental / 未監査 / production-blocked。外部監査・本番承認・公開 release・Browser/JS/ICP/macOS 等の外部検証は対象外で未実施・PASS ではない）**
 - Date: 2026-12-16
-- Updated: 2026-12-17（再監査 T01–T08 完了・Gate B/C/D ローカル再判定・現行 IPA v2 / FRI AIR (10,2) rev2 確定）
+- Updated: 2026-12-17（T09–T12 追補: T10 single-call prove 解決、T11 逐次契約 + atomic publish 採用 / 完全 immutable snapshot 隔離は DEFERRED、T12 候補 snapshot 検証 PASS・正式 clean checkout provenance は pending。T01–T08 の履歴は保持）
 - Related:
   - Branch rule
     `.agent/rules/branch/121-security-設計実装-halo2-kzgbn254-shplonk-の廃止と-pasta-ipafri-への移行.mdc`
@@ -382,11 +382,105 @@ K2（data-only 外部 VK import の再現拒否、任意の旧 VK bytes を受�
 **NOT ADOPTED / unsupported**、新規 KZG を実装しない）の判断は 2026-12-17 再監査でも
 変更しない。BN254 への rollback は引き続き禁止する。
 
+### 6. T10 performance follow-up outcome（2026-12-17 追補、履歴・最終 status は不変）
+
+T07 で記録した FRI warm prove p95 5 s 参考値超過（非ブロッカー follow-up）に対し、
+generic adapter の bounded single-call prove を実装・検証した。変更は
+`Plonky3Backend[P].prove` が検証済み `info.maxProofLen`（<= 1 MiB）を一度だけ確保し
+`providerProve` を 1 回だけ呼ぶことのみで、`OUTPUT_TOO_SHORT` 再試行・部分返却を廃止し、
+status `OK` は `written != 0 && written <= capacity` を fail-closed 検証して論理長だけを返す。
+C ABI / Rust prove / descriptor / source_digest / wire / security parameter / entropy /
+blinding / pin / lock は変更せず、verify-only compile/link 契約と既存 AIR registry を維持する。
+
+- 回帰: synthetic provider suite に 1 call / 初期 capacity / OUTPUT_TOO_SHORT 再試行なし /
+  malformed written fail-closed / invalid metadata・input で provider call=0 の負例を追加し
+  Native/WASI 各 17 cases PASS。application / WASI / Halo2KzgMigrationFri / proof interop の
+  既存必須 gate はすべて PASS（evidence §8）。
+- 再測定（同一 statement / toolchain / runs=20 / warmup=2、既存 10 records を byte-for-byte
+  保持 + T10 6 records 追記）: FRI Native prove p50/p95 10,329.503/11,713.828 →
+  **1,501.219/1,835.291 ms**、WASI 15,879.491/18,959.847 → **2,079.302/3,001.274 ms**。
+  `warm_p95_over_5s_count=0`。性能比は同条件実測の参考値であり保証値ではない。
+- メモリ開示: 初期出力 buffer は validated maxProofLen 1,048,576 B（上限 1 MiB、旧 4096 B
+  からの grow を廃止）。~165 KiB proof fit 時の旧 256 KiB 比で最大 +786,432 B の一時
+  allocation 増。実測でも RSS / sampled linear memory の増分を benchmark 文書・evidence §8 に
+  明記し、隠さない。制約・blinding・security は弱めていない。
+- 本追補は T10 のローカル結果のみを記録し、T11/T12 の状態、Gate 判定、既存履歴、
+  `experimental / 未監査 / production-blocked` の最終 status を変更しない。
+  （この段落は T10 時点の履歴。現行の T11/T12/Gate 判定は次節 §7 を優先する。）
+
+### 7. T09–T12 outcome（2026-12-17 追補、現行判定）
+
+詳細な実測・再現コマンド・artifact hash は
+[evidence](../engineering/halo2-kzg-migration-evidence.md) §9 と branch rule を正本とする。§6 の T10 時点記述および §4 の T01–T08 mapping は履歴として
+保持する。
+
+- **T09（静的完了）**: FRI fixture 8 files を `tests/fixtures/halo2_kzg_migration/fri/{v1,v2}/`
+  配下の拡張子付き `fixture.proof` / `.public` / `.descriptor` / `.descriptor.sha256` へ
+  改名・追跡（commit `a0975c4`、current base `f842131a...`）。旧拡張子なし path は禁止、
+  v1 の履歴 bytes/hash は不変、manifest/pin/wire も不変。GitHub 上の 8 blobs 照合は
+  branch rule に履歴記録し、T12a preflight / T12 候補 snapshot でも 9 tracked paths と
+  bytes 不変を確認した。
+- **T10（性能 follow-up 解決）**: generic `Plonky3Backend.prove` を検証済み
+  `info.maxProofLen`（<= 1,048,576 B）の bounded 1 回確保 + `providerProve` 単発呼出しに
+  変更し、`OUTPUT_TOO_SHORT` 再試行・部分返却を廃止した。provider suite は 9→17 cases
+  （`.010`–`.017`）、inventory は 537→545 cases（69 modules）。FRI warm prove p50/p95 は
+  Native 10,329.503/11,713.828 → **1,501.219/1,835.291 ms**、WASI
+  15,879.491/18,959.847 → **2,079.302/3,001.274 ms**（参考値）、`warm_p95_over_5s_count=0`。
+  初期 capacity 1,048,576 B・1 call/invocation・一時 allocation 増（最大 +786,432 B）を
+  開示。benchmark 16 records は `f842131` + dirty 30-path worktree の実測であり clean
+  commit の性能証明ではない（T12 候補 snapshot では benchmark を再実行せず、
+  correctness / closure gates を PASS）。JSONL は不変。§6 の旧 5 s 超過は T07 baseline 履歴。
+- **T11（実装・検証完了、完全隔離は DEFERRED）**: `ci/lib/shared_archive_lock.sh` の
+  再入可能・refcounted flock（key: `rustcrypto-ffi/dist/.shared-archive.lock`、mkdir
+  fallback、timeout、stale PID recovery）と staging → validate → atomic publish /
+  rollback / recovery を #121 各 gate に統合し、**#121 スコープの逐次実行契約 + atomic
+  publish を採用**した。完全な immutable gate snapshot 隔離は common resolver/provider/
+  example/dist path の再設計が必要なため **DEFERRED**（別の共通基盤 Issue 向け）。
+  残リスク: global lock による並列性低下、未更新 script（archive_split / migration_priority
+  等）は lock 対象外で無制御並列は unsafe、lock 無視 reader や swap 中 SIGKILL は次回
+  publish の fail-closed で検出され得る。完全並列安全性は PASS と主張しない。
+  `ci/test_shared_archive_concurrency.py` 10 tests、実 gate 並行実行（両 exit 0、lock 待機/
+  取得、6 bundle 再監査）、関連回帰は PASS。lock file は 0-byte flock placeholder であり
+  active/stale lock ではない（T12 全実行後も確認）。
+- **T12a（preflight 実装・負例完了）**: `ci/halo2_kzg_migration_fri_fixture_preflight.py`
+  を FRI gate の toolchain 検証後・lock/build 前に統合。manifest schema/allowlist/hash/pin/
+  descriptor/symlink/secret/negative 検査、Git tracked mode と
+  `--mode snapshot --tracked-inventory PATH` を提供し、`HALO2_KZG_MIGRATION_FRI_PREFLIGHT_MODE` /
+  `HALO2_KZG_MIGRATION_FRI_TRACKED_INVENTORY` で指定する。unittest 44 tests OK、実 snapshot
+  正例 `mode=snapshot tracking=inventory` PASS。`.gitignore` 不変。
+- **T12 候補 snapshot 検証（PASS）**: base `f842131a4896d30fb245b27fb11009a17904e395` +
+  reviewed 36 paths（modified 32 + new 4、candidate patch hash sha256
+  `8818042ccfcce23e5df71623d4221689652bacf9a37b7063b1aaa55c1394a19b`）から `.git` なしの
+  候補 snapshot を構築し、T12b/T12c の必須 gate・S3 report/closure・helper/local
+  distribution 回帰を sequential に全て exit 0 で完走した。IPA Bare final 1,301,945 B
+  (`3501fd77...`)、FRI Bare final 1,922,114 B (`335b1e16...`、T10 dirty 記録の 1,921,876 B
+  とは 238 B 差を実測として記録)、S3 verify_report / policy / audit_summary は全 PASS
+  （Bare は link-only で未実行）。baseline 1,288 source files と fixture hash は不変、
+  生成物 31,020 は許可領域のみ。明示 SKIP は `external-git-consumer`（公開 SHA/network
+  未設定）と任意 preferred-profile KAT（`RUN_PROFILE_TESTS` 未設定）、明示非対応の
+  `groth16-bn254` WASI producer は PASS に数えない。
+  透明化: `ci/lib/prepared_bundle.py` が Git metadata を必須とするため、`.git` なし
+  snapshot の初回 IPA gate が `unable to determine git source revision` で失敗した
+  （source 失敗ではない）。候補検証では `/application/.git` metadata を一時コピーし
+  `GIT_DIR`/`GIT_WORK_TREE` を snapshot へ向けて identity のみ取得した。preflight は
+  Git metadata 不使用の snapshot inventory mode。正式 clean checkout は実 Git
+  repository metadata で再検証する必要がある。
+- **T12d 正式 provenance は pending / #121 最終ローカル受入は未完了**:
+  AGENTS.md の `git add` / `git commit` 禁止により、clean commit 後の正式 clean checkout
+  検証は未実施である。候補 snapshot 検証 PASS を正式 clean checkout PASS と同一視しない。
+  maintainer は commit 後に隔離 clean checkout（`git archive HEAD` 等 + 実 Git identity）と
+  tracked inventory 9 paths を用意し、§9.11 の env / sequential gate / S3 / helper 回帰を
+  再実行し、T12d / T12 parent を更新する。それまでは T12d / T12 は `[ ]` のままとする。
+  上記のとおり**候補 snapshot 上では Gate B/C/D の必須 gate が PASS**と再判定するが、
+  正式 clean checkout provenance と最終 diff 監査が完了するまで **Gate A–D の最終ローカル
+  受入判定は確定しない**。外部監査・本番承認・公開 release は引き続き未実施・PASS ではない。
+
 ## Acceptance Gates（ローカル完了の定義）
 
 > **履歴注記（superseded）:** 2026-12-16 時点の Gate A–D 完了記録は旧 revision
 > （IPA v1 / FRI rev1）に対するものであり、2026-12-17 再監査で Gate B/C/D を再開した。
-> 以下は 2026-12-17 再監査の最終判定である（詳細は evidence §7）。
+> 以下の Gate A–D は T01–T08 時点（evidence §7）のローカル判定として保持する。
+> T09–T12 追補の最新 source に対する判定は直後の小節と evidence §9 を優先する。
 
 - **Gate A = design / legacy isolation（確立済み）:** K0 固定、K2 capability 差と非対応の
   明記、K3 証拠付き不採用、ADR-0130 / ガイド / evidence、legacy opt-in と標準 bundle 除外
@@ -406,10 +500,31 @@ K2（data-only 外部 VK import の再現拒否、任意の旧 VK bytes を受�
   （履歴）に記録。T08 の Tier-1/Tier-2 回帰、lock/deps 不変、witness/PK 非コミット、
   制約・blinding・security 不変、未検証/ブロッカー 0 を確認。
 
-Gate A–D のローカル完了は **本 Issue のローカル設計・検証の完了**であり、独立監査・
-本番承認・公開 release・第三者検証・外部環境（GitHub Actions、macOS、Browser/JS/Node/
-Web Crypto/ICP/mobile）の実行を意味しない。`experimental / 未監査 / production-blocked`
-表示を維持する。
+上記 T01–T08 時点の Gate A–D のローカル完了は **本 Issue のローカル設計・検証の完了**
+であり、独立監査・本番承認・公開 release・第三者検証・外部環境（GitHub Actions、macOS、
+Browser/JS/Node/Web Crypto/ICP/mobile）の実行を意味しない。
+`experimental / 未監査 / production-blocked` 表示を維持する。
+
+### 最新 source（T09–T12）に対する Gate 再判定（2026-12-17、候補 snapshot）
+
+- 基準: base `f842131a4896d30fb245b27fb11009a17904e395` + reviewed 36 paths
+  （candidate patch hash sha256
+  `8818042ccfcce23e5df71623d4221689652bacf9a37b7063b1aaa55c1394a19b`）の候補 snapshot。
+  正式な committed clean checkout provenance は pending（§7 / evidence §9.11）。
+- **Gate A（確立済み・維持）**: legacy isolation / K0 / K2 / K3 不採用 / BN254 rollback
+  禁止は変更しない。
+- **Gate B（候補 snapshot 上で PASS、条件付き）**: T10 single-call prove（provider 17 /
+  inventory 69 modules 545 cases）、T11 shared archive lock 回帰、T12b の IPA/FRI/
+  Plonky3/interop、T12c の helper/local distribution 回帰がすべて exit 0。
+- **Gate C（候補 snapshot 上で PASS、条件付き）**: Native/WASI 共通 suite・両方向 interop、
+  S3 verify_report / policy / closure audit（Bare は link-only で未実行。IPA 1,301,945 B /
+  FRI 1,922,114 B）が PASS。
+- **Gate D（T12d docs/diff 監査は反映済み、最終確定は pending）**: T12d で evidence §9 /
+  本 ADR §7 / benchmark provenance note / guide / runbook / capability table / branch rule
+  を同期し、候補 diff のスコープ・public-only fixture・lock/dependency/ABI/wire 不変を
+  監査した。ただし正式 clean checkout の provenance 再検証が未完のため、Gate A–D の
+  **最終ローカル受入確定と #121 完了宣言は行わない**。maintainer commit 後に evidence
+  §9.11 の手順を再実行して正式 clean checkout PASS を確認した時点で最終確定する。
 
 ## Consequences
 

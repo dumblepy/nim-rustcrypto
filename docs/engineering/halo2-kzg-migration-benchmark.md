@@ -1,20 +1,32 @@
 # Halo2 KZG/BN254 → Pasta IPA / Plonky3 FRI migration Native/WASI benchmark（#121）
 
-Status: **ローカルコンテナ計測証跡（2026-12-17、T07a/T07b）**。本レポートは実験的
+Status: **ローカルコンテナ計測証跡（2026-12-17、T07a/T07b baseline + T10 追補）**。本レポートは実験的
 `halo2-kzg-migration` profile の IPA 新 revision（multi v2、および互換確認の single v1）
 と、同一共通 multi statement を持つ Plonky3 external AIR FRI `(10, 2)` revision 2 の
-性能・サイズ・メモリ観測結果である。受入 gate の代替、本番 SLO、独立監査、
-暗号学的安全性の証明ではない。**experimental / unaudited / production-blocked** を維持する。
+性能・サイズ・メモリ観測結果である。T10 追補（単発 prove / bounded allocation）の
+before/after は §T10 追補に記録し、§1–§6 の T07 baseline 値は履歴として保持する。
+受入 gate の代替、本番 SLO、独立監査、暗号学的安全性の証明ではない。
+**experimental / unaudited / production-blocked** を維持する。
+
+> **T12 provenance note（2026-12-17）:** T10 の before/after 16 records は commit
+> `f842131a4896d30fb245b27fb11009a17904e395` + dirty worktree（`dirty_path_count=30`）で
+> 計測した性能証跡であり、clean commit の性能証明ではない。T12 の候補 snapshot 検証では
+> benchmark は再実行せず、correctness / closure gates が PASS した。JSONL 16 records は
+> 変更しない。正式な committed clean checkout 検証は maintainer の commit 後再検証待ち
+> （pending）であり、候補 snapshot 検証 PASS を正式 clean checkout PASS と同一視しない。
 
 > **履歴保全（2026-12-17）**: `halo2-kzg-migration-benchmark.jsonl` の先頭 4 records は
 > **IPA v1 時点の履歴実測**（fixture revision `halo2-kzg-migration-pasta-ipa-fixtures-v1`、
 > multi circuit `0x2_1002` version 1、multi proof 1,920 B、schema
 > `halo2-kzg-migration-bench-v1`）であり、byte-for-byte で保持し削除・上書きしない
-> （`git show HEAD:...` の先頭 4 行と `cmp` 済み）。新 revision の証跡は schema
-> `halo2-kzg-migration-bench-v2` の追加 6 records（IPA single v1 / IPA multi v2 / FRI rev2 ×
-> Native / WASI）のみを PASS 証跡として扱い、旧 v1 の数値を新 revision に流用しない。
+> （`git show HEAD:...` の先頭 4 行と `cmp` 済み）。T07 v2 baseline（IPA single v1 /
+> IPA multi v2 / FRI rev2 × Native / WASI の 6 records、schema
+> `halo2-kzg-migration-bench-v2`）も先頭 10 行の一部として byte-for-byte 保持する。
+> T10 追補の 6 records は末尾に追記し、`benchmark_revision="t10-single-call-prove-v1"` /
+> `measurement_phase="t10-post-single-call-prove"` で区別する。旧 v1 の数値は新 revision に
+> 流用しない。
 
-- 生データ（履歴 4 + 新規 6 = 10 records）:
+- 生データ（履歴 4 v1 + T07 v2 6 を保持 + T10 追補 v2 6 = **16 records**）:
   [`halo2-kzg-migration-benchmark.jsonl`](halo2-kzg-migration-benchmark.jsonl)
 - IPA benchmark driver（schema v2 出力、`HALO2_KZG_BENCH_CASE=single|multi` で 1 process 1 profile）:
   [`examples/halo2-kzg-migration/nim/bench.nim`](../../examples/halo2-kzg-migration/nim/bench.nim)
@@ -25,6 +37,116 @@ Status: **ローカルコンテナ計測証跡（2026-12-17、T07a/T07b）**。�
 - 既存 fixture 相互運用 gate（本 benchmark では代替しない）:
   [`ci/test_halo2_kzg_migration.sh`](../../ci/test_halo2_kzg_migration.sh) /
   [`ci/test_halo2_kzg_migration_fri.sh`](../../ci/test_halo2_kzg_migration_fri.sh)
+
+## T10 追補：FRI prove 単発化・bounded allocation 後の再測定（2026-12-17）
+
+**位置づけ**: §1–§6 は T07 baseline（2026-12-17 時点の IPA v2 / FRI rev2 実測）の履歴であり
+上書きしない。本追補は T10b の generic adapter 変更（`Plonky3Backend.prove` が検証済み
+`info.maxProofLen` を一度だけ確保し `providerProve` を 1 回だけ呼ぶ）後の同一条件再測定で
+ある。生データは先頭 10 行（旧 v1 4 + T07 v2 6）を `cmp` で byte-for-byte 一致確認し、
+末尾 6 行（T10 v2 新規）を追記した **16 records**。T10 新規 record は schema
+`halo2-kzg-migration-bench-v2` のまま `benchmark_revision="t10-single-call-prove-v1"`、
+`measurement_phase="t10-post-single-call-prove"`、`baseline_reference`、
+`initial_buffer_capacity_*`、`prove_calls_per_invocation=1`、`invocation_count_evidence`
+を追加し、validator が旧 10 行と新 6 行を区別・検証する。
+
+### 実行・環境・記録
+
+```sh
+cd /application
+WASI_SDK_PATH=/tmp/opencode/wasi-sdk \
+WASMER=/tmp/opencode/wasmer-extract/bin/wasmer \
+HALO2_KZG_BENCH_RUNS=20 \
+HALO2_KZG_BENCH_WARMUP=2 \
+  bash ci/bench_halo2_kzg_migration.sh
+```
+
+- 結果: full run **exit 0**（log `/tmp/opencode/t10/bench_full.log`）、`runs=20`、`warmup=2`、
+  6 新規 T10 records を検証して追記。`HALO2_KZG_BENCH_RUNS=19` / `HALO2_KZG_BENCH_WARMUP=1`
+  は **exit 1**（fail-closed 維持）。
+- 計測日時（UTC）: `2026-12-17T07:34:07Z`
+- Commit / dirty: `f842131a4896d30fb245b27fb11009a17904e395`、`dirty = true`、
+  `dirty_path_count = 30`（T10 変更および同時作業ツリーの未コミット変更を含む意図的
+  dirty 状態。clean commit の証跡とは主張しない）。
+- Toolchain / host: §1 と同一（Nim 2.2.12、rustc/cargo 1.99.1、Wasmer 7.6.0、WASI SDK
+  35.0+m、Linux 7.0.0-42-generic x86_64、AMD EPYC Processor (with IBPB)、cgroup
+  `cpu.max = max 100000` / `memory.max = max`）。共有コンテナであり CPU pinning /
+  周波数固定 / 他負荷隔離はない。
+- Lock / fixture: Cargo.lock 3 種の SHA-256 は §1 と同一。IPA fixture manifest SHA-256
+  `95fe6e0851076ec0c0ff809c4b9409bb407f4912564590823570022d71be5c51`、FRI fixture manifest
+  SHA-256 `904fda45438770859002391a40f120f6846d8171b7fbaf43112661dfdbab8759`。
+  FRI descriptor 334 B / digest pin `614a7cb760bfb3b5c5f579ed7057bf8ddea1864ab8945aaa38c8aadbc0d06eed`、
+  source/layout/dependency/context digest は T07 baseline と同一で不変。
+- 独立検証: 全 warmup + measured proof を独立構築 expected public [1,2,2,4] で
+  `verify` / `verifyPinned` に合格、tampered proof 20/20 拒否 + pinned tamper 拒否。
+  proof 長は hiding randomness で変動（min/max 記録、固定値に丸めない）。
+  `warm_p95_over_5s_count = 0`（5 s は設計参考値であり SLO / 保証ではない）。
+
+### FRI AIR `(10,2)` rev2 before/after（ms、p50/p95、Native/WASI 同一条件）
+
+| target | 指標 | T07 baseline（先頭 10 行に保持） | T10 後（末尾 6 行） | 同条件比 |
+|---|---|---:|---:|---:|
+| Native | prove p50 | 10,329.503 | **1,501.219** | 約 6.88x |
+| Native | prove p95 | 11,713.828 | **1,835.291** | 約 6.38x |
+| Native | verify p50/p95 | 14.036 / 16.661 | 14.702 / 16.339 | 参考（不変境界） |
+| Native | verifyPinned p50/p95 | 13.854 / 17.442 | 14.270 / 15.703 | 参考（不変境界） |
+| Native | invalid verify p50/p95 | 0.276 / 0.329 | 0.296 / 0.343 | 参考（不変境界） |
+| Native | prove min/max | 9,327.677 / 12,144.974 | 1,027.861 / 2,194.791 | — |
+| Native | setup cold / warm mean | 0.013 / 0.004 | 0.008 / 0.006 | — |
+| Native | proof B (min–max) | 161,395–173,779 | 162,515–171,219 | 乱数差 |
+| Native | peak RSS KiB (wait4) | 26,276 | 27,192 | +916 KiB |
+| WASI | prove p50 | 15,879.491 | **2,079.302** | 約 7.64x |
+| WASI | prove p95 | 18,959.847 | **3,001.274** | 約 6.32x |
+| WASI | verify p50/p95 | 18.794 / 22.044 | 18.817 / 20.731 | 参考（不変境界） |
+| WASI | verifyPinned p50/p95 | 18.883 / 22.180 | 19.210 / 21.662 | 参考（不変境界） |
+| WASI | invalid verify p50/p95 | 0.272 / 0.361 | 0.280 / 0.363 | 参考（不変境界） |
+| WASI | prove min/max | 13,095.760 / 20,439.055 | 1,570.047 / 3,288.012 | — |
+| WASI | setup cold / warm mean | 0.009 / 0.004 | 0.013 / 0.006 | — |
+| WASI | proof B (min–max) | 163,539–171,539 | 161,779–171,667 | 乱数差 |
+| WASI | host peak RSS KiB (wait4) | 275,424 | 275,772 | +348 KiB |
+| WASI | linear memory max sampled | 331 pages = 21,692,416 B | 344 pages = 22,544,384 B | +851,968 B（sampled capacity） |
+
+- 性能比は同一 statement / security target / parameters / toolchain / 計測境界 / cold-warm
+  定義の実測から算出した参考値であり、7 倍を保証値としない（共有コンテナ・単発 session）。
+- **warm p95 5 s 設計参考値**: T07 baseline は Native / WASI とも超過（`warm_p95_over_5s=true`）
+  だったが、T10 後は両 target とも下回り `warm_p95_over_5s=false`（参考値であり blocker /
+  保証ではない）。
+
+### T10 後 capacity / invocation / memory 開示
+
+- 実装変更は generic adapter のみ: 検証済み `info.maxProofLen` を一度だけ確保し
+  `providerProve` を 1 回呼ぶ。status `OK` は `written != 0 && written <= capacity` を検証し
+  論理長 `int(written)` の proof を返す（padding なし）。宣言 cap で
+  `OUTPUT_TOO_SHORT` は再試行・部分返却なしで既存 `ValueError`、その他 status は既存
+  `raiseRustCryptoStatus`。C ABI / Rust prove / descriptor / security parameter / entropy /
+  blinding / pin / wire format は不変。
+- T10 新規 FRI record: `provider_max_proof_len_bytes = 1048576`、
+  `initial_buffer_capacity_bytes = 1048576`、`prove_calls_per_invocation = 1`、
+  `initial_buffer_capacity_rule = validated provider maxProofLen allocated once ... no grow retry`。
+  旧 T07 は 4096 B から倍々 grow し ~165 KiB proof あたり 7 回の full proving が走っていた。
+- **メモリ増加の明示**: 新しい初期出力 buffer は最大 1 MiB（1,048,576 B、global cap 以下）で、
+  ~165 KiB proof fit 時の旧 256 KiB と比べ最大 +786,432 B の一時 allocation 増。
+  実測でも Native peak RSS +916 KiB、WASI host RSS +348 KiB、WASI sampled linear memory
+  +851,968 B（344 vs 331 pages）。これは bounded（<= 1 MiB）であり隠さず記録する。
+  constraints / blinding / security は弱めていない。
+- **invocation count の根拠**: synthetic provider suite
+  `tests/algorithm/test_plonky3_app_provider.nim` の `plonky3_app_provider.010`–`017`
+  （Native / WASI 共通 17 cases、`ScriptedProveProvider` の test-only call counter /
+  requested capacity / written / status）が 165 KiB proof で call count=1、初期 capacity=
+  validated maxProofLen、exact-cap、OUTPUT_TOO_SHORT 再試行なし、malformed written fail-closed、
+  invalid metadata/input で provider call=0 を検証する。製品 FFI へ telemetry / fault hook は
+  追加していない。
+- IPA は T10 の影響を受けず、比較対照として同一 script で 6 records を再測定した
+  （Native single 62.847/71.029、multi 232.404/270.916、WASI single 287.011/320.046、
+  multi 1,221.165/1,334.192 ms、boundary 不変）。T10 後成果物サイズ: FRI wasm 5,360,076 B、
+  Native binary 7,922,520 B、Native app/common archive 9,950,140 / 27,019,184 B、
+  WASI app/common archive 6,651,828 / 13,379,786 B。IPA wasm 5,074,769 B、Native binary
+  24,077,720 B、Native archive 68,161,290 B、WASI archive 23,230,644 B。
+- 本追補はローカル計測証跡のみであり、`experimental / unaudited / production-blocked`、
+  T11/T12 の状態、外部監査・本番承認・公開 release の非主張を変更しない。
+  T11/T12 の現行状態と T12 候補 snapshot 検証（formal clean checkout は pending）は
+  [evidence §9](halo2-kzg-migration-evidence.md) と
+  [ADR-0130 §7](../adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md) を参照する。
 
 ## 1. 実行コマンド・結果・環境（2026-12-17）
 

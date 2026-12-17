@@ -209,7 +209,17 @@ modulus を法とする reduction を整数 range/conservation 検査の代わ�
   `61abc6be668ac34346947c10ffd5064328450a34d2223e87816f6adda1c6e287`**、imports 0 /
   exports 2、required roots 9、final prove stubs 0（archive 17,451,644 B
   `c1a2bc66...` は 10 roots / 2 stubs）。詳細は
-  [evidence](halo2-kzg-migration-evidence.md) §7 と branch rule を参照する（§6 は旧 v1 履歴）。
+  [evidence](halo2-kzg-migration-evidence.md) §7–§9 と branch rule を参照する（§6 は旧 v1 履歴）。
+  T12 候補 snapshot 検証（2026-12-17、base `f842131` + reviewed 36 paths、正式 clean
+  checkout は pending）では `nimble testHalo2KzgMigration` が PASS、S3 verify-only 再検証は
+  `verify_report: OK symbols=9`、archive `17,450,208 B` / manifest sha256 `2788e937...` /
+  final Bare wasm **1,301,945 B / SHA-256
+  `3501fd770749f52ffd213fa0bd8163b7f2853da90b90d9f7524379f228b99f9e`**（imports 0 /
+  exports 2 / required roots 9 / final prove stubs 0 / forbidden absent、**link-only、
+  未実行**）、`audit_summary.json` は `all_checks_pass=true`、manifest negatives 20 だった。
+  上記 1,301,833 B (`61abc6be...`) は T08 時点の履歴値であり、T12 実測との差は build
+  環境差として実測値を記録する（候補 snapshot 検証 PASS を正式 clean checkout PASS と
+  同一視しない）。
 - 旧 2026-12-16 v1 実測（multi proof 1,920 B、Rust 11 tests、333/331 checks、Bare
   1,265,863 B）は履歴であり現行値ではない。
 
@@ -319,6 +329,18 @@ doAssert Halo2KzgMigrationFri.verifyPinned(
   exports 2、required verifier roots 10、defined 531 / undefined 0 / sections 13。
   Bare local manifest negative 39 cases / report negative 15 cases PASS。prover-enabled
   Bare final link は主張しない。
+- T12 候補 snapshot 検証（2026-12-17、正式 clean checkout は pending）: FRI gate preflight
+  が build 前に `mode=snapshot tracking=inventory` で PASS、prover Native/WASI 各 11、
+  interop 3×両方向、verify-only Native/WASI 各 9（determinism runs=2 identical）、
+  compile-negative PASS、closure verify-only roots=12 / prover roots=13、manifest
+  negatives 39 / report negatives 15 PASS。S3 verify-only 再検証は `verify_report: OK
+  symbols=10`、app archive `3,898,664 B` (`5aa407ef...`) / common `11,724,688 B`
+  (`a68923e9...`) / manifest sha256 `ea4ba419...` / final Bare wasm **1,922,114 B /
+  SHA-256 `335b1e1668a07068ec82fc68cf2a755002a7e9dd318a6a78c0e87e5d6ae51bd3`**（imports 0 /
+  exports 2 / required roots 10 / forbidden・getrandom absent、**link-only、未実行**）、
+  `audit_summary.json` は `all_checks_pass=true`。上記 1,921,876 B (`7b54fcaf...`) は
+  T08/T10 時点の履歴値で、T12 実測は 238 B 差（snapshot/build 環境差）。prover-enabled
+  Bare final link は主張しない。
 - 注意: この AIR 例も experimental / 未監査 / production-blocked であり、full-ZK や
   128-bit union bound の証明ではない。既存
   [Groth16 → Plonky3 migration guide](groth16-to-plonky3-migration.md) の方針
@@ -351,8 +373,8 @@ doAssert Halo2KzgMigrationFri.verifyPinned(
 ## 10. ローカル再現コマンド
 
 以下はコンテナ内 Ubuntu x86_64 での再現手順である。実行結果は
-[evidence](halo2-kzg-migration-evidence.md) §7（2026-12-17 現行。§6 は旧 v1/rev1 の履歴）
-と branch rule に記録済みであり、
+[evidence](halo2-kzg-migration-evidence.md) §7–§9（§7 は T01–T08、§8 は T10 追補、
+§9 は T09–T12 追補の現行判定。§6 は旧 v1/rev1 の履歴）と branch rule に記録済みであり、
 未実行項目を PASS としない。固定 toolchain は Nim 2.2.12 / Rust・Cargo 1.99.1 /
 WASI SDK 35（`/tmp/opencode/wasi-sdk`）/ Wasmer 7.6.0
 （`/tmp/opencode/wasmer-extract/bin/wasmer`）。
@@ -389,11 +411,18 @@ bash ci/test_halo2_kzg_migration_legacy.sh
 WASI_SDK_PATH=/tmp/opencode/wasi-sdk \
 WASMER=/tmp/opencode/wasmer-extract/bin/wasmer \
   bash ci/test_halo2_kzg_migration_fri.sh
+# T12 fixture preflight 単体（Git checkout は既定 auto / 明示 git も可）
+python3 ci/halo2_kzg_migration_fri_fixture_preflight.py --repo-root "$PWD" --mode git
+# 非 Git snapshot（git archive 等）では tracked inventory を渡す
+# git ls-files tests/fixtures/halo2_kzg_migration/fri > /tmp/fri-tracked-inventory.txt
+HALO2_KZG_MIGRATION_FRI_PREFLIGHT_MODE=snapshot \
+HALO2_KZG_MIGRATION_FRI_TRACKED_INVENTORY=/tmp/fri-tracked-inventory.txt \
+  bash ci/test_halo2_kzg_migration_fri.sh
 WASI_SDK_PATH=/tmp/opencode/wasi-sdk \
 WASMER=/tmp/opencode/wasmer-extract/bin/wasmer \
   bash ci/test_proof_interop.sh --profile halo2-kzg-migration-fri
 
-# 手動 benchmark（10 records = 履歴 v1 4 + 新 v2 6、runs>=20 / warmup>=2）
+# 手動 benchmark（16 records = 履歴 v1 4 + T07 v2 6 + T10 追補 v2 6、runs>=20 / warmup>=2）
 WASI_SDK_PATH=/tmp/opencode/wasi-sdk \
 WASMER=/tmp/opencode/wasmer-extract/bin/wasmer \
 HALO2_KZG_BENCH_RUNS=20 \
@@ -419,6 +448,17 @@ nimble buildWasm
 の詳細な件数・環境変数・負例・計測注意は
 [`test-platform-runbook.md`](test-platform-runbook.md) §4.5 を参照する。
 
+**T11 共有 archive lock（逐次実行契約）:** `ci/lib/shared_archive_lock.sh` が共有出力
+`rustcrypto-ffi/dist/.shared-archive.lock` を key として再入可能・refcounted flock
+（mkdir fallback、timeout、stale PID recovery）と staging → validate → atomic publish /
+rollback / recovery を提供し、#121 の IPA/FRI/Plonky3/interop/WASI/Bare 各 gate は
+prepare から consumer compile/link/closure/audit 完了まで排他する。同一 workspace の
+#121 gate は**逐次実行**すること。未更新の一部 script（archive_split / migration_priority
+等）は同じ lock を取らず、これらとの無制御並列は unsafe である。完全な immutable gate
+snapshot 隔離は resolver/provider/example/dist path の再設計が必要なため **DEFERRED**
+（別の共通基盤 Issue 向け）であり、完全並列安全性は主張しない。0-byte の
+`.shared-archive.lock` は flock placeholder で active/stale lock ではない。
+
 新 gate / example が確認済みの checklist（2026-12-17 再監査）:
 
 - [x] Pasta IPA single `0x2_1001` v1 / multi `0x2_1002` v2 の正例、改ざん proof、wrong
@@ -438,6 +478,29 @@ nimble buildWasm
   fixture manifest・consumer pin・evidence に記録（witness/PK は保存しない）。
 - [x] opt-in Nimble task と既存 standard task の既定動作・inventory 非変更を確認。
 
+現行の T09–T12 状態（2026-12-17）:
+
+- **T09**: FRI fixture の拡張子付き命名・Git 追跡修正は commit `a0975c4` で静的完了
+  （旧拡張子なし path 禁止、v1 hash 不変、GitHub 8 blobs 照合済み）。
+- **T10**: generic `Plonky3Backend.prove` は検証済み `maxProofLen`（<= 1,048,576 B）を
+  1 回確保して `providerProve` を 1 回だけ呼ぶ。provider suite は 9→17 cases
+  （`.010`–`.017`）、inventory は **69 modules / 545 cases**、
+  `ci/test_validate_test_cases.py` 10 tests OK、`ci/audit_test_entrypoints.py` は
+  `PASS modules=69 cases=545 entries=28`。T10 再測定は FRI warm prove p50/p95 Native
+  1,501.219/1,835.291 ms、WASI 2,079.302/3,001.274 ms（参考値、初期 capacity 1 MiB、
+  1 call/invocation、一時 allocation 増最大 +786,432 B を開示）。benchmark は
+  `f842131` + dirty 30-path worktree 実測で clean commit の性能証明ではない。
+- **T11**: shared archive lock の逐次実行契約 + atomic publish を採用。完全 immutable
+  snapshot 隔離は DEFERRED。残リスクと制限は上記のとおり。
+- **T12**: preflight（`ci/halo2_kzg_migration_fri_fixture_preflight.py`、44 tests OK、
+  `HALO2_KZG_MIGRATION_FRI_PREFLIGHT_MODE` /
+  `HALO2_KZG_MIGRATION_FRI_TRACKED_INVENTORY`）を FRI gate に統合。候補 snapshot
+  （base `f842131` + reviewed 36 paths）の T12b/T12c 必須 gate・S3 closure・helper/local
+  distribution 回帰は全 exit 0 で **候補 snapshot 検証 PASS**。ただし正式な committed
+  clean checkout provenance は maintainer commit 後の再検証待ちで **pending** であり、
+  #121 最終ローカル受入は未完了。詳細は
+  [evidence §9](halo2-kzg-migration-evidence.md) / branch rule。
+
 ## 11. 実験境界・非主張
 
 - Pasta / Zakura IPA と Goldilocks / Plonky3 AIR は **experimental / 未監査 /
@@ -450,14 +513,23 @@ nimble buildWasm
   Node/JS smoke は ADR-0126 により historical / superseded である。
 - 旧 KZG verifier は 0.4.x の明示 opt-in でのみ履歴検証互換を維持する。新規用途では
   廃止（abolished for new use）であり、Stage D（完全削除）は #115 の別ゲートである。
-- FRI AIR `(10, 2)` rev2 の warm prove p95 はコンテナ実測で Native 11,713.828 ms /
-  WASI 18,959.847 ms と **5 s 設計参考値を超過**している（原因は既存 typed API の
-  prove 出力 buffer grow により約 165 KiB proof で proving が複数回走るため。
-  `warm_p95_over_5s_note` / `prove_boundary_note` を
-  [`halo2-kzg-migration-benchmark.md`](halo2-kzg-migration-benchmark.md) に記録し、
-  ADR-0130 / evidence へ follow-up する）。SLO ではなく、この値を理由に制約・blinding・
-  security parameter を弱めない。IPA multi v2 の warm prove p95 は Native 265.494 ms /
-  WASI 1,460.031 ms（同一 common statement の参考比較であり異方式間の SLO ではない）。
-- 性能値・テスト件数・pinned digest の実測は evidence §7（2026-12-17 現行。§6 は旧 v1/rev1 の履歴。性能詳細は
+- FRI AIR `(10, 2)` rev2 の warm prove p95 は T07 baseline 時点のコンテナ実測で Native
+  11,713.828 ms / WASI 18,959.847 ms と 5 s 設計参考値を超過していた（履歴。原因は既存
+  typed API の prove 出力 buffer grow により約 165 KiB proof で proving が複数回走った
+  ため）。T10 で generic `Plonky3Backend.prove` を検証済み `maxProofLen`
+  （<= 1,048,576 B）の bounded 1 回確保 + `providerProve` 1 回呼出しに変更し、T10
+  dirty-worktree 再測定では Native p50/p95 **1,501.219/1,835.291 ms**、WASI
+  **2,079.302/3,001.274 ms** と 5 s 参考値未満（`warm_p95_over_5s_count=0`）。性能比は
+  同条件実測の参考値で保証値ではない。初期 buffer 1 MiB への増加と一時 allocation 増
+  （最大 +786,432 B）・実測 RSS / sampled linear memory 増は benchmark 文書と evidence
+  §8/§9 に開示する。T10 benchmark は `f842131` + dirty 30-path worktree の実測であり
+  clean commit の性能証明ではない。SLO ではなく、この値を理由に制約・blinding・
+  security parameter を弱めない。IPA multi v2 の warm prove p95 は T07 baseline
+  参考比較で Native 265.494 ms / WASI 1,460.031 ms（異方式間の SLO ではない）。
+- 性能値・テスト件数・pinned digest の実測は evidence §7–§9（§7 は T01–T08、§8 は T10、
+  §9 は T09–T12 追補。§6 は旧 v1/rev1 の履歴。性能詳細は
   [`halo2-kzg-migration-benchmark.md`](halo2-kzg-migration-benchmark.md)）に記録する。
   未測定の値を保証値として提示しない。
+- T12 の候補 snapshot 検証は 2026-12-17 に PASS したが、正式な committed clean checkout
+  provenance は maintainer commit 後の再検証待ちで pending である。本ガイドは正式 clean
+  checkout PASS や #121 最終ローカル受入完了を主張しない（evidence §9 / branch rule）。

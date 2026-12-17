@@ -27,6 +27,8 @@ EXEMPT_HELPERS = {
     "tests/wasi/summary_formatter.nim": "compatibility shim to tests/support/test_event_formatter.nim",
     "tests/wasi/zakura_bench.nim": "Native/WASI benchmark measurement source, not a unittest entrypoint",
     "tests/test_algorithm.nim": "aggregate root module importing shared algorithm suites",
+    "tests/algorithm/test_halo2_kzg_migration_fri_support.nim": "shared fixture/helper constants for FRI migration prover and verify-only suites",
+    "tests/algorithm/test_halo2_kzg_migration_fri_verification_body.nim": "shared verification test body included by registered FRI migration prover and verify-only suites",
 }
 HELPER_PREFIXES = ("tests/support/",)
 FORMAL_RUNNERS = (
