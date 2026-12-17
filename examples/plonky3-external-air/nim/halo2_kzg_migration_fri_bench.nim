@@ -53,9 +53,9 @@ const
   FriFixtureDir =
     currentSourcePath.parentDir / "../../../tests/fixtures/halo2_kzg_migration/fri"
   FriManifestJson = staticRead(FriFixtureDir / "manifest.json")
-  FriV2DescriptorText = staticRead(FriFixtureDir / "v2/descriptor")
-  FriV2PublicText = staticRead(FriFixtureDir / "v2/public")
-  FriV2DescriptorDigestText = staticRead(FriFixtureDir / "v2/descriptor_digest")
+  FriV2DescriptorText = staticRead(FriFixtureDir / "v2/fixture.descriptor")
+  FriV2PublicText = staticRead(FriFixtureDir / "v2/fixture.public")
+  FriV2DescriptorDigestText = staticRead(FriFixtureDir / "v2/fixture.descriptor.sha256")
 
   Statement =
     "k=n/a committed_degree_bits=9 witness 16B two canonical LE Goldilocks fields " &

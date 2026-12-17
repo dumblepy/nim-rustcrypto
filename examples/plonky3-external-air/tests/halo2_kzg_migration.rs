@@ -710,21 +710,26 @@ fn historical_rev1_and_current_rev2_fixtures_have_verified_pins_and_reject_cross
         names.sort();
         assert_eq!(
             names,
-            ["descriptor", "descriptor_digest", "proof", "public"],
+            [
+                "fixture.descriptor",
+                "fixture.descriptor.sha256",
+                "fixture.proof",
+                "fixture.public",
+            ],
             "unexpected files in fri/{revision_dir}"
         );
     }
 
     let load = |relative: &str| read_fixture(&directory.join(relative));
 
-    let v1_proof = load("v1/proof");
-    let v1_public = load("v1/public");
-    let v1_descriptor = load("v1/descriptor");
-    let v1_descriptor_digest = load("v1/descriptor_digest");
-    let v2_proof = load("v2/proof");
-    let v2_public = load("v2/public");
-    let v2_descriptor = load("v2/descriptor");
-    let v2_descriptor_digest = load("v2/descriptor_digest");
+    let v1_proof = load("v1/fixture.proof");
+    let v1_public = load("v1/fixture.public");
+    let v1_descriptor = load("v1/fixture.descriptor");
+    let v1_descriptor_digest = load("v1/fixture.descriptor.sha256");
+    let v2_proof = load("v2/fixture.proof");
+    let v2_public = load("v2/fixture.public");
+    let v2_descriptor = load("v2/fixture.descriptor");
+    let v2_descriptor_digest = load("v2/fixture.descriptor.sha256");
 
     // Frozen historical rev1 descriptor manifest.
     assert_eq!(&v1_descriptor[..8], b"RCP3AIR2");
@@ -798,21 +803,21 @@ fn historical_rev1_and_current_rev2_fixtures_have_verified_pins_and_reject_cross
     assert_ne!(v1_proof, v2_proof);
 
     // Manifest metadata hashes/bytes/hex fields match the actual files.
-    assert_manifest_metadata(&manifest, "v1/proof", &v1_proof, None);
-    assert_manifest_metadata(&manifest, "v1/public", &v1_public, None);
-    assert_manifest_metadata(&manifest, "v1/descriptor", &v1_descriptor, None);
+    assert_manifest_metadata(&manifest, "v1/fixture.proof", &v1_proof, None);
+    assert_manifest_metadata(&manifest, "v1/fixture.public", &v1_public, None);
+    assert_manifest_metadata(&manifest, "v1/fixture.descriptor", &v1_descriptor, None);
     assert_manifest_metadata(
         &manifest,
-        "v1/descriptor_digest",
+        "v1/fixture.descriptor.sha256",
         &v1_descriptor_digest,
         Some(&v1_digest),
     );
-    assert_manifest_metadata(&manifest, "v2/proof", &v2_proof, None);
-    assert_manifest_metadata(&manifest, "v2/public", &v2_public, None);
-    assert_manifest_metadata(&manifest, "v2/descriptor", &v2_descriptor, None);
+    assert_manifest_metadata(&manifest, "v2/fixture.proof", &v2_proof, None);
+    assert_manifest_metadata(&manifest, "v2/fixture.public", &v2_public, None);
+    assert_manifest_metadata(&manifest, "v2/fixture.descriptor", &v2_descriptor, None);
     assert_manifest_metadata(
         &manifest,
-        "v2/descriptor_digest",
+        "v2/fixture.descriptor.sha256",
         &v2_descriptor_digest,
         Some(&current_digest_hex),
     );
@@ -1027,9 +1032,9 @@ mod prover_tests {
         // Freshly generated public/descriptor match the checked-in v2 fixture,
         // and the fixture proof verifies against the fresh public values.
         let directory = fri_fixture_dir();
-        let fixture_public = read_fixture(&directory.join("v2/public"));
-        let fixture_descriptor = read_fixture(&directory.join("v2/descriptor"));
-        let fixture_proof = read_fixture(&directory.join("v2/proof"));
+        let fixture_public = read_fixture(&directory.join("v2/fixture.public"));
+        let fixture_descriptor = read_fixture(&directory.join("v2/fixture.descriptor"));
+        let fixture_proof = read_fixture(&directory.join("v2/fixture.proof"));
         assert_eq!(honest.public, fixture_public);
         assert_eq!(
             Halo2KzgMigration::descriptor().manifest().unwrap(),

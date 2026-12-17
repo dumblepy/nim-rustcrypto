@@ -58,7 +58,7 @@ suite VerificationSuiteTitle:
 
     let descriptor = Halo2KzgMigrationFri.inspect()
     check descriptor.len == Halo2KzgMigrationFriDescriptorBytes
-    check descriptor == fixtureFileBytes("v2/descriptor")
+    check descriptor == fixtureFileBytes("v2/fixture.descriptor")
     check descriptor[0 ..< 8] == textBytes("RCP3AIR2")
     check readU32Le(descriptor, 8) == Plonky3AppProfileId
     check readU32Le(descriptor, 12) == Plonky3AppProfileRevision
@@ -70,7 +70,7 @@ suite VerificationSuiteTitle:
     check Halo2KzgMigrationFri.validateDescriptorManifest(
       descriptor, bytesFromHex(Halo2KzgMigrationFriDescriptorDigestHex)
     )
-    check fixtureFileText("v2/descriptor_digest") ==
+    check fixtureFileText("v2/fixture.descriptor.sha256") ==
       Halo2KzgMigrationFriDescriptorDigestHex & "\n"
 
   test "honest v2 fixture validates and verifies through the typed API":

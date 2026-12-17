@@ -16,22 +16,22 @@ const
     staticRead(FriFixtureDir / "manifest.json")
 
   Halo2KzgMigrationFriV2ProofText* =
-    staticRead(FriFixtureDir / "v2/proof")
+    staticRead(FriFixtureDir / "v2/fixture.proof")
   Halo2KzgMigrationFriV2PublicText* =
-    staticRead(FriFixtureDir / "v2/public")
+    staticRead(FriFixtureDir / "v2/fixture.public")
   Halo2KzgMigrationFriV2DescriptorText* =
-    staticRead(FriFixtureDir / "v2/descriptor")
+    staticRead(FriFixtureDir / "v2/fixture.descriptor")
   Halo2KzgMigrationFriV2DescriptorDigestText* =
-    staticRead(FriFixtureDir / "v2/descriptor_digest")
+    staticRead(FriFixtureDir / "v2/fixture.descriptor.sha256")
 
   Halo2KzgMigrationFriV1ProofText* =
-    staticRead(FriFixtureDir / "v1/proof")
+    staticRead(FriFixtureDir / "v1/fixture.proof")
   Halo2KzgMigrationFriV1PublicText* =
-    staticRead(FriFixtureDir / "v1/public")
+    staticRead(FriFixtureDir / "v1/fixture.public")
   Halo2KzgMigrationFriV1DescriptorText* =
-    staticRead(FriFixtureDir / "v1/descriptor")
+    staticRead(FriFixtureDir / "v1/fixture.descriptor")
   Halo2KzgMigrationFriV1DescriptorDigestText* =
-    staticRead(FriFixtureDir / "v1/descriptor_digest")
+    staticRead(FriFixtureDir / "v1/fixture.descriptor.sha256")
 
 proc halo2KzgMigrationFriBytes*(text: string): seq[byte] =
   ## Converts embedded fixture text bytes into an owned byte sequence.

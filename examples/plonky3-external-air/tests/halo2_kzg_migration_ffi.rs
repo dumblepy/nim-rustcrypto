@@ -195,10 +195,10 @@ fn inspect_pin_and_fixture_roundtrip_match_independent_public_values() {
     let pin_bytes = decode_hex(&pin);
     let digest: [u8; 32] = pin_bytes.clone().try_into().expect("32-byte digest");
 
-    let fixture_descriptor = read_fixture("v2/descriptor");
-    let fixture_descriptor_digest = read_fixture("v2/descriptor_digest");
-    let fixture_public = read_fixture("v2/public");
-    let fixture_proof = read_fixture("v2/proof");
+    let fixture_descriptor = read_fixture("v2/fixture.descriptor");
+    let fixture_descriptor_digest = read_fixture("v2/fixture.descriptor.sha256");
+    let fixture_public = read_fixture("v2/fixture.public");
+    let fixture_proof = read_fixture("v2/fixture.proof");
 
     let (status, written, inspected) = inspect(AIR_ID, AIR_REVISION);
     assert_eq!(status, RUSTCRYPTO_OK);
@@ -399,8 +399,8 @@ fn unknown_pairs_and_historical_rev1_are_rejected_before_decoding() {
 #[test]
 fn malformed_public_and_proof_statuses_are_distinct_from_cryptographic_failure() {
     let digest = descriptor_digest();
-    let proof = read_fixture("v2/proof");
-    let public = read_fixture("v2/public");
+    let proof = read_fixture("v2/fixture.proof");
+    let public = read_fixture("v2/fixture.public");
 
     // Baseline: structurally valid and cryptographically true.
     assert_eq!(validate_proof(AIR_ID, AIR_REVISION, &proof), RUSTCRYPTO_OK);
@@ -584,8 +584,8 @@ fn malformed_public_and_proof_statuses_are_distinct_from_cryptographic_failure()
 #[test]
 fn null_with_nonzero_length_is_rejected_on_every_input() {
     let digest = descriptor_digest();
-    let proof = read_fixture("v2/proof");
-    let public = read_fixture("v2/public");
+    let proof = read_fixture("v2/fixture.proof");
+    let public = read_fixture("v2/fixture.public");
     assert_eq!(public, encode_expected_public(&digest, [1, 2, 2, 4]));
 
     assert_eq!(
@@ -681,7 +681,7 @@ fn null_with_nonzero_length_is_rejected_on_every_input() {
 fn cross_air_cross_revision_legacy_kzg_and_ipa_bytes_are_rejected() {
     let digest = descriptor_digest();
     let public = encode_expected_public(&digest, [1, 2, 2, 4]);
-    let proof = read_fixture("v2/proof");
+    let proof = read_fixture("v2/fixture.proof");
 
     // A structurally relabeled envelope for another registered AIR identity is
     // rejected before proof verification (also exercises verify-only builds).
@@ -700,8 +700,8 @@ fn cross_air_cross_revision_legacy_kzg_and_ipa_bytes_are_rejected() {
     );
 
     // Historical `(10, 1)` fixture proof/public are frozen rev1 bytes.
-    let v1_proof = read_fixture("v1/proof");
-    let v1_public = read_fixture("v1/public");
+    let v1_proof = read_fixture("v1/fixture.proof");
+    let v1_public = read_fixture("v1/fixture.public");
     assert_eq!(&v1_proof[AIR_REVISION_RANGE], &1u32.to_le_bytes());
     assert_eq!(&v1_public[AIR_REVISION_RANGE], &1u32.to_le_bytes());
     assert_eq!(

@@ -234,7 +234,7 @@ Bare Wasm（wasm32-unknown-unknown）は T06 の build-only 証跡で扱い、�
   params artifact 65,668 B（式 `64 + 4 + (((1 << k) * 2) + 2) * 32` と一致）。
 - FRI `(10,2)` rev2:
   - descriptor digest `614a7cb760bfb3b5c5f579ed7057bf8ddea1864ab8945aaa38c8aadbc0d06eed`
-    （334 B、checked-in `fri/v2/descriptor` と link 時 inspect が一致）
+    （334 B、checked-in `fri/v2/fixture.descriptor` と link 時 inspect が一致）
   - source digest `ff76bb01d4393bf39e7542850447d0688b758cc2ebfa5ba20c13d0716ac22f2f`
   - layout digest hex `70332d68616c6f322d6b7a672d6d69672d6c61796f75742d76322d3030303031`
   - dependency digest `bbccb8e0c812486ba98dcc2650e2f701523e4aa91f870c08db422790e711e733`

@@ -26,7 +26,7 @@ const
     staticRead("../fixtures/halo2_kzg_migration/single_v1.instances")
 
   FixtureManifestSha256* =
-    "b658aaf9a10b296441492015731b0859f1d850bcefecd9e9eab06f284be485a7"
+    "904fda45438770859002391a40f120f6846d8171b7fbaf43112661dfdbab8759"
   FixtureV1ProofSha256* =
     "0876a9ac3a224de32da85cc4154a3160bd12dd374026748f69b7640101fd04c7"
   FixtureV1PublicSha256* =
@@ -66,29 +66,29 @@ proc textBytes*(text: string): seq[byte] =
 
 proc fixtureFileBytes*(relative: string): seq[byte] =
   case relative
-  of "v1/proof": textBytes(Halo2KzgMigrationFriV1ProofText)
-  of "v1/public": textBytes(Halo2KzgMigrationFriV1PublicText)
-  of "v1/descriptor": textBytes(Halo2KzgMigrationFriV1DescriptorText)
-  of "v1/descriptor_digest":
+  of "v1/fixture.proof": textBytes(Halo2KzgMigrationFriV1ProofText)
+  of "v1/fixture.public": textBytes(Halo2KzgMigrationFriV1PublicText)
+  of "v1/fixture.descriptor": textBytes(Halo2KzgMigrationFriV1DescriptorText)
+  of "v1/fixture.descriptor.sha256":
     textBytes(Halo2KzgMigrationFriV1DescriptorDigestText)
-  of "v2/proof": textBytes(Halo2KzgMigrationFriV2ProofText)
-  of "v2/public": textBytes(Halo2KzgMigrationFriV2PublicText)
-  of "v2/descriptor": textBytes(Halo2KzgMigrationFriV2DescriptorText)
-  of "v2/descriptor_digest":
+  of "v2/fixture.proof": textBytes(Halo2KzgMigrationFriV2ProofText)
+  of "v2/fixture.public": textBytes(Halo2KzgMigrationFriV2PublicText)
+  of "v2/fixture.descriptor": textBytes(Halo2KzgMigrationFriV2DescriptorText)
+  of "v2/fixture.descriptor.sha256":
     textBytes(Halo2KzgMigrationFriV2DescriptorDigestText)
   else:
     raise newException(ValueError, "unknown FRI fixture path: " & relative)
 
 proc fixtureFileText*(relative: string): string =
   case relative
-  of "v1/proof": Halo2KzgMigrationFriV1ProofText
-  of "v1/public": Halo2KzgMigrationFriV1PublicText
-  of "v1/descriptor": Halo2KzgMigrationFriV1DescriptorText
-  of "v1/descriptor_digest": Halo2KzgMigrationFriV1DescriptorDigestText
-  of "v2/proof": Halo2KzgMigrationFriV2ProofText
-  of "v2/public": Halo2KzgMigrationFriV2PublicText
-  of "v2/descriptor": Halo2KzgMigrationFriV2DescriptorText
-  of "v2/descriptor_digest": Halo2KzgMigrationFriV2DescriptorDigestText
+  of "v1/fixture.proof": Halo2KzgMigrationFriV1ProofText
+  of "v1/fixture.public": Halo2KzgMigrationFriV1PublicText
+  of "v1/fixture.descriptor": Halo2KzgMigrationFriV1DescriptorText
+  of "v1/fixture.descriptor.sha256": Halo2KzgMigrationFriV1DescriptorDigestText
+  of "v2/fixture.proof": Halo2KzgMigrationFriV2ProofText
+  of "v2/fixture.public": Halo2KzgMigrationFriV2PublicText
+  of "v2/fixture.descriptor": Halo2KzgMigrationFriV2DescriptorText
+  of "v2/fixture.descriptor.sha256": Halo2KzgMigrationFriV2DescriptorDigestText
   else:
     raise newException(ValueError, "unknown FRI fixture path: " & relative)
 

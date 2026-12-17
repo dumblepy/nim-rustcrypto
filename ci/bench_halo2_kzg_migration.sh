@@ -812,7 +812,7 @@ if ipa_manifest.get("revision") != "halo2-kzg-migration-pasta-ipa-fixtures-v2":
     fail("IPA fixture manifest revision mismatch")
 if fri_manifest.get("revision") != "halo2-kzg-migration-fri-fixtures-v1" or fri_manifest.get("current_air_revision") != 2:
     fail("FRI fixture manifest revision mismatch")
-fri_descriptor_bytes = open(os.path.join(fri_fixture_dir, "v2", "descriptor"), "rb").read()
+fri_descriptor_bytes = open(os.path.join(fri_fixture_dir, "v2", "fixture.descriptor"), "rb").read()
 if len(fri_descriptor_bytes) != 334 or hashlib.sha256(fri_descriptor_bytes).hexdigest() != FRI_DESCRIPTOR_DIGEST:
     fail("FRI fixture descriptor pin mismatch")
 fri_source_digest = fri_descriptor_bytes[24:56].hex()

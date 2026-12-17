@@ -569,7 +569,7 @@ fixture file の SHA-256 と値 byte 長は本タスクで `sha256sum` / Python 
     `rustcrypto_plonky3_app_max_proof_len` は全 8 登録 descriptor の最大値から導出。
   - fixture: `tests/fixtures/halo2_kzg_migration/fri/manifest.json`（revision
     `halo2-kzg-migration-fri-fixtures-v1`、`current_air_revision = 2`）。
-    `fri/v2/{proof,public,descriptor,descriptor_digest}` は現行 public-only
+    `fri/v2/{fixture.proof,fixture.public,fixture.descriptor,fixture.descriptor.sha256}` は現行 public-only
     （proof 168,755 B / sha256 `9649f467...`、public 94 B / `1df4d038...`、
     descriptor 334 B / `614a7cb7...`）、historical `fri/v1/*` は rev1 proof 147,179 B /
     descriptor 330 B / digest `26fa3058...`。witness/PK/secret/legacy BN254 bytes は

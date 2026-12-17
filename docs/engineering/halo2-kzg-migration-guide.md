@@ -278,7 +278,7 @@ Nim API `examples/plonky3-external-air/nim/halo2_kzg_migration_fri.nim`。
   descriptor/digest を承認根拠にしない。
 - fixture: `tests/fixtures/halo2_kzg_migration/fri/manifest.json`（revision
   `halo2-kzg-migration-fri-fixtures-v1`、`current_air_revision = 2`）と
-  `fri/v2/{proof,public,descriptor,descriptor_digest}`（現行 public-only。
+  `fri/v2/{fixture.proof,fixture.public,fixture.descriptor,fixture.descriptor.sha256}`（現行 public-only。
   proof 168,755 B、public 94 B、descriptor 334 B、descriptor digest hex
   `614a7cb7...`、witness/PK/legacy BN254 bytes なし）、historical `fri/v1/*`
   （rev1 proof 147,179 B、descriptor 330 B、digest `26fa3058...`、現行 profile は

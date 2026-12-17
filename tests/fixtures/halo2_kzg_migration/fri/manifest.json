@@ -14,23 +14,23 @@
       "witness_bytes": 16,
       "proof": {
         "bytes": 147179,
-        "file": "v1/proof",
+        "file": "v1/fixture.proof",
         "sha256": "0876a9ac3a224de32da85cc4154a3160bd12dd374026748f69b7640101fd04c7"
       },
       "public": {
         "bytes": 94,
-        "file": "v1/public",
+        "file": "v1/fixture.public",
         "sha256": "6912f00b9dba33c73b4b6791c64cffe0d82884be6d2d39e4289a955e6083b6b3"
       },
       "descriptor": {
         "bytes": 330,
-        "file": "v1/descriptor",
+        "file": "v1/fixture.descriptor",
         "sha256": "26fa3058d7c7bf4d20ca158547736628ea8c0e190cd2a67e9fe591445ca180dc"
       },
       "descriptor_digest": {
         "bytes": 65,
         "hex": "26fa3058d7c7bf4d20ca158547736628ea8c0e190cd2a67e9fe591445ca180dc",
-        "file": "v1/descriptor_digest",
+        "file": "v1/fixture.descriptor.sha256",
         "sha256": "2ba7be47a7bd697a84f6e54cd534fa6b5f517349750094c470c3d77974d7e31e"
       }
     },
@@ -42,23 +42,23 @@
       "witness_bytes": 16,
       "proof": {
         "bytes": 168755,
-        "file": "v2/proof",
+        "file": "v2/fixture.proof",
         "sha256": "9649f467728177216c666586a5e56c309c5fbb942a62d4403580df071b0b6272"
       },
       "public": {
         "bytes": 94,
-        "file": "v2/public",
+        "file": "v2/fixture.public",
         "sha256": "1df4d038fddf70781ec525ed80ee830d29aca93818ce9b3cc8f038ff359332e0"
       },
       "descriptor": {
         "bytes": 334,
-        "file": "v2/descriptor",
+        "file": "v2/fixture.descriptor",
         "sha256": "614a7cb760bfb3b5c5f579ed7057bf8ddea1864ab8945aaa38c8aadbc0d06eed"
       },
       "descriptor_digest": {
         "bytes": 65,
         "hex": "614a7cb760bfb3b5c5f579ed7057bf8ddea1864ab8945aaa38c8aadbc0d06eed",
-        "file": "v2/descriptor_digest",
+        "file": "v2/fixture.descriptor.sha256",
         "sha256": "ddc20449c946a82d5ba8cb09bc2ee95f44255450c5c1d1be71dad976004bc960"
       }
     }

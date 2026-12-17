@@ -115,10 +115,10 @@ fn load_history(out_dir: &Path) -> Revision {
         fs::read(out_dir.join("v1").join(name))
             .unwrap_or_else(|error| panic!("failed to read historical v1/{name}: {error}"))
     };
-    let proof = read("proof");
-    let public = read("public");
-    let descriptor = read("descriptor");
-    let descriptor_digest = read("descriptor_digest");
+    let proof = read("fixture.proof");
+    let public = read("fixture.public");
+    let descriptor = read("fixture.descriptor");
+    let descriptor_digest = read("fixture.descriptor.sha256");
 
     assert_eq!(&proof[..8], b"RCP3PRF2", "v1 proof magic");
     assert_eq!(&public[..8], b"RCP3PUB2", "v1 public magic");
@@ -127,11 +127,11 @@ fn load_history(out_dir: &Path) -> Revision {
 
     Revision {
         air_revision: 1,
-        proof: FileEntry::new("v1/proof", &proof, None),
-        public: FileEntry::new("v1/public", &public, None),
-        descriptor: FileEntry::new("v1/descriptor", &descriptor, None),
+        proof: FileEntry::new("v1/fixture.proof", &proof, None),
+        public: FileEntry::new("v1/fixture.public", &public, None),
+        descriptor: FileEntry::new("v1/fixture.descriptor", &descriptor, None),
         descriptor_digest: FileEntry::new(
-            "v1/descriptor_digest",
+            "v1/fixture.descriptor.sha256",
             &descriptor_digest,
             Some(&digest_hex),
         ),
@@ -159,11 +159,14 @@ fn export_current(out_dir: &Path) -> Revision {
     assert_eq!(&proof[..8], b"RCP3PRF2", "v2 proof magic");
     assert_eq!(&public[..8], b"RCP3PUB2", "v2 public magic");
 
-    fs::write(directory.join("proof"), &proof).expect("write proof");
-    fs::write(directory.join("public"), &public).expect("write public");
-    fs::write(directory.join("descriptor"), &descriptor).expect("write descriptor");
-    fs::write(directory.join("descriptor_digest"), digest_text.as_bytes())
-        .expect("write descriptor digest");
+    fs::write(directory.join("fixture.proof"), &proof).expect("write proof");
+    fs::write(directory.join("fixture.public"), &public).expect("write public");
+    fs::write(directory.join("fixture.descriptor"), &descriptor).expect("write descriptor");
+    fs::write(
+        directory.join("fixture.descriptor.sha256"),
+        digest_text.as_bytes(),
+    )
+    .expect("write descriptor digest");
 
     println!(
         "exported v2: air_id=10 air_revision=2 proof_bytes={} public_bytes={} \
@@ -175,11 +178,11 @@ fn export_current(out_dir: &Path) -> Revision {
 
     Revision {
         air_revision: 2,
-        proof: FileEntry::new("v2/proof", &proof, None),
-        public: FileEntry::new("v2/public", &public, None),
-        descriptor: FileEntry::new("v2/descriptor", &descriptor, None),
+        proof: FileEntry::new("v2/fixture.proof", &proof, None),
+        public: FileEntry::new("v2/fixture.public", &public, None),
+        descriptor: FileEntry::new("v2/fixture.descriptor", &descriptor, None),
         descriptor_digest: FileEntry::new(
-            "v2/descriptor_digest",
+            "v2/fixture.descriptor.sha256",
             digest_text.as_bytes(),
             Some(&digest_hex),
         ),
