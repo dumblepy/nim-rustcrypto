@@ -210,16 +210,32 @@ modulus を法とする reduction を整数 range/conservation 検査の代わ�
   exports 2、required roots 9、final prove stubs 0（archive 17,451,644 B
   `c1a2bc66...` は 10 roots / 2 stubs）。詳細は
   [evidence](halo2-kzg-migration-evidence.md) §7–§9 と branch rule を参照する（§6 は旧 v1 履歴）。
-  T12 候補 snapshot 検証（2026-12-17、base `f842131` + reviewed 36 paths、正式 clean
-  checkout は pending）では `nimble testHalo2KzgMigration` が PASS、S3 verify-only 再検証は
+  T12 候補 snapshot 検証（2026-12-17、base `f842131` + reviewed 36 paths、**候補・履歴**）
+  では `nimble testHalo2KzgMigration` が PASS、S3 verify-only 再検証は
   `verify_report: OK symbols=9`、archive `17,450,208 B` / manifest sha256 `2788e937...` /
   final Bare wasm **1,301,945 B / SHA-256
   `3501fd770749f52ffd213fa0bd8163b7f2853da90b90d9f7524379f228b99f9e`**（imports 0 /
   exports 2 / required roots 9 / final prove stubs 0 / forbidden absent、**link-only、
   未実行**）、`audit_summary.json` は `all_checks_pass=true`、manifest negatives 20 だった。
-  上記 1,301,833 B (`61abc6be...`) は T08 時点の履歴値であり、T12 実測との差は build
-  環境差として実測値を記録する（候補 snapshot 検証 PASS を正式 clean checkout PASS と
-  同一視しない）。
+  **正式 committed clean checkout PASS（2026-12-17、commit
+  `c98b6cbe95fb03f001ca570d99e1407b01b89d22`、evidence §10）** では
+  `nimble testHalo2KzgMigration` exit 0（1086s）、Rust prover 20 / verify-only 14、
+  legacy 117/1/12/3、Native/WASI consumer checks emit 356 / cross 354、verify-only archives
+  roots 10 / prove_stubs 2、pinned 360 / fresh prover proofs 372 Native/WASI、Bare Nim final
+  **1,301,875 B / SHA-256
+  `4c98dc1c828e11f538ab39a44b571ca2f8edc20ca8f43785edaae3a8688ab8d1`**（imports 0 /
+  exports 2 / required roots 9 / final prove stubs 0 / forbidden absent、**link-only、未実行**）、
+  manifest negatives 20、supplemental Rust Bare probe `1,276,918 B` sha256 `5f508deb...`。
+  S3 verify-only 再検証は `verify_report: OK symbols=9`、archive `17,450,842 B` sha256
+  `47de5a10eb7b9070c81fe3ba25fe16ea38465446e44f3629476830b0160800dd`、manifest `2,977 B`
+  sha256 `38728d3f...`、final Bare wasm `1,301,875 B` sha256 `4c98dc1c...`、report `6,489 B`
+  sha256 `57cd883e...`、`audit_summary.json` all_checks_pass=true（defined_symbols_full 602 /
+  nm lines 924 / undefined 0）、policy sha256
+  `158e59f5b1997775e3995021ff89a05e3d4e7f2153ebfad81c4b3ccf68ccf69d`。source/fixture 不変
+  （baseline 1,288 tracked files・FRI 9 paths）、lock 正常。上記 1,301,833 B (`61abc6be...`) は
+  T08 時点の履歴、1,301,945 B (`3501fd77...`) は T12 候補 snapshot の履歴値であり、正式値は
+  **1,301,875 B**。候補 snapshot 検証 PASS は正式 clean checkout PASS と区別し、正式検証で
+  解消済み（#121 最終ローカル受入完了、Gate A–D 最終ローカル完了）。
 - 旧 2026-12-16 v1 実測（multi proof 1,920 B、Rust 11 tests、333/331 checks、Bare
   1,265,863 B）は履歴であり現行値ではない。
 
@@ -329,7 +345,7 @@ doAssert Halo2KzgMigrationFri.verifyPinned(
   exports 2、required verifier roots 10、defined 531 / undefined 0 / sections 13。
   Bare local manifest negative 39 cases / report negative 15 cases PASS。prover-enabled
   Bare final link は主張しない。
-- T12 候補 snapshot 検証（2026-12-17、正式 clean checkout は pending）: FRI gate preflight
+- T12 候補 snapshot 検証（2026-12-17、**候補・履歴**）: FRI gate preflight
   が build 前に `mode=snapshot tracking=inventory` で PASS、prover Native/WASI 各 11、
   interop 3×両方向、verify-only Native/WASI 各 9（determinism runs=2 identical）、
   compile-negative PASS、closure verify-only roots=12 / prover roots=13、manifest
@@ -338,9 +354,31 @@ doAssert Halo2KzgMigrationFri.verifyPinned(
   (`a68923e9...`) / manifest sha256 `ea4ba419...` / final Bare wasm **1,922,114 B /
   SHA-256 `335b1e1668a07068ec82fc68cf2a755002a7e9dd318a6a78c0e87e5d6ae51bd3`**（imports 0 /
   exports 2 / required roots 10 / forbidden・getrandom absent、**link-only、未実行**）、
-  `audit_summary.json` は `all_checks_pass=true`。上記 1,921,876 B (`7b54fcaf...`) は
-  T08/T10 時点の履歴値で、T12 実測は 238 B 差（snapshot/build 環境差）。prover-enabled
-  Bare final link は主張しない。
+  `audit_summary.json` は `all_checks_pass=true`。
+  **正式 committed clean checkout PASS（2026-12-17、commit
+  `c98b6cbe95fb03f001ca570d99e1407b01b89d22`、evidence §10）** では、preflight PASS
+  （`mode=snapshot tracking=inventory`、files=8+manifest、v1 historical / V2 current air10
+  rev1/2、unittest 44 tests OK）、`nimble testHalo2KzgMigrationFri` exit 0（506s、preflight
+  PASS before build）、prover Native/WASI 各 **11**、interop **3×両方向**、verify-only
+  Native/WASI 各 **9**（determinism runs=2 identical、structured_events=9）、compile-negative
+  PASS、closure feature PASS / archive closure 3 targets（verify roots 12 / prover roots 13）/
+  closure audit PASS、manifest negatives **39** / report negatives **15**、Bare final
+  **1,921,975 B / SHA-256
+  `c4a3bec24a1936df190f5c8bd68ed5241410ce9a6fb56fb41dbd00d9cbcda3ff`**（imports 0 /
+  exports 2 / required roots 10 / forbidden・getrandom・random_cb absent、**link-only、
+  未実行**）。S3 verify-only 再検証は `verify_report: OK symbols=10`、app archive
+  `3,901,316 B` sha256 `7b5ade4024d2a3151962ce8c1da0e77e018e3df0fbf4545be6afa67745f9d130`、
+  common `11,724,928 B` sha256 `9bf322b7c2ca3c3ccd26f57854130ca322e0d19f205f9a2fb25d8bedad60d651`、
+  manifest `4,156 B` sha256 `6c39dd82dac4bc575627f7b33470e663513fcca6a5a3827a90d2f305d0b42a4a`、
+  final Bare wasm `1,921,975 B` sha256 `c4a3bec2...`、report `6,869 B` sha256 `cd5bc88e...`、
+  `audit_summary.json` 3,921 B sha256 `1cc14208...` all true、policy sha256
+  `e3aaea5ff60c947f3750039ce5b78070bd10ba735b377b572403cb2bea331c36`、FRI bare audit PASS
+  （defined_symbols_full 531 / nm lines 847 / undefined 0）、feature/archive/closure audit PASS。
+  source/fixture 不変（baseline 1,288 tracked files・FRI 9 paths）、lock 正常。上記
+  1,921,876 B (`7b54fcaf...`) は T08/T10 時点の履歴、1,922,114 B (`335b1e16...`) は T12
+  候補 snapshot の履歴値（T10 dirty 記録とは 238 B 差）。正式値は **1,921,975 B**。
+  prover-enabled Bare final link は主張しない。正式 clean checkout PASS により候補 snapshot
+  との区別は解消済み（#121 最終ローカル受入完了、Gate A–D 最終ローカル完了）。
 - 注意: この AIR 例も experimental / 未監査 / production-blocked であり、full-ZK や
   128-bit union bound の証明ではない。既存
   [Groth16 → Plonky3 migration guide](groth16-to-plonky3-migration.md) の方針
@@ -373,9 +411,9 @@ doAssert Halo2KzgMigrationFri.verifyPinned(
 ## 10. ローカル再現コマンド
 
 以下はコンテナ内 Ubuntu x86_64 での再現手順である。実行結果は
-[evidence](halo2-kzg-migration-evidence.md) §7–§9（§7 は T01–T08、§8 は T10 追補、
-§9 は T09–T12 追補の現行判定。§6 は旧 v1/rev1 の履歴）と branch rule に記録済みであり、
-未実行項目を PASS としない。固定 toolchain は Nim 2.2.12 / Rust・Cargo 1.99.1 /
+[evidence](halo2-kzg-migration-evidence.md) §7–§10（§7 は T01–T08、§8 は T10 追補、
+§9 は T09–T12 候補 snapshot 検証の履歴、§10 は正式 committed clean checkout の最終判定。
+§6 は旧 v1/rev1 の履歴）と branch rule に記録済みであり、未実行項目を PASS としない。固定 toolchain は Nim 2.2.12 / Rust・Cargo 1.99.1 /
 WASI SDK 35（`/tmp/opencode/wasi-sdk`）/ Wasmer 7.6.0
 （`/tmp/opencode/wasmer-extract/bin/wasmer`）。
 
@@ -494,12 +532,50 @@ snapshot 隔離は resolver/provider/example/dist path の再設計が必要な�
   snapshot 隔離は DEFERRED。残リスクと制限は上記のとおり。
 - **T12**: preflight（`ci/halo2_kzg_migration_fri_fixture_preflight.py`、44 tests OK、
   `HALO2_KZG_MIGRATION_FRI_PREFLIGHT_MODE` /
-  `HALO2_KZG_MIGRATION_FRI_TRACKED_INVENTORY`）を FRI gate に統合。候補 snapshot
-  （base `f842131` + reviewed 36 paths）の T12b/T12c 必須 gate・S3 closure・helper/local
-  distribution 回帰は全 exit 0 で **候補 snapshot 検証 PASS**。ただし正式な committed
-  clean checkout provenance は maintainer commit 後の再検証待ちで **pending** であり、
-  #121 最終ローカル受入は未完了。詳細は
-  [evidence §9](halo2-kzg-migration-evidence.md) / branch rule。
+  `HALO2_KZG_MIGRATION_FRI_TRACKED_INVENTORY`）を FRI gate に統合。T12 候補 snapshot 検証
+  （base `f842131` + reviewed 36 paths、**候補・履歴**）の T12b/T12c 必須 gate・S3
+  closure・helper/local distribution 回帰は全 exit 0 だった（候補値: IPA Bare 1,301,945 B
+  `3501fd77...` / FRI Bare 1,922,114 B `335b1e16...`、S3 は §7/§8 参照）。
+  **正式 committed clean checkout 検証（2026-12-17、commit
+  `c98b6cbe95fb03f001ca570d99e1407b01b89d22`）は PASS**（evidence §10）。clone
+  `/tmp/opencode/t12-formal/repo` は実 `.git` を持つ full local clone（`--no-hardlinks
+  --no-checkout`、remote 削除、detached HEAD）、初期・最終 clean status、FRI tracked
+  inventory 9 paths、baseline 1,288 tracked files 不変、固定 toolchain（Rust/Cargo 1.99.1、
+  Nim 2.2.12、Wasmer 7.6.0、WASI SDK 35.0+m/LLVM 23.1.6、Python 3.14.4）、T11 契約 sequential
+  実行、全必須 gate exit 0。T12a preflight PASS / unittest 44 tests OK、fixture 9 paths・
+  `.gitignore` 不変。T12b: IPA `nimble testHalo2KzgMigration`（1086s）Rust prover 20 /
+  verify-only 14、legacy 117/1/12/3、emit 356 / cross 354、Bare final **1,301,875 B**
+  sha256 `4c98dc1c...`（imports 0 / exports 2 / roots 9 / prove stubs 0 / forbidden absent、
+  link-only）、manifest negatives 20、supplemental probe 1,276,918 B `5f508deb...`; FRI
+  `nimble testHalo2KzgMigrationFri`（506s）preflight PASS before build、prover 11 各、
+  interop 3×両方向、verify-only 9 各（determinism runs=2 identical、structured_events=9）、
+  manifest negatives 39 / report 15、Bare final **1,921,975 B** sha256 `c4a3bec2...`
+  （imports 0 / exports 2 / roots 10 / forbidden・getrandom・random_cb absent、link-only）;
+  proof interop `--profile all` 1326s `implemented=6/6 directions=9`（groth16-bn254 WASI
+  producer は明示 unsupported）+ FRI supplement 57s 3×両方向; Plonky3 application 896s PASS 20 /
+  SKIP 1（`external-git-consumer` は `PLONKY3_EXTERNAL_GIT_SHA` unset の既存明示 SKIP、local
+  fresh consumer 実行）・provider Native 17、WASI 200s suites 26/13/17/3/2/3・prepared identity
+  strict PASS。T12c S3 永続成果物: IPA archive 17,450,842 B sha256 `47de5a10...` / manifest
+  2,977 B `38728d3f...` / final wasm 1,301,875 B `4c98dc1c...` / report 6,489 B `57cd883e...` /
+  audit_summary 3,461 B `d5dab89a...` all_checks_pass=true / `verify_report: OK symbols=9` /
+  policy `158e59f5...`（defined_symbols_full 602 / nm lines 924 / undefined 0）; FRI app archive
+  3,901,316 B `7b5ade40...` / common 11,724,928 B `9bf322b7...` / manifest 4,156 B `6c39dd82...` /
+  final wasm 1,921,975 B `c4a3bec2...` / report 6,869 B `cd5bc88e...` / audit_summary 3,921 B
+  `1cc14208...` all true / `verify_report: OK symbols=10` / policy `e3aaea5f...` / FRI bare
+  audit PASS（defined_symbols_full 531 / nm lines 847 / undefined 0） / closure PASS。helper /
+  local distribution 13 gates 全 exit 0（test_validate 10、audit 69/545/28、
+  consolidation+cleanup 22、prepared bundle 30、shared concurrency 10、ci/wasm 78、
+  fail-closed ALL PASS、archive split 25/129 no BN254、release consumer 3 targets 25/129
+  isolated install verification true legacy BN254 rejected、release staging 20 + real 3 targets、
+  migration priority PASS（任意 KAT 明示 SKIP）、halo2 IPA codec 14+11、zakura entropy
+  3+3+3+3 + 6 targets nm ok）。source integrity / lock: HEAD 不変、clean status、baseline 1,288
+  files・FRI 9 paths 不変、ignored generated 31,020 は許可領域のみ、logs に `/application/`
+  参照 0、lock は 0-byte placeholder のみで stale なし `flock_free=yes`。正式 PASS により
+  T12a–T12d / T12 はすべて完了、T09–T12 全完了、**#121 最終ローカル受入は完了**、**Gate A–D
+  最終ローカル完了**を最新正式 source commit `c98b6cb` で確認した（ローカル受入のみ。
+  experimental / 未監査 / production-blocked を維持し、外部監査・本番承認・公開 release・
+  GitHub Actions/macOS/JS/ICP は対象外で PASS ではない）。詳細は
+  [evidence §10](halo2-kzg-migration-evidence.md) / branch rule。
 
 ## 11. 実験境界・非主張
 
@@ -530,6 +606,9 @@ snapshot 隔離は resolver/provider/example/dist path の再設計が必要な�
   §9 は T09–T12 追補。§6 は旧 v1/rev1 の履歴。性能詳細は
   [`halo2-kzg-migration-benchmark.md`](halo2-kzg-migration-benchmark.md)）に記録する。
   未測定の値を保証値として提示しない。
-- T12 の候補 snapshot 検証は 2026-12-17 に PASS したが、正式な committed clean checkout
-  provenance は maintainer commit 後の再検証待ちで pending である。本ガイドは正式 clean
-  checkout PASS や #121 最終ローカル受入完了を主張しない（evidence §9 / branch rule）。
+- T12 は 2026-12-17 に候補 snapshot 検証（履歴、evidence §9）に続き、commit `c98b6cb` の
+  正式 committed clean checkout 検証が **PASS** した（evidence §10）。T12a–T12d / T12 は
+  すべて完了し、T09–T12 全完了、**#121 最終ローカル受入は完了**、Gate A–D 最終ローカル完了を
+  確認済みである。ただしローカル受入のみであり、experimental / 未監査 / production-blocked を
+  維持し、外部監査・本番承認・公開 release・GitHub Actions/macOS/JS/ICP は対象外で
+  未実施・PASS ではない（evidence §10 / branch rule）。

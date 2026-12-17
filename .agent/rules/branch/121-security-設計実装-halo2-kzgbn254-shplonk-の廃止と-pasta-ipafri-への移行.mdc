@@ -47,7 +47,7 @@ alwaysApply: false
 
 ## 2026-12-17 追補：fixture 修正後の残タスク・最終受入（現行規範、最優先）
 
-基準コミット: [a0975c4](https://github.com/dumblepy/nim-rustcrypto/commit/a0975c4e559a5391e0c7639355b5d33aa18d93fa)（fix fixture naming）。T01–T08 と Gate A–D の従前のローカル実績は履歴として保持する。ただし、T08 の実績は base 2b7bdb8 + dirty worktree で実行したもので、コミット済みソースのみの再現性は保証していない。前回 f59305c では拡張子のない FRI fixture 8 files が Git 未追跡だった。a0975c4 で修正済み。現行の最終受入状況は下記「2026-12-17 T09–T12 最終検証・候補 snapshot 検証（現行判定）」を参照（T09 は静的完了、T10/T11/T12a–c は実装・候補 snapshot 検証済み、T12d 正式 provenance は pending、#121 最終ローカル受入は未完了）。以下を旧完了表示より優先する。#115 の廃止境界、#122 の承認済み circuit、#128 の S1/S2/S3、experimental / 未監査 / production-blocked は維持する。
+基準コミット: [a0975c4](https://github.com/dumblepy/nim-rustcrypto/commit/a0975c4e559a5391e0c7639355b5d33aa18d93fa)（fix fixture naming）。T01–T08 と Gate A–D の従前のローカル実績は履歴として保持する。ただし、T08 の実績は base 2b7bdb8 + dirty worktree で実行したもので、コミット済みソースのみの再現性は保証していない。前回 f59305c では拡張子のない FRI fixture 8 files が Git 未追跡だった。a0975c4 で修正済み。現行の最終受入状況は下記「2026-12-17 T09–T12 最終検証・正式 committed clean checkout PASS（現行判定）」を参照（T09–T12 はすべて完了、T12a–T12d 完了、commit `c98b6cbe95fb03f001ca570d99e1407b01b89d22` の正式 committed clean checkout PASS、#121 最終ローカル受入完了、Gate A–D 最終ローカル完了。ローカル受入のみで experimental / 未監査 / production-blocked を維持し、外部監査・本番承認・公開 release・GitHub Actions/macOS/Browser/JS/ICP は対象外で未実施・PASS ではない）。以下を旧完了表示より優先する。#115 の廃止境界、#122 の承認済み circuit、#128 の S1/S2/S3、experimental / 未監査 / production-blocked は維持する。
 
 ### A. 現行 checklist・優先順位
 
@@ -75,23 +75,26 @@ alwaysApply: false
     - 実装/検証: `ci/test_shared_archive_concurrency.py` 10 tests OK（決定的 generation mismatch 再現、同一 target/profile prepare+read 逐次化、別 target/profile 非混線、missing/wrong hash/target/profile/stale generation、publish failure/rollback/recovery、timeout/SIGKILL/cleanup/mkdir fallback、nested helper 再入、実 FRI local resolver 負例、gate 静的配線）。直接実 gate 並行実行 `ci/test_halo2_kzg_migration_fri.sh` と `ci/test_plonky3_application.sh` を同一 workspace 同時起動 → `fri.status=0` / `plonky3-application.status=0`、両ログで lock 待機/取得を確認、並行後 3 target×prover/verify-only 6 bundle の manifest/archive/ownership/linkOrder/checksum 再検証 PASS（ログ `/tmp/opencode/t11-concurrent/`）。`ci/test_plonky3_bundle_tamper.sh` exit 0、`ci/test_wasi.sh --suite smoke --no-prepare-archives` exit 0、`build_test_archives.sh` smoke exit 0、`ci/test_prepared_bundle_contract.sh` 30 cases、`ci/test_proof_interop_contract.sh` exit 0、`test_ci_consolidation` 15/`test_contract_cleanup` 7/`ci/wasm` 78 tests OK、`bash -n`/`git diff --check` PASS。`ci/test_fail_closed_contract.sh` 追記実行では既存の test entrypoint audit 漏れ（T03/T05 由来の FRI helper/wrapper 登録）を検出したため、T12 統合時に `ci/audit_test_entrypoints.py` の helper exemption と `ci/test_wasi.sh` の verify-only wrapper 登録を修正し `ci/audit_test_entrypoints.py` PASS を確認。残制限: T11 未更新の一部 script（archive_split/migration_priority 等）は同じ lock を取らず、これらと #121 gate の無制御並列は対象外。
   - [x] T11d 変更範囲の最終判断（必要なら共通基盤の別 Issue へ明示移管）
     - 判断: #121 内で安全な逐次実行契約 + atomic publish を採用。完全 immutable gate snapshot 隔離は `src/rustcrypto/tools/resolve_rustcrypto_ffi.nim`、`link.nim`、example-local snapshot 対応、複数 script の固定 dist 参照再設計を要するため **DEFERRED**。対象: common resolver/provider と dist 直参照 script群、再現: T11 concurrent gate、所有範囲: T11 外の source/example/CI 基盤、設計候補: gate-local immutable archive+manifest snapshot + resolver path 指定、回帰条件: T12 matrix + 標準 distribution/consumer、残リスク: ロック待機/rename swap 中 SIGKILL/未更新 script との無制御並列。完全並列安全性は PASS と主張しない。
-- [ ] T12 — clean tracked-source snapshot からの再現性検証（マージ前必須） — **候補 snapshot 検証（T12a–c）は全 PASS だが、正式 committed clean checkout provenance（T12d）は AGENTS.md の commit 禁止により pending。#121 最終ローカル受入は未完了**
+- [x] T12 — clean tracked-source snapshot からの再現性検証（マージ前必須） — **正式 committed clean checkout PASS（commit `c98b6cbe95fb03f001ca570d99e1407b01b89d22`）・T12a–T12d 完了・#121 最終ローカル受入完了**（候補 snapshot 検証 T12a–c の PASS は履歴として保持し、正式検証で解消済み）
   - [x] T12a fixture / pin / tracked files preflight の実装・負例
     - 実装: `ci/halo2_kzg_migration_fri_fixture_preflight.py`（stdlib のみ、manifest schema/revision/current_air_revision/roles、正確な 9 path allowlist、旧拡張子なし/absolute/`..`/重複/extra/秘密風 artifact/symlink/特殊 file 拒否、regular file bytes/SHA-256、v1 固定 hash/digest、v2 334 B descriptor/digest pin `614a7cb7...`、descriptor magic/header、digest text/manifest hex 三者一致、Git tracked `git ls-files --error-unmatch` / `--mode git` / non-Git `--mode snapshot --tracked-inventory` の 9 path 検証）、`ci/test_halo2_kzg_migration_fri_fixture_preflight.py`（44 tests PASS）。fixture 内容はログへ出さず temp dir のみで負例検証。`ci/test_halo2_kzg_migration_fri.sh` の toolchain 検証後・lock 取得/ビルド前に preflight を統合し、`HALO2_KZG_MIGRATION_FRI_TRACKED_INVENTORY`/`..._PREFLIGHT_MODE` で snapshot tracked-source 証跡を渡せるようにした。`bash -n ci/test_halo2_kzg_migration_fri.sh`、実 repo preflight PASS（tracking=git）、`python3 -m unittest ...preflight` 44 tests OK。候補 snapshot でも `mode=snapshot tracking=inventory` 正例 PASS（`/tmp/opencode/t12/logs/t12a-preflight.log`、`t12a-unittest.log` 44 tests OK、fixture 9 paths 不変）。.gitignore 不変。
-  - [x] T12b 隔離環境の S1 / S2 / interop 実行（候補 snapshot 検証 PASS）
+    - 正式 committed clean checkout（2026-12-17、commit `c98b6cbe95fb03f001ca570d99e1407b01b89d22`、evidence §10）: preflight 正例 PASS（`mode=snapshot tracking=inventory`、files=8+manifest、v1 historical / V2 current air10 rev1/2、`/tmp/opencode/t12-formal/logs/t12a-preflight.log`）、`python3 -m unittest -v ci.test_halo2_kzg_migration_fri_fixture_preflight` 44 tests OK（`t12a-unittest.log`）、fixture 9 paths と `.gitignore`（sha256 `0b0e2bf357dc346bda8cd9a41ff5d9741924c07ba06e13711162a60ceca538d0`）不変、拡張子なし FRI file 0（`t12a-fixture-sha-check.log`）。
+  - [x] T12b 隔離環境の S1 / S2 / interop 実行（候補 snapshot 検証 + 正式 committed clean checkout PASS）
     - 対象: 候補 snapshot（base `f842131a4896d30fb245b27fb11009a17904e395` + reviewed 36 paths = modified 32 + new 4、candidate patch hash sha256 `8818042ccfcce23e5df71623d4221689652bacf9a37b7063b1aaa55c1394a19b`、`.git` なし、FRI tracked inventory 9 paths）。T11 契約に従い sequential 実行。toolchain: Rust/Cargo 1.99.1、Nim 2.2.12、Wasmer 7.6.0、WASI SDK 35 / LLVM 23.1.6。env: `WASI_SDK_PATH=/tmp/opencode/wasi-sdk`、`WASMER=/tmp/opencode/wasmer-extract/bin/wasmer`、`HALO2_KZG_MIGRATION_FRI_PREFLIGHT_MODE=snapshot`、`HALO2_KZG_MIGRATION_FRI_TRACKED_INVENTORY=/tmp/opencode/t12/fri-tracked-inventory.txt`、repo-local 再利用 env 未設定。ログは `/tmp/opencode/t12/logs/t12b-*`（tmp のみ・未コミット）。
     - `nimble testHalo2KzgMigration` → exit 0（863s）: Rust prover 20 / verify-only 14、legacy Rust 117/1/12/3、Native/WASI consumer checks PASS（emit 356 / verify cross 354）、verify-only archive roots=10 / prove stubs=2、Bare Nim final `1,301,945 B` sha256 `3501fd770749f52ffd213fa0bd8163b7f2853da90b90d9f7524379f228b99f9e`（imports 0 / exports 2 / required roots 9 / final prove stubs 0 / forbidden absent、link-only、未実行）、manifest negatives 20、supplemental Rust Bare probe `1,276,996 B` sha `4a5313...`。log `t12b-ipa-nimble.log` / `.status`。
     - `nimble testHalo2KzgMigrationFri` → exit 0（463s）: preflight が build 前に PASS（`mode=snapshot tracking=inventory`）、prover Native/WASI 各 11、interop 3×両方向、verify-only Native/WASI 各 9、determinism runs=2 identical、compile-negative PASS、closure verify-only roots=12 / prover roots=13、local manifest negatives 39 / report negatives 15、Bare Nim final `1,922,114 B` sha256 `335b1e1668a07068ec82fc68cf2a755002a7e9dd318a6a78c0e87e5d6ae51bd3`（imports 0 / exports 2 / required roots 10 / forbidden・getrandom absent、link-only、未実行）。Bare size は T10 dirty-worktree 記録 `1,921,876 B` と 238 B 差（snapshot/build 環境差、実測値を記録）。log `t12b-fri-nimble.log` / `.status`。
     - `nimble testProofInterop`（`--profile all`）→ exit 0（1297s）: bls 4×両方向、zakura 12×両方向、plonky3-app 3×両方向、bulletproofs-r1cs 2×両方向、halo2-ipa 2×両方向、groth16-bn254 2 native→wasi（wasi→native は仕様どおり明示 unsupported）、`implemented=6/6 directions=9`。補助 `bash ci/test_proof_interop.sh --profile halo2-kzg-migration-fri` → exit 0（60s）FRI 3×両方向。明示 unsupported / SKIP は PASS 扱いしない。log `t12b-proof-interop-all.log` / `t12b-proof-interop-fri.log`。
     - `bash ci/test_plonky3_application.sh /tmp/opencode/t12/artifacts/plonky3-application` → exit 0（875s）: report PASS 20 / SKIP 1（`external-git-consumer` は公開 SHA / network 必須で `PLONKY3_EXTERNAL_GIT_SHA` 未設定のため明示 SKIP、fresh local consumer は実行）、provider Native 17 cases、application 26 / typed 13 / coexistence 3 / verify-only 2 / air smoke 3。`bash ci/test_plonky3_app_wasi.sh` → exit 0（195s）: suites application 26 / typed 13 / provider 17 / coexistence 3 / verify-only 2 / air smoke 3、prepared identity strict PASS。log `t12b-plonky3-application.log` / `t12b-plonky3-app-wasi.log`。
-    - `.git` なし対応の透明化: `ci/lib/prepared_bundle.py` は Git metadata 必須のため初回 IPA gate が `unable to determine git source revision` で exit 1（source 起因ではない）。snapshot 不変のまま `/application/.git` metadata を `/tmp/opencode/t12/git-meta` にコピーし `GIT_DIR`/`GIT_WORK_TREE` を snapshot へ向けて identity のみ取得。status は前後とも 36 paths（`/tmp/opencode/t12/git-status-after-runs.txt`）。preflight は Git metadata 不使用の snapshot inventory mode。正式 clean checkout は実 Git repository metadata で再検証する必要があり、候補 snapshot 検証 PASS を正式 clean checkout PASS と同一視しない。
-  - [x] T12c S3 / manifest / verify-only closure の再検証（候補 snapshot、全 exit 0）
+    - `.git` なし対応の透明化: `ci/lib/prepared_bundle.py` は Git metadata 必須のため初回 IPA gate が `unable to determine git source revision` で exit 1（source 起因ではない）。snapshot 不変のまま `/application/.git` metadata を `/tmp/opencode/t12/git-meta` にコピーし `GIT_DIR`/`GIT_WORK_TREE` を snapshot へ向けて identity のみ取得。status は前後とも 36 paths（`/tmp/opencode/t12/git-status-after-runs.txt`）。preflight は Git metadata 不使用の snapshot inventory mode。正式 clean checkout は実 Git repository metadata で再検証する必要があり、候補 snapshot 検証 PASS を正式 clean checkout PASS と同一視しない（以下正式検証で解消済み）。
+    - 正式 committed clean checkout 結果（2026-12-17、commit `c98b6cbe95fb03f001ca570d99e1407b01b89d22`、evidence §10）: clone `/tmp/opencode/t12-formal/repo` は実 Git の full local clone（`git clone --no-hardlinks --no-checkout`）、remote 削除、detached HEAD、実 `.git`、初期・最終 `git status --porcelain --untracked-files=all` 空、初期 repo-local `target/dist/vendor/build` なし、`/application` artifact/worktree 入力なし、`GIT_DIR`/`GIT_WORK_TREE` workaround 不使用。FRI tracked inventory `/tmp/opencode/t12-formal/fri-tracked-inventory.txt` の 9 paths、baseline 1,288 tracked files sha256 不変。env: `WASI_SDK_PATH=/tmp/opencode/wasi-sdk`、`WASMER=/tmp/opencode/wasmer-extract/bin/wasmer`、`TMPDIR=/tmp/opencode/t12-formal/tmp`、`PATH` wasmer extract prefix、`HALO2_KZG_MIGRATION_FRI_PREFLIGHT_MODE=snapshot`、`HALO2_KZG_MIGRATION_FRI_TRACKED_INVENTORY=/tmp/opencode/t12-formal/fri-tracked-inventory.txt`、`CARGO_TARGET_DIR`/reuse 系/`GIT_DIR`/`GIT_WORK_TREE`/`GIT_INDEX_FILE` unset。toolchain: Rust/Cargo 1.99.1、Nim 2.2.12、Wasmer 7.6.0、WASI SDK 35.0+m/LLVM 23.1.6、Python 3.14.4。T11 契約 sequential（`timeout --signal=TERM --kill-after=30 5400`）、全 gate exit 0、logs `/tmp/opencode/t12-formal/logs/`（`*.log/.status/.duration`）、artifacts `/tmp/opencode/t12-formal/artifacts/`、provenance `/tmp/opencode/t12-formal/provenance.json`（tmp のみ・未コミット）。全結果は `nimble testHalo2KzgMigration` exit 0（1086s）: Rust prover 20 / verify-only 14、legacy 117/1/12/3、Native/WASI consumer checks emit 356 / cross 354、verify-only archives roots 10 / prove_stubs 2、verify-only pinned 360 / fresh prover proofs 372 Native/WASI、Bare Nim final **1,301,875 B** sha256 `4c98dc1c828e11f538ab39a44b571ca2f8edc20ca8f43785edaae3a8688ab8d1`（imports 0 / exports 2 / required roots 9 / final prove stubs 0 / forbidden absent、link-only・未実行）、manifest negatives 20、supplemental Rust Bare probe **1,276,918 B** sha256 `5f508debadf45fa522406c09d1440c6578cf4fbdd387122e3bc8d3fc277fecb8`（`logs/t12b-ipa-nimble.log`）; `nimble testHalo2KzgMigrationFri` exit 0（506s）: preflight PASS before build（log 8行目、初回 bundle build 10行目）、prover Native/WASI 各 11、interop 3×両方向、verify-only Native/WASI 各 9、determinism runs=2 identical（structured_events=9）、compile-negative PASS、closure feature / archive 3 targets（verify roots 12 / prover roots 13）/ closure audit PASS、manifest negatives 39 / report negatives 15、Bare final **1,921,975 B** sha256 `c4a3bec24a1936df190f5c8bd68ed5241410ce9a6fb56fb41dbd00d9cbcda3ff`（imports 0 / exports 2 / required roots 10 / forbidden・getrandom・random_cb absent、link-only・未実行）（`logs/t12b-fri-nimble.log`）; `nimble testProofInterop`（`--profile all`）exit 0（1326s）: bls 4×両方向、zakura 12×両方向、plonky3-app 3×両方向、bulletproofs-r1cs 2×両方向、halo2-ipa 2×両方向、groth16-bn254 2 native→wasi（wasi→native は仕様どおり明示 unsupported）、`implemented=6/6 directions=9`（`logs/t12b-proof-interop-all.log`）; `bash ci/test_proof_interop.sh --profile halo2-kzg-migration-fri` exit 0（57s）3×両方向（`logs/t12b-proof-interop-fri.log`）; `bash ci/test_plonky3_application.sh /tmp/opencode/t12-formal/artifacts/plonky3-application` exit 0（896s）: PASS 20 / SKIP 1（`external-git-consumer` は `PLONKY3_EXTERNAL_GIT_SHA` unset の既存明示 SKIP、local fresh consumer 実行）、provider Native 17、app 26 / typed 13 / coexistence 3 / verify-only 2 / air smoke 3（`logs/t12b-plonky3-application.log`、report `/tmp/opencode/t12-formal/artifacts/plonky3-application/report.txt`）; `bash ci/test_plonky3_app_wasi.sh` exit 0（200s）: app 26 / typed 13 / provider 17 / coexistence 3 / verify-only 2 / air_smoke 3、prepared identity strict PASS（`logs/t12b-plonky3-app-wasi.log`）。候補 snapshot 差（IPA Bare 1,301,945→1,301,875 B、Rust probe 1,276,996→1,276,918 B、FRI Bare 1,922,114→1,921,975 B）は環境/build path 差で全 check PASS。
+  - [x] T12c S3 / manifest / verify-only closure の再検証（候補 snapshot + 正式 committed clean checkout PASS、全 exit 0）
     - S3 永続成果物 `/tmp/opencode/t12/artifacts/s3/{ipa,fri}`（link-only、未実行）: IPA archive `17,450,208 B` sha256 `96717ea5c8a137e659f7d77b957bd8f53064320fb00a7f5c6509e1a1e09eee82`、manifest sha256 `2788e937352912a83a221c5af38b80e31ca98de439956e0c065d98c249290cd6`、final wasm `1,301,945 B` sha256 `3501fd77...`、report sha256 `337fe19ac5271068c55495a5522b8d3e9519e6f3fdbe5fdbf62b00d06ce182f4`、`verify_report: OK symbols=9`、policy sha256 `158e59f5b1997775e3995021ff89a05e3d4e7f2153ebfad81c4b3ccf68ccf69d`、imports 0 / exports memory + `nim_probe_halo2_kzg_migration_verifyonly`、required roots 9 present、final prove stubs / forbidden absent、`audit_summary.json` all_checks_pass=true。FRI app archive `3,898,664 B` sha256 `5aa407ef700361b9769ad20e45dffef1b34b17eee92b9376a1485ba66d16da8b`、common `11,724,688 B` sha256 `a68923e9ce9ceb96412c46d0cdb5508252582a568c540e50814b5e7f26822fd7`、manifest sha256 `ea4ba419720bf4fbd69906c1057d386aecddde68f2a4bb03fdcc632e458b0fe4`、final wasm `1,922,114 B` sha256 `335b1e16...`、report sha256 `bfc5387ed5da1e956155b55cf5d7c4ebec077a9e43e63220859ade8336700a02`、`verify_report: OK symbols=10`、policy sha256 `e3aaea5ff60c947f3750039ce5b78070bd10ba735b377b572403cb2bea331c36`、imports 0 / exports memory + `nim_probe_halo2_kzg_migration_fri`、required roots 10 present、forbidden・getrandom absent、FRI bare audit PASS、`audit_summary.json` all true、`FRI_VERIFYONLY_FEATURE_CLOSURE PASS` / archive closure 3 targets / `FRI_VERIFYONLY_CLOSURE_AUDIT PASS`、manifest negatives 39 / report negatives 15。log `t12c-s3-ipa-*` / `t12c-s3-fri-*`。
     - helper / local distribution 回帰（すべて exit 0、log `/tmp/opencode/t12/logs/t12c-*`）: `ci/test_validate_test_cases.py` 10 tests OK、`ci/audit_test_entrypoints.py` `PASS modules=69 cases=545 entries=28`、consolidation+cleanup 22 tests、prepared bundle contract 30 cases、shared archive concurrency 10 tests、ci/wasm 78 tests、fail-closed contract 全 sub-contract PASS、archive split 25 archives / 129 roots standard no BN254、release consumer 3 targets 25/129 isolated Nimble install verification true legacy BN254 rejected、release staging 20 cases + real 3 targets、migration priority PASS（`RUN_PROFILE_TESTS` unset の任意 preferred-profile KAT は明示 SKIP）、halo2 IPA codec 14+11 passed、zakura entropy Native/WASI 3+3 + verify-only 3+3 + symbol separation 6 targets nm ok。明示 SKIP 以外の必須失敗・未実行・隠れた SKIP なし。
     - source integrity / lock cleanup: baseline 1,288 files 全 sha256 照合 exit 0（source / fixture 不変、FRI fixture 9 paths 不変）、新規生成物 31,020 は許可 generated 領域のみで域外 0、`/application` build artifact は入力なし。lock は 0-byte `rustcrypto-ffi/dist/.shared-archive.lock` のみ（`.dir` / owner / pid stale なし、`flock_free=yes`）。log `source-integrity-check.log` / `source-integrity-summary.txt` / `lock-state-after-runs.log`。
-  - [ ] T12d 最終 diff / provenance / docs / Gate A–D 再判定（候補 diff / docs / Gate 候補再判定は完了、正式 clean checkout provenance は pending）
-    - 完了した作業: 候補 snapshot provenance（base `f842131...` + 36 paths / candidate patch hash `8818042c...`）、候補 diff 監査、evidence §9・ADR-0130 §7・benchmark provenance note・guide・runbook・capability table・本 branch rule の現行状態同期、Gate A–D の最新 source（候補 snapshot）に対する再判定（Gate A 維持、Gate B/C 候補 snapshot PASS、Gate D は docs/diff 反映済みで最終確定 pending）。候補 snapshot 検証 PASS を正式 committed clean checkout PASS と同一視しない。
-    - pending / blocker: AGENTS.md により agent は `git add` / `git commit` 禁止のため、正式な committed clean checkout provenance を実行できない。T12d / T12 parent は `[ ]` のままで #121 最終ローカル受入は未完了。残タスクは maintainer が T12d docs 含む最新変更を clean commit し、隔離 clean checkout（`git archive HEAD` 展開等 + 実 Git repository identity、tracked fixture inventory 9 paths、固定 toolchain、`HALO2_KZG_MIGRATION_FRI_PREFLIGHT_MODE=snapshot` / `HALO2_KZG_MIGRATION_FRI_TRACKED_INVENTORY`、repo-local 生成物非流用）で T12 の gate を sequential 再実行し、正式 provenance を記録して T12d/T12 を完了にすること。再開条件・詳細手順は evidence §9.11 と本ファイル最終現行判定節。試行済み解決策: 候補 snapshot 検証（全 PASS）と `.git` metadata temporary identity workaround で source 起因でないことを確認済み。正式証跡には workaround を流用せず、実 Git metadata の clean checkout を使う。外部監査・本番承認・公開 release・GitHub Actions/macOS/JS/ICP は対象外。
+    - 正式 committed clean checkout 結果（2026-12-17、commit `c98b6cbe95fb03f001ca570d99e1407b01b89d22`、evidence §10）: S3 永続成果物 `/tmp/opencode/t12-formal/artifacts/s3/{ipa,fri}`（tmp のみ・未コミット、Bare は link-only 未実行）。IPA `bundle/libhalo2_kzg_migration.a` **17,450,842 B** sha256 `47de5a10eb7b9070c81fe3ba25fe16ea38465446e44f3629476830b0160800dd`、manifest **2,977 B** sha256 `38728d3fad19c7d72753fbe380096885d22f156afef2c2eb28d685d3cb27ee81`、`bare-out/probe.wasm` **1,301,875 B** sha256 `4c98dc1c828e11f538ab39a44b571ca2f8edc20ca8f43785edaae3a8688ab8d1`、report **6,489 B** sha256 `57cd883ea84d5e6d6ed98dd62cb51806376fb4c1d2917c6bf8ff08d5d98f6c63`、audit_summary **3,461 B** sha256 `d5dab89a47535d8c73ac317f8b379ff7f60dcf66521913f404d3063882fbff0f`。`verify_report: OK symbols=9`、policy sha256 `158e59f5b1997775e3995021ff89a05e3d4e7f2153ebfad81c4b3ccf68ccf69d`、imports 0 / exports memory + `nim_probe_halo2_kzg_migration_verifyonly`、required roots 9 present、final prove stubs / forbidden absent、defined_symbols_full 602 / nm lines 924 / undefined 0、audit_summary all_checks_pass=true。FRI `bundle/librust_crypto_ffi_plonky3_app.a` **3,901,316 B** sha256 `7b5ade4024d2a3151962ce8c1da0e77e018e3df0fbf4545be6afa67745f9d130`、`bundle/librust_crypto_ffi_common.a` **11,724,928 B** sha256 `9bf322b7c2ca3c3ccd26f57854130ca322e0d19f205f9a2fb25d8bedad60d651`、manifest **4,156 B** sha256 `6c39dd82dac4bc575627f7b33470e663513fcca6a5a3827a90d2f305d0b42a4a`、`bare-out/probe.wasm` **1,921,975 B** sha256 `c4a3bec24a1936df190f5c8bd68ed5241410ce9a6fb56fb41dbd00d9cbcda3ff`、report **6,869 B** sha256 `cd5bc88ee637b3895e36912fc20749802f635107fea21c2adfdd0897a1dbc56c`、audit_summary **3,921 B** sha256 `1cc142081e83ca16e780b28e4b92e95e65d6ac6a6f371461ba6bcf87d6b4bf3c`。`verify_report: OK symbols=10`、policy sha256 `e3aaea5ff60c947f3750039ce5b78070bd10ba735b377b572403cb2bea331c36`、imports 0 / exports memory + `nim_probe_halo2_kzg_migration_fri`、required roots 10 present、forbidden・getrandom absent、defined_symbols_full 531 / nm lines 847 / undefined 0、FRI bare audit PASS、audit_summary all true、`FRI_VERIFYONLY_FEATURE_CLOSURE PASS` / archive closure 3 targets / `FRI_VERIFYONLY_CLOSURE_AUDIT PASS`、manifest negatives 39 / report negatives 15（logs `t12c-s3-ipa-*` / `t12c-s3-fri-*`）。helper / local distribution 13 gates 全 exit 0（`logs/t12c-*`）: test_validate 10 tests OK、audit modules=69 cases=545 entries=28、consolidation+cleanup 22 tests、prepared bundle contract 30 cases、shared archive concurrency 10 tests、ci/wasm 78 tests、fail-closed contract ALL PASS、archive split native standard 25 archives / 129 roots no BN254、release consumer 3 targets 25/129 isolated install verification true legacy BN254 rejected、release staging 20 cases + real 3 targets、migration priority PASS（任意 preferred-profile KAT 明示 SKIP）、halo2 IPA codec 14+11 passed、zakura entropy 3+3+3+3 passed + 6 targets nm ok。source integrity / lock: HEAD 不変、git status --porcelain --untracked-files=all 空、git diff / cached exit 0、baseline 1,288 tracked files sha 不変、FRI 9 paths 不変、`.gitignore` 不変、拡張子なし FRI file 0、ignored generated 31,020 は許可領域のみ、logs 内 `/application/` パス参照 0、lock 0-byte placeholder のみで `.dir`/owner/PID stale なし `flock_free=yes`（`logs/formal-post-run-integrity.log` / `logs/source-integrity-check.log`）。
+  - [x] T12d 最終 diff / provenance / docs / Gate A–D 再判定（候補 + 正式 committed clean checkout PASS、完了）
+    - 候補時点（履歴）の完了作業: 候補 snapshot provenance（base `f842131...` + 36 paths / candidate patch hash `8818042c...`）、候補 diff 監査、evidence §9・ADR-0130 §7・benchmark provenance note・guide・runbook・capability table・本 branch rule の現行状態同期、Gate A–D の最新 source（候補 snapshot）に対する再判定（Gate A 維持、当時 Gate B/C 候補 snapshot PASS、Gate D は最終確定 pending として記録）。候補 snapshot 検証 PASS を正式 committed clean checkout PASS と同一視していなかった（以下正式検証で解消済み）。
+    - 候補時点の pending / blocker（履歴・解消済み）: 当時 AGENTS.md により agent は `git add` / `git commit` 禁止のため正式な committed clean checkout provenance を実行できず、T12d / T12 parent は未チェック、#121 最終ローカル受入は未完了としていた。その後 maintainer が clean commit `c98b6cbe95fb03f001ca570d99e1407b01b89d22` を作成し、evidence §9.11 と同型の隔離 committed clean checkout（実 `.git` を持つ full local clone、remote 削除、detached HEAD、FRI tracked inventory 9 paths、baseline 1,288 files、固定 toolchain、`HALO2_KZG_MIGRATION_FRI_PREFLIGHT_MODE=snapshot` / `HALO2_KZG_MIGRATION_FRI_TRACKED_INVENTORY`、repo-local 生成物非流用、T11 sequential gate / S3 / helper 回帰）を実行して **正式 committed clean checkout PASS** を記録した（証跡: `/tmp/opencode/t12-formal/T12_FORMAL_RESULTS.md` / `provenance.json` / `baseline-tracked-sha256.txt` / `fri-tracked-inventory.txt` / `logs/` / `artifacts/plonky3-application/` / `artifacts/s3/{ipa,fri}/`、すべて tmp のみ・未コミット。詳細は evidence §10）。これにより T12d / T12 parent を `[x]` に更新し、T09–T12 全完了・#121 最終ローカル受入完了・Gate A–D 最終ローカル完了を最新正式 source commit `c98b6cb` で確認した。明示 SKIP / 非対応 / 対象外: `groth16-bn254` WASI producer unsupported、`external-git-consumer` SKIP 1（`PLONKY3_EXTERNAL_GIT_SHA` unset、local fresh consumer 実行）、migration priority 任意 KAT SKIP（`RUN_PROFILE_TESTS` unset）、Bare IPA/FRI link-only 未実行、外部監査・本番承認・公開 release・GitHub Actions/macOS/Browser/JS/ICP は対象外で PASS ではない。experimental / 未監査 / production-blocked を維持する。
 
 作業順: T10a→b→c→d を優先し、T11a と T12a は並行着手可。T11 は #121 内で完結する必要最小限の変更を実施し、広範な build/dist/vendor 基盤の再設計が必要なら設計・再現ログ・暫定逐次実行方針・別 Issue 向け残件を記録して DEFERRED（実装完了と偽らない）にできる。T12 はすべての採用変更が揃ってから実行する。T10/T11 は元の ADR で非ブロッカーの改善であるが、今回の採用変更が未検証・不合格ならマージ条件を満たさない。性能参考値5秒未達そのものは blocker ではない。T12 は省略不可。既に済んだ T01–T09 を理由なく再設計しない。
 
@@ -204,7 +207,7 @@ docs/adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md、docs/engi
 
 基準コミットは a0975c4。採用変更の後に current HEAD と作業ツリーの差分を確認する。正式な clean checkout 証跡は maintainer がコミットした最新 SHA から git archive または隔離 worktree をコンテナ内の一時 dir に展開し、元の作業ツリーや dist/vendor/target/nimcache を参照せずに実行すること。ネットワーク checkout や nested Docker は不要。Git に追跡された fixture だけで compile できることを確認する。既存固定 toolchain・dependency download cache は利用可だが生成済み repo-local archive/vendor artifact の流用は禁止。
 
-AGENTS.md により agent が commit できない場合、作業中は tracked HEAD の archive とレビュー対象の明示的な変更ファイル一覧（新規ファイル含む）から候補 snapshot を組み立てて検証できる。未追跡 fixture や元の生成物の暗黙コピーは禁止。candidate source inventory/hash と base SHA / patch hash を記録し「候補 snapshot 検証」と表記する。コミット済み HEAD の clean checkout PASS と同一視しない。最終コミット後に maintainer が再検証する手順を明示し、それまでは T12d の正式 provenance を pending とする。必要なら他の実装タスクと候補検証は先に完了できる。
+AGENTS.md により agent が commit できない場合、作業中は tracked HEAD の archive とレビュー対象の明示的な変更ファイル一覧（新規ファイル含む）から候補 snapshot を組み立てて検証できる。未追跡 fixture や元の生成物の暗黙コピーは禁止。candidate source inventory/hash と base SHA / patch hash を記録し「候補 snapshot 検証」と表記する。コミット済み HEAD の clean checkout PASS と同一視しない。最終コミット後に maintainer が再検証する手順を明示する（2026-12-17 に maintainer の clean commit `c98b6cbe95fb03f001ca570d99e1407b01b89d22` を対象に正式 committed clean checkout PASS を evidence §10・最終現行判定節で記録済み。候補時点の pending 扱いは解消済み）。必要なら他の実装タスクと候補検証は先に完了できる。
 
 #### E.3 ローカル受入 matrix
 
@@ -224,7 +227,7 @@ T10/T11 の変更が広がった場合は関連既存 gate（archive split / rel
 
 #### E.4 最終記録・判定
 
-docs/engineering/halo2-kzg-migration-evidence.md に T09–T12 の追補、benchmark / guide / runbook / ADR-0130 の現行状態、本 checklist を同期。旧 v1/旧 T07/T08 証跡を消さない。git diff --check、git status --short、変更 scope、fixture/public-only、lock/dependency/ABI/wire、.gitignore、pin、legacy exclusion、verify-only closure、正負 case inventory を監査する。ログが /tmp のみならその旨と再現コマンドを記録し、実行していない結果を作らない。T09 は静的完了、T10/T11 の採用変更の回帰、T12 の正式 clean checkout PASS が揃ったときだけ #121 の最終ローカル受入を完了扱いにする。T11 を別件へ移す場合の残制限は明示。Gate A の廃止設計判断は維持し、Gate B/C/D の最新 source に対する再現性判定を更新する。外部監査や本番承認は行わない。
+docs/engineering/halo2-kzg-migration-evidence.md に T09–T12 の追補、benchmark / guide / runbook / ADR-0130 の現行状態、本 checklist を同期。旧 v1/旧 T07/T08 証跡を消さない。git diff --check、git status --short、変更 scope、fixture/public-only、lock/dependency/ABI/wire、.gitignore、pin、legacy exclusion、verify-only closure、正負 case inventory を監査する。ログが /tmp のみならその旨と再現コマンドを記録し、実行していない結果を作らない。T09 は静的完了、T10/T11 の採用変更の回帰、T12 の正式 clean checkout PASS が揃ったときだけ #121 の最終ローカル受入を完了扱いにする。T11 を別件へ移す場合の残制限は明示。Gate A の廃止設計判断は維持し、Gate B/C/D の最新 source に対する再現性判定を更新する。外部監査や本番承認は行わない。（2026-12-17 最終判定: T09 静的完了、T10/T11 回帰完了、T12 正式 committed clean checkout PASS（commit `c98b6cbe95fb03f001ca570d99e1407b01b89d22`、evidence §10）が揃い、T09–T12 全完了・#121 最終ローカル受入完了・Gate A–D 最終ローカル完了を確認済み。）
 
 ---
 
@@ -555,16 +558,20 @@ ci/bench_halo2_kzg_migration.sh と examples/halo2-kzg-migration/nim/bench.nim �
   の実行（仕様上 link-only）。上記の SKIP（任意 profile KAT、external-git-consumer）も
   PASS に数えない。experimental / 未監査 / production-blocked を維持する。
 
-## 2026-12-17 T09–T12 最終検証・候補 snapshot 検証（現行判定）
+## 2026-12-17 T09–T12 最終検証・正式 committed clean checkout PASS（現行判定）
 
-- **現行判定（旧完了表示より優先）**: T09 は commit `a0975c4` の fixture 命名・Git 追跡修正で
-  静的完了。T10（generic prove 単発化・bounded 1 MiB allocation・benchmark・回帰）と T11
-  （shared archive lock による逐次実行契約 + atomic publish）は実装・検証完了。T12a–T12c は
-  **候補 snapshot 検証 PASS**（全必須 gate / S3 closure / helper・local distribution 回帰が
-  sequential で exit 0）。T12d の**正式な committed clean checkout provenance は pending**
-  であり、T12d / T12 parent は `[ ]`、#121 の最終ローカル受入は未完了。候補 snapshot 検証
-  PASS を正式 clean checkout PASS と同一視しない。
-- **現在の作業ツリー（T12d 除く候補 36 paths + T12d docs）**: candidate snapshot は base
+- **現行判定（最終・旧完了表示/候補時点 pending より優先）**: T09 は commit `a0975c4` の
+  fixture 命名・Git 追跡修正で静的完了。T10（generic prove 単発化・bounded 1 MiB allocation・
+  benchmark・回帰）と T11（shared archive lock による逐次実行契約 + atomic publish）は
+  実装・検証完了。T12a–T12c の候補 snapshot 検証（履歴）に続き、**T12d 正式 committed clean
+  checkout 検証が commit `c98b6cbe95fb03f001ca570d99e1407b01b89d22` で PASS**（evidence §10）。
+  これにより **T12a–T12d / T12 はすべて完了、T09–T12 全完了、#121 最終ローカル受入は完了、
+  Gate A–D 最終ローカル完了**を最新正式 source commit `c98b6cb` で確認した。ローカル受入のみ
+  であり **experimental / 未監査 / production-blocked** を維持する。外部監査・本番承認・公開
+  release・GitHub Actions・macOS・Browser/JS/ICP は対象外で未実施・PASS ではない。以下の
+  候補 snapshot 記述は履歴として保持し、現行判定には本節の正式検証結果と evidence §10 を
+  優先する。
+- **候補 snapshot provenance（履歴・T12d docs 編集前）**: candidate snapshot は base
   `f842131a4896d30fb245b27fb11009a17904e395` + modified 32 + new 4 = **36 reviewed paths**
   （branch rule、CI T10/T11/T12a/audit、`src/rustcrypto/algorithm/plonky3_app.nim`、provider
   テスト/inventory、benchmark script/docs 等）、candidate patch hash sha256
@@ -581,8 +588,9 @@ ci/bench_halo2_kzg_migration.sh と examples/halo2-kzg-migration/nim/bench.nim �
   `warm_p95_over_5s_count=0`。initial capacity / provider max 1,048,576 B、1 call/invocation、
   一時 allocation 増（最大 +786,432 B）と実測 RSS / sampled linear memory 増を開示。
   benchmark 16 records は先頭 10 を byte-for-byte 保持し、`f842131` + dirty 30-path worktree
-  実測で clean commit の性能証明ではない。T12 候補 snapshot では benchmark 未再実行、
-  correctness / closure gates PASS。旧 T07 p95 超過値は履歴。
+  実測で clean commit の性能証明ではない。T12 候補 snapshot および正式 committed clean
+  checkout（§10）では benchmark 未再実行、correctness / closure gates PASS。旧 T07 p95
+  超過値は履歴。
 - **T11 現行結果 / 残リスク**: `ci/lib/shared_archive_lock.sh` が
   `rustcrypto-ffi/dist/.shared-archive.lock` keyed の再入可能・refcounted flock（mkdir
   fallback、timeout、stale PID recovery）と staging → validate → atomic publish / rollback /
@@ -597,7 +605,7 @@ ci/bench_halo2_kzg_migration.sh と examples/halo2-kzg-migration/nim/bench.nim �
   smoke / build_test_archives smoke / contract / prepared bundle 30 / proof interop contract /
   ci wasm 78 / fail-closed contract PASS。lock file は 0-byte flock placeholder（`.dir` /
   owner / pid stale なし、active/stale absent、`flock_free=yes`）。
-- **T12 候補 snapshot 検証 / 透明化**: T12a preflight
+- **T12 候補 snapshot 検証 / 透明化（履歴・§9）**: T12a preflight
   （`ci/halo2_kzg_migration_fri_fixture_preflight.py`、44 tests OK、Git tracked / snapshot
   inventory mode、`HALO2_KZG_MIGRATION_FRI_PREFLIGHT_MODE` /
   `HALO2_KZG_MIGRATION_FRI_TRACKED_INVENTORY`、FRI gate の toolchain 検証後・lock/build 前）を
@@ -634,29 +642,121 @@ ci/bench_halo2_kzg_migration.sh と examples/halo2-kzg-migration/nim/bench.nim �
   まま `/application/.git` metadata を `/tmp/opencode/t12/git-meta` に一時コピーし
   `GIT_DIR`/`GIT_WORK_TREE` を snapshot へ向け identity のみ取得（status は前後とも 36 paths）。
   preflight は Git metadata 不使用の snapshot inventory mode。正式 clean checkout は実 Git
-  repository metadata で再検証する必要があり、この workaround を正式証跡に流用しない。
-- **Gate A–D 現行判定（候補 snapshot 条件付き）**: Gate A は確立済み・維持（K2/K3/BN254
-  rollback 禁止）。Gate B / Gate C は最新 source（候補 snapshot）で必須 gate PASS と再判定
-  （条件付き）。Gate D は T12d docs/diff 監査を反映済みだが、正式 clean checkout provenance
-  未完のため最終確定は pending。**#121 最終ローカル受入は正式 clean checkout PASS 後にのみ
-  完了扱いとし、現時点では未完了**。ADR-0130 §7 / evidence §9 に同じ判定を記録。
-- **SKIP / 対象外 / 非主張**: 明示 SKIP は `external-git-consumer`（公開 SHA/network 未設定）
-  と migration priority の任意 preferred-profile KAT（`RUN_PROFILE_TESTS` 未設定）、明示
-  非対応は `groth16-bn254` WASI producer。Bare Wasm は全 profile link-only で実行しない。
-  ログは `/tmp/opencode/t12/T12_RESULTS.md` / `provenance.json` / `logs/` / `artifacts/`
-  （tmp のみ・未コミット）で、再現コマンドと maintainer 手順は evidence §9.10–§9.11 に記録。
-  GitHub Actions 実実行、macOS/別アーキ実機、Browser/JS/Node WASI/
+  repository metadata で再検証する必要があり、この workaround を正式証跡に流用しない
+  （正式検証は下記で実施済み・PASS）。
+- **T12d 正式 committed clean checkout 検証（2026-12-17、最終 PASS、evidence §10）**:
+  対象 commit `c98b6cbe95fb03f001ca570d99e1407b01b89d22`。clone
+  `/tmp/opencode/t12-formal/repo` は実 Git の full local clone（`git clone --no-hardlinks
+  --no-checkout`）、remote 削除済み、detached HEAD、実 `.git` を持ち、初期・最終
+  `git status --porcelain --untracked-files=all` 空、初期 repo-local `target/dist/vendor/build`
+  なし、`/application` artifact/worktree 入力なし、`GIT_DIR`/`GIT_WORK_TREE` workaround 不使用。
+  FRI tracked inventory は `/tmp/opencode/t12-formal/fri-tracked-inventory.txt` の **9 paths**
+  （`git ls-files` 由来）、baseline は `/tmp/opencode/t12-formal/baseline-tracked-sha256.txt`
+  の **1,288 tracked files** で全 sha256 不変。固定 env:
+  `WASI_SDK_PATH=/tmp/opencode/wasi-sdk`、
+  `WASMER=/tmp/opencode/wasmer-extract/bin/wasmer`、
+  `TMPDIR=/tmp/opencode/t12-formal/tmp`、`PATH` の wasmer extract prefix、
+  `HALO2_KZG_MIGRATION_FRI_PREFLIGHT_MODE=snapshot`、
+  `HALO2_KZG_MIGRATION_FRI_TRACKED_INVENTORY=/tmp/opencode/t12-formal/fri-tracked-inventory.txt`、
+  `CARGO_TARGET_DIR` / reuse 系 / `GIT_DIR` / `GIT_WORK_TREE` / `GIT_INDEX_FILE` unset。
+  toolchain: Rust/Cargo 1.99.1、Nim 2.2.12、Wasmer 7.6.0、WASI SDK 35.0+m/LLVM 23.1.6、
+  Python 3.14.4。T11 契約に従い全 gate を sequential 実行（`timeout --signal=TERM
+  --kill-after=30 5400`）し全必須 gate exit 0。ログ
+  `/tmp/opencode/t12-formal/logs/`（`*.log/.status/.duration`）、成果物
+  `/tmp/opencode/t12-formal/artifacts/`、provenance
+  `/tmp/opencode/t12-formal/provenance.json`、正本結果
+  `/tmp/opencode/t12-formal/T12_FORMAL_RESULTS.md`（すべて tmp のみ・未コミット）。
+  T12a: preflight PASS（`mode=snapshot tracking=inventory`、files=8+manifest、v1 historical /
+  V2 current air10 rev1/2）、unittest 44 tests OK、fixture 9 paths・`.gitignore` sha256
+  `0b0e2bf357dc346bda8cd9a41ff5d9741924c07ba06e13711162a60ceca538d0` 不変・拡張子なし FRI
+  file 0。T12b 全 exit 0: `nimble testHalo2KzgMigration`（1086s）Rust prover 20 / verify-only
+  14、legacy 117/1/12/3、Native/WASI consumer checks emit 356 / cross 354、verify-only archives
+  roots 10 / prove_stubs 2、pinned 360 / fresh prover proofs 372 Native/WASI、Bare Nim final
+  **1,301,875 B** sha256
+  `4c98dc1c828e11f538ab39a44b571ca2f8edc20ca8f43785edaae3a8688ab8d1`（imports 0 / exports 2 /
+  required roots 9 / final prove stubs 0 / forbidden absent、link-only・未実行）、manifest
+  negatives 20、supplemental Rust Bare probe **1,276,918 B** sha256
+  `5f508debadf45fa522406c09d1440c6578cf4fbdd387122e3bc8d3fc277fecb8`;
+  `nimble testHalo2KzgMigrationFri`（506s）preflight PASS before build（log 8行目、初回 bundle
+  build 10行目）、prover Native/WASI 各 11、interop 3×両方向、verify-only Native/WASI 各 9、
+  determinism runs=2 identical（structured_events=9）、compile-negative PASS、closure feature /
+  archive 3 targets（verify roots 12 / prover roots 13）/ closure audit PASS、manifest
+  negatives 39 / report negatives 15、Bare final **1,921,975 B** sha256
+  `c4a3bec24a1936df190f5c8bd68ed5241410ce9a6fb56fb41dbd00d9cbcda3ff`（imports 0 / exports 2 /
+  required roots 10 / forbidden・getrandom・random_cb absent、link-only・未実行）;
+  `nimble testProofInterop`（`--profile all`、1326s）bls 4×両方向、zakura 12×両方向、
+  plonky3-app 3×両方向、bulletproofs-r1cs 2×両方向、halo2-ipa 2×両方向、groth16-bn254 2
+  native→wasi（wasi→native は明示 unsupported）、`implemented=6/6 directions=9`; FRI supplement
+  `bash ci/test_proof_interop.sh --profile halo2-kzg-migration-fri`（57s）3×両方向;
+  `bash ci/test_plonky3_application.sh /tmp/opencode/t12-formal/artifacts/plonky3-application`
+  （896s）PASS 20 / SKIP 1（`external-git-consumer` は `PLONKY3_EXTERNAL_GIT_SHA` unset の
+  既存明示 SKIP、local fresh consumer 実行）、provider Native 17、app 26 / typed 13 /
+  coexistence 3 / verify-only 2 / air smoke 3; `bash ci/test_plonky3_app_wasi.sh`（200s）app 26 /
+  typed 13 / provider 17 / coexistence 3 / verify-only 2 / air_smoke 3、prepared identity
+  strict PASS。T12c S3 永続成果物（Bare は link-only・未実行）: IPA archive 17,450,842 B sha256
+  `47de5a10eb7b9070c81fe3ba25fe16ea38465446e44f3629476830b0160800dd`、manifest 2,977 B sha256
+  `38728d3fad19c7d72753fbe380096885d22f156afef2c2eb28d685d3cb27ee81`、probe.wasm 1,301,875 B
+  sha256 `4c98dc1c...`、report 6,489 B sha256
+  `57cd883ea84d5e6d6ed98dd62cb51806376fb4c1d2917c6bf8ff08d5d98f6c63`、audit_summary 3,461 B
+  sha256 `d5dab89a47535d8c73ac317f8b379ff7f60dcf66521913f404d3063882fbff0f`、
+  `verify_report: OK symbols=9`、policy sha256
+  `158e59f5b1997775e3995021ff89a05e3d4e7f2153ebfad81c4b3ccf68ccf69d`、imports 0 / exports
+  memory + `nim_probe_halo2_kzg_migration_verifyonly`、required roots 9 present、final prove
+  stubs / forbidden absent、defined_symbols_full 602 / nm lines 924 / undefined 0、
+  audit_summary all_checks_pass=true; FRI app archive 3,901,316 B sha256
+  `7b5ade4024d2a3151962ce8c1da0e77e018e3df0fbf4545be6afa67745f9d130`、common 11,724,928 B
+  sha256 `9bf322b7c2ca3c3ccd26f57854130ca322e0d19f205f9a2fb25d8bedad60d651`、manifest 4,156 B
+  sha256 `6c39dd82dac4bc575627f7b33470e663513fcca6a5a3827a90d2f305d0b42a4a`、probe.wasm
+  1,921,975 B sha256 `c4a3bec2...`、report 6,869 B sha256
+  `cd5bc88ee637b3895e36912fc20749802f635107fea21c2adfdd0897a1dbc56c`、audit_summary 3,921 B
+  sha256 `1cc142081e83ca16e780b28e4b92e95e65d6ac6a6f371461ba6bcf87d6b4bf3c`、
+  `verify_report: OK symbols=10`、policy sha256
+  `e3aaea5ff60c947f3750039ce5b78070bd10ba735b377b572403cb2bea331c36`、imports 0 / exports
+  memory + `nim_probe_halo2_kzg_migration_fri`、required roots 10 present、forbidden・getrandom
+  absent、defined_symbols_full 531 / nm lines 847 / undefined 0、FRI bare audit PASS、
+  audit_summary all true、`FRI_VERIFYONLY_FEATURE_CLOSURE PASS` / archive closure 3 targets /
+  `FRI_VERIFYONLY_CLOSURE_AUDIT PASS`、manifest negatives 39 / report negatives 15。helper /
+  local distribution 13 gates 全 exit 0: test_validate 10 tests OK、audit modules=69 cases=545
+  entries=28、consolidation+cleanup 22 tests、prepared bundle contract 30 cases、shared archive
+  concurrency 10 tests、ci/wasm 78 tests、fail-closed contract ALL PASS、archive split native
+  standard 25 archives / 129 roots no BN254、release consumer 3 targets 25/129 isolated install
+  verification true legacy BN254 rejected、release staging 20 cases + real 3 targets、migration
+  priority PASS（任意 preferred-profile KAT 明示 SKIP）、halo2 IPA codec 14+11 passed、zakura
+  entropy 3+3+3+3 passed + 6 targets nm ok。source integrity / lock: HEAD 不変、git status
+  --porcelain --untracked-files=all 空、git diff / cached exit 0、baseline 1,288 tracked files
+  sha 不変、FRI 9 paths 不変、`.gitignore` 不変、拡張子なし FRI file 0、ignored generated 31,020
+  は許可領域（target/dist/vendor/build/nimcache/__pycache__/test_bn254）のみ、logs 内
+  `/application/` パス参照 0、lock は 0-byte placeholder
+  `rustcrypto-ffi/dist/.shared-archive.lock` のみで `.dir`/owner/PID stale なし
+  `flock_free=yes`（`/tmp/opencode/t12-formal/logs/formal-post-run-integrity.log`）。
+- **Gate A–D 最終判定（正式 committed clean checkout `c98b6cb`）**: Gate A は確立済み・維持・
+  最終ローカル完了（K0/K2/K3/BN254 rollback 禁止）。Gate B は最終ローカル完了（T10 provider
+  17 / inventory 69 modules 545 cases、T11 shared archive lock 回帰、T12b IPA/FRI/Plonky3/
+  interop、T12c helper/local distribution 13 gates すべて exit 0）。Gate C は最終ローカル完了
+  （Native/WASI 共通 suite・両方向 interop、S3 verify_report / policy / closure audit PASS、
+  Bare は link-only 未実行で IPA final 1,301,875 B sha `4c98dc1c...` / FRI final 1,921,975 B
+  sha `c4a3bec2...`）。Gate D は最終ローカル完了（evidence §10 / ADR-0130 §7–§8 / benchmark /
+  guide / runbook / capability table / branch rule 同期、正式 diff・public-only fixture・
+  lock/dependency/ABI/wire 不変・source/fixture hash 不変・clean status・lock 正常を監査）。
+  **#121 最終ローカル受入は完了**（最新正式 source commit `c98b6cb` で確認。ローカル受入のみで
+  experimental / 未監査 / production-blocked を維持）。候補 snapshot 時点の Gate B/C 条件付き
+  PASS・Gate D pending は履歴であり本最終判定で解消済み。
+- **SKIP / 対象外 / 非主張**: 明示 SKIP は `external-git-consumer`（`PLONKY3_EXTERNAL_GIT_SHA`
+  未設定、local fresh consumer は実行）と migration priority の任意 preferred-profile KAT
+  （`RUN_PROFILE_TESTS` 未設定）、明示非対応は `groth16-bn254` WASI producer
+  （native→wasi=2 / wasi→native=unsupported）。Bare Wasm（IPA/FRI）は link-only で実行しない。
+  上記 SKIP/非対応は PASS に数えない。ログ・成果物・provenance は
+  `/tmp/opencode/t12-formal/T12_FORMAL_RESULTS.md` / `provenance.json` /
+  `baseline-tracked-sha256.txt` / `fri-tracked-inventory.txt` / `logs/` / `artifacts/`
+  （tmp のみ・未コミット。再現手順・証跡は evidence §10、候補時点の手順は evidence §9.10–§9.11
+  に履歴として保持）。GitHub Actions 実実行、macOS/別アーキ実機、Browser/JS/Node WASI/
   Web Crypto/ICP/mobile runtime、外部 consumer 実環境、外部監査・第三者 KAT・本番承認・公開
   release/tag/asset upload は対象外で未実施・PASS ではない。`experimental / 未監査 /
-  production-blocked` を維持する。T01–T09 の旧証跡・旧 T07/T08 数値・T10/T11 の詳細は履歴
-  として保持し、消さない。
-- **T12d 再開条件**: maintainer が T12d docs を含む最新変更を clean commit し、
-  `git archive HEAD` 展開等の隔離 clean checkout（実 Git repository identity を用意、
-  tracked fixture inventory 9 paths、固定 toolchain、
-  `HALO2_KZG_MIGRATION_FRI_PREFLIGHT_MODE=snapshot` /
-  `HALO2_KZG_MIGRATION_FRI_TRACKED_INVENTORY`、repo-local 生成物非流用）で T12 の全 gate・
-  S3 closure・helper/local distribution 回帰を sequential 再実行し、正式 provenance を記録
-  した時点で T12d/T12 と最終ローカル受入を判定する。詳細は evidence §9.11。
+  production-blocked` を維持する。T01–T09 の旧証跡・旧 T07/T08 数値・T10/T11 の詳細・
+  候補 snapshot §9 の値は履歴として保持し、消さない。
+- **T12d 手順の履歴**: 候補時点で pending だった maintainer 再検証手順（evidence §9.11）は
+  上記の正式 committed clean checkout 検証として実行済みであり、再開待ちの残タスクはない
+  （T12d/T12 parent は `[x]`、evidence §9.11 の pending 記述は履歴）。
 
 ## 共通方針（親 Issue #115）
 2026-12-06 の [Ethereum Foundation BN254 security warning](https://blog.ethereum.org/en/2026/12/06/bn254-security-warning) を受けた予防的移行。公開された警告は古典攻撃も対象とするが、AIによる具体的な攻撃手法・完全解読の公開実証を意味しない。[CFRG pairing-friendly curves draft-16](https://datatracker.ietf.org/doc/draft-irtf-cfrg-pairing-friendly-curves/16/) の従来推定も参照し、別曲線を無条件に安全としない。長期の新規資産用途は EC-DLP 非依存の full-ZK FRI を優先し、Pasta IPA / BLS12-381 は従来型の条件付き候補とする。既存 API を別方式へ暗黙切替しない。

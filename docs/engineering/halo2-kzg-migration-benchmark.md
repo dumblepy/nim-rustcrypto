@@ -1,6 +1,6 @@
 # Halo2 KZG/BN254 → Pasta IPA / Plonky3 FRI migration Native/WASI benchmark（#121）
 
-Status: **ローカルコンテナ計測証跡（2026-12-17、T07a/T07b baseline + T10 追補）**。本レポートは実験的
+Status: **ローカルコンテナ計測証跡（2026-12-17、T07a/T07b baseline + T10 追補。正式 T12 committed clean checkout は commit `c98b6cb` で PASS、benchmark 未再実行）**。本レポートは実験的
 `halo2-kzg-migration` profile の IPA 新 revision（multi v2、および互換確認の single v1）
 と、同一共通 multi statement を持つ Plonky3 external AIR FRI `(10, 2)` revision 2 の
 性能・サイズ・メモリ観測結果である。T10 追補（単発 prove / bounded allocation）の
@@ -8,12 +8,24 @@ before/after は §T10 追補に記録し、§1–§6 の T07 baseline 値は履
 受入 gate の代替、本番 SLO、独立監査、暗号学的安全性の証明ではない。
 **experimental / unaudited / production-blocked** を維持する。
 
-> **T12 provenance note（2026-12-17）:** T10 の before/after 16 records は commit
+> **T12 provenance note（2026-12-17、最終）:** T10 の before/after 16 records は commit
 > `f842131a4896d30fb245b27fb11009a17904e395` + dirty worktree（`dirty_path_count=30`）で
-> 計測した性能証跡であり、clean commit の性能証明ではない。T12 の候補 snapshot 検証では
-> benchmark は再実行せず、correctness / closure gates が PASS した。JSONL 16 records は
-> 変更しない。正式な committed clean checkout 検証は maintainer の commit 後再検証待ち
-> （pending）であり、候補 snapshot 検証 PASS を正式 clean checkout PASS と同一視しない。
+> 計測した性能証跡であり、clean commit の性能証明ではない。**正式 committed clean checkout
+> 検証は commit `c98b6cbe95fb03f001ca570d99e1407b01b89d22` で PASS**（T12a–T12d / T12 完了、
+> #121 最終ローカル受入完了、Gate A–D 最終ローカル完了。experimental / 未監査 /
+> production-blocked を維持）。正式 T12 では benchmark は再実行しておらず、16 records の
+> 性能値は引き続き上記 dirty-worktree 計測の参考値で、JSONL は変更しない。正式 T12 で PASS
+> したのは correctness / closure 等の必須 gate であり、IPA Bare final **1,301,875 B** sha256
+> `4c98dc1c828e11f538ab39a44b571ca2f8edc20ca8f43785edaae3a8688ab8d1`、FRI Bare final
+> **1,921,975 B** sha256 `c4a3bec24a1936df190f5c8bd68ed5241410ce9a6fb56fb41dbd00d9cbcda3ff`
+> （ともに link-only・未実行）、S3 の verify_report / policy / audit_summary 全 PASS（IPA
+> archive 17,450,842 B `47de5a10...` / FRI app 3,901,316 B `7b5ade40...`・common 11,724,928 B
+> `9bf322b7...`）、helper / local distribution 13 gates 全 exit 0、source/fixture 不変（baseline
+> 1,288 files・FRI 9 paths）・lock 正常。詳細は
+> [evidence §10](halo2-kzg-migration-evidence.md) と
+> [ADR-0130 §8](../adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md) を参照。
+> §9 の候補 snapshot 検証値（IPA Bare 1,301,945 B / FRI Bare 1,922,114 B 等）は履歴であり、
+> 正式値に置き換えない。候補 snapshot 検証 PASS と正式 clean checkout PASS の区別は解消済み。
 
 > **履歴保全（2026-12-17）**: `halo2-kzg-migration-benchmark.jsonl` の先頭 4 records は
 > **IPA v1 時点の履歴実測**（fixture revision `halo2-kzg-migration-pasta-ipa-fixtures-v1`、
@@ -143,10 +155,14 @@ HALO2_KZG_BENCH_WARMUP=2 \
   WASI app/common archive 6,651,828 / 13,379,786 B。IPA wasm 5,074,769 B、Native binary
   24,077,720 B、Native archive 68,161,290 B、WASI archive 23,230,644 B。
 - 本追補はローカル計測証跡のみであり、`experimental / unaudited / production-blocked`、
-  T11/T12 の状態、外部監査・本番承認・公開 release の非主張を変更しない。
-  T11/T12 の現行状態と T12 候補 snapshot 検証（formal clean checkout は pending）は
-  [evidence §9](halo2-kzg-migration-evidence.md) と
-  [ADR-0130 §7](../adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md) を参照する。
+  外部監査・本番承認・公開 release の非主張を変更しない。T11 は実装・検証完了、T12 は
+  候補 snapshot 検証（履歴、evidence §9）に続き commit `c98b6cb` の正式 committed clean
+  checkout 検証が **PASS** した（T12a–T12d / T12 完了、#121 最終ローカル受入完了、Gate A–D
+  最終ローカル完了。T12 正式検証でも benchmark は未再実行で、性能値は引き続き dirty-worktree
+  参考値）。正式 T12 の key values（IPA/FRI Bare final、S3 hashes/audit、helper 13 gates、
+  source integrity/lock）と証跡は [evidence §10](halo2-kzg-migration-evidence.md)、
+  [ADR-0130 §8](../adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md) を
+  参照する。
 
 ## 1. 実行コマンド・結果・環境（2026-12-17）
 
