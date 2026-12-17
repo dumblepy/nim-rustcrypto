@@ -1,5 +1,6 @@
 //! Instance-shape and proof-envelope mutation rejections exercised through
 //! public core APIs (codec, external validation, prepared-key verification).
+#![cfg(not(feature = "verify-only"))]
 
 use halo2_proofs::pasta::Fp;
 use rust_crypto_ffi::zakura::ZakuraError;
@@ -42,7 +43,7 @@ fn multi_instances() -> Vec<u8> {
 }
 
 fn multi_header() -> EnvelopeHeader {
-    EnvelopeHeader::new(PROFILE_VESTA_IPA, MULTI_ID, 1, MULTI_K).unwrap()
+    EnvelopeHeader::new(PROFILE_VESTA_IPA, MULTI_ID, 2, MULTI_K).unwrap()
 }
 
 #[test]

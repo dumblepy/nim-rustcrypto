@@ -1,5 +1,6 @@
 {
   "schemaVersion": 1,
+  "profile": "prover",
   "description": "Consumer-owned manifest for the prover-enabled halo2-kzg-migration C ABI staticlib. The Rust staticlib is self-contained, so it is the single method-specific archive for this Nim consumer; the prebuilt core archive is not linked a second time. Target selection is compile-time fail-closed. This is NOT the core rustcrypto-ffi archives.json and is not installed into src/rustcrypto.",
   "targets": {
     "linux-x86_64": {

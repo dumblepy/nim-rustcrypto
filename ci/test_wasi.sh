@@ -432,6 +432,7 @@ case "$suite_source" in
   "$repo_root"/tests/wasi/plonky3_app_coexistence_suite.nim) formal_entry="plonky3_app_coexistence_suite" ;;
   "$repo_root"/tests/wasi/plonky3_app_verify_only_suite.nim) formal_entry="plonky3_app_verify_only_suite" ;;
   "$repo_root"/examples/plonky3-external-air/nim/air_prf_smoke.nim) formal_entry="air_prf_smoke" ;;
+  "$repo_root"/tests/wasi/halo2_kzg_migration_fri_suite.nim) formal_entry="halo2_kzg_migration_fri_suite" ;;
   "$repo_root"/tests/interop/groth16_bls12381_interop.nim) formal_entry="groth16_bls12381_interop" ;;
 esac
 if [[ "$suite" == "custom" ]]; then

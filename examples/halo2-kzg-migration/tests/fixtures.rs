@@ -1,5 +1,5 @@
-//! Fixture manifest/digest checks and explicit cross-profile rejection of the
-//! legacy Halo2 KZG/BN254 fixtures.
+//! Versioned fixture manifest/digest checks, historical v1 rejection, and
+//! explicit cross-profile rejection of legacy Halo2 KZG/BN254 fixtures.
 
 use std::path::PathBuf;
 
@@ -14,7 +14,9 @@ use rust_crypto_ffi::zakura::profile::{
 };
 use rust_crypto_ffi::zakura::registry::{self, DigestKind};
 
-use halo2_kzg_migration::multi::MultiInstanceCircuit;
+use halo2_kzg_migration::multi::{
+    CIRCUIT_DIGEST as MULTI_V2_DIGEST, MultiInstanceCircuit,
+};
 use halo2_kzg_migration::single::SingleInstanceCircuit;
 
 const LEGACY_SINGLE_HEX: &str = include_str!("../../../tests/fixtures/halo2_kzg_bn254_v1.hex");
@@ -132,6 +134,52 @@ fn digest_text_hex(text: &str) -> String {
     hex.to_string()
 }
 
+fn validate_file(
+    dir: &PathBuf,
+    manifest: &str,
+    file_name: &str,
+    expected_circuit_id: u32,
+    expected_version: u32,
+    expected_k: u32,
+) -> Vec<u8> {
+    let bytes = std::fs::read(dir.join(file_name))
+        .unwrap_or_else(|_| panic!("missing fixture {file_name}"));
+    let entry = file_entry(manifest, file_name);
+    assert_eq!(
+        int_field(entry, "bytes") as usize,
+        bytes.len(),
+        "{file_name} byte count"
+    );
+    assert_eq!(
+        string_field(entry, "sha256"),
+        hex_lower(&sha256(&bytes)),
+        "{file_name} sha256"
+    );
+    if file_name.ends_with(".vk_digest") || file_name.ends_with(".params_digest") {
+        let text = std::str::from_utf8(&bytes).expect("digest utf8");
+        let hex = digest_text_hex(text);
+        assert_eq!(string_field(entry, "hex"), hex, "{file_name} hex");
+        assert_eq!(decode_hex(&hex).len(), DIGEST_LEN);
+    }
+    if file_name.ends_with(".proof") {
+        assert_eq!(&bytes[..8], PROOF_MAGIC, "{file_name} magic");
+        let parsed = parse_proof(&bytes).expect("parse proof");
+        assert_eq!(parsed.header.circuit_id, expected_circuit_id);
+        assert_eq!(parsed.header.circuit_version, expected_version);
+        assert_eq!(parsed.header.k, expected_k);
+        assert_eq!(parsed.proof.len() + 32, bytes.len());
+    }
+    if file_name.ends_with(".instances") {
+        assert_eq!(&bytes[..8], INSTANCES_MAGIC, "{file_name} magic");
+        let parsed = parse_instances(&bytes).expect("parse instances");
+        assert_eq!(parsed.header.profile, PROFILE_VESTA_IPA);
+        assert_eq!(parsed.header.circuit_id, expected_circuit_id);
+        assert_eq!(parsed.header.circuit_version, expected_version);
+        assert_eq!(parsed.header.k, expected_k);
+    }
+    bytes
+}
+
 #[test]
 fn fixtures_manifest_and_checksums_are_consistent() {
     let dir = fixture_dir();
@@ -139,11 +187,13 @@ fn fixtures_manifest_and_checksums_are_consistent() {
     assert_eq!(int_field(&manifest, "schemaVersion"), 1);
     assert_eq!(
         string_field(&manifest, "revision"),
-        "halo2-kzg-migration-pasta-ipa-fixtures-v1"
+        "halo2-kzg-migration-pasta-ipa-fixtures-v2"
     );
     assert!(manifest.contains("\"description\":"));
     assert!(manifest.contains("\"statement_descriptions\":"));
     assert!(manifest.contains("\"witness_policy\":"));
+    assert!(manifest.contains("\"generator\":"));
+    assert!(manifest.contains("\"history\":"));
 
     let single = extract_object(&manifest, "\"single\": {");
     assert_eq!(
@@ -162,14 +212,16 @@ fn fixtures_manifest_and_checksums_are_consistent() {
         string_field(single, "circuit_digest"),
         hex_lower(&[0xA1; 32])
     );
+    assert!(manifest.contains("single_v1.proof"));
+    assert!(!manifest.contains("\"file\": \"single.proof\""));
 
     let multi = extract_object(&manifest, "\"multi\": {");
     assert_eq!(
         string_field(multi, "name"),
-        "halo2-kzg-multi-ipa-migration"
+        "halo2-kzg-multi-ipa-migration-v2"
     );
     assert_eq!(int_field(multi, "circuit_id"), 0x2_1002);
-    assert_eq!(int_field(multi, "circuit_version"), 1);
+    assert_eq!(int_field(multi, "circuit_version"), 2);
     assert_eq!(int_field(multi, "fixture_k"), 10);
     assert_eq!(int_field(multi, "k_min"), 10);
     assert_eq!(int_field(multi, "k_max"), 12);
@@ -178,10 +230,69 @@ fn fixtures_manifest_and_checksums_are_consistent() {
     assert_eq!(int_field(multi, "public_values"), 4);
     assert_eq!(
         string_field(multi, "circuit_digest"),
-        hex_lower(&[0xB2; 32])
+        hex_lower(&MULTI_V2_DIGEST)
     );
+    assert_ne!(MULTI_V2_DIGEST, [0xB2; 32]);
+    assert!(manifest.contains("multi_v2.proof"));
+    assert!(!manifest.contains("\"file\": \"multi.proof\""));
 
     for file_name in [
+        "single_v1.proof",
+        "single_v1.instances",
+        "single_v1.vk_digest",
+        "single_v1.params_digest",
+    ] {
+        validate_file(&dir, &manifest, file_name, 0x2_1001, 1, 8);
+    }
+    for file_name in [
+        "multi_v2.proof",
+        "multi_v2.instances",
+        "multi_v2.vk_digest",
+        "multi_v2.params_digest",
+    ] {
+        validate_file(&dir, &manifest, file_name, 0x2_1002, 2, 10);
+    }
+
+    let history = extract_object(&manifest, "\"multi_v1\": {");
+    assert_eq!(int_field(history, "circuit_id"), 0x2_1002);
+    assert_eq!(int_field(history, "circuit_version"), 1);
+    assert_eq!(
+        string_field(history, "name"),
+        "halo2-kzg-multi-ipa-migration"
+    );
+    assert_eq!(
+        string_field(history, "circuit_digest"),
+        hex_lower(&[0xB2; 32])
+    );
+    assert!(string_field(history, "status").contains("historical"));
+
+    for file_name in [
+        "history/multi_v1.proof",
+        "history/multi_v1.instances",
+        "history/multi_v1.vk_digest",
+        "history/multi_v1.params_digest",
+    ] {
+        validate_file(&dir, &manifest, file_name, 0x2_1002, 1, 10);
+    }
+    let history_entries: Vec<String> = std::fs::read_dir(dir.join("history"))
+        .expect("read history dir")
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    let mut history_entries = history_entries;
+    history_entries.sort();
+    assert_eq!(
+        history_entries,
+        vec![
+            "multi_v1.instances",
+            "multi_v1.params_digest",
+            "multi_v1.proof",
+            "multi_v1.vk_digest",
+        ]
+    );
+    // Current fixture files must be the versioned names; the old unversioned
+    // names must be gone (the optional FRI directory belongs to another
+    // fixture family and is not part of this manifest).
+    for legacy_name in [
         "single.proof",
         "single.instances",
         "single.vk_digest",
@@ -191,37 +302,10 @@ fn fixtures_manifest_and_checksums_are_consistent() {
         "multi.vk_digest",
         "multi.params_digest",
     ] {
-        let bytes = std::fs::read(dir.join(file_name))
-            .unwrap_or_else(|_| panic!("missing fixture {file_name}"));
-        let entry = file_entry(&manifest, file_name);
-        assert_eq!(
-            int_field(entry, "bytes") as usize,
-            bytes.len(),
-            "{file_name} byte count"
+        assert!(
+            !dir.join(legacy_name).exists(),
+            "unversioned fixture should not exist: {legacy_name}"
         );
-        assert_eq!(
-            string_field(entry, "sha256"),
-            hex_lower(&sha256(&bytes)),
-            "{file_name} sha256"
-        );
-        if file_name.ends_with(".vk_digest") || file_name.ends_with(".params_digest") {
-            let text = std::str::from_utf8(&bytes).expect("digest utf8");
-            let hex = digest_text_hex(text);
-            assert_eq!(string_field(entry, "hex"), hex, "{file_name} hex");
-            assert_eq!(decode_hex(&hex).len(), DIGEST_LEN);
-        }
-        if file_name.ends_with(".proof") {
-            assert_eq!(&bytes[..8], PROOF_MAGIC, "{file_name} magic");
-            assert_eq!(
-                parse_proof(&bytes).expect("parse proof").proof.len() + 32,
-                bytes.len()
-            );
-        }
-        if file_name.ends_with(".instances") {
-            assert_eq!(&bytes[..8], INSTANCES_MAGIC, "{file_name} magic");
-            let parsed = parse_instances(&bytes).expect("parse instances");
-            assert_eq!(parsed.header.profile, PROFILE_VESTA_IPA);
-        }
     }
 }
 
@@ -263,12 +347,12 @@ fn assert_params_artifact_pins(k: u32, expected_digest: &[u8]) {
 fn fixtures_verify_and_pin_digests() {
     let dir = fixture_dir();
 
-    // Single fixture.
+    // Single v1 fixture (unchanged).
     {
-        let instances = std::fs::read(dir.join("single.instances")).unwrap();
-        let proof = std::fs::read(dir.join("single.proof")).unwrap();
-        let vk_text = std::fs::read_to_string(dir.join("single.vk_digest")).unwrap();
-        let params_text = std::fs::read_to_string(dir.join("single.params_digest")).unwrap();
+        let instances = std::fs::read(dir.join("single_v1.instances")).unwrap();
+        let proof = std::fs::read(dir.join("single_v1.proof")).unwrap();
+        let vk_text = std::fs::read_to_string(dir.join("single_v1.vk_digest")).unwrap();
+        let params_text = std::fs::read_to_string(dir.join("single_v1.params_digest")).unwrap();
         let parsed_instances = parse_instances(&instances).unwrap();
         assert_eq!(parsed_instances.header.circuit_id, 0x2_1001);
         assert_eq!(parsed_instances.header.circuit_version, 1);
@@ -300,15 +384,15 @@ fn fixtures_verify_and_pin_digests() {
         registry::release(handle).unwrap();
     }
 
-    // Multi fixture.
+    // Current multi v2 fixture.
     {
-        let instances = std::fs::read(dir.join("multi.instances")).unwrap();
-        let proof = std::fs::read(dir.join("multi.proof")).unwrap();
-        let vk_text = std::fs::read_to_string(dir.join("multi.vk_digest")).unwrap();
-        let params_text = std::fs::read_to_string(dir.join("multi.params_digest")).unwrap();
+        let instances = std::fs::read(dir.join("multi_v2.instances")).unwrap();
+        let proof = std::fs::read(dir.join("multi_v2.proof")).unwrap();
+        let vk_text = std::fs::read_to_string(dir.join("multi_v2.vk_digest")).unwrap();
+        let params_text = std::fs::read_to_string(dir.join("multi_v2.params_digest")).unwrap();
         let parsed_instances = parse_instances(&instances).unwrap();
         assert_eq!(parsed_instances.header.circuit_id, 0x2_1002);
-        assert_eq!(parsed_instances.header.circuit_version, 1);
+        assert_eq!(parsed_instances.header.circuit_version, 2);
         assert_eq!(parsed_instances.header.k, 10);
         assert_eq!(
             parsed_instances.columns,
@@ -319,7 +403,7 @@ fn fixtures_verify_and_pin_digests() {
         );
         let parsed_proof = parse_proof(&proof).unwrap();
         assert_eq!(parsed_proof.header.circuit_id, 0x2_1002);
-        assert_eq!(parsed_proof.header.circuit_version, 1);
+        assert_eq!(parsed_proof.header.circuit_version, 2);
         assert_eq!(parsed_proof.header.k, 10);
 
         let vk_digest = decode_hex(&digest_text_hex(&vk_text));
@@ -342,6 +426,84 @@ fn fixtures_verify_and_pin_digests() {
         assert_params_artifact_pins(10, &params_digest);
         registry::release(handle).unwrap();
     }
+}
+
+#[test]
+fn historical_multi_v1_and_old_version_headers_rejected_by_v2() {
+    let dir = fixture_dir();
+    let old_proof = std::fs::read(dir.join("history/multi_v1.proof")).unwrap();
+    let old_instances = std::fs::read(dir.join("history/multi_v1.instances")).unwrap();
+    let old_vk_text = std::fs::read_to_string(dir.join("history/multi_v1.vk_digest")).unwrap();
+    let old_vk_digest = decode_hex(&digest_text_hex(&old_vk_text));
+    let new_proof = std::fs::read(dir.join("multi_v2.proof")).unwrap();
+    let new_instances = std::fs::read(dir.join("multi_v2.instances")).unwrap();
+
+    let handle = prepare_external::<MultiInstanceCircuit>(10).expect("prepare multi v2");
+
+    // Historical v1 artifacts parse as generic envelopes but fail the current
+    // version-2 handle binding.
+    assert_eq!(parse_proof(&old_proof).unwrap().header.circuit_version, 1);
+    assert_eq!(
+        parse_instances(&old_instances).unwrap().header.circuit_version,
+        1
+    );
+    assert_eq!(
+        registry::verify(handle, &old_proof, &new_instances),
+        Err(ZakuraError::VersionMismatch)
+    );
+    assert_eq!(
+        registry::verify(handle, &new_proof, &old_instances),
+        Err(ZakuraError::VersionMismatch)
+    );
+    assert_eq!(
+        registry::verify(handle, &old_proof, &old_instances),
+        Err(ZakuraError::VersionMismatch)
+    );
+    assert_eq!(
+        registry::verify_pinned(handle, &old_vk_digest, &new_proof, &new_instances),
+        Err(ZakuraError::VerifyingKeyMismatch)
+    );
+
+    // The new v2 fixture with its header version mutated to 1 is rejected as
+    // a version mismatch (proof and instances independently).
+    const CIRCUIT_VERSION_OFFSET: usize = 20;
+    let mut old_version_proof = new_proof.clone();
+    old_version_proof[CIRCUIT_VERSION_OFFSET..CIRCUIT_VERSION_OFFSET + 4]
+        .copy_from_slice(&1u32.to_be_bytes());
+    assert_eq!(
+        parse_proof(&old_version_proof).unwrap().header.circuit_version,
+        1
+    );
+    assert_eq!(
+        registry::verify(handle, &old_version_proof, &new_instances),
+        Err(ZakuraError::VersionMismatch)
+    );
+    let mut old_version_instances = new_instances.clone();
+    old_version_instances[CIRCUIT_VERSION_OFFSET..CIRCUIT_VERSION_OFFSET + 4]
+        .copy_from_slice(&1u32.to_be_bytes());
+    assert_eq!(
+        parse_instances(&old_version_instances)
+            .unwrap()
+            .header
+            .circuit_version,
+        1
+    );
+    assert_eq!(
+        registry::verify(handle, &new_proof, &old_version_instances),
+        Err(ZakuraError::VersionMismatch)
+    );
+    // Version 0 wire headers are never accepted by any external profile.
+    let mut zero_version_proof = new_proof.clone();
+    zero_version_proof[CIRCUIT_VERSION_OFFSET..CIRCUIT_VERSION_OFFSET + 4]
+        .copy_from_slice(&0u32.to_be_bytes());
+    assert_eq!(
+        registry::verify(handle, &zero_version_proof, &new_instances),
+        Err(ZakuraError::VersionMismatch)
+    );
+
+    // Sanity: current v2 fixture still verifies.
+    assert!(registry::verify(handle, &new_proof, &new_instances).unwrap());
+    registry::release(handle).unwrap();
 }
 
 struct LegacyFixture {
@@ -382,8 +544,8 @@ fn legacy_kzg_bn254_fixtures_are_rejected_by_new_profile() {
     assert_eq!(INSTANCES_MAGIC, b"RCZKURIN");
 
     let dir = fixture_dir();
-    let new_proof = std::fs::read(dir.join("single.proof")).unwrap();
-    let new_instances = std::fs::read(dir.join("single.instances")).unwrap();
+    let new_proof = std::fs::read(dir.join("single_v1.proof")).unwrap();
+    let new_instances = std::fs::read(dir.join("single_v1.instances")).unwrap();
     assert_eq!(&new_proof[..8], PROOF_MAGIC);
     assert_eq!(&new_instances[..8], INSTANCES_MAGIC);
 

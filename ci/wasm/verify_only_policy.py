@@ -41,6 +41,39 @@ _PROVER_ROOT_TOKEN = re.compile(
     r"(?:^|_)(?:setup|prove|prepare|prepared|keygen|key|pk_validate|v2|random_cb)(?:_|$)"
 )
 
+PLONKY3_LOCAL_MANIFEST_KIND = "example-local-plonky3-bundle"
+PLONKY3_LOCAL_PACKAGE = "plonky3-external-air"
+PLONKY3_LOCAL_PACKAGE_VERSION = "0.1.0"
+PLONKY3_LOCAL_TARGET = "wasm32-unknown-unknown"
+PLONKY3_LOCAL_PROFILE = "plonky3-app-verify-only"
+PLONKY3_LOCAL_USER_FEATURE = "verify-only"
+PLONKY3_LOCAL_LINK_ORDER = ["plonky3_app", "common"]
+PLONKY3_LOCAL_ARCHIVE_FILES = {
+    "plonky3_app": "librust_crypto_ffi_plonky3_app.a",
+    "common": "librust_crypto_ffi_common.a",
+}
+PLONKY3_APP_VERIFY_ROOTS = sorted(
+    [
+        "rustcrypto_plonky3_app_digest_len",
+        "rustcrypto_plonky3_app_header_len",
+        "rustcrypto_plonky3_app_inspect",
+        "rustcrypto_plonky3_app_max_proof_len",
+        "rustcrypto_plonky3_app_max_public_fields",
+        "rustcrypto_plonky3_app_merkle",
+        "rustcrypto_plonky3_app_profile_id",
+        "rustcrypto_plonky3_app_profile_revision",
+        "rustcrypto_plonky3_app_proof_validate",
+        "rustcrypto_plonky3_app_public_values_validate",
+        "rustcrypto_plonky3_app_sponge",
+        "rustcrypto_plonky3_app_verify",
+    ]
+)
+PLONKY3_FORBIDDEN_ARCHIVE_PATTERN = re.compile(
+    r"(?:create_proof|keygen_pk|SecretWitness|new_prover_rng|prover_rng|"
+    r"random_cb|prove_entry|rustcrypto_plonky3_app_prove|"
+    r"rustcrypto_plonky3_prove|rustcrypto_fresh_air_prove)"
+)
+
 
 class PolicyError(ValueError):
     """Invalid or unregistered verify-only policy selection."""
@@ -310,7 +343,7 @@ def _external_verify_only_policy(
 
 
 def _plonky3_app_policy() -> dict:
-    return _external_verify_only_policy(
+    spec = _external_verify_only_policy(
         profile="plonky3-app-verify-only",
         scheme="plonky3_application",
         config_relative="examples/plonky3-external-air/tools/archives-app.json",
@@ -331,6 +364,28 @@ def _plonky3_app_policy() -> dict:
             "rustcrypto_plonky3_app_max_proof_len",
         ],
     )
+    spec["patterns"] = sorted(
+        set(spec["patterns"])
+        | {
+            r"(?:create_proof|keygen_pk|SecretWitness|new_prover_rng|prover_rng|"
+            r"random_cb|prove_entry)",
+        }
+    )
+    spec.update(
+        {
+            "local_manifest_kinds": [PLONKY3_LOCAL_MANIFEST_KIND],
+            "local_package": PLONKY3_LOCAL_PACKAGE,
+            "local_package_version": PLONKY3_LOCAL_PACKAGE_VERSION,
+            "local_target": PLONKY3_LOCAL_TARGET,
+            "local_profile": PLONKY3_LOCAL_USER_FEATURE,
+            "local_archive_profile": PLONKY3_LOCAL_PROFILE,
+            "local_archive_features": [PLONKY3_LOCAL_USER_FEATURE],
+            "local_link_order": list(PLONKY3_LOCAL_LINK_ORDER),
+            "local_archive_files": dict(PLONKY3_LOCAL_ARCHIVE_FILES),
+            "local_required_roots": list(PLONKY3_APP_VERIFY_ROOTS),
+        }
+    )
+    return spec
 
 
 def _plonky3_fresh_consumer_policy() -> dict:
@@ -418,6 +473,82 @@ def _zakura_policy() -> dict:
     }
 
 
+def _halo2_kzg_migration_policy() -> dict:
+    """Example-local Halo2 KZG migration IPA verify-only Bare policy.
+
+    Consumer-owned roots stay example-local (`halo2_kzg_migration`); they are
+    never added to the standard rustcrypto-ffi bundle.  The manifest is the
+    generated schemaVersion 2 local manifest, not a core bundle manifest.
+    """
+    verification_roots = sorted(
+        [
+            "zakura_halo2_kzg_single_prepare",
+            "zakura_halo2_kzg_single_verify",
+            "zakura_halo2_kzg_single_verify_pinned",
+            "zakura_halo2_kzg_single_instances",
+            "zakura_halo2_kzg_multi_prepare",
+            "zakura_halo2_kzg_multi_verify",
+            "zakura_halo2_kzg_multi_verify_pinned",
+            "zakura_halo2_kzg_multi_instances",
+        ]
+    )
+    prove_stub_roots = sorted(
+        [
+            "zakura_halo2_kzg_single_prove",
+            "zakura_halo2_kzg_multi_prove",
+        ]
+    )
+    consumer_roots = sorted(verification_roots + prove_stub_roots)
+    shared_roots = ["rustcrypto_zakura_release"]
+    archive_id = "halo2_kzg_migration_verifyonly"
+    patterns = [
+        r"(?:create_proof|keygen_pk|SecretWitness|new_prover_rng|prover_rng|Prover|random_cb)",
+    ]
+    final_patterns = [
+        r"^zakura_halo2_kzg_(?:single|multi)_prove$",
+        r"^rustcrypto_zakura_prove$",
+    ]
+    return {
+        "id": "halo2-kzg-migration-verify-only",
+        "scheme": "halo2_kzg_migration",
+        "required_archive": archive_id,
+        "required_archives": [archive_id],
+        "forbidden_archives": ["halo2_kzg_migration_prover"],
+        "required_roots": sorted(verification_roots + prove_stub_roots + shared_roots),
+        "required_final_roots": sorted(verification_roots + shared_roots),
+        "patterns": patterns,
+        "final_patterns": final_patterns,
+        "local_manifest_kind": "example-local-consumer-staticlib",
+        "local_package": "halo2-kzg-migration",
+        "local_package_version": "0.1.0",
+        "local_target": "wasm32-unknown-unknown",
+        "local_profile": "verify-only",
+        "local_archive_id": archive_id,
+        "local_archive_file": "libhalo2_kzg_migration.a",
+        "local_consumer_roots": consumer_roots,
+        "local_verification_roots": verification_roots,
+        "local_prove_stub_roots": prove_stub_roots,
+        "local_shared_roots": shared_roots,
+        "cargo": {
+            "manifest": "examples/halo2-kzg-migration/Cargo.toml",
+            "default_variant": "default",
+            "variants": {
+                "default": _cargo_variant(
+                    manifest="examples/halo2-kzg-migration/Cargo.toml",
+                    root_package="halo2-kzg-migration",
+                    required_features={
+                        "halo2-kzg-migration": ["verify-only"],
+                        "rustcrypto-ffi": ["zakura-verify-only"],
+                    },
+                    forbidden_features={},
+                    forbidden_packages=[],
+                    features=["verify-only"],
+                )
+            },
+        },
+    }
+
+
 def _halo2_ipa_policy() -> dict:
     entry, base = _main_entry("halo2_ipa")
     roots = _source_roots(entry, base)
@@ -471,6 +602,7 @@ def _build_policies() -> dict[str, dict]:
         "plonky3-legacy-verify-only": _plonky3_legacy_policy(),
         "zakura-verify-only": _zakura_policy(),
         "halo2-ipa-verify-only": _halo2_ipa_policy(),
+        "halo2-kzg-migration-verify-only": _halo2_kzg_migration_policy(),
     }
 
 
@@ -524,9 +656,351 @@ def _archive_hits(spec: dict, archive_id: str, symbols) -> list[str]:
     return _hits_patterns(patterns, symbols)
 
 
+def _is_local_manifest(spec: dict) -> bool:
+    return isinstance(spec.get("local_manifest_kind"), str)
+
+
+def _exact_sorted_roots(actual, expected: list[str], what: str) -> None:
+    if not isinstance(actual, list) or not all(isinstance(item, str) for item in actual):
+        raise ValueError(f"{what} must be a string list")
+    if actual != expected:
+        missing = sorted(set(expected) - set(actual))
+        extra = sorted(set(actual) - set(expected))
+        raise ValueError(f"{what} mismatch: missing={missing} extra={extra}")
+
+
+def _allowed_local_kinds(spec: dict) -> list[str]:
+    kinds: list[str] = []
+    if isinstance(spec.get("local_manifest_kind"), str):
+        kinds.append(spec["local_manifest_kind"])
+    kinds.extend(spec.get("local_manifest_kinds", []))
+    return sorted(set(kinds))
+
+
+def _validate_local_plonky3_bundle(spec: dict, manifest: dict) -> None:
+    if manifest.get("schemaVersion") != 2:
+        raise ValueError(
+            "local manifest schemaVersion must be 2, found "
+            f"{manifest.get('schemaVersion')!r}"
+        )
+    if manifest.get("manifestKind") != PLONKY3_LOCAL_MANIFEST_KIND:
+        raise ValueError(f"local manifestKind mismatch: {manifest.get('manifestKind')!r}")
+    if manifest.get("package") != spec["local_package"]:
+        raise ValueError(f"local manifest package mismatch: {manifest.get('package')!r}")
+    if manifest.get("packageVersion") != spec["local_package_version"]:
+        raise ValueError(
+            f"local manifest packageVersion mismatch: {manifest.get('packageVersion')!r}"
+        )
+    if manifest.get("target") != spec["local_target"]:
+        raise ValueError(f"local manifest target mismatch: {manifest.get('target')!r}")
+    if manifest.get("profile") != spec["id"]:
+        raise ValueError(f"local manifest profile mismatch: {manifest.get('profile')!r}")
+    if manifest.get("consumerFeatures") != [spec["local_profile"]]:
+        raise ValueError(
+            f"local manifest consumerFeatures mismatch: {manifest.get('consumerFeatures')!r}"
+        )
+    if manifest.get("linkOrder") != spec["local_link_order"]:
+        raise ValueError(f"local manifest linkOrder mismatch: {manifest.get('linkOrder')!r}")
+    flags = manifest.get("systemLinkFlags", [])
+    if not isinstance(flags, list) or flags:
+        raise ValueError(f"local manifest systemLinkFlags must be empty: {flags!r}")
+
+    archives = manifest.get("archives")
+    expected_ids = spec["local_link_order"]
+    if not isinstance(archives, dict) or sorted(archives) != sorted(expected_ids):
+        raise ValueError(
+            "local manifest archives mismatch: expected "
+            f"{sorted(expected_ids)}, found "
+            f"{sorted(archives) if isinstance(archives, dict) else archives!r}"
+        )
+    required_roots = list(spec["local_required_roots"])
+    expected_owner_map = {root: "plonky3_app" for root in required_roots}
+    for archive_id in expected_ids:
+        entry = archives.get(archive_id)
+        if not isinstance(entry, dict):
+            raise ValueError(f"local archive {archive_id!r} must be an object")
+        if entry.get("id") != archive_id:
+            raise ValueError(
+                f"local archive id mismatch: {entry.get('id')!r} != {archive_id!r}"
+            )
+        expected_file = spec["local_archive_files"][archive_id]
+        if entry.get("file") != expected_file:
+            raise ValueError(
+                f"local archive file mismatch for {archive_id!r}: "
+                f"{entry.get('file')!r} != {expected_file!r}"
+            )
+        if entry.get("profile") != spec["local_archive_profile"]:
+            raise ValueError(
+                f"local archive profile mismatch for {archive_id!r}: "
+                f"{entry.get('profile')!r}"
+            )
+        if entry.get("features") != spec["local_archive_features"]:
+            raise ValueError(
+                f"local archive features mismatch for {archive_id!r}: "
+                f"{entry.get('features')!r}"
+            )
+        expected_deps = ["common"] if archive_id == "plonky3_app" else []
+        if entry.get("dependencies") != expected_deps:
+            raise ValueError(
+                f"local archive dependencies mismatch for {archive_id!r}: "
+                f"{entry.get('dependencies')!r}"
+            )
+        expected_symbols = required_roots if archive_id == "plonky3_app" else []
+        if entry.get("symbols") != expected_symbols:
+            raise ValueError(
+                f"local archive symbols mismatch for {archive_id!r}"
+            )
+        size = entry.get("size")
+        if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
+            raise ValueError(
+                f"local archive {archive_id!r} size must be a positive integer: {size!r}"
+            )
+        sha256 = entry.get("sha256")
+        if not isinstance(sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", sha256):
+            raise ValueError(
+                f"local archive {archive_id!r} sha256 must be 64 lowercase hex characters"
+            )
+
+    symbol_owners = manifest.get("symbolOwners")
+    if symbol_owners != expected_owner_map:
+        raise ValueError("local manifest symbolOwners mismatch with required verifier roots")
+    ownership = manifest.get("ownership")
+    if not isinstance(ownership, dict):
+        raise ValueError("local manifest ownership must be an object")
+    if ownership.get("archiveIds") != expected_ids:
+        raise ValueError(f"local ownership archiveIds mismatch: {ownership.get('archiveIds')!r}")
+    if ownership.get("consumerRoots") != required_roots:
+        raise ValueError("local ownership consumerRoots mismatch")
+    if ownership.get("sharedRoots") != []:
+        raise ValueError("local ownership sharedRoots must be empty")
+    if ownership.get("rootOwners") != expected_owner_map:
+        raise ValueError("local ownership rootOwners mismatch")
+    for root in required_roots:
+        if PLONKY3_FORBIDDEN_ARCHIVE_PATTERN.search(root):
+            raise ValueError(f"forbidden local ownership root: {root!r}")
+    found = hits(spec, required_roots)
+    if found:
+        raise ValueError(f"forbidden local ownership roots: {_format_hits(found)}")
+
+
+def _check_local_plonky3_bundle(
+    spec: dict,
+    manifest_path: pathlib.Path,
+    manifest: dict,
+    nm: pathlib.Path | str,
+) -> str:
+    _validate_local_plonky3_bundle(spec, manifest)
+    archives = manifest["archives"]
+    defined_by_id: dict[str, set[str]] = {}
+    undefined_roots_by_id: dict[str, set[str]] = {}
+    for archive_id in spec["local_link_order"]:
+        entry = archives[archive_id]
+        archive = manifest_path.parent / entry["file"]
+        if not archive.is_file():
+            raise ValueError(f"local archive missing: {archive}")
+        if archive.stat().st_size != entry["size"]:
+            raise ValueError(f"local archive size mismatch: {archive.name}")
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        if digest != entry["sha256"]:
+            raise ValueError(f"local archive sha256 mismatch: {archive.name}")
+        symbols = defined_symbols(nm, archive, global_only=True)
+        defined_by_id[archive_id] = symbols
+        found = hits(spec, symbols)
+        if found:
+            raise ValueError(
+                f"forbidden prover symbols in actual local archive {archive_id}: "
+                f"{_format_hits(found)}"
+            )
+        forbidden = sorted(
+            symbol
+            for symbol in symbols
+            if PLONKY3_FORBIDDEN_ARCHIVE_PATTERN.search(symbol)
+        )
+        if forbidden:
+            raise ValueError(
+                f"forbidden prover/PK/secret-RNG symbols in local archive "
+                f"{archive_id}: {forbidden[:8]}"
+            )
+        roots = {symbol for symbol in symbols if symbol.startswith("rustcrypto_")}
+        if sorted(roots) != entry["symbols"]:
+            raise ValueError(
+                f"local archive {archive_id} rustcrypto roots mismatch actual="
+                f"{sorted(roots)} expected={entry['symbols']}"
+            )
+        undefined_roots_by_id[archive_id] = {
+            symbol
+            for symbol in undefined_symbols(nm, archive)
+            if symbol.startswith("rustcrypto_")
+        }
+    closure_by_id = {
+        "plonky3_app": ["plonky3_app", "common"],
+        "common": ["common"],
+    }
+    for archive_id, undefined_roots in undefined_roots_by_id.items():
+        available = {
+            symbol
+            for candidate in closure_by_id.get(archive_id, [archive_id])
+            for symbol in defined_by_id.get(candidate, set())
+            if symbol.startswith("rustcrypto_")
+        }
+        missing = sorted(undefined_roots - available)
+        if missing:
+            raise ValueError(
+                f"local archive {archive_id} has unresolved rustcrypto symbols "
+                f"outside link closure: {missing[:8]}"
+            )
+    for required in spec["local_required_roots"]:
+        if required not in defined_by_id.get("plonky3_app", set()):
+            raise ValueError(f"local verifier root missing: {required}")
+    return fingerprint(spec)
+
+
+def _validate_local_manifest(spec: dict, manifest: dict) -> None:
+    if manifest.get("schemaVersion") != 2:
+        raise ValueError(
+            f"local manifest schemaVersion must be 2, found {manifest.get('schemaVersion')!r}"
+        )
+    if manifest.get("manifestKind") != spec["local_manifest_kind"]:
+        raise ValueError(
+            f"local manifestKind mismatch: {manifest.get('manifestKind')!r}"
+        )
+    if manifest.get("package") != spec["local_package"]:
+        raise ValueError(f"local manifest package mismatch: {manifest.get('package')!r}")
+    if manifest.get("target") != spec["local_target"]:
+        raise ValueError(f"local manifest target mismatch: {manifest.get('target')!r}")
+    if manifest.get("profile") != spec["id"]:
+        raise ValueError(f"local manifest profile mismatch: {manifest.get('profile')!r}")
+    if manifest.get("consumerFeatures") != [spec["local_profile"]]:
+        raise ValueError(
+            f"local manifest consumerFeatures mismatch: {manifest.get('consumerFeatures')!r}"
+        )
+    archive = manifest.get("archive")
+    if not isinstance(archive, dict):
+        raise ValueError("local manifest archive must be an object")
+    archive_id = archive.get("id")
+    if archive_id != spec["local_archive_id"]:
+        raise ValueError(
+            f"local archive id mismatch: {archive_id!r} (expected {spec['local_archive_id']!r})"
+        )
+    archive_file = archive.get("file")
+    if archive_file != spec["local_archive_file"]:
+        raise ValueError(
+            f"local archive file mismatch: {archive_file!r} "
+            f"(expected {spec['local_archive_file']!r})"
+        )
+    if archive.get("profile") != spec["local_profile"]:
+        raise ValueError(f"local archive profile mismatch: {archive.get('profile')!r}")
+    if archive.get("features") != [spec["local_profile"]]:
+        raise ValueError(f"local archive features mismatch: {archive.get('features')!r}")
+    size = archive.get("size")
+    if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
+        raise ValueError(f"local archive size must be a positive integer: {size!r}")
+    sha256 = archive.get("sha256")
+    if not isinstance(sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", sha256):
+        raise ValueError("local archive sha256 must be 64 lowercase hex characters")
+    ownership = archive.get("ownership")
+    if not isinstance(ownership, dict):
+        raise ValueError("local archive ownership must be an object")
+    if ownership.get("archiveId") != spec["local_archive_id"]:
+        raise ValueError("local ownership archiveId mismatch")
+    if ownership.get("profile") != spec["local_profile"]:
+        raise ValueError("local ownership profile mismatch")
+    _exact_sorted_roots(
+        ownership.get("verificationRoots"),
+        spec["local_verification_roots"],
+        "local ownership.verificationRoots",
+    )
+    _exact_sorted_roots(
+        ownership.get("proveStubRoots"),
+        spec["local_prove_stub_roots"],
+        "local ownership.proveStubRoots",
+    )
+    _exact_sorted_roots(
+        ownership.get("consumerRoots"),
+        spec["local_consumer_roots"],
+        "local ownership.consumerRoots",
+    )
+    _exact_sorted_roots(
+        ownership.get("sharedRoots"),
+        spec["local_shared_roots"],
+        "local ownership.sharedRoots",
+    )
+    expected_owners = sorted(
+        set(spec["local_consumer_roots"]) | set(spec["local_shared_roots"])
+    )
+    root_owners = ownership.get("rootOwners")
+    if not isinstance(root_owners, dict) or sorted(root_owners) != expected_owners:
+        raise ValueError(
+            f"local ownership.rootOwners mismatch: {sorted(root_owners) if isinstance(root_owners, dict) else root_owners!r}"
+        )
+    for symbol, owner in root_owners.items():
+        if owner != spec["local_archive_id"]:
+            raise ValueError(
+                f"local ownership root {symbol} has wrong archive {owner!r}"
+            )
+        if symbol.endswith("_prove") and symbol not in spec["local_prove_stub_roots"]:
+            raise ValueError(f"unexpected prove root in local ownership: {symbol}")
+    found = hits(spec, root_owners)
+    if found:
+        raise ValueError(f"forbidden local ownership roots: {_format_hits(found)}")
+
+
+def _check_local_bundle(
+    spec: dict,
+    manifest_path: pathlib.Path,
+    manifest: dict,
+    nm: pathlib.Path | str,
+) -> str:
+    _validate_local_manifest(spec, manifest)
+    archive_entry = manifest["archive"]
+    archive = manifest_path.parent / archive_entry["file"]
+    if not archive.is_file():
+        raise ValueError(f"local archive missing: {archive}")
+    if archive.stat().st_size != archive_entry["size"]:
+        raise ValueError(f"local archive size mismatch: {archive.name}")
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    if digest != archive_entry["sha256"]:
+        raise ValueError(f"local archive sha256 mismatch: {archive.name}")
+    symbols = defined_symbols(nm, archive, global_only=True)
+    found = hits(spec, symbols)
+    if found:
+        raise ValueError(
+            f"forbidden prover symbols in actual local archive: {_format_hits(found)}"
+        )
+    consumer_actual = {
+        symbol for symbol in symbols if symbol.startswith("zakura_halo2_kzg_")
+    }
+    if consumer_actual != set(spec["local_consumer_roots"]):
+        missing = sorted(set(spec["local_consumer_roots"]) - consumer_actual)
+        extra = sorted(consumer_actual - set(spec["local_consumer_roots"]))
+        raise ValueError(
+            f"local archive consumer roots mismatch: missing={missing} extra={extra}"
+        )
+    for root in (
+        spec["local_verification_roots"]
+        + spec["local_prove_stub_roots"]
+        + spec["local_shared_roots"]
+    ):
+        if root not in symbols:
+            raise ValueError(f"local verifier/shared root missing: {root}")
+    return fingerprint(spec)
+
+
 def validate_manifest(spec: dict, manifest: dict) -> None:
     if not isinstance(manifest, dict):
         raise ValueError("manifest is not an object")
+    manifest_kind = manifest.get("manifestKind")
+    allowed_local = _allowed_local_kinds(spec)
+    if manifest_kind is not None and manifest_kind in allowed_local:
+        if manifest_kind == PLONKY3_LOCAL_MANIFEST_KIND:
+            _validate_local_plonky3_bundle(spec, manifest)
+        else:
+            _validate_local_manifest(spec, manifest)
+        return
+    if manifest_kind is not None:
+        raise ValueError(
+            f"unexpected local manifestKind for core profile: {manifest.get('manifestKind')!r}"
+        )
     archives = manifest.get("archives")
     if not isinstance(archives, dict) or not archives:
         raise ValueError("manifest archives table is empty or invalid")
@@ -654,6 +1128,14 @@ def check_bundle(spec: dict, manifest_path: pathlib.Path | str, nm: pathlib.Path
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except Exception as error:
         raise ValueError(f"failed to parse manifest {manifest_path}: {error}") from error
+    manifest_kind = manifest.get("manifestKind") if isinstance(manifest, dict) else None
+    allowed_local = _allowed_local_kinds(spec)
+    if manifest_kind is not None and manifest_kind in allowed_local:
+        if manifest_kind == PLONKY3_LOCAL_MANIFEST_KIND:
+            return _check_local_plonky3_bundle(spec, manifest_path, manifest, nm)
+        return _check_local_bundle(spec, manifest_path, manifest, nm)
+    if _is_local_manifest(spec):
+        return _check_local_bundle(spec, manifest_path, manifest, nm)
     validate_manifest(spec, manifest)
     archives = manifest["archives"]
     actual_roots: dict[str, str] = {}
@@ -736,15 +1218,36 @@ def check_wasm(spec: dict, wasm_path: pathlib.Path | str, nm: pathlib.Path | str
     # helper symbols whose module path includes `prover`; high-confidence roots
     # such as create_proof/keygen_pk remain forbidden in final modules.
     scoped = set(spec.get("archive_scoped_patterns", []))
-    final_patterns = [p for p in spec.get("patterns", []) if p not in scoped]
+    final_patterns = [
+        p for p in spec.get("patterns", []) if p not in scoped
+    ] + list(spec.get("final_patterns", []))
     found = _hits_patterns(final_patterns, symbols)
     if found:
         raise ValueError(f"forbidden symbols in final wasm: {_format_hits(found)}")
-    roots = {symbol for symbol in symbols if symbol.startswith("rustcrypto_")}
     required = spec.get("required_final_roots") or spec.get("required_roots", [])
-    missing = sorted(set(required) - roots)
-    if missing:
-        raise ValueError(f"required verifier roots missing from final wasm: {missing}")
+    if _is_local_manifest(spec):
+        missing = sorted(set(required) - symbols)
+        if missing:
+            raise ValueError(f"required verifier roots missing from final wasm: {missing}")
+        consumer_actual = {
+            symbol for symbol in symbols if symbol.startswith("zakura_halo2_kzg_")
+        }
+        expected_verification = set(spec["local_verification_roots"])
+        if consumer_actual != expected_verification:
+            unexpected = sorted(consumer_actual - expected_verification)
+            missing = sorted(expected_verification - consumer_actual)
+            if unexpected:
+                raise ValueError(
+                    f"forbidden/unexpected consumer roots in final wasm: {unexpected}"
+                )
+            raise ValueError(
+                f"required verifier roots missing from final wasm: {missing}"
+            )
+    else:
+        roots = {symbol for symbol in symbols if symbol.startswith("rustcrypto_")}
+        missing = sorted(set(required) - roots)
+        if missing:
+            raise ValueError(f"required verifier roots missing from final wasm: {missing}")
     return fingerprint(spec)
 
 

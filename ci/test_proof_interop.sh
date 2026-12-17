@@ -8,6 +8,7 @@
 #   bash ci/test_proof_interop.sh --profile bulletproofs-r1cs
 #   bash ci/test_proof_interop.sh --profile groth16-bn254
 #   bash ci/test_proof_interop.sh --profile halo2-ipa
+#   bash ci/test_proof_interop.sh --profile halo2-kzg-migration-fri
 #   bash ci/test_proof_interop.sh --profile all
 #
 # Every profile creates a fresh temporary workspace (umask 077), keeps Native
@@ -35,14 +36,14 @@ while [[ $# -gt 0 ]]; do
     --contract-selftest)
       selftest=1; shift ;;
     -h|--help)
-      sed -n '2,23p' "$0"; exit 0 ;;
+      sed -n '2,24p' "$0"; exit 0 ;;
     *)
       echo "test_proof_interop: unknown argument: $1" >&2; exit 1 ;;
   esac
 done
 
 case "$profile" in
-  bls|bls-prover|zakura|plonky3-app|bulletproofs-r1cs|groth16-bn254|halo2-ipa|all) ;;
+  bls|bls-prover|zakura|plonky3-app|bulletproofs-r1cs|groth16-bn254|halo2-ipa|halo2-kzg-migration-fri|all) ;;
   *)
     echo "test_proof_interop: unsupported profile: $profile" >&2
     exit 1 ;;
@@ -452,6 +453,10 @@ validate_log() {
       python3 "$repo_root/ci/validate_test_cases.py" \
         --target "$target" --profile "$profile_label" \
         --entry halo2_ipa_interop --log "$log" ;;
+    halo2_kzg_migration_fri_interop)
+      python3 "$repo_root/ci/validate_test_cases.py" \
+        --target "$target" --profile "$profile_label" \
+        --entry halo2_kzg_migration_fri_interop --log "$log" ;;
     *)
       fail "unregistered interop entrypoint: $entry" ;;
   esac
@@ -723,6 +728,76 @@ run_plonky3_app() {
   echo "PASS proof interop profile=plonky3-app cases=3 native->wasi=3 wasi->native=3"
 }
 
+run_halo2_kzg_migration_fri() {
+  current_profile="plonky3-app"
+  current_codec="RCP3PRF2/RCP3PUB2/profile-0x50330003-rev1/air-10-rev2"
+  local pdir="$work/halo2-kzg-migration-fri"
+  mkdir -p "$pdir/exchange-native" "$pdir/exchange-wasi"
+  local driver="tests/interop/halo2_kzg_migration_fri_interop.nim"
+  local entry="halo2_kzg_migration_fri_interop"
+  local profile_label="plonky3-app"
+  local files=(fri_v2.proof fri_v2.public fri_v2.metadata)
+  local extra=(--path:examples/plonky3-external-air/nim)
+
+  echo "==> [halo2-kzg-migration-fri] building native prover bundle"
+  bash ci/build_plonky3_example_bundle.sh "$native_target" prover \
+    >"$pdir/bundle-native-prover.log" 2>&1 || {
+      cat "$pdir/bundle-native-prover.log" >&2
+      fail "FRI native prover bundle build failed"
+    }
+  if [[ "$reuse_prepared" == "1" ]]; then
+    echo "==> [halo2-kzg-migration-fri] reusing prepared WASI prover bundle"
+    verify_prepared_bundle wasm32-wasip1 "$profile_label" "" any
+  else
+    echo "==> [halo2-kzg-migration-fri] building WASI prover bundle"
+    bash ci/build_plonky3_example_bundle.sh wasm32-wasip1 prover \
+      >"$pdir/bundle-wasi-prover.log" 2>&1 || {
+        cat "$pdir/bundle-wasi-prover.log" >&2
+        fail "FRI WASI prover bundle build failed"
+      }
+  fi
+
+  build_native "$pdir/native-producer" "$profile_label" "$entry" "$driver" \
+    "${extra[@]}" -d:rustcryptoInteropProducer
+  run_native "$pdir/native-producer" "$pdir/native-producer.log" 900 \
+    "$pdir/exchange-native"
+  validate_log native "$profile_label" "$entry" "$pdir/native-producer.log"
+  seal_exchange native "$pdir/exchange-native" "${files[@]}"
+
+  local wasm
+  wasm="$(wasi_build "$pdir/wasi-producer" "$profile_label" "$entry" "$driver" \
+    "${extra[@]}" -d:rustcryptoInteropProducer)"
+  check_wasi_symbols "$wasm" rustcrypto_plonky3_app_prove rustcrypto_plonky3_app_verify
+  run_wasi_process "$wasm" "$pdir/wasi-producer.stdout" "$pdir/wasi-producer.stderr" 900 \
+    "--volume=$pdir/exchange-wasi:/exchange" -- /exchange
+  validate_log wasi "$profile_label" "$entry" "$pdir/wasi-producer.stdout"
+  seal_exchange wasi "$pdir/exchange-wasi" "${files[@]}"
+
+  build_native "$pdir/native-verifier" "$profile_label" "$entry" "$driver" \
+    "${extra[@]}"
+  wasm="$(wasi_build "$pdir/wasi-verifier" "$profile_label" "$entry" "$driver" \
+    "${extra[@]}")"
+  check_wasi_symbols "$wasm" rustcrypto_plonky3_app_verify
+
+  echo "==> [halo2-kzg-migration-fri] Native-produced proofs verified by WASI"
+  check_exchange native "$pdir/exchange-native"
+  run_wasi_process "$wasm" "$pdir/wasi-verifier.stdout" "$pdir/wasi-verifier.stderr" 600 \
+    "--volume=$pdir/exchange-native:/exchange" -- /exchange
+  validate_log wasi "$profile_label" "$entry" "$pdir/wasi-verifier.stdout"
+  check_exchange native "$pdir/exchange-native"
+  record_direction halo2-kzg-migration-fri "native->wasi" 3
+
+  echo "==> [halo2-kzg-migration-fri] WASI-produced proofs verified by Native"
+  check_exchange wasi "$pdir/exchange-wasi"
+  run_native "$pdir/native-verifier" "$pdir/native-verifier.log" 600 \
+    "$pdir/exchange-wasi"
+  validate_log native "$profile_label" "$entry" "$pdir/native-verifier.log"
+  check_exchange wasi "$pdir/exchange-wasi"
+  record_direction halo2-kzg-migration-fri "wasi->native" 3
+  require_directions halo2-kzg-migration-fri 3 "native->wasi" "wasi->native"
+  echo "PASS proof interop profile=halo2-kzg-migration-fri cases=3 native->wasi=3 wasi->native=3"
+}
+
 run_bulletproofs_r1cs() {
   current_profile="bulletproofs_r1cs"
   current_codec="BPR1C/BPR1P/rev2"
@@ -973,6 +1048,7 @@ case "$profile" in
   bulletproofs-r1cs) run_bulletproofs_r1cs ;;
   groth16-bn254) run_groth16_bn254 ;;
   halo2-ipa) run_halo2_ipa ;;
+  halo2-kzg-migration-fri) run_halo2_kzg_migration_fri ;;
 esac
 
 test_artifact_set_phase summary || fail "failed to set artifact phase"

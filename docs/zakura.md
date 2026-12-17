@@ -439,12 +439,23 @@ Native/WASI の `ci/test_halo2_kzg_migration.sh` で正負・pinned digest・ins
 | circuit id | version | k | witness | public instance |
 |---:|---:|---|---|---|
 | `0x2_1001` | 1 | 8..=10 | canonical 32B BE `Fp` `x` | 1 列 `[x]`（既定 42） |
-| `0x2_1002` | 1 | 10..=12 | canonical 32B BE `Fp` `start`（既定 1） | 2 列 `[1, 2]` / `[2, 4]`（256 rows） |
+| `0x2_1002` | 2 | 10..=12 | canonical 32B BE `Fp` `s`（既定 1、0..=65280） | 2 列 `[1, 2]` / `[2, 4]`（256 rows、copy + gate `b=2a` + transition `a[r+1]=a[r]+1` r=0..254 + 16-bit boolean+recomposition range） |
 
 独立 C ABI roots は `zakura_halo2_kzg_single_*` / `zakura_halo2_kzg_multi_*` で、
 core archive には含まれません。旧 `RCH2P1` / `RCH2V1` / `RCH2I1` / raw SHPLONK とは
 非互換の `RCZKURPF` / `RCZKURIN` / `RCZKURPS` を使い、任意の旧 VK bytes は受理しません。
-公式の移行手順・rollback policy（BN254 へ戻さない）は
+fixture は revision `halo2-kzg-migration-pasta-ipa-fixtures-v2`（現行 `single_v1.*` /
+`multi_v2.*`、historical `history/multi_v1.*` は拒否、public-only）。multi v2 の
+`vk_digest` は `1f55b797...`、`params_digest` は `a7615f17...`、circuit digest は
+`9972b56b...`（single v1 は `aed476d7...` / `d8f7f29d...` 不変）。2026-12-17 実測では
+Rust 20 tests / verify-only 14 tests、Native/WASI consumer `--emit` 各 356 / cross 各 354
+checks failed 0、verify-only 3 target archives 各 10 roots / prove stubs 2、Nim pinned
+360 / fresh 372 checks 各 target failed 0、Bare verify-only Nim final link 1,301,833 B
+`61abc6be...` imports 0 / exports 2 / required roots 9（link-only、実行しない）、
+local manifest 負例 20 PASS。旧 2026-12-16 v1 の数値（Rust 11 tests、333/331 checks、
+Bare 1,265,863 B）は履歴。詳細は
+[`engineering/halo2-kzg-migration-evidence.md`](engineering/halo2-kzg-migration-evidence.md) §7
+（§6 は旧 v1 履歴）。公式の移行手順・rollback policy（BN254 へ戻さない）は
 [`engineering/halo2-kzg-migration-guide.md`](engineering/halo2-kzg-migration-guide.md)、
 決定は [ADR-0130](adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md) を参照。
 

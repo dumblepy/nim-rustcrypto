@@ -115,22 +115,65 @@ cargo build --locked --release --lib --no-default-features \
 ### Halo2 KZG legacy profile と移行 example（#121 / ADR-0130）
 
 - `halo2_kzg` archive は既に `optional: true` で標準 bundle / `full` から除外済み。
-  legacy opt-in 時の既存 API / wire の意味は変更しない。新規用途では廃止
-  （abolished for new use）であり、0.4.x migration window の履歴検証互換のみを
-  維持する（Stage D の完全削除判断は #115）。
-- 新 Pasta IPA 移行例 `examples/halo2-kzg-migration`（circuit `0x2_1001` / `0x2_1002`）と
-  Plonky3 AIR migration example は **consumer-owned** であり、標準 bundle や library の
-  固定 archive には含めない。`examples/halo2-kzg-migration` は
-  `crate-type = ["rlib", "staticlib"]` を持ち、`rustcrypto-ffi` の `zakura` feature と
-  `zakura-halo2-proofs` 4.0.0 を使って consumer 側でビルドする。standard bundle への
-  `zakura` / migration example archive の混入、手動 `--passL`、旧集約 `.a` の再導入は
-  認めない。
+  layout / 分離の事実は変更しない: 標準 bundle は **25 archives / 129 roots**（24 方式 +
+  `common`）で BN254 archive を含まない。legacy opt-in 時の既存 API / wire の意味は
+  変更しない。新規用途では廃止（abolished for new use）であり、0.4.x migration window の
+  履歴検証互換のみを維持する（Stage D の完全削除判断は #115）。
+- 現行の consumer-owned 移行例は標準 bundle や library 固定 registry の一部ではない:
+  - `examples/halo2-kzg-migration`: Pasta/Vesta IPA 外部回路例。現行は single `0x2_1001`
+    v1 と multi `0x2_1002` **version 2**（256 rows、copy、`b=2a` gate、`a[r+1]=a[r]+1`
+    r=0..254、16-bit boolean+recomposition range、`s in 0..=65280`）。fixture revision は
+    `halo2-kzg-migration-pasta-ipa-fixtures-v2`（現行 2 circuits `single_v1` / `multi_v2`
+    + historical `history/multi_v1`、public-only、witness/PK/旧 `RCH2*` なし）。`multi_v2`
+    proof 3,008 B / instances 168 B、`vk_digest 1f55b797...` / `params_digest a7615f17...`、
+    circuit digest `9972b56b...`。
+  - `examples/plonky3-external-air`: Plonky3 Hiding FRI AIR `(10,2)` **revision 2**
+    （256 rows、committed_degree_bits 9、width 21、witness 16 B の `s` と冗長 `b_start=2s`、
+    descriptor manifest `RCP3AIR2` 334 B / 独立 pin `614a7cb7...`）。historical `(10,1)` rev1
+    は未登録・拒否、fixture は `fri/{v1,v2,manifest.json}` public-only（proof 168,755 B 等）。
+    `examples/plonky3-external-air/src/ffi.rs` に `(10,2)` を登録し、既存 AIR registry は
+    維持、標準配布には含めない。
+  - `examples/halo2-kzg-migration` は `crate-type = ["rlib", "staticlib"]` を持ち、
+    `rustcrypto-ffi` の `zakura` feature と `zakura-halo2-proofs` 4.0.0 を使って consumer
+    側でビルドする。standard bundle への `zakura` / migration example archive の混入、
+    手動 `--passL`、旧集約 `.a` への fallback は認めない。
+- **example-local manifest（生成 schemaVersion 2）**: Bare 向けは標準 `manifest.json`
+  ではなく example-local の生成 manifest を使う。IPA は
+  `nim/generate_halo2_kzg_migration_manifest.py` が archive を `llvm-nm` で監査し、
+  実測 size / SHA-256 / target / profile / ownership（10 consumer roots / prove stubs 2）を
+  schemaVersion 2 として生成し、`nim/resolve_halo2_kzg_migration_manifest.py` が
+  fail-closed に検証する（negative 20 cases：schemaVersion 1 Bare 拒否、wrong
+  target/profile、missing/empty archive、size/checksum mismatch、forbidden flags、旧集約
+  archive、wrong prover archive/features、missing root 等）。FRI は
+  `nim/generate_halo2_kzg_migration_fri_manifest.py` / `resolve_halo2_kzg_migration_fri_manifest.py`
+  が `plonky3_app` + `common`、linkOrder、roots 12 等を検証する（manifest negative 39 /
+  report negative 15 cases）。いずれも core `rustcrypto-ffi` の manifest / `archives.json`
+  や vendor tree を変更しない。
+- **ローカル Bare link-only（実行 PASS としない）**: IPA verify-only Nim final link は
+  **1,301,833 B / SHA-256 `61abc6be668ac34346947c10ffd5064328450a34d2223e87816f6adda1c6e287`**、
+  imports 0 / exports 2、required roots 9、final prove stubs 0、forbidden symbol 不在、
+  report re-verify PASS（archive 17,451,644 B `c1a2bc66...` は 10 roots/2 stubs）。
+  補助 Rust Bare probe 1,276,884 B は link-only の補助証跡。FRI verify-only Bare final link
+  は **1,921,876 B / SHA-256
+  `7b54fcaf81c411bac454891d459bcb08d66cc611117bb26516e536efe6741061`**、imports 0 /
+  exports 2、required roots 10、defined 531 / undefined 0 / sections 13、forbidden 不在。
+  prover-enabled Bare は公開 build 契約上必須でなく未構築・PASS 主張なし。Bare は全件
+  **link-only で実行しない**（Browser/JS/ICP 実行保証ではない）。
+- legacy 回帰: `ci/test_halo2_kzg_migration_legacy.sh`（`lib_halo2` 117 /
+  `halo2_multi_fixture` 1 / `halo2_robustness` 12 / `halo2_kzg_migration` 3 tests）、
+  legacy opt-in Native 114 / WASI 110 cases、legacy Bare 961,304 B（link-only）、
+  `ci/test_bn254_legacy_optin.sh` と `ci/test_migration_priority.sh` は PASS。標準 bundle の
+  25 archives / 129 roots と BN254 除外は不変。`Cargo.toml` / `Cargo.lock` 差分なし
+  （`rustcrypto-ffi/Cargo.lock` SHA-256 `ce5294...` 不変）、新規依存・ライセンスなし。
 - 外部 legacy BLS12-381 KZG は本 Issue では **NOT ADOPTED / unsupported** であり、
-  新規 KZG archive / asset を追加しない。BN254 への rollback は禁止する。
-- 詳細は [ADR-0130](adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md)、
+  新規 KZG archive / asset / 曲線 crate を追加しない。BN254 への rollback は禁止する。
+- 再現入口: `ci/test_halo2_kzg_migration.sh`、`ci/test_halo2_kzg_migration_fri.sh`、
+  `ci/test_halo2_kzg_migration_legacy.sh`、opt-in Nimble task
+  `testHalo2KzgMigration` / `testHalo2KzgMigrationFri` / `benchHalo2KzgMigration`。
+  詳細は [ADR-0130](adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md)、
   [migration guide](engineering/halo2-kzg-migration-guide.md)、
-  [evidence](engineering/halo2-kzg-migration-evidence.md) を参照する。新 example の
-  Native/WASI/Bare 検証と legacy 回帰の実測は evidence §6 に記録済みである。
+  [evidence](engineering/halo2-kzg-migration-evidence.md) §7（現行 v2/rev2。§6 は旧
+  v1/rev1 の履歴）を参照する。experimental / 未監査 / production-blocked を維持する。
 
 ### Groth16/BLS12-381（experimental, optional）
 

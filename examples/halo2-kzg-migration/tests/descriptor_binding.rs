@@ -4,6 +4,7 @@
 //! The base profile is registered first so the conflicting test-local
 //! descriptors are rejected with `VersionMismatch` from both typed and C ABI
 //! wrappers.
+#![cfg(not(feature = "verify-only"))]
 
 use halo2_proofs::pasta::Fp;
 use halo2_proofs::plonk::{Circuit, ConstraintSystem};

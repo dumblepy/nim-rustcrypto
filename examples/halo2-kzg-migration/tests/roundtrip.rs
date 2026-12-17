@@ -1,5 +1,6 @@
 //! End-to-end single/multi prepare/prove/verify/verifyPinned roundtrips and
 //! negative statement checks through public crate/core APIs.
+#![cfg(not(feature = "verify-only"))]
 
 use halo2_proofs::pasta::Fp;
 use rust_crypto_ffi::zakura::ZakuraError;

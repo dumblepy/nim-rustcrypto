@@ -12,8 +12,10 @@
   実行していないテスト・未統合の example・未計測の性能値を PASS として扱わない。
 
 > **記入方針:** §1–§5 はソース・fixture・依存資料の静的調査と既存ドキュメントの
-> 履歴値、§6 は統合後に実際に実行したコマンド、終了 status、ケース数、実測値、
-> pinned digest の記録である。未実行項目は明示し、PASS と扱わない。
+> 履歴値、§6 は 2026-12-16 に実行した旧 revision（IPA v1 / FRI rev1）の履歴証跡、
+> §7 は 2026-12-17 再監査の現行 revision（IPA multi v2 / FRI AIR (10,2) rev2）の
+> 最終検証結果である。未実行項目は明示し、PASS と扱わない。現行の PASS 証跡には §7
+> のみを使用し、§6 の旧値を流用しない。
 
 ## 1. 環境・toolchain
 
@@ -28,9 +30,9 @@
   - Wasmer: `7.6.0`（`WASMER_TEST_VERSION`、SHA-256
     `82f7efcd2af16a79498d2edde4ea1b6588440c88e7ec82560feea92f6fd5c417`）
 - 設計調査（K0/K3 のソース・fixture・Cargo.lock 確認）は静的調査として実施し、
-  新 profile の実装・Native/WASI/Bare 検証・legacy 回帰は統合後に §6 のとおり実行した。
-  既存 R10.5 legacy delta の履歴値（Native 114 / WASI 110）は維持・再実行結果を §6.5 に
-  記録する。新 profile / Plonky3 AIR / 性能の実測は §6.2–§6.5 に記録する。
+  新 profile の実装・Native/WASI/Bare 検証・legacy 回帰は §6（2026-12-16 旧 revision
+  履歴）と §7（2026-12-17 再監査の現行 v2/rev2）のとおり実行した。既存 R10.5 legacy
+  delta の履歴値（Native 114 / WASI 110）は維持し、§7 で再実行結果を記録する。
 
 ## 2. K0 inspection（現行 legacy v1 profile）
 
@@ -222,7 +224,7 @@ fixture file の SHA-256 と値 byte 長は本タスクで `sha256sum` / Python 
   で、ADR-0126 により superseded。現在の正規入口は Native Nim tests、Wasmer/WASI、
   Bare build/link validation のみ。
 
-## 5. K1 / K4 実装リファレンス（本ドキュメント作成時点）
+## 5. K1 / K4 実装リファレンス（2026-12-16 時点の旧 v1/rev1 履歴。現行は §7）
 
 ### 5.1 K1: Pasta/Vesta Fp IPA external ApprovedCircuit example
 
@@ -282,7 +284,12 @@ fixture file の SHA-256 と値 byte 長は本タスクで `sha256sum` / Python 
 - 参照する既存仕様: [Groth16 → Plonky3 migration guide](groth16-to-plonky3-migration.md)、
   [Plonky3 application AIR spec](plonky3-application-spec.md)。
 
-## 6. 統合検証結果（2026-12-16、実行済み）
+## 6. 統合検証結果（2026-12-16、実行済み・旧 revision の履歴）
+
+> **履歴注記:** 本節は 2026-12-16 時点の IPA v1 / FRI rev1（multi `0x2_1002` version 1、
+> FRI AIR `(10,1)`、旧 fixture 値）に対する検証記録であり、2026-12-17 再監査で新 revision
+> の検証をやり直した。現行の PASS 証跡は §7 を参照し、本節の件数・サイズ・digest・
+> 測定値を現行値として流用しない。
 
 > 以下はすべて本開発コンテナ内で実行したローカル結果である。GitHub Actions、macOS
 > arm64 実機、Browser/JS/ICP/mobile runtime、外部監査・本番承認は実施・主張しない。
@@ -479,3 +486,207 @@ fixture file の SHA-256 と値 byte 長は本タスクで `sha256sum` / Python 
   `RUN_PROFILE_TESTS` 未設定のため SKIP（既存 #115/#124 の記録範囲）。K4 新 AIR 自体の
   WASI/Bare runtime 実行は行っていない（Native runtime tests + wasm target check まで）。
   これらを PASS として扱わない。
+
+## 7. 2026-12-17 再監査・T01–T08 最終検証（現行 v2 / rev2）
+
+> **位置づけ:** 本節は 2026-12-17 再監査の現行 revision（IPA single v1 / multi v2、
+> FRI AIR `(10,2)` rev2）に対する最終ローカル検証証跡である。§6 は 2026-12-16 の旧
+> v1/rev1 履歴であり、本節の PASS に流用しない。すべて開発コンテナ内 Ubuntu x86_64 で
+> 実行したローカル結果であり、**experimental / 未監査 / production-blocked** を維持する。
+> GitHub Actions、macOS arm64 / 他アーキ実機、Browser/JS/Node/Web Crypto/ICP/mobile
+> runtime、外部実環境 consumer・第三者資産移行、外部監査・第三者 KAT・本番承認、公開
+> release/tag/asset upload は未実施・対象外で PASS としない。
+
+### 7.1 環境・ツールチェーン・基準・証跡
+
+- 作業ツリー: `/application`、base commit
+  `2b7bdb8fd91edc1b82c7deabfe0952dc218fe6ff` + dirty 未コミット変更（AGENTS.md により
+  `git add` / `git commit` は未実行）。クリーン commit の証跡とは主張しない。
+- コンテナ: Ubuntu x86_64（Linux native）。固定 toolchain（`ci/toolchain.env` 正本）:
+  Rust `rustc 1.99.1 (58cf8f9c3 2026-10-13)` / Cargo `cargo 1.99.1 (5f94df478 2026-08-27)`、
+  Nim `2.2.12 [Linux: amd64]`、WASI SDK `35.0+m`（LLVM/clang `23.1.6-wasi-sdk`、
+  `/tmp/opencode/wasi-sdk`）、Wasmer `7.6.0`
+  （`/tmp/opencode/wasmer-extract/bin/wasmer`）。
+- 検証ログ（未コミット・一時領域）: `/tmp/opencode/t08-g1`（Tier-1：`01-test_halo2_kzg_migration.log`、
+  `02-test_halo2_kzg_migration_fri.log` / `.retry1.log` / `.retry2.log`、`03-...legacy.log`、
+  `04-test_bn254_legacy_optin.log`、`05-test_migration_priority.log`）、
+  `/tmp/opencode/t08-g2`（Tier-2 各 log / status / `lock-sha256.txt`）、
+  `/tmp/opencode/t08-legacy`（補助 legacy / `05-nimble-testHalo2KzgMigration.log`）。
+  ログはリポジトリへコミットしない。
+- lock / 依存: `rustcrypto-ffi/Cargo.toml`・`rustcrypto-ffi/Cargo.lock`・
+  `examples/*/Cargo.toml`・`examples/*/Cargo.lock` の working-tree 差分は空。
+  `rustcrypto-ffi/Cargo.lock` SHA-256 は
+  `ce5294a24ee26542237bd73cee6ed75d74b672d1e7bba29a43df2a19ddc6f672`（不変）。
+  `examples/halo2-kzg-migration/Cargo.lock` は
+  `ee11432b058040a602d2e152c4759ab63b436356f808eccf2f7c2eddf15368eb`、
+  `examples/plonky3-external-air/Cargo.lock` は
+  `340acda92684921067aa055efe634c78a3e3c83a6883fa4c22c140f5f7354ff1`。
+  新規依存・新規ライセンスなし（既存 `zakura-halo2-*` 4.0.0 / `p3-*` 0.8.0 pin のみ）。
+
+### 7.2 現行 revision・新共通 statement・digest / pin / fixtures
+
+- 新共通 multi statement（IPA `0x2_1002` version 2 と FRI AIR `(10,2)` revision 2 で共有、
+  比較用 synthetic fixture。旧 proof との完全互換や任意 witness 等価性は主張しない）:
+  論理 256 rows、public `[a0,a1,b0,b1]`（fixture `[1,2,2,4]`）、witness `s in 0..=65280`
+  （fixture `s=1`、境界 `s=0/65280` 正例・`s=65281` 負例）、copy `a[0]=a0,a[1]=a1,
+  b[0]=b0,b[1]=b1`、全行 gate `b=2a`、`r=0..254` の transition `a[r+1]=a[r]+1`
+  （終端→先頭 wrap なし）、全行 `a[r]` を 16 個の boolean bits と再構成で 16-bit
+  unsigned に拘束。`b` は最大 131070 の整数（16-bit ではない）。Pasta / Goldilocks
+  modulus は十分大きく mod reduction を含まない。
+- IPA:
+  - `examples/halo2-kzg-migration/src/multi.rs`: `CIRCUIT_ID = 0x2_1002`、
+    `CIRCUIT_VERSION = 2`、`NAME = halo2-kzg-multi-ipa-migration-v2`、`ROWS = 256`、
+    `RANGE_BITS = 16`、`MAX_START = 65280`、`CIRCUIT_DIGEST =
+    9972b56b2a9939f1b8847483a682450a03b50badd63c8d4f10fe2b01dbca8eb2`
+    （固定 `DIGEST_FRAMING` の SHA-256）。single `0x2_1001` は version 1 のまま。
+    `rustcrypto-ffi/src/zakura/external.rs` は外部 circuit_version の非ゼロ値を受理し
+    version 0 を拒否する最小変更（version 1 / 2 共存）。
+  - fixture: `tests/fixtures/halo2_kzg_migration/manifest.json` revision
+    `halo2-kzg-migration-pasta-ipa-fixtures-v2`。現行 2 circuits
+    `single_v1.*`（proof 1,280 B / instances 68 B、`vk_digest aed476d7...` /
+    `params_digest d8f7f29d...` 不変）と `multi_v2.*`（proof 3,008 B / instances 168 B、
+    `vk_digest 1f55b797f9fcfcd7ec07c28aae18f1c3801f896ed9f3e7bd3f16171e85c9f3d7`、
+    `params_digest a7615f171200a78c26b00f33b7a0a1e44ae9261d83dcaeb50c7d24749daaf64d`、
+    proof sha256 `bbea72e9c9c427df464b58ea65d817e245a0e4984846d25c63e3d11586dab2c2`、
+    instances sha256 `3ed64e6f984bc3bdc028b02690a982ac3005d9fd7213c047b7fdcc5a976cc076`）。
+    historical `history/multi_v1.*` 4 public files（v1 proof 1,920 B 等）を保全し
+    version 2 では拒否。manifest は schemaVersion 1、`witness_policy` で witness/PK/
+    secret 非保存を明記し、fixture は public-only。
+- FRI:
+  - `examples/plonky3-external-air/src/halo2_kzg_migration.rs`: AIR id 10 / revision 2
+    （application profile `0x5033_0003` / revision 1、Goldilocks、Hiding FRI）。
+    256 logical rows、committed_degree_bits 9、width 21、`next_row_columns = [0,3,4]`、
+    max constraint degree 2、constraint count bound 64、quotient chunks 4、max proof
+    bytes 262,144、public 4 fields 94 B、witness 16 B（canonical LE `advice0_start=s` と
+    冗長 `advice1_start=b_start=2s`、consumer/FFI 境界で範囲検査、`b` は gate で束縛）。
+    historical rev1 128-row source は `src/halo2_kzg_migration_v1.rs` に退避し未登録。
+  - descriptor manifest `RCP3AIR2` は 334 B、canonical descriptor digest
+    `614a7cb760bfb3b5c5f579ed7057bf8ddea1864ab8945aaa38c8aadbc0d06eed` を
+    consumer pin として独立保持し、source / layout / dependency / context digest、
+    profile / AIR identity / schema 順序 / shape / limits を verify 前に検査する。
+    `examples/plonky3-external-air/src/ffi.rs` は `(10,2) => Halo2KzgMigration` を
+    registry に登録し、既存 7 AIR を維持、`(10,1)` は未登録・拒否、
+    `rustcrypto_plonky3_app_max_proof_len` は全 8 登録 descriptor の最大値から導出。
+  - fixture: `tests/fixtures/halo2_kzg_migration/fri/manifest.json`（revision
+    `halo2-kzg-migration-fri-fixtures-v1`、`current_air_revision = 2`）。
+    `fri/v2/{proof,public,descriptor,descriptor_digest}` は現行 public-only
+    （proof 168,755 B / sha256 `9649f467...`、public 94 B / `1df4d038...`、
+    descriptor 334 B / `614a7cb7...`）、historical `fri/v1/*` は rev1 proof 147,179 B /
+    descriptor 330 B / digest `26fa3058...`。witness/PK/secret/legacy BN254 bytes は
+    保存しない。Nim は `halo2_kzg_migration_fri_fixture.nim` で同一 public bytes を
+    Native/WASI に staticRead 埋め込み。
+
+### 7.3 T01–T08 実装・テスト対応（現行）
+
+| Task | 実装・テスト（要点） | 現行検証結果 |
+|---|---|---|
+| T01a | ADR-0130 共通 relation / revision / digest framing 固定 | 本節・ADR 更新 |
+| T01b | IPA `multi.rs` v2、MockProver 制約レベル負例（中間行改変、範囲外、非 boolean、再構成不一致、copy/selector/public 順序、最終行・no-wrap、境界 s=0/1/65280 正例・65281 負例）、`tests/{multi_constraints,multi_descriptor_binding,fixtures,instance_proof_validation,roundtrip,ffi,descriptor_binding,verify_only}.rs` | Rust example **20 passed** / verify-only **14 passed**（0 failed/ignored） |
+| T01c | FRI AIR `(10,2)` rev2（256 rows、16-bit boolean+recomposition、progression、copy/gate、b_start 冗長束縛）、historical rev1 退避、`tests/halo2_kzg_migration.rs` | Rust example **14 passed** / verify-only **6 passed**（0 failed） |
+| T01d | IPA fixture revision v2（`single_v1` / `multi_v2` / `history/multi_v1`）、FRI `fri/{v1,v2,manifest.json}`、旧 revision 拒否、`build.rs` source digest 波及の既存 example 全回帰 | `ci/test_plonky3_application.sh` PASS 20 / SKIP 1、旧 v1/rev1 cross-revision 拒否テスト PASS |
+| T02 | `ffi.rs` `(10,2)` dispatch 登録・`(10,1)` 未登録・max proof len 全 descriptor 導出、`tests/halo2_kzg_migration_ffi.rs`、verify-only export 分離 | raw FFI **8 passed**（verify-only **5 passed**）、既存 registry / AIR 回帰 PASS |
+| T03 | Nim typed consumer `nim/halo2_kzg_migration_fri.nim`（inspect / validatePublicValues / validateProof / prove / verify / verifyPinned / expectedPublicValues、独立 descriptor pin）、`tests/algorithm/test_halo2_kzg_migration_fri.nim`（Native/WASI 共通 11 cases）、`tests/inventory/optin-roots.json` 追加、inventory 更新 | Native/WASI 共通 suite 各 **11 cases**、fixture/negative/cross-profile 拒否 PASS |
+| T04 | `tests/wasi/halo2_kzg_migration_fri_suite.nim`、`tests/interop/halo2_kzg_migration_fri_interop.nim`（fresh proof を in-memory synthetic witness から独立生成、metadata/公開値/tamper 拒否）、`ci/test_proof_interop.sh --profile halo2-kzg-migration-fri` | Native↔WASI **3 cases × 両方向** PASS（native proof 168,243 B `58cb0641...` / WASI proof 167,635 B `dd0c558e...`、public 94 B `1df4d038...` 両 target 同一） |
+| T05 | IPA verify-only prove stubs（status 27・副作用なし）、profile-aware Nim consumer/verify-only suite、FRI verify-only `test_halo2_kzg_migration_fri_verify_only.nim`（9 cases）、compile-negative prove probe、`audit_halo2_kzg_migration_fri_closure.py`、verify-only 3 target archive/final closure | IPA pinned **360** / fresh prover proofs **372** checks×Native/WASI failed 0（prove=stub27）、verify-only archives Native 41,091,470 B `01089f...` / WASI 17,571,774 B `33a0d4...` / Bare 17,451,644 B `c1a2bc66...`（各 10 roots/2 stubs）、final Nim Native 13,513,536 B `49f6bf...` / WASI 3,838,002 B `aba0b8...`（forbidden absent）。FRI verify-only Native/WASI 各 **9 cases**、Native 2 回反復で structured events 一致、WASI wasm 5,191,552 B `526ecadf...` / `random_get` import なし、prove compile-negative diagnostic `attempting to call undeclared routine: 'prove'` / prover exit 0、verify-only app roots 12 vs prover 13、forbidden roots（`rustcrypto_plonky3_app_prove` / `create_proof` / `keygen_pk` / `SecretWitness` / `new_prover_rng` / `prover_rng` / `random_cb` / `prove_entry` / `getrandom`）不在。`StdRng` 型引数名メタデータ残存は verifier 型名のみで entropy/prover 関数不在 |
+| T06 | IPA Bare `nim/bare_verifyonly_probe.nim`、schemaVersion 2 local manifest generator / fail-closed resolver、`test_manifest_resolver.py` 20 cases。FRI `nim/halo2_kzg_migration_fri_bare_probe.nim`、生成/解決/監査 script、`ci/wasm/test_halo2_kzg_migration_fri_local.py`、manifest 39 / report 15 cases | IPA local manifest neg **20 cases** PASS、Bare Nim final **1,301,833 B** / sha256 `61abc6be668ac34346947c10ffd5064328450a34d2223e87816f6adda1c6e287` imports 0 / exports 2、required roots 9、final prove stubs 0、forbidden absent、report re-verify PASS（link-only）。archive 17,451,644 B `c1a2bc66...` 10 roots/2 stubs。補助 Rust Bare probe 1,276,884 B `14b82c...` imports 0 / exports 2（link-only）。FRI manifest neg **39** / report neg **15** PASS、Bare final **1,921,876 B** / sha256 `7b54fcaf81c411bac454891d459bcb08d66cc611117bb26516e536efe6741061`、imports 0 / exports 2（`memory`, `nim_probe_halo2_kzg_migration_fri`）、required roots 10、defined 531 / undefined 0 / sections 13、forbidden 不在、gc-sections/strip-debug present、report re-verify PASS（link-only）。prover-enabled Bare は未構築・PASS 主張なし |
+| T07 | `ci/bench_halo2_kzg_migration.sh`、`bench.nim`（IPA single v1 / multi v2）、`halo2_kzg_migration_fri_bench.nim`、JSONL schema v2、docs benchmark | 10 records（旧 v1 4 を byte-for-byte 保持 + 新 6）、詳細 §7.4 |
+| T08 | opt-in Nimble tasks 3 件（`testHalo2KzgMigration` / `testHalo2KzgMigrationFri` / `benchHalo2KzgMigration`）、Tier-1/Tier-2 全回帰、evidence/ADR/docs 同期、最終差分監査 | §7.5–§7.8、全必須 gate exit 0、未チェック 0、ブロッカー 0 |
+
+### 7.4 T07 共通 statement benchmark（2026-12-17）
+
+- コマンド: `WASI_SDK_PATH=/tmp/opencode/wasi-sdk WASMER=/tmp/opencode/wasmer-extract/bin/wasmer HALO2_KZG_BENCH_RUNS=20 HALO2_KZG_BENCH_WARMUP=2 bash ci/bench_halo2_kzg_migration.sh` → exit 0（`runs=20`, `warmup=2`）。
+- `docs/engineering/halo2-kzg-migration-benchmark.jsonl` は 10 records（先頭 4 = 旧 IPA v1 履歴を byte-for-byte 保持、追加 6 = 新 revision）。`HALO2_KZG_BENCH_RUNS=19` / `HALO2_KZG_BENCH_WARMUP=1` は exit 1（fail-closed）。
+- IPA multi v2: Native prove p50/p95 233.580/265.494 ms、verify 12.544/21.817、verifyPinned 12.673/17.026、invalid 11.080/12.937、proof 3,008 B、prepare cold 383.035 ms。WASI prove 1,179.405/1,460.031 ms、verify 62.360/81.923、verifyPinned 65.483/77.448、invalid 58.333/62.370、proof 3,008 B、prepare cold 1,839.244 ms。Native peak RSS 18,212 KiB、WASI host 161,424 KiB、WASI linear memory 123 pages = 8,060,928 B。
+- FRI AIR `(10,2)` rev2: Native prove p50/p95 10,329.503/11,713.828 ms、verify 14.036/16.661、verifyPinned 13.854/17.442、invalid 0.276/0.329、proof 161,395–173,779 B、setup 0.013 ms、Native peak RSS 26,276 KiB。WASI prove 15,879.491/18,959.847 ms、verify 18.794/22.044、verifyPinned 18.883/22.180、invalid 0.272/0.361、proof 163,539–171,539 B、setup 0.009 ms、WASI host RSS 275,424 KiB、linear memory 331 pages = 21,692,416 B。wasm 5,359,634 B / Native binary 7,922,104 B / Native app archive 9,950,140 B + common 27,019,184 B / WASI app 6,651,828 B + common 13,379,786 B。SRS/PK/VK/params artifact 等は transparent/stateless のため `null` + 理由を記録（0 と混同しない）。
+- 全 warmup + measured proof を独立 expected public で verify/verifyPinned し、tampered proof 20/20 を拒否。double release 拒否は IPA で確認。
+- **warm p95 5 s 設計参考値超過（FRI、非ブロッカー follow-up）**: 原因は既存 typed API の prove 出力 buffer が 4096 B から倍々 grow し、C ABI が `OUTPUT_TOO_SHORT` でも full proof を再計算するため ~165 KiB proof で ~7 回の full proving が走ること（`warm_p95_over_5s_note` / `prove_boundary_note`、benchmark 文書 §4/§7）。制約・blinding・security parameter は弱めておらず、5 s は SLO でも本番保証でもない。API/バッファ最適化は follow-up として ADR-0130 / 本節 / benchmark 文書に記録し、非ブロッカーとする。
+
+### 7.5 T08b Tier-1 必須 gate（実行コマンド・結果）
+
+すべて Ubuntu x86_64 コンテナ、固定 toolchain、base `2b7bdb8` + dirty tree。
+`WASI_SDK_PATH=/tmp/opencode/wasi-sdk WASMER=/tmp/opencode/wasmer-extract/bin/wasmer` を付与。
+
+1. `bash ci/test_halo2_kzg_migration.sh`（fresh）→ **exit 0**
+   - fixture manifest 検証: 現行 2 circuits（single v1 / multi v2）+ historical 4 files、public-only / witness・PK・旧 `RCH2*` なし。
+   - Rust 20 passed / verify-only 14 passed。
+   - Native/WASI emit **各 356 checks** / cross verify **各 354 checks** failed 0、両方向 interop PASS。
+   - verify-only archives Native 41,091,470 B `01089f...` / WASI 17,571,774 B `33a0d4...` / Bare 17,451,644 B `c1a2bc66a1354751b3e42ea52656d18a0ad4e038ebcb820b97972a0ce9df92e7`（各 10 roots / prove stubs 2、forbidden absent）、final Nim artifacts Native 13,513,536 B `49f6bf...` / WASI 3,838,002 B `aba0b8...`、pinned 360 / fresh prover proofs 372 checks each failed 0（prove=stub27）。
+   - VK prepare / verify / verifyPinned / release / stale / double-release を実行確認、local manifest negative 20 PASS。
+   - Bare Nim final link **1,301,833 B** `61abc6be668ac34346947c10ffd5064328450a34d2223e87816f6adda1c6e287`、imports 0 / exports 2、required roots 9、final prove stubs 0、forbidden absent、`verify_report.py` re-verify PASS（**link-only、実行しない**）。補助 Rust Bare probe 1,276,884 B `14b82c...` imports 0 / exports 2（link-only）。
+2. `bash ci/test_halo2_kzg_migration_fri.sh`（fresh retry2）→ **exit 0**
+   - **透明な実行注記:** 初回および retry1 は、並行実行中の G2 Plonky3 gate が共有 `rustcrypto-ffi/dist` を再ビルドしたことによる競合で失敗した。隔離 `ci/test_wasi.sh` は PASS し、G2 完了後に fresh retry2 で full PASS した（コード不具合ではない。ログ `02-...log` / `.retry1.log` / `.retry2.log`）。
+   - prover shared suite Native **11 cases** / WASI **11 cases**（wasmer_exit=0、wasm 6,482,034 B）、Native→WASI / WASI→Native interop **3 cases ずつ両方向** PASS。
+   - verify-only Native **9 cases** ×2 回反復で structured events/summary 完全一致、WASI **9 cases** wasmer_exit=0（wasm 5,191,552 B sha256 `526ecadf22e32ea058590cc0e3c35f10f6e7a35b02e6c752bca836260e1eb946`）。
+   - compile-negative: verify-only で prove probe は非ゼロ＋診断 `attempting to call undeclared routine: 'prove'`、prover profile は exit 0。
+   - feature/manifest/closure 3 targets PASS: verify-only app roots 12 / prover 13、verify-only manifest/archive は prover と別 hash。final Native verify-only artifact 8,154,352 B `355e6ef2...`、WASI verify-only artifact 5,191,552 B `526ecadf...`、forbidden roots 不在、WASI `random_get` import なし。FRI archive: Native app 5,895,498 B `cff5bdeb...` + common 26,243,916 B `e3cca0c3...` / WASI app 3,825,914 B `de19516a...` + common 13,045,532 B `733a6a1b...` / Bare app 3,900,482 B `ba95f607...` + common 11,724,706 B `ffa876f2...`。
+   - local manifest negative **39 cases** PASS + report negative **15 cases** PASS。
+   - Bare final wasm **1,921,876 B** sha256 `7b54fcaf81c411bac454891d459bcb08d66cc611117bb26516e536efe6741061`、imports 0 / exports 2（`memory` + `nim_probe_halo2_kzg_migration_fri`）、required roots 10、defined 531 / undefined 0 / sections 13、forbidden/getrandom/random_cb absent、gc-sections/strip-debug present、re-verify PASS（**link-only、実行しない**）。
+3. `bash ci/test_halo2_kzg_migration_legacy.sh` → **exit 0**
+   - `lib_halo2` 117 / `halo2_multi_fixture` 1 / `halo2_robustness` 12 / `halo2_kzg_migration` 3 passed（合計 133）、0 failed / 0 ignored。
+4. `bash ci/test_bn254_legacy_optin.sh` → **exit 0**
+   - legacy bundle 34 archives / 159 roots + tarball + Nim legacy consumer + `test_bn254`、field-only 28 archives / 135 roots + tarball + Nim consumer、field-only に DB254 roots なし。
+5. `bash ci/test_migration_priority.sh` → **exit 0**
+   - feature/manifest/cargo tree closure（native + wasm32 2 target ×2）、compile checks、BN254 allowlist 17 files PASS（既存 review note: marker なし 2 files は pre-existing）、`archives.json` optional 9、Nim guards / direct import 負例、standard **25 archives / 129 roots** no BN254、fresh consumer / tarball、legacy / field-only opt-in gate。
+   - 任意 profile KAT suite（`RUN_PROFILE_TESTS=1` 要）は未設定のため SKIP。macOS-arm64 / ICP host は対象外・静的のみ。
+
+### 7.6 T08b Tier-2・raw security / codec / fuzz / entropy・補助 legacy / Nimble
+
+- `bash ci/test_plonky3_application.sh /tmp/...` → **exit 0**、report PASS 20 / SKIP 1（`external-git-consumer` は公開 SHA / network 必須。fresh local consumer は実行）。Rust lib 60、PRF 13、KAT 10、external AIR prover / verify-only 全 test（T01/T02、verify-only は exporter gate 修正後 PASS）、Nim app 26 / typed 13 / air_prf_smoke 3 / provider 9 / coexistence 3 / verify-only 2、framework boundary、bundles、fresh consumer、tamper、fresh AIR consumer。
+- `bash ci/test_plonky3_app_wasi.sh` → **exit 0**（26/13/9/3/2/3 tests failures 0、wasm sizes 4,568,147 / 5,715,646 / 2,697,455 / 3,217,643 / 4,378,880 / 5,656,561、prepared identity prover/verify-only strict PASS）。
+- `bash ci/test_zakura_identity.sh` → **exit 0**（cubic/range-u64 emit→別プロセス verify、public artifacts 10 files、witness/secret 0）。
+- `bash ci/test_zakura_verifyonly.sh` → **exit 0**（Rust verify-only 1、manifest 33 roots/archive 42,300 B/34 symbols/prover internal 0、Native Nim verify-only 9 cases、Bare 1,819,567 B `73d12fe55feaba7fa8fd3dd82da6109debf5d33b406b765f4a80d664a3c94919` imports 0 exports memory+nim_probe_zakura_verify_only required 19、external verify-only 12 circuits/60 files/608,216 B/proof 30,528 B Native+WASI checks=63 profiles=3 prove=stub27、Bare link-only incl 0x20003/0x20004）。`bash ci/test_zakura_verifyonly_wasm.sh` → **exit 0**（同 probe size/sha imports 0 report OK 19 symbols）。
+- `RUSTCRYPTO_ARCHIVE_SPLIT_REBUILD=1 bash ci/test_archive_split.sh` → **exit 0**（linux-x86_64 / wasm32-unknown-unknown / wasm32-wasip1 各 25 archives / 24 algorithms / 129 roots no BN254、3 Nim consumers compile/run/nm PASS）。
+- `bash ci/test_release_consumer.sh` → **exit 0**（3 target standard 25 archives / 129 roots、dist sizes linux 30,888,499 B manifest sha `e3cf2835...` / wasm32-unknown-unknown 15,631,497 B `b68afcd2...` / wasm32-wasip1 15,719,528 B `da258e31...`、isolated Nimble install 1、3 target resolver、consumer stdout `verification: true`、`--passL` なし、legacy BN254 link rejected）。
+- `RUSTCRYPTO_STAGE_REAL_TARGETS="linux-x86_64 wasm32-unknown-unknown wasm32-wasip1" RUSTCRYPTO_STAGE_REQUIRE_REAL=1 RUSTCRYPTO_STAGE_POLICY=standard bash ci/test_release_archive_staging.sh` → **exit 0** PASS 20 cases（synthetic 18 + real-bundle-smoke + invalid-arguments）、real staging 3 targets policy=standard result=staged。`bash ci/test_zakura_release_tarball.sh` → **exit 0** tarball listing/checksum OK（standard dist 復元）。
+- raw FFI / codec / fuzz / entropy:
+  - `bash ci/test_halo2_ipa_codec_robustness.sh` → **exit 0**（full,bn254-legacy 14 passed / +halo2-ipa-verify-only 11 passed）。
+  - `bash ci/test_zakura_entropy_fault.sh` → **exit 0**（Native/WASI entropy 3/3 + verify-only 3/3 failed 0、product archive symbol separation test-only hook 0）。
+  - `ci/test_zakura.sh` の直接 integration targets: application 1 / codec_props 7 / ffi_hardening 6 / poseidon_kat 6 / range_lookup 12、verify-only codec_props 7 / ffi_hardening 6（ignored 1 は明示 benchmark で gate 外）。
+  - `bash ci/test_groth16_bls12381_fuzz.sh` → **exit 0**（debug deterministic corpus 7 passed）。
+  - coverage mapping: raw FFI=`zakura_ffi_hardening`、property/codec fuzz=`zakura_codec_props`、codec mutation/DoS/panic=`halo2_ipa_codec_robustness`、deterministic fuzz=`groth16_bls12381_fuzz`、entropy fail-closed=`test_zakura_entropy_fault`。必須カバレッジの払い出しなし。
+- lock / deps / license 監査: `rustcrypto-ffi/Cargo.toml`、`Cargo.lock`、`examples/*/Cargo.{toml,lock}` 差分空、`rustcrypto-ffi/Cargo.lock` SHA-256 `ce5294...` 不変。新規依存は既存 pin の利用のみ。リポジトリに license/SBOM 生成 script はなく、docs に既存の SBOM NOT MEASURED / 未生成 gap を明記（新規回帰・新規依存・新規ライセンスなし）。
+- 補助 legacy / Nimble:
+  - `RUSTCRYPTO_TEST_PROFILE=legacy bash ci/test_native.sh` → **exit 0**（Native delta 114 cases PASS、inventory PASS、fresh 34/159 bundle）。
+  - `bash ci/test_halo2_wasm.sh --native-only /tmp/...` → **exit 0**（Native smoke `halo2 kzg bn254 fixture smoke: ok` + legacy gate 117/1/12/3、wasm build は意図的に skip し S2/S3 R10.4 でカバー）。
+  - legacy WASI `bash ci/test_wasi.sh --source tests/wasi/bn254_legacy_suite.nim --features full,bn254-legacy --profile-label legacy --policy legacy --nim-define rustcryptoBn254Legacy` → **exit 0**（WASI 110 cases PASS / failures 0 / wasmer_exit=0 / inventory PASS、fresh 34/159、wasm 11,499,117 B `0f49b0133075bbae8ed691ce633199acc9d28c293077e08efa32e20319ca0b2a`、imports WASI preview1 のみ）。
+  - legacy Bare: `ci/build_test_archives.sh --target wasm32-unknown-unknown --features full,bn254-legacy --profile-label legacy --policy legacy`（34 archives/159 roots）→ `ci/build_wasm.sh --profile legacy ...` → `verify_report.py` exit 0。final wasm 961,304 B sha256 `a29261351bdb7cab2b0f7cb6d579c0b96c3f5a45c7642eb6dd3ebd7a12e89b32`、imports 0 / exports `memory` + `nim_probe_bn254_legacy`、required 5 symbols present、linked archives に bn254 / bn254_field / groth16 / halo2_ipa / halo2_kzg / common、forbidden hits 0、defined 609 / undefined 0 / sections 13、link-only。
+  - `WASI_SDK_PATH=/tmp/opencode/wasi-sdk WASMER=/tmp/opencode/wasmer-extract/bin/wasmer nimble testHalo2KzgMigration` → **exit 0**（IPA migration gate PASS: 20/14、356/354、360/372、Bare 1,301,833 B、legacy gate 117/1/12/3）。
+
+### 7.7 最終 source / diff / security / constraint / fixture 監査
+
+- コアソース変更は `rustcrypto-ffi/src/zakura/external.rs` の外部 circuit_version
+  非ゼロ受理・version 0 拒否のみ。`rustcrypto-ffi/Cargo.toml` / `Cargo.lock` と
+  examples の `Cargo.toml` / `Cargo.lock` に差分なし（lock SHA-256 不変）。
+- 新規 JS/TS テスト基盤（Node.js / npm / npx / Playwright / Chromium / Node WASI /
+  wasm-bindgen CLI / JS PocketIC）の追加・再導入なし。既存の Browser/JS/ICP は
+  historical/superseded のまま。
+- witness / PK / secret は fixture・manifest・ログ・差分にコミットしない。IPA fixture は
+  現行 8 public files + historical 4 public files、FRI fixture は `fri/v1/*`・`fri/v2/*`・
+  `manifest.json` の public-only；manifest の `witness_policy` に非保存を明記。
+- 制約・blinding・security parameter（Hiding FRI、Pasta IPA、16-bit range constraint 等）は
+  弱めていない。旧 proof/VK/params/instances の新 profile 受理・旧 legacy verifier による
+  新 proof 受理なし。data-only VK import 非対応・BLS12-381 KZG NOT ADOPTED・BN254
+  rollback 禁止を維持。新 KZG / 曲線 crate なし。
+- 標準 bundle は 25 archives / 129 roots で BN254 archive なしを維持。legacy opt-in /
+  field-only の隔離を維持。example-local manifest / archive は core `archives.json`・
+  標準 manifest・vendor tree に登録されない。
+- fixture 内に witness/PK 実体なし。fixture manifest は schemaVersion 1、example-local
+  generated manifest は schemaVersion 2（archive size / sha256 / target / profile /
+  ownership / linkOrder を検証）。
+
+### 7.8 残制限・未実行 / Gate 再判定
+
+- **Gate B / C / D を 2026-12-17 にローカル完了と再判定**（Gate A 確立済み、T01–T08 全
+  subtask 完了、適用する必須ローカルテスト全成功、未検証/ブロッカー 0）。判定はローカル
+  設計・検証のみであり、外部監査・本番承認・公開 release・第三者検証を含まない。
+- 未実行 / 対象外（PASS としない）: GitHub Actions 実行、macOS arm64 / 他アーキ実機、
+  Browser/JS/Node/Web Crypto/ICP/mobile runtime 実行、外部実環境 consumer・第三者資産
+  移行、外部監査・第三者 KAT・本番承認、公開 release/tag/asset upload、Bare Wasm の
+  実行（仕様上 link-only）。`ci/test_migration_priority.sh` の任意 preferred-profile KAT
+  suite は `RUN_PROFILE_TESTS` 未設定で SKIP、`ci/test_plonky3_application.sh` の
+  `external-git-consumer` は公開 SHA/network 必須で SKIP（fresh local consumer は実行）。
+- 残課題は非ブロッカーの最適化 follow-up のみ: FRI warm prove p95 の 5 s 参考値超過は
+  既存 typed API の出力 buffer 成長と `OUTPUT_TOO_SHORT` 再計算による（§7.4）。制約・
+  blinding・security を弱めず、ADR-0130 / benchmark 文書 / 本節に記録する。
+- experimental / 未監査 / production-blocked を維持し、外部検証・本番承認・公開 release を
+  PASS としない。

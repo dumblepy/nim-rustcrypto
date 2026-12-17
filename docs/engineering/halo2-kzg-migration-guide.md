@@ -56,7 +56,7 @@
 | 経路 | wire / identity |
 |---|---|
 | Pasta / Zakura IPA | proof `RCZKURPF`、instances `RCZKURIN`、params artifact `RCZKURPS`、`rustcrypto_zakura_*`、profile 1（Vesta / Pasta `Fp`）。example 固有 C ABI は `zakura_halo2_kzg_{single,multi}_*` |
-| Goldilocks / Plonky3 AIR | application profile `0x5033_0003` / revision 1、proof `RCP3PRF2`、public `RCP3PUB2`、descriptor manifest `RCP3AIR2`、Goldilocks / Hiding FRI |
+| Goldilocks / Plonky3 AIR | application profile `0x5033_0003` / revision 1、AIR `(10, 2)` revision 2（trace 256 rows、committed_degree_bits 9、width 21）、proof `RCP3PRF2`、public `RCP3PUB2`、descriptor manifest `RCP3AIR2`（334 B、独立 pin `614a7cb7...`）、Goldilocks / Hiding FRI。historical `(10, 1)` rev1 は未登録 |
 
 旧 `RCH2*` と新 `RCZKUR*` / `RCP3*` の間に変換関数・互換 alias・fallback・
 自動切替は存在しない。未知 magic / profile / circuit / revision / `k` は fail closed
@@ -84,10 +84,17 @@ provenance の安全設計）が必要であり、本 Issue の範囲外であ�
 新規認可に使わない。
 
 旧 KZG が外部 VK を受理できたことは、旧 VK を新 profile で受け付ける根拠にならない。
+FRI 移行例は `AirDescriptor` の canonical descriptor manifest（334 B、magic `RCP3AIR2`）
+の SHA-256 を独立した build-time/caller pin
+`614a7cb760bfb3b5c5f579ed7057bf8ddea1864ab8945aaa38c8aadbc0d06eed` で照合し、
+profile `0x5033_0003` / revision 1、AIR `(10, 2)` / revision 2、schema 順序・limits を
+verify 前に検査する。proof や public envelope 内の自己申告値は承認根拠にしない。
 Zakura の VK digest は upstream 4.0.0 の `Debug(vk.pinned())` に依存する framed binding
 であり、canonical wire format ではない。同一 pinned upstream / build / target の
 fresh process 間でのみ照合し、永続 VK artifact やバージョン跨ぎ比較に使わない。
 VK/PK の永続 artifact は upstream 4.0.0 に公開 serialization がないため blocked である。
+FRI の descriptor manifest は公開 pin 対象であり、witness / PK / secret は fixture・
+manifest・log・provenance に含めない。
 
 ## 4. 回路 rewrite 手順（single / multi / range / composite）
 
@@ -107,9 +114,13 @@ VK/PK の永続 artifact は upstream 4.0.0 に公開 serialization がないた
 5. **制約を再記述する。**
    - **single:** advice cell を witness `x` に割り当て、equality で instance 0 に拘束。
      移行例 `0x2_1001` は `x = 42`、public `[42]`。
-   - **multi:** advice 2 列、`advice1 = 2 * advice0`、算術進行
-     `advice0[r+1] = advice0[r] + 1`、先頭 2 行を各 instance 列へ equality 拘束。
-     移行例 `0x2_1002` は instance columns `[2, 2]`、列 0 `[1, 2]`、列 1 `[2, 4]`。
+   - **multi（現行 v2）:** advice 2 列、`advice1 = 2 * advice0`、算術進行
+     `advice0[r+1] = advice0[r] + 1`（`r=0..254`、最終行→先頭 wrap なし）、先頭 2 行を
+     各 instance 列へ equality 拘束。移行例 `0x2_1002` **version 2** は 256 rows、
+     instance columns `[2, 2]`、列 0 `[1, 2]`、列 1 `[2, 4]`。`a` は全行で 16-bit
+     unsigned と明示し、16 個の boolean advice bit と再構成 gate で拘束する（`b=2a`
+     により `b` は整数 `0..=131070`、`Fp` modulus より十分小さい）。historical multi
+     v1 は `history/multi_v1.*` に退避し、version 2 として受理しない。
      旧 fixture の列順・列数をそのまま public の意味として検証する。
    - **range:** witness decoder が oversized 値を拒否するだけでは健全性の証明にならない。
      bit/limb の boolean 制約、再構成、carry/overflow 制約を回路内に明示する
@@ -163,26 +174,44 @@ modulus を法とする reduction を整数 range/conservation 検査の代わ�
 
 | circuit id | version | 名前 | k 範囲 | witness | public instance | 備考 |
 |---:|---:|---|---|---|---|---|
-| `0x2_1001` | 1 | `halo2-kzg-single-ipa-migration` | 8..=10 | canonical 32B BE `Fp` `x` | 1 列 `[x]`（既定 `[42]`） | 1 advice cell + equality |
-| `0x2_1002` | 1 | `halo2-kzg-multi-ipa-migration` | 10..=12 | canonical 32B BE `Fp` `start`（既定 1） | 2 列 `[1, 2]` / `[2, 4]` | 256 rows、advice 2 列、`advice1=2*advice0`、next-row step |
+| `0x2_1001` | 1 | `halo2-kzg-single-ipa-migration` | 8..=10 | canonical 32B BE `Fp` `x` | 1 列 `[x]`（既定 `[42]`） | 1 advice cell + equality（v1 不変） |
+| `0x2_1002` | 2 | `halo2-kzg-multi-ipa-migration-v2` | 10..=12 | canonical 32B BE `Fp` `start`（既定 `s=1`） | 2 列 `[1, 2]` / `[2, 4]` | 256 rows、advice 2 列、`advice1=2*advice0`、`a[r+1]=a[r]+1`、16-bit boolean+recomposition range、copy/public binding |
 
-実装・検証済みの内容:
+実装・検証済みの内容（2026-12-17 再監査、fixture revision
+`halo2-kzg-migration-pasta-ipa-fixtures-v2`）:
 
 - `src/single.rs` / `src/multi.rs` が `ApprovedCircuit` と `ExternalCircuitProfile` を
-  compile-time 登録する。`CIRCUIT_DIGEST` は example 所有の固定値（single `0xA1…`、
-  multi `0xB2…`）だが、これは app-owned circuit digest であり、承認済み VK digest
-  そのものではない。
+  compile-time 登録する。`CIRCUIT_DIGEST` は example 所有の framing 値（single
+  `a1…`、multi v2 `9972b56b2a9939f1b8847483a682450a03b50badd63c8d4f10fe2b01dbca8eb2`）
+  であり、独立の VK/params pin と混同しない。
 - `src/ffi.rs` が `external_circuit_ffi!` で独立 C ABI roots
   `zakura_halo2_kzg_single_{prepare,prove,verify,verify_pinned,instances}` と
   `zakura_halo2_kzg_multi_*` を生成する。archive は example 所有で、core
   `rustcrypto-ffi` の標準 archive には含まれない。
 - 鍵生成は決定的な upstream `Params::new(k)` / `prepare_external` 経路を使い、
-  handle は process-local（永続化・転送しない）。`verify_pinned` に渡す承認済み
-  `vk_digest` と、params artifact `RCZKURPS` の pinned load に使う
-  `params_digest` は、consumer が独立に固定した値を使う。実測 pinned digest・
-  fixture SHA-256・Rust 11 tests、Native/WASI Nim consumer 各 333/331 checks、
-  両方向 proof 交換、Bare link-only（1,265,863 bytes / imports 0）と gate 結果は
-  [evidence](halo2-kzg-migration-evidence.md) §6.2 を参照する。
+  handle は process-local（永続化・転送しない）。独立 pinned fixture manifest の値:
+  - single v1: proof 1,280 B、instances 68 B、`vk_digest
+    aed476d7fd21ed9053d6851f55f1e37d26bfe190fae29b29c624ea1c2b1bdf7d`、`params_digest
+    d8f7f29d5d81a0195cbbb72ac40cad4bdd4e2a501d946635d2e986603c676f64`（不変）。
+  - multi v2: proof 3,008 B、instances 168 B、`vk_digest
+    1f55b797f9fcfcd7ec07c28aae18f1c3801f896ed9f3e7bd3f16171e85c9f3d7`、`params_digest
+    a7615f171200a78c26b00f33b7a0a1e44ae9261d83dcaeb50c7d24749daaf64d`。
+  - fixture は `single_v1.*` / `multi_v2.*`（現行 8 files）と
+    `history/multi_v1.*`（履歴 4 files、受理しない）。witness / PK / secret / 旧
+    `RCH2*` bytes は保存しない。
+- 正負検証: example Rust tests **20 passed**（verify-only **14 passed**、constraint-level
+  `MockProver` 負例を含む）。Native/WASI prover archive 各 10 roots、Nim consumer は
+  Native/WASI `--emit` 各 **356 checks** / cross-target 各 **354 checks**（failed 0）、
+  Native↔WASI 両方向の fresh proof 交換 PASS。verify-only は Native/WASI pinned
+  **360 checks** / fresh prover proofs **372 checks**（failed 0、prove roots は status 27
+  stub）。Bare は verify-only Nim consumer final link（link-only、実行しない）
+  **1,301,833 B / SHA-256
+  `61abc6be668ac34346947c10ffd5064328450a34d2223e87816f6adda1c6e287`**、imports 0 /
+  exports 2、required roots 9、final prove stubs 0（archive 17,451,644 B
+  `c1a2bc66...` は 10 roots / 2 stubs）。詳細は
+  [evidence](halo2-kzg-migration-evidence.md) §7 と branch rule を参照する（§6 は旧 v1 履歴）。
+- 旧 2026-12-16 v1 実測（multi proof 1,920 B、Rust 11 tests、333/331 checks、Bare
+  1,265,863 B）は履歴であり現行値ではない。
 
 Nim から既存の Zakura API を使う場合の一般形:
 
@@ -207,43 +236,106 @@ finally:
 external roots / adapter を使い、raw built-in `Zakura.prepare` は external ID を
 `UNSUPPORTED_PROFILE` (27) で拒否する。）
 
-## 8. Goldilocks / Plonky3 AIR 移行例
+## 8. Goldilocks / Plonky3 AIR 移行例（AIR `(10, 2)` rev2）
 
-実装・検証済みの対象: `examples/plonky3-external-air/src/halo2_kzg_migration.rs` と
-test `examples/plonky3-external-air/tests/halo2_kzg_migration.rs`（Native 11 tests /
-verify-only 4 tests PASS、実測は evidence §6.3）。
+実装・検証済みの対象: `examples/plonky3-external-air/src/halo2_kzg_migration.rs`、
+tests `examples/plonky3-external-air/tests/halo2_kzg_migration.rs`（2026-12-17:
+**14 passed** / verify-only **6 passed**）、raw FFI
+`tests/halo2_kzg_migration_ffi.rs`（通常 **8** / verify-only **5**）、consumer-owned
+Nim API `examples/plonky3-external-air/nim/halo2_kzg_migration_fri.nim`。
 
-- profile: Plonky3 application `0x5033_0003` / revision 1、Goldilocks base field、
-  Hiding FRI（`HidingFriPcs`、既定パラメータは
-  [Plonky3 application AIR 仕様](plonky3-application-spec.md) に従い変更しない）。
-- public schema: multi の 4 値を `[col0_0, col0_1, col1_0, col1_1] = [1, 2, 2, 4]` に
-  平坦化して固定する。
+- profile / identity: Plonky3 application `0x5033_0003` / revision 1 上の AIR
+  **id 10 / revision 2**。Goldilocks base field、Hiding FRI
+  （`HidingFriPcs`、既存 application AIR 仕様のパラメータを変更しない）。
+  historical `(10, 1)` 128-row source/fixture は履歴として退避し、未登録・dispatch 拒否。
+- shape / limits: 256 logical rows、`committed_degree_bits = 9`、width 21、
+  public 4 fields（`62 + 4*8 = 94` bytes）、witness 16 bytes、
+  `next_row_columns = [0, 3, 4]`、max constraint degree 2、constraint count bound 64、
+  quotient chunks 4、max proof bytes 262,144、descriptor manifest 334 B。
+- public schema: 4 値を固定順序
+  `[instance0_value0, instance0_value1, instance1_value0, instance1_value1] =
+  [1, 2, 2, 4]` に平坦化する。
+- witness: 16 bytes = 2 個の canonical little-endian Goldilocks
+  `advice0_start = s` と冗長な `advice1_start = b_start = 2s`。`s in 0..=65280` が
+  consumer/FFI 境界で検証され、`s=0/1/65280` は正例、`s=65281` や不正
+  `b_start`/malformed length は拒否される。witness はファイル・ログに保存しない。
 - 制約:
-  - 先頭行の copy/equality binding: advice 列の先頭行を対応する public 値へ equality で
-    束縛する（`advice0[0] = col0_0`, `advice0[1] = col0_1`,
-    `advice1[0] = col1_0`, `advice1[1] = col1_1`）。
-  - `advice1 = 2 * advice0` の制約を AIR の gate として実装する。
-  - 明示的な range decomposition constraint を実装する。witness decoder / trace
-    generator だけが range を検査するのではなく、limb/bit の boolean 制約と再構成・
-    carry 制約を AIR に置く。旧 fixture の値は小さいが、constraint-level の negative
-    test（out-of-range witness が gate で reject されること）を用意する。
-- trusted descriptor: `AirDescriptor` の `source_digest` / `layout_digest` /
-  `dependency_digest` を固定値として pin し、descriptor manifest `RCP3AIR2` の
-  digest を transcript に束縛する。proof / public に自己申告された descriptor を
-  信頼しない。
-- 既存の [Groth16 → Plonky3 migration guide](groth16-to-plonky3-migration.md) の
-  方針（field を直接読み替えない、limb/carry/boolean で整数意味を再拘束する、
-  public を外部供給する、descriptor を trusted 定数にする）を踏襲する。
-- 注意: この AIR 例も experimental / 未監査 / production-blocked であり、
-  full-ZK や 128-bit union bound の証明ではない。
+  - 先頭 2 行の copy/equality binding: `advice0[0/1]` と `advice1[0/1]` を
+    public 4 field に equality で束縛する。
+  - 全行の gate `advice1 = 2 * advice0`、`advice0[r+1] = advice0[r] + 1`
+    （`r=0..254`、最終行 wrap なし）。
+  - 明示的な 16-bit range decomposition constraint: `advice0` と copy された public を
+    16 個の boolean bit と再構成・不一致検査で AIR 制約として拘束する（witness decoder /
+    trace generator だけに依存しない）。constraint-level の負例
+    （copy/gate/public、進行/range/最終行、非 boolean、再構成不一致、中間行改変）を
+    `halo2_kzg_migration.rs` で確認する。
+- trusted descriptor / pin: canonical descriptor manifest（magic `RCP3AIR2`、334 B）を
+  `AirDescriptor` の source/layout/dependency/context digest とともに固定し、
+  SHA-256 pin
+  `614a7cb760bfb3b5c5f579ed7057bf8ddea1864ab8945aaa38c8aadbc0d06eed` を独立に保持する。
+  verify 前に linked descriptor manifest を再ハッシュし、profile/AIR identity、
+  schema 名・順序、shape/limits を検査する。proof や public に自己申告された
+  descriptor/digest を承認根拠にしない。
+- fixture: `tests/fixtures/halo2_kzg_migration/fri/manifest.json`（revision
+  `halo2-kzg-migration-fri-fixtures-v1`、`current_air_revision = 2`）と
+  `fri/v2/{proof,public,descriptor,descriptor_digest}`（現行 public-only。
+  proof 168,755 B、public 94 B、descriptor 334 B、descriptor digest hex
+  `614a7cb7...`、witness/PK/legacy BN254 bytes なし）、historical `fri/v1/*`
+  （rev1 proof 147,179 B、descriptor 330 B、digest `26fa3058...`、現行 profile は
+  再受理しない）。Nim では `nim/halo2_kzg_migration_fri_fixture.nim` が `staticRead` で
+  同じ bytes を Native/WASI に埋め込む。
+- consumer Nim API（`Halo2KzgMigrationFri`）:
+
+```nim
+import rustcrypto/algorithm/plonky3_app
+import ./halo2_kzg_migration_fri
+import ./halo2_kzg_migration_fri_fixture
+
+let publicBytes = Halo2KzgMigrationFri.expectedPublicValues([1'u64, 2, 2, 4])
+let proof = Halo2KzgMigrationFri.prove(witness16, publicBytes)   # prover profile のみ
+doAssert Halo2KzgMigrationFri.validateProof(proof)
+doAssert Halo2KzgMigrationFri.verifyPinned(
+  proof.asBytes, publicBytes, Halo2KzgMigrationFriDescriptorDigest)
+```
+
+  型付き API は `inspect`、`validatePublicValues`（構造検査のみ）、`validateProof`
+  （構造検査のみ）、`prove`（prover profile のみ）、`verify` / `verifyPinned`
+  （caller 独立 pin または build-time pin）、`expectedPublicValues` を提供する。
+  `verify` は descriptor/schema/limit/pin 検査後に独立 expected public と照合し、
+  検証失敗は `false`、malformed/unapproved 入力は `ValueError` を返す。
+- verify-only: profile label `plonky3-app-verify-only` は prover API/symbol を持たず、
+  `prove` 呼び出しは compile-negative（`attempting to call undeclared routine: 'prove'`）、
+  Native/WASI 共通 verify-only suite は各 **9 cases**（pinned fixture 正負、historical/
+  cross-profile 拒否、capability 不在、反復検証の決定性）を実行し、Native 2 回反復で
+  structured events が一致する。verify-only archive/final artifact に
+  `rustcrypto_plonky3_app_prove` / `create_proof` / `keygen_pk` / `SecretWitness` /
+  `new_prover_rng` / `prover_rng` / `random_cb` / `getrandom` 不在を closure audit で
+  確認する。verify-only final artifact は Native 8,154,352 B（`355e6ef2...`）/ WASI
+  5,191,552 B（`526ecadf...`、`random_get` import なし）。
+- S1/S2/S3: prover suite Native/WASI 各 **11 cases**（WASI wasm 6,482,034 B）、
+  Native↔WASI fresh proof interop は **3 cases × 両方向**、Bare は verify-only Nim
+  final link（**link-only、実行しない**）**1,921,876 B / SHA-256
+  `7b54fcaf81c411bac454891d459bcb08d66cc611117bb26516e536efe6741061`**、imports 0 /
+  exports 2、required verifier roots 10、defined 531 / undefined 0 / sections 13。
+  Bare local manifest negative 39 cases / report negative 15 cases PASS。prover-enabled
+  Bare final link は主張しない。
+- 注意: この AIR 例も experimental / 未監査 / production-blocked であり、full-ZK や
+  128-bit union bound の証明ではない。既存
+  [Groth16 → Plonky3 migration guide](groth16-to-plonky3-migration.md) の方針
+  （field を直接読み替えない、limb/carry/boolean で整数意味を再拘束する、public を
+  外部供給する、descriptor を trusted 定数にする）を踏襲する。
 
 ## 9. key / params provenance と failure / rollback policy
 
 - **provenance / pinning:** VK digest は独立配布された承認済み値と同一 pinned upstream /
   build / target で照合する。params は `Params::new(k)` を正本とし、公開 artifact は
   `RCZKURPS` の strict validate + pinned `params_digest` でロードする。digest の実値を
-  永続 artifact の代わりにした誤用（TOFU）を禁止する。Plonky3 は descriptor の
-  source/dependency digest を pin する。
+  永続 artifact の代わりにした誤用（TOFU）を禁止する。Plonky3 FRI は descriptor manifest
+  （334 B、`RCP3AIR2`）の SHA-256
+  `614a7cb760bfb3b5c5f579ed7057bf8ddea1864ab8945aaa38c8aadbc0d06eed` を独立 pin し、
+  `AirDescriptor` の source/layout/dependency/context digest と schema/limits を
+  verify 前に照合する。fixture・manifest・log・provenance に witness/PK/secret を
+  含めない（`tests/fixtures/halo2_kzg_migration/` は public-only）。
 - **fail closed:** 未知 profile / circuit / revision / `k`、malformed / non-canonical /
   trailing / oversize、digest 不一致、旧 profile blob はすべて拒否する。silent fallback、
   alternate envelope、旧集約 archive fallback を設けない。
@@ -259,12 +351,16 @@ verify-only 4 tests PASS、実測は evidence §6.3）。
 ## 10. ローカル再現コマンド
 
 以下はコンテナ内 Ubuntu x86_64 での再現手順である。実行結果は
-[evidence](halo2-kzg-migration-evidence.md) §6 に記録済みであり、未実行項目を
-PASS としない。
+[evidence](halo2-kzg-migration-evidence.md) §7（2026-12-17 現行。§6 は旧 v1/rev1 の履歴）
+と branch rule に記録済みであり、
+未実行項目を PASS としない。固定 toolchain は Nim 2.2.12 / Rust・Cargo 1.99.1 /
+WASI SDK 35（`/tmp/opencode/wasi-sdk`）/ Wasmer 7.6.0
+（`/tmp/opencode/wasmer-extract/bin/wasmer`）。
 
 ```sh
-# 既存 legacy 回帰（明示 opt-in。標準 bundle には BN254 archive を含めない）
 cd /application
+
+# 既存 legacy 回帰（明示 opt-in。標準 bundle には BN254 archive を含めない）
 bash ci/test_bn254_legacy_optin.sh
 bash ci/test_migration_priority.sh
 
@@ -276,36 +372,71 @@ WASMER=/tmp/opencode/wasmer-extract/bin/wasmer \
     --features full,bn254-legacy --profile-label legacy --policy legacy \
     --nim-define rustcryptoBn254Legacy
 
-# 新 Pasta IPA 移行例
+# 新 Pasta IPA 移行例（現行 single v1 / multi v2）
 cd /application/examples/halo2-kzg-migration
 cargo test --locked --release -- --test-threads=1
 
-# 新 gate（Native/WASI/Bare link-only + legacy 回帰）
+# 新 IPA gate（Native/WASI prover+verify-only + Bare link-only）と legacy gate
 cd /application
 WASI_SDK_PATH=/tmp/opencode/wasi-sdk \
 WASMER=/tmp/opencode/wasmer-extract/bin/wasmer \
   bash ci/test_halo2_kzg_migration.sh
+# 既に core Zakura bundle が準備済みなら --reuse-prepared を明示指定
+bash ci/test_halo2_kzg_migration.sh --reuse-prepared
 bash ci/test_halo2_kzg_migration_legacy.sh
 
-# 参考: 正規 test 入口（#128 / ADR-0126）
+# 新 FRI AIR (10,2) rev2 gate と fresh proof interop
+WASI_SDK_PATH=/tmp/opencode/wasi-sdk \
+WASMER=/tmp/opencode/wasmer-extract/bin/wasmer \
+  bash ci/test_halo2_kzg_migration_fri.sh
+WASI_SDK_PATH=/tmp/opencode/wasi-sdk \
+WASMER=/tmp/opencode/wasmer-extract/bin/wasmer \
+  bash ci/test_proof_interop.sh --profile halo2-kzg-migration-fri
+
+# 手動 benchmark（10 records = 履歴 v1 4 + 新 v2 6、runs>=20 / warmup>=2）
+WASI_SDK_PATH=/tmp/opencode/wasi-sdk \
+WASMER=/tmp/opencode/wasmer-extract/bin/wasmer \
+HALO2_KZG_BENCH_RUNS=20 \
+HALO2_KZG_BENCH_WARMUP=2 \
+  bash ci/bench_halo2_kzg_migration.sh
+
+# 正規 Nimble task（上記専用 helper を呼ぶ opt-in、標準 test は変更しない）
+nimble testHalo2KzgMigration
+nimble testHalo2KzgMigrationFri
+HALO2_KZG_BENCH_RUNS=20 HALO2_KZG_BENCH_WARMUP=2 \
+  nimble benchHalo2KzgMigration
+
+# 参考: 標準の正規 test 入口（#128 / ADR-0126。移行例の opt-in archive は含めない）
 nimble test -y
 nimble testWasi
 nimble buildWasm
 ```
 
-新 gate / example が確認済みの checklist:
+`RUSTCRYPTO_TEST_PROFILE` は `release` / `default` / `field-only` / `legacy` のみ、
+`BUILD_WASM_PROFILE` は標準 `ci/build_wasm.sh` 用であり、IPA/FRI 移行例の profile
+切替には使わない。移行例は専用 script の example-local manifest/profile 経路で実行する。
+`nimble testHalo2KzgMigration` / `testHalo2KzgMigrationFri` / `benchHalo2KzgMigration`
+の詳細な件数・環境変数・負例・計測注意は
+[`test-platform-runbook.md`](test-platform-runbook.md) §4.5 を参照する。
 
-- [x] Pasta IPA single `0x2_1001` / multi `0x2_1002` の正例、改ざん proof、wrong
-  expected public / VK / params / `k`、instance 列数違い・列交換・長さ違いの拒否。
-- [x] Plonky3 AIR 例の正例、copy/equality・arithmetic gate・range decomposition の
-  constraint-level negative、wrong public / descriptor digest / revision の拒否。
+新 gate / example が確認済みの checklist（2026-12-17 再監査）:
+
+- [x] Pasta IPA single `0x2_1001` v1 / multi `0x2_1002` v2 の正例、改ざん proof、wrong
+  expected public / VK / params / `k`、instance 列数違い・列交換・長さ違い、historical
+  multi v1 の拒否。
+- [x] Plonky3 FRI AIR `(10, 2)` rev2 の正例、copy/equality・arithmetic gate・16-bit
+  range decomposition の constraint-level negative、wrong public / descriptor digest /
+  revision の拒否、historical `(10,1)` rev1 の拒否。
 - [x] malformed bincode、非 canonical scalar、wrong subgroup / identity、trailing
-  bytes / oversize の拒否。
+  bytes / oversize の拒否（IPA/FRI codec と FFI tests）。
 - [x] 旧 KZG proof / VK / params / instances が新 IPA / FRI で拒否されること。
-- [x] 新 IPA / FRI proof が旧 legacy verifier で拒否されること。
-- [x] Native（Ubuntu x86_64）と Wasmer/WASI の相互検証（対応 profile）、Bare Wasm は
-  final link / static validation のみ（実行しない）。
-- [x] pinned `vk_digest` / `params_digest` / descriptor digest の実値を evidence に記録。
+- [x] 新 IPA / FRI proof が旧 legacy verifier で拒否されること（`legacy` gate 維持）。
+- [x] Native（Ubuntu x86_64）と Wasmer/WASI の相互検証（IPA 両方向、FRI 3 cases ×
+  両方向）、verify-only Native/WASI 実行、Bare Wasm は final link / static validation
+  のみ（実行しない）。
+- [x] 独立 pinned `vk_digest` / `params_digest` / FRI descriptor manifest SHA-256 の実値を
+  fixture manifest・consumer pin・evidence に記録（witness/PK は保存しない）。
+- [x] opt-in Nimble task と既存 standard task の既定動作・inventory 非変更を確認。
 
 ## 11. 実験境界・非主張
 
@@ -319,6 +450,14 @@ nimble buildWasm
   Node/JS smoke は ADR-0126 により historical / superseded である。
 - 旧 KZG verifier は 0.4.x の明示 opt-in でのみ履歴検証互換を維持する。新規用途では
   廃止（abolished for new use）であり、Stage D（完全削除）は #115 の別ゲートである。
-- 性能値・テスト件数・pinned digest の実測は evidence §6（性能詳細は
+- FRI AIR `(10, 2)` rev2 の warm prove p95 はコンテナ実測で Native 11,713.828 ms /
+  WASI 18,959.847 ms と **5 s 設計参考値を超過**している（原因は既存 typed API の
+  prove 出力 buffer grow により約 165 KiB proof で proving が複数回走るため。
+  `warm_p95_over_5s_note` / `prove_boundary_note` を
+  [`halo2-kzg-migration-benchmark.md`](halo2-kzg-migration-benchmark.md) に記録し、
+  ADR-0130 / evidence へ follow-up する）。SLO ではなく、この値を理由に制約・blinding・
+  security parameter を弱めない。IPA multi v2 の warm prove p95 は Native 265.494 ms /
+  WASI 1,460.031 ms（同一 common statement の参考比較であり異方式間の SLO ではない）。
+- 性能値・テスト件数・pinned digest の実測は evidence §7（2026-12-17 現行。§6 は旧 v1/rev1 の履歴。性能詳細は
   [`halo2-kzg-migration-benchmark.md`](halo2-kzg-migration-benchmark.md)）に記録する。
   未測定の値を保証値として提示しない。

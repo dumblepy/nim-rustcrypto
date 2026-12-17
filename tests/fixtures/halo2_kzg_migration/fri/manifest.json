@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "revision": "halo2-kzg-migration-fri-fixtures-v1",
+  "description": "Public-only proof/public/descriptor fixtures for the Plonky3 FRI external AIR migration (AIR id 10). Revision 1 is the frozen historical 128-row fixture; revision 2 is the current 256-row common multi statement. All legacy BN254/KZG and current Pasta/IPA wire formats are distinct and rejected.",
+  "generator": "cargo run --locked --release --example export_halo2_kzg_migration_fixture -- [out-dir] (from examples/plonky3-external-air)",
+  "witness_policy": "No witness, proving key, secret, or legacy BN254 bytes are written to fixture files, manifest, logs, or provenance. The synthetic test statements (v2 witness advice0_start=1, redundant advice1_start=2; public values [1,2,2,4]) are constructed in memory only and are never stored in fixtures.",
+  "current_air_revision": 2,
+  "entries": {
+    "v1": {
+      "role": "historical",
+      "air_id": 10,
+      "air_revision": 1,
+      "public_values": 4,
+      "witness_bytes": 16,
+      "proof": {
+        "bytes": 147179,
+        "file": "v1/proof",
+        "sha256": "0876a9ac3a224de32da85cc4154a3160bd12dd374026748f69b7640101fd04c7"
+      },
+      "public": {
+        "bytes": 94,
+        "file": "v1/public",
+        "sha256": "6912f00b9dba33c73b4b6791c64cffe0d82884be6d2d39e4289a955e6083b6b3"
+      },
+      "descriptor": {
+        "bytes": 330,
+        "file": "v1/descriptor",
+        "sha256": "26fa3058d7c7bf4d20ca158547736628ea8c0e190cd2a67e9fe591445ca180dc"
+      },
+      "descriptor_digest": {
+        "bytes": 65,
+        "hex": "26fa3058d7c7bf4d20ca158547736628ea8c0e190cd2a67e9fe591445ca180dc",
+        "file": "v1/descriptor_digest",
+        "sha256": "2ba7be47a7bd697a84f6e54cd534fa6b5f517349750094c470c3d77974d7e31e"
+      }
+    },
+    "v2": {
+      "role": "current",
+      "air_id": 10,
+      "air_revision": 2,
+      "public_values": 4,
+      "witness_bytes": 16,
+      "proof": {
+        "bytes": 168755,
+        "file": "v2/proof",
+        "sha256": "9649f467728177216c666586a5e56c309c5fbb942a62d4403580df071b0b6272"
+      },
+      "public": {
+        "bytes": 94,
+        "file": "v2/public",
+        "sha256": "1df4d038fddf70781ec525ed80ee830d29aca93818ce9b3cc8f038ff359332e0"
+      },
+      "descriptor": {
+        "bytes": 334,
+        "file": "v2/descriptor",
+        "sha256": "614a7cb760bfb3b5c5f579ed7057bf8ddea1864ab8945aaa38c8aadbc0d06eed"
+      },
+      "descriptor_digest": {
+        "bytes": 65,
+        "hex": "614a7cb760bfb3b5c5f579ed7057bf8ddea1864ab8945aaa38c8aadbc0d06eed",
+        "file": "v2/descriptor_digest",
+        "sha256": "ddc20449c946a82d5ba8cb09bc2ee95f44255450c5c1d1be71dad976004bc960"
+      }
+    }
+  }
+}

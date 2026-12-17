@@ -1,13 +1,15 @@
 ## Shared Native/WASI Nim consumer for the consumer-owned Pasta/IPA migration
 ## circuits:
-##   * `0x2_1001` single (k=8..=10, witness 32 B canonical BE Fp, [1] public)
-##   * `0x2_1002` multi  (k=10..=12, witness 32 B canonical BE Fp, [2,2] public)
+##   * `0x2_1001` version 1 single (k=8..=10, witness 32 B canonical BE Fp, [1] public)
+##   * `0x2_1002` version 2 multi common statement (k=10..=12, witness 32 B
+##     canonical BE Fp, [2,2] public, 256 rows b=2a, progression rows 0..254,
+##     16-bit range on a; historical v1 artifacts are rejected)
 ##
 ## The same source, embedded public fixtures/manifest and assertions run on
 ## Native Linux x86_64 and wasm32-wasip1/Wasmer.  Public fixtures and the
 ## manifest are embedded with `staticRead`; no filesystem preopen is needed
 ## for the normal run.  The deterministic synthetic witnesses (`x=42`,
-## `start=1`) are constructed in memory only and are never written or logged.
+## `s=1`) are constructed in memory only and are never written or logged.
 ##
 ## Optional arguments (used by the standalone gate for Native<->WASI proof
 ## exchange):
@@ -26,14 +28,16 @@ import ./halo2_kzg_multi
 const
   FixtureDir = currentSourcePath.parentDir / "../../../tests/fixtures/halo2_kzg_migration"
   ManifestJson = staticRead(FixtureDir / "manifest.json")
-  SingleProofText = staticRead(FixtureDir / "single.proof")
-  SingleInstancesText = staticRead(FixtureDir / "single.instances")
-  SingleVkText = staticRead(FixtureDir / "single.vk_digest")
-  SingleParamsText = staticRead(FixtureDir / "single.params_digest")
-  MultiProofText = staticRead(FixtureDir / "multi.proof")
-  MultiInstancesText = staticRead(FixtureDir / "multi.instances")
-  MultiVkText = staticRead(FixtureDir / "multi.vk_digest")
-  MultiParamsText = staticRead(FixtureDir / "multi.params_digest")
+  SingleProofText = staticRead(FixtureDir / "single_v1.proof")
+  SingleInstancesText = staticRead(FixtureDir / "single_v1.instances")
+  SingleVkText = staticRead(FixtureDir / "single_v1.vk_digest")
+  SingleParamsText = staticRead(FixtureDir / "single_v1.params_digest")
+  MultiProofText = staticRead(FixtureDir / "multi_v2.proof")
+  MultiInstancesText = staticRead(FixtureDir / "multi_v2.instances")
+  MultiVkText = staticRead(FixtureDir / "multi_v2.vk_digest")
+  MultiParamsText = staticRead(FixtureDir / "multi_v2.params_digest")
+  HistoryMultiV1ProofText = staticRead(FixtureDir / "history/multi_v1.proof")
+  HistoryMultiV1InstancesText = staticRead(FixtureDir / "history/multi_v1.instances")
   LegacySingleHex = staticRead(
     currentSourcePath.parentDir / "../../../tests/fixtures/halo2_kzg_bn254_v1.hex")
   LegacyMultiHex = staticRead(
@@ -48,6 +52,8 @@ const
   ColumnCountOffset = 28
   Col0CountOffset = 32
   ProofLenOffset = 28
+
+  VerifyOnlyProfile = defined(halo2KzgMigrationVerifyOnly)
 
 type
   Fixture = object
@@ -65,8 +71,10 @@ type
 
   ExpectedCircuit = object
     key: string
+    fileStem: string
     name: string
     circuitId: uint32
+    circuitVersion: uint32
     minK: uint32
     maxK: uint32
     fixtureK: uint32
@@ -183,6 +191,7 @@ proc flipped(bytes: seq[byte], index: int): seq[byte] =
 
 proc buildInstancesEnvelope(
   circuitId: uint32,
+  circuitVersion: uint32,
   k: uint32,
   columns: seq[seq[seq[byte]]],
 ): seq[byte] =
@@ -190,7 +199,7 @@ proc buildInstancesEnvelope(
   appendU32BE(result, 1'u32) # codec version
   appendU32BE(result, 1'u32) # profile: PROFILE_VESTA_IPA
   appendU32BE(result, circuitId)
-  appendU32BE(result, 1'u32) # circuit version
+  appendU32BE(result, circuitVersion)
   appendU32BE(result, k)
   appendU32BE(result, uint32(columns.len))
   for column in columns:
@@ -264,7 +273,7 @@ proc loadFixture(
     spec.key & " manifest name")
   check(intField(entry, "circuit_id", spec.key) == int64(spec.circuitId),
     spec.key & " manifest circuit_id")
-  check(intField(entry, "circuit_version", spec.key) == 1,
+  check(intField(entry, "circuit_version", spec.key) == int64(spec.circuitVersion),
     spec.key & " manifest circuit_version")
   check(intField(entry, "fixture_k", spec.key) == int64(spec.fixtureK),
     spec.key & " manifest fixture_k")
@@ -314,16 +323,16 @@ proc loadFixture(
   check(valuesBytes.len == spec.publicValues * FieldLen,
     spec.key & " manifest public values byte count")
 
-  let proofMeta = validateFileMeta(entry, "proof", spec.key & ".proof",
+  let proofMeta = validateFileMeta(entry, "proof", spec.fileStem & ".proof",
     spec.proofBytes, spec.key)
   discard proofMeta
-  let instancesMeta = validateFileMeta(entry, "instances", spec.key & ".instances",
+  let instancesMeta = validateFileMeta(entry, "instances", spec.fileStem & ".instances",
     spec.instancesBytes, spec.key)
   discard instancesMeta
-  let vkMeta = validateFileMeta(entry, "vk_digest", spec.key & ".vk_digest",
+  let vkMeta = validateFileMeta(entry, "vk_digest", spec.fileStem & ".vk_digest",
     65, spec.key)
   let paramsMeta = validateFileMeta(entry, "params_digest",
-    spec.key & ".params_digest", 65, spec.key)
+    spec.fileStem & ".params_digest", 65, spec.key)
 
   let proof = embeddedBytes(proofText)
   let instances = embeddedBytes(instancesText)
@@ -354,7 +363,7 @@ proc loadFixture(
     spec.key & " instances profile")
   check(u32At(instances, CircuitIdOffset) == spec.circuitId,
     spec.key & " instances circuit id")
-  check(u32At(instances, CircuitVersionOffset) == 1'u32,
+  check(u32At(instances, CircuitVersionOffset) == spec.circuitVersion,
     spec.key & " instances circuit version")
   check(u32At(instances, KOffset) == spec.fixtureK,
     spec.key & " instances fixture k")
@@ -416,8 +425,10 @@ proc parseLegacyFixture(text, label: string): LegacyFixture =
 proc singleSpec(): ExpectedCircuit =
   ExpectedCircuit(
     key: "single",
+    fileStem: "single_v1",
     name: "halo2-kzg-single-ipa-migration",
     circuitId: Halo2KzgSingleCircuitId,
+    circuitVersion: Halo2KzgSingleCircuitVersion,
     minK: Halo2KzgSingleKMin,
     maxK: Halo2KzgSingleKMax,
     fixtureK: Halo2KzgSingleK,
@@ -435,18 +446,20 @@ proc singleSpec(): ExpectedCircuit =
 proc multiSpec(): ExpectedCircuit =
   ExpectedCircuit(
     key: "multi",
-    name: "halo2-kzg-multi-ipa-migration",
+    fileStem: "multi_v2",
+    name: "halo2-kzg-multi-ipa-migration-v2",
     circuitId: Halo2KzgMultiCircuitId,
+    circuitVersion: Halo2KzgMultiCircuitVersion,
     minK: Halo2KzgMultiKMin,
     maxK: Halo2KzgMultiKMax,
     fixtureK: Halo2KzgMultiK,
     witnessLen: Halo2KzgMultiWitnessLen,
     publicValues: Halo2KzgMultiPublicValues,
     columns: @[2, 2],
-    digestHex: "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
-    proofBytes: 1920,
+    digestHex: "9972b56b2a9939f1b8847483a682450a03b50badd63c8d4f10fe2b01dbca8eb2",
+    proofBytes: 3008,
     instancesBytes: 168,
-    vkHex: "73324097f2e73c3b139cdeb22e7aef77800b4bf4cb3f891e30c78c4663dbfb34",
+    vkHex: "1f55b797f9fcfcd7ec07c28aae18f1c3801f896ed9f3e7bd3f16171e85c9f3d7",
     paramsHex: "a7615f171200a78c26b00f33b7a0a1e44ae9261d83dcaeb50c7d24749daaf64d",
     publicColumnValues: @[@[1'u64, 2'u64], @[2'u64, 4'u64]],
   )
@@ -504,6 +517,130 @@ proc newSeqWithBytes(length: int, value: byte): seq[byte] =
   result = newSeq[byte](length)
   for index in 0 ..< length:
     result[index] = value
+
+proc rawBytesPtr(bytes: seq[byte]): ptr uint8 =
+  if bytes.len == 0: nil else: unsafeAddr bytes[0]
+
+proc rustcryptoZakuraParamsArtifactRaw(
+  k: uint32, outBytes: ptr uint8, outCap: csize_t, outLen: ptr csize_t,
+): cint {.cdecl, importc: "rustcrypto_zakura_params_artifact".}
+
+proc rustcryptoZakuraParamsArtifactLoadRaw(
+  input: ptr uint8, inputLen: csize_t,
+  expected: ptr uint8, expectedLen: csize_t,
+): cint {.cdecl, importc: "rustcrypto_zakura_params_artifact_load".}
+
+proc checkParamsPin(label: string, k: uint32, expectedDigest: seq[byte]) =
+  check(expectedDigest.len == FieldLen, label & " params pin length")
+  var length: csize_t
+  let sized = rustcryptoZakuraParamsArtifactRaw(k, nil, 0, addr length)
+  check(sized == 1.cint and length > 0,
+    label & " params artifact sizing status")
+  var artifact = newSeq[byte](int(length))
+  let built = rustcryptoZakuraParamsArtifactRaw(
+    k, rawBytesPtr(artifact), csize_t(artifact.len), addr length)
+  check(built == 0.cint and int(length) == artifact.len,
+    label & " params artifact generated")
+  artifact.setLen(int(length))
+  check(rustcryptoZakuraParamsArtifactLoadRaw(
+      rawBytesPtr(artifact), csize_t(artifact.len),
+      rawBytesPtr(expectedDigest), csize_t(expectedDigest.len)) == 0.cint,
+    label & " params artifact loads with pinned digest")
+  let wrongPin = flipped(expectedDigest, 0)
+  check(rustcryptoZakuraParamsArtifactLoadRaw(
+      rawBytesPtr(artifact), csize_t(artifact.len),
+      rawBytesPtr(wrongPin), csize_t(wrongPin.len)) == 15.cint,
+    label & " wrong params pin status 15")
+
+proc checkSingleProveStub(prepared: Halo2KzgSinglePrepared, fixture: Fixture) =
+  var output: array[64, byte]
+  for index in 0 ..< output.len:
+    output[index] = 0xA5'u8
+  let witness = syntheticWitness(42'u8)
+  var length: csize_t = 0x5A5A
+  let status = zakuraHalo2KzgSingleProveRaw(
+    prepared.handle, rawBytesPtr(witness), csize_t(witness.len),
+    rawBytesPtr(fixture.instances), csize_t(fixture.instances.len),
+    addr output[0], csize_t(output.len), addr length)
+  check(status == 27.cint, "single raw prove stub status 27")
+  check(length == csize_t(0x5A5A),
+    "single raw prove stub leaves output length untouched")
+  var untouched = true
+  for value in output:
+    if value != 0xA5'u8:
+      untouched = false
+  check(untouched, "single raw prove stub leaves output buffer untouched")
+
+  var nullLen: csize_t = 0xBEEF
+  let nullStatus = zakuraHalo2KzgSingleProveRaw(
+    prepared.handle, rawBytesPtr(witness), csize_t(witness.len),
+    rawBytesPtr(fixture.instances), csize_t(fixture.instances.len),
+    nil, 0, addr nullLen)
+  check(nullStatus == 27.cint and nullLen == csize_t(0xBEEF),
+    "single raw prove stub null-output path returns 27 without sizing write")
+
+  let malformed = newSeqWithBytes(FieldLen, 0xff'u8)
+  var malformedOutput: array[64, byte]
+  for index in 0 ..< malformedOutput.len:
+    malformedOutput[index] = 0xA5'u8
+  var malformedLen: csize_t = 0x1234
+  let malformedStatus = zakuraHalo2KzgSingleProveRaw(
+    prepared.handle, rawBytesPtr(malformed), csize_t(malformed.len),
+    nil, 0, addr malformedOutput[0], csize_t(malformedOutput.len),
+    addr malformedLen)
+  check(malformedStatus == 27.cint and malformedLen == csize_t(0x1234),
+    "single raw prove stub malformed witness/instances returns 27")
+  var malformedUntouched = true
+  for value in malformedOutput:
+    if value != 0xA5'u8:
+      malformedUntouched = false
+  check(malformedUntouched,
+    "single raw prove stub malformed witness leaves output untouched")
+
+proc checkMultiProveStub(prepared: Halo2KzgMultiPrepared, fixture: Fixture) =
+  var output: array[64, byte]
+  for index in 0 ..< output.len:
+    output[index] = 0xA5'u8
+  let witness = syntheticWitness(1'u8)
+  var length: csize_t = 0x5A5A
+  let status = zakuraHalo2KzgMultiProveRaw(
+    prepared.handle, rawBytesPtr(witness), csize_t(witness.len),
+    rawBytesPtr(fixture.instances), csize_t(fixture.instances.len),
+    addr output[0], csize_t(output.len), addr length)
+  check(status == 27.cint, "multi raw prove stub status 27")
+  check(length == csize_t(0x5A5A),
+    "multi raw prove stub leaves output length untouched")
+  var untouched = true
+  for value in output:
+    if value != 0xA5'u8:
+      untouched = false
+  check(untouched, "multi raw prove stub leaves output buffer untouched")
+
+  var nullLen: csize_t = 0xBEEF
+  let nullStatus = zakuraHalo2KzgMultiProveRaw(
+    prepared.handle, rawBytesPtr(witness), csize_t(witness.len),
+    rawBytesPtr(fixture.instances), csize_t(fixture.instances.len),
+    nil, 0, addr nullLen)
+  check(nullStatus == 27.cint and nullLen == csize_t(0xBEEF),
+    "multi raw prove stub null-output path returns 27 without sizing write")
+
+  let malformed = newSeqWithBytes(FieldLen, 0xff'u8)
+  var malformedOutput: array[64, byte]
+  for index in 0 ..< malformedOutput.len:
+    malformedOutput[index] = 0xA5'u8
+  var malformedLen: csize_t = 0x1234
+  let malformedStatus = zakuraHalo2KzgMultiProveRaw(
+    prepared.handle, rawBytesPtr(malformed), csize_t(malformed.len),
+    nil, 0, addr malformedOutput[0], csize_t(malformedOutput.len),
+    addr malformedLen)
+  check(malformedStatus == 27.cint and malformedLen == csize_t(0x1234),
+    "multi raw prove stub malformed witness/instances returns 27")
+  var malformedUntouched = true
+  for value in malformedOutput:
+    if value != 0xA5'u8:
+      malformedUntouched = false
+  check(malformedUntouched,
+    "multi raw prove stub malformed witness leaves output untouched")
 
 proc checkLegacyRejects(
   label: string,
@@ -574,6 +711,9 @@ proc runSingle(
   check(prepared.vkDigest() == fixture.vkDigest, "single vk digest matches manifest")
   check(prepared.paramsDigest() == fixture.paramsDigest,
     "single params digest matches manifest")
+  check(prepared.paramsDigest() != flipped(fixture.paramsDigest, 0),
+    "single wrong params pin rejected")
+  checkParamsPin("single", Halo2KzgSingleK, fixture.paramsDigest)
 
   let derivedInstances = Halo2KzgSingle.encodeInstances(fixture.valuesBytes)
   check(derivedInstances == fixture.instances,
@@ -728,32 +868,47 @@ proc runSingle(
       Halo2KzgSingle.verify(prepared, fixture.proof, noncanonicalInstances))
 
   let singleManual = buildInstancesEnvelope(Halo2KzgSingleCircuitId,
-    Halo2KzgSingleK, @[@[fieldBe(42'u64)]])
+    Halo2KzgSingleCircuitVersion, Halo2KzgSingleK, @[@[fieldBe(42'u64)]])
   check(singleManual == fixture.instances, "single manual envelope equals fixture")
   check(Halo2KzgSingle.verify(prepared, fixture.proof, singleManual),
     "single manual envelope verifies")
   let singleTwoColumns = buildInstancesEnvelope(Halo2KzgSingleCircuitId,
-    Halo2KzgSingleK, @[@[fieldBe(42'u64)], @[fieldBe(1'u64)]])
+    Halo2KzgSingleCircuitVersion, Halo2KzgSingleK,
+    @[@[fieldBe(42'u64)], @[fieldBe(1'u64)]])
   expectNotAccepted("single wrong column shape rejected", [24.cint],
     proc(): bool =
       Halo2KzgSingle.verify(prepared, fixture.proof, singleTwoColumns))
   let singleZeroColumns = buildInstancesEnvelope(Halo2KzgSingleCircuitId,
-    Halo2KzgSingleK, newSeq[seq[seq[byte]]]())
+    Halo2KzgSingleCircuitVersion, Halo2KzgSingleK, newSeq[seq[seq[byte]]]())
   expectNotAccepted("single zero-column envelope rejected", [24.cint],
     proc(): bool =
       Halo2KzgSingle.verify(prepared, fixture.proof, singleZeroColumns))
 
-  # Witness validation negatives.
-  let validWitness = syntheticWitness(42'u8)
-  expectRaisesStatus("single wrong witness length rejected", [9.cint],
-    proc() =
-      discard Halo2KzgSingle.prove(prepared, validWitness[0 ..< 31],
-        fixture.instances))
-  let noncanonicalWitness = newSeqWithBytes(FieldLen, 0xff'u8)
-  expectRaisesStatus("single noncanonical witness rejected", [20.cint],
-    proc() =
-      discard Halo2KzgSingle.prove(prepared, noncanonicalWitness,
-        fixture.instances))
+  # Witness validation negatives (prover) or prove-stub contract (verify-only).
+  when VerifyOnlyProfile:
+    checkSingleProveStub(prepared, fixture)
+    expectRaisesStatus("single verify-only prove API valid witness unsupported",
+      [27.cint],
+      proc() =
+        discard Halo2KzgSingle.prove(prepared, syntheticWitness(42'u8),
+          fixture.instances))
+    expectRaisesStatus(
+      "single verify-only prove API malformed witness unsupported",
+      [27.cint],
+      proc() =
+        discard Halo2KzgSingle.prove(prepared,
+          newSeqWithBytes(FieldLen, 0xff'u8), fixture.instances))
+  else:
+    let validWitness = syntheticWitness(42'u8)
+    expectRaisesStatus("single wrong witness length rejected", [9.cint],
+      proc() =
+        discard Halo2KzgSingle.prove(prepared, validWitness[0 ..< 31],
+          fixture.instances))
+    let noncanonicalWitness = newSeqWithBytes(FieldLen, 0xff'u8)
+    expectRaisesStatus("single noncanonical witness rejected", [20.cint],
+      proc() =
+        discard Halo2KzgSingle.prove(prepared, noncanonicalWitness,
+          fixture.instances))
 
   # Legacy KZG/BN254 bytes are never converted or reinterpreted.
   let legacySingle = parseLegacyFixture(LegacySingleHex, "legacy-single")
@@ -761,18 +916,32 @@ proc runSingle(
   checkLegacyRejects("single consumer legacy-single", legacySingle, prepared, fixture)
   checkLegacyRejects("single consumer legacy-multi", legacyMulti, prepared, fixture)
 
-  # Cross-target verification (other target's public proof, re-derived
-  # instances).  No witness or trust in proof-embedded metadata.
+  # Cross-target verification (fresh prover proofs, re-derived instances).
+  # Verify-only profiles verify both Native- and WASI-emitted fresh proofs;
+  # prover profiles keep the existing opposite-target exchange.
   if verifyDir.len > 0:
-    let externalProof = loadExternalProof(verifyDir,
-      "single-" & halo2KzgMigrationOtherTargetLabel & ".proof",
-      "single cross-target")
-    check(externalProof.len > 0, "single cross-target proof non-empty")
-    check(Halo2KzgSingle.verifyPinned(prepared, fixture.vkDigest,
-        externalProof, derivedInstances),
-      "single cross-target verifyPinned")
-    check(Halo2KzgSingle.verify(prepared, externalProof, derivedInstances),
-      "single cross-target verify")
+    when VerifyOnlyProfile:
+      for peer in ["native", "wasi"]:
+        let externalProof = loadExternalProof(verifyDir,
+          "single-" & peer & ".proof",
+          "single fresh prover proof " & peer)
+        check(externalProof.len > 0,
+          "single fresh prover proof " & peer & " non-empty")
+        check(Halo2KzgSingle.verifyPinned(prepared, fixture.vkDigest,
+            externalProof, derivedInstances),
+          "single fresh prover proof " & peer & " verify-only verifyPinned")
+        check(Halo2KzgSingle.verify(prepared, externalProof, derivedInstances),
+          "single fresh prover proof " & peer & " verify-only verify")
+    else:
+      let externalProof = loadExternalProof(verifyDir,
+        "single-" & halo2KzgMigrationOtherTargetLabel & ".proof",
+        "single cross-target")
+      check(externalProof.len > 0, "single cross-target proof non-empty")
+      check(Halo2KzgSingle.verifyPinned(prepared, fixture.vkDigest,
+          externalProof, derivedInstances),
+        "single cross-target verifyPinned")
+      check(Halo2KzgSingle.verify(prepared, externalProof, derivedInstances),
+        "single cross-target verify")
     echo("HALO2_KZG_MIGRATION_CROSS 0x21001 verify=pass")
 
   # Fresh deterministic proof on this target.
@@ -817,11 +986,18 @@ proc runSingle(
       discard Halo2KzgSingle.verifyPinned(
         Halo2KzgSinglePrepared(handle: staleHandle),
         fixture.vkDigest, fixture.proof, fixture.instances))
-  expectRaisesStatus("single stale prove rejected", [15.cint],
-    proc() =
-      discard Halo2KzgSingle.prove(
-        Halo2KzgSinglePrepared(handle: staleHandle),
-        syntheticWitness(42'u8), fixture.instances))
+  when VerifyOnlyProfile:
+    expectRaisesStatus("single stale prove stub rejected", [27.cint],
+      proc() =
+        discard Halo2KzgSingle.prove(
+          Halo2KzgSinglePrepared(handle: staleHandle),
+          syntheticWitness(42'u8), fixture.instances))
+  else:
+    expectRaisesStatus("single stale prove rejected", [15.cint],
+      proc() =
+        discard Halo2KzgSingle.prove(
+          Halo2KzgSinglePrepared(handle: staleHandle),
+          syntheticWitness(42'u8), fixture.instances))
   expectRaisesStatus("single double release rejected", [15.cint],
     proc() =
       Halo2KzgSingle.release(prepared))
@@ -830,8 +1006,12 @@ proc runSingle(
   check(Halo2KzgSingle.releaseStatus(0'u64) != 0,
     "single zero-handle release status nonzero")
 
+  let singleProveState =
+    when VerifyOnlyProfile: "stub27"
+    else:
+      if doProve: "pass" else: "skipped"
   echo("HALO2_KZG_MIGRATION_PROFILE 0x21001 fixture=pass prove=" &
-    (if doProve: "pass" else: "skipped"))
+    singleProveState)
 
 proc runMulti(
   manifest: JsonNode,
@@ -842,13 +1022,13 @@ proc runMulti(
   let fixture = loadFixture(manifest, spec, MultiProofText,
     MultiInstancesText, MultiVkText, MultiParamsText)
   check(fixture.proof.len == Halo2KzgMultiProofLen,
-    "multi fixture proof length 1920")
+    "multi fixture proof length 3008")
   check(fixture.instances.len == Halo2KzgMultiInstancesLen,
     "multi fixture instances length 168")
   check(fixture.vkDigest.len == 32 and fixture.paramsDigest.len == 32,
     "multi fixture digest lengths")
   check(Halo2KzgMultiCircuitId == 0x2_1002'u32 and
-    Halo2KzgMultiCircuitVersion == 1'u32 and
+    Halo2KzgMultiCircuitVersion == 2'u32 and
     Halo2KzgMultiK == 10'u32 and
     Halo2KzgMultiWitnessLen == 32 and
     Halo2KzgMultiPublicValues == 4 and
@@ -859,6 +1039,9 @@ proc runMulti(
   check(prepared.vkDigest() == fixture.vkDigest, "multi vk digest matches manifest")
   check(prepared.paramsDigest() == fixture.paramsDigest,
     "multi params digest matches manifest")
+  check(prepared.paramsDigest() != flipped(fixture.paramsDigest, 0),
+    "multi wrong params pin rejected")
+  checkParamsPin("multi", Halo2KzgMultiK, fixture.paramsDigest)
 
   let derivedInstances = Halo2KzgMulti.encodeInstances(fixture.valuesBytes)
   check(derivedInstances == fixture.instances,
@@ -912,6 +1095,11 @@ proc runMulti(
   expectNotAccepted("multi proof wrong k rejected", [32.cint],
     proc(): bool =
       Halo2KzgMulti.verify(prepared, proofWrongK, fixture.instances))
+  let multiProofWrongVersion = withU32BE(fixture.proof,
+    CircuitVersionOffset, 1'u32)
+  expectNotAccepted("multi proof wrong circuit version rejected", [32.cint],
+    proc(): bool =
+      Halo2KzgMulti.verify(prepared, multiProofWrongVersion, fixture.instances))
 
   let wrongDigest = flipped(fixture.vkDigest, 0)
   expectRaisesStatus("multi wrong pin digest status 23", [23.cint],
@@ -968,7 +1156,7 @@ proc runMulti(
     proc(): bool =
       Halo2KzgMulti.verify(prepared, fixture.proof, instancesWrongCircuit))
   let instancesWrongCircuitVersion = withU32BE(fixture.instances,
-    CircuitVersionOffset, 2'u32)
+    CircuitVersionOffset, 1'u32)
   expectNotAccepted("multi instances wrong circuit version rejected", [32.cint],
     proc(): bool =
       Halo2KzgMulti.verify(prepared, fixture.proof, instancesWrongCircuitVersion))
@@ -1010,7 +1198,7 @@ proc runMulti(
 
   # Column swap / order mutation through canonical manual envelopes.
   let multiManual = buildInstancesEnvelope(Halo2KzgMultiCircuitId,
-    Halo2KzgMultiK, @[
+    Halo2KzgMultiCircuitVersion, Halo2KzgMultiK, @[
       @[fieldBe(1'u64), fieldBe(2'u64)],
       @[fieldBe(2'u64), fieldBe(4'u64)],
     ])
@@ -1018,7 +1206,7 @@ proc runMulti(
   check(Halo2KzgMulti.verify(prepared, fixture.proof, multiManual),
     "multi manual envelope verifies")
   let multiSwapped = buildInstancesEnvelope(Halo2KzgMultiCircuitId,
-    Halo2KzgMultiK, @[
+    Halo2KzgMultiCircuitVersion, Halo2KzgMultiK, @[
       @[fieldBe(2'u64), fieldBe(4'u64)],
       @[fieldBe(1'u64), fieldBe(2'u64)],
     ])
@@ -1026,7 +1214,7 @@ proc runMulti(
     proc(): bool =
       Halo2KzgMulti.verify(prepared, fixture.proof, multiSwapped))
   let multiReordered = buildInstancesEnvelope(Halo2KzgMultiCircuitId,
-    Halo2KzgMultiK, @[
+    Halo2KzgMultiCircuitVersion, Halo2KzgMultiK, @[
       @[fieldBe(2'u64), fieldBe(1'u64)],
       @[fieldBe(2'u64), fieldBe(4'u64)],
     ])
@@ -1034,7 +1222,7 @@ proc runMulti(
     proc(): bool =
       Halo2KzgMulti.verify(prepared, fixture.proof, multiReordered))
   let multiWrongShape = buildInstancesEnvelope(Halo2KzgMultiCircuitId,
-    Halo2KzgMultiK, @[
+    Halo2KzgMultiCircuitVersion, Halo2KzgMultiK, @[
       @[fieldBe(1'u64), fieldBe(2'u64)],
       @[fieldBe(2'u64), fieldBe(4'u64), fieldBe(6'u64)],
     ])
@@ -1042,12 +1230,13 @@ proc runMulti(
     proc(): bool =
       Halo2KzgMulti.verify(prepared, fixture.proof, multiWrongShape))
   let multiWrongOneCol = buildInstancesEnvelope(Halo2KzgMultiCircuitId,
-    Halo2KzgMultiK, @[@[fieldBe(1'u64), fieldBe(2'u64)]])
+    Halo2KzgMultiCircuitVersion, Halo2KzgMultiK,
+    @[@[fieldBe(1'u64), fieldBe(2'u64)]])
   expectNotAccepted("multi one-column envelope rejected", [24.cint],
     proc(): bool =
       Halo2KzgMulti.verify(prepared, fixture.proof, multiWrongOneCol))
   let multiWrongPublicEnvelope = buildInstancesEnvelope(Halo2KzgMultiCircuitId,
-    Halo2KzgMultiK, @[
+    Halo2KzgMultiCircuitVersion, Halo2KzgMultiK, @[
       @[fieldBe(1'u64), fieldBe(2'u64)],
       @[fieldBe(2'u64), fieldBe(5'u64)],
     ])
@@ -1080,27 +1269,79 @@ proc runMulti(
     proc(): bool =
       Halo2KzgMulti.verify(prepared, fixture.proof, reorderedBytes))
 
-  let validWitness = syntheticWitness(1'u8)
-  expectRaisesStatus("multi wrong witness length rejected", [9.cint],
-    proc() =
-      discard Halo2KzgMulti.prove(prepared, validWitness[0 ..< 31],
-        fixture.instances))
-  let noncanonicalWitness = newSeqWithBytes(FieldLen, 0xff'u8)
-  expectRaisesStatus("multi noncanonical witness rejected", [20.cint],
-    proc() =
-      discard Halo2KzgMulti.prove(prepared, noncanonicalWitness,
-        fixture.instances))
+  # Historical multi v1 fixtures (version 1) are never accepted by the v2
+  # handle; rejection occurs on the version header, not due to malformed magic.
+  let historyV1Proof = embeddedBytes(HistoryMultiV1ProofText)
+  let historyV1Instances = embeddedBytes(HistoryMultiV1InstancesText)
+  check(historyV1Proof.len == 1920 and historyV1Instances.len == 168,
+    "history multi v1 fixture lengths")
+  check(startsWithMagic(historyV1Proof, "RCZKURPF") and
+    startsWithMagic(historyV1Instances, "RCZKURIN"),
+    "history multi v1 fixture magics")
+  check(u32At(historyV1Proof, CircuitIdOffset) == Halo2KzgMultiCircuitId and
+    u32At(historyV1Proof, CircuitVersionOffset) == 1'u32 and
+    u32At(historyV1Instances, CircuitIdOffset) == Halo2KzgMultiCircuitId and
+    u32At(historyV1Instances, CircuitVersionOffset) == 1'u32,
+    "history multi v1 headers identify version 1")
+  expectNotAccepted("multi history v1 proof rejected by v2 handle", [32.cint],
+    proc(): bool =
+      Halo2KzgMulti.verify(prepared, historyV1Proof, fixture.instances))
+  expectNotAccepted("multi history v1 instances rejected by v2 handle", [32.cint],
+    proc(): bool =
+      Halo2KzgMulti.verify(prepared, fixture.proof, historyV1Instances))
+  expectNotAccepted("multi history v1 proof+instances rejected by v2 handle",
+    [32.cint],
+    proc(): bool =
+      Halo2KzgMulti.verify(prepared, historyV1Proof, historyV1Instances))
+
+  when VerifyOnlyProfile:
+    checkMultiProveStub(prepared, fixture)
+    expectRaisesStatus("multi verify-only prove API valid witness unsupported",
+      [27.cint],
+      proc() =
+        discard Halo2KzgMulti.prove(prepared, syntheticWitness(1'u8),
+          fixture.instances))
+    expectRaisesStatus(
+      "multi verify-only prove API malformed witness unsupported",
+      [27.cint],
+      proc() =
+        discard Halo2KzgMulti.prove(prepared,
+          newSeqWithBytes(FieldLen, 0xff'u8), fixture.instances))
+  else:
+    let validWitness = syntheticWitness(1'u8)
+    expectRaisesStatus("multi wrong witness length rejected", [9.cint],
+      proc() =
+        discard Halo2KzgMulti.prove(prepared, validWitness[0 ..< 31],
+          fixture.instances))
+    let noncanonicalWitness = newSeqWithBytes(FieldLen, 0xff'u8)
+    expectRaisesStatus("multi noncanonical witness rejected", [20.cint],
+      proc() =
+        discard Halo2KzgMulti.prove(prepared, noncanonicalWitness,
+          fixture.instances))
 
   if verifyDir.len > 0:
-    let externalProof = loadExternalProof(verifyDir,
-      "multi-" & halo2KzgMigrationOtherTargetLabel & ".proof",
-      "multi cross-target")
-    check(externalProof.len > 0, "multi cross-target proof non-empty")
-    check(Halo2KzgMulti.verifyPinned(prepared, fixture.vkDigest,
-        externalProof, derivedInstances),
-      "multi cross-target verifyPinned")
-    check(Halo2KzgMulti.verify(prepared, externalProof, derivedInstances),
-      "multi cross-target verify")
+    when VerifyOnlyProfile:
+      for peer in ["native", "wasi"]:
+        let externalProof = loadExternalProof(verifyDir,
+          "multi-" & peer & ".proof",
+          "multi fresh prover proof " & peer)
+        check(externalProof.len > 0,
+          "multi fresh prover proof " & peer & " non-empty")
+        check(Halo2KzgMulti.verifyPinned(prepared, fixture.vkDigest,
+            externalProof, derivedInstances),
+          "multi fresh prover proof " & peer & " verify-only verifyPinned")
+        check(Halo2KzgMulti.verify(prepared, externalProof, derivedInstances),
+          "multi fresh prover proof " & peer & " verify-only verify")
+    else:
+      let externalProof = loadExternalProof(verifyDir,
+        "multi-" & halo2KzgMigrationOtherTargetLabel & ".proof",
+        "multi cross-target")
+      check(externalProof.len > 0, "multi cross-target proof non-empty")
+      check(Halo2KzgMulti.verifyPinned(prepared, fixture.vkDigest,
+          externalProof, derivedInstances),
+        "multi cross-target verifyPinned")
+      check(Halo2KzgMulti.verify(prepared, externalProof, derivedInstances),
+        "multi cross-target verify")
     echo("HALO2_KZG_MIGRATION_CROSS 0x21002 verify=pass")
 
   if doProve:
@@ -1108,7 +1349,7 @@ proc runMulti(
     let proof = Halo2KzgMulti.prove(prepared, witness, derivedInstances)
     for index in 0 ..< witness.len:
       witness[index] = 0'u8
-    check(proof.len == Halo2KzgMultiProofLen, "multi fresh proof length 1920")
+    check(proof.len == Halo2KzgMultiProofLen, "multi fresh proof length 3008")
     check(startsWithMagic(proof, "RCZKURPF"), "multi fresh proof RCZKURPF magic")
     check(Halo2KzgMulti.verify(prepared, proof, derivedInstances),
       "multi fresh proof verify")
@@ -1142,11 +1383,18 @@ proc runMulti(
       discard Halo2KzgMulti.verifyPinned(
         Halo2KzgMultiPrepared(handle: staleHandle),
         fixture.vkDigest, fixture.proof, fixture.instances))
-  expectRaisesStatus("multi stale prove rejected", [15.cint],
-    proc() =
-      discard Halo2KzgMulti.prove(
-        Halo2KzgMultiPrepared(handle: staleHandle),
-        syntheticWitness(1'u8), fixture.instances))
+  when VerifyOnlyProfile:
+    expectRaisesStatus("multi stale prove stub rejected", [27.cint],
+      proc() =
+        discard Halo2KzgMulti.prove(
+          Halo2KzgMultiPrepared(handle: staleHandle),
+          syntheticWitness(1'u8), fixture.instances))
+  else:
+    expectRaisesStatus("multi stale prove rejected", [15.cint],
+      proc() =
+        discard Halo2KzgMulti.prove(
+          Halo2KzgMultiPrepared(handle: staleHandle),
+          syntheticWitness(1'u8), fixture.instances))
   expectRaisesStatus("multi double release rejected", [15.cint],
     proc() =
       Halo2KzgMulti.release(prepared))
@@ -1155,8 +1403,12 @@ proc runMulti(
   check(Halo2KzgMulti.releaseStatus(0'u64) != 0,
     "multi zero-handle release status nonzero")
 
+  let multiProveState =
+    when VerifyOnlyProfile: "stub27"
+    else:
+      if doProve: "pass" else: "skipped"
   echo("HALO2_KZG_MIGRATION_PROFILE 0x21002 fixture=pass prove=" &
-    (if doProve: "pass" else: "skipped"))
+    multiProveState)
 
 proc main() =
   var emitDir = ""
@@ -1187,7 +1439,7 @@ proc main() =
   check(intField(manifest, "schemaVersion", "manifest") == 1,
     "manifest schemaVersion 1")
   check(strField(manifest, "revision", "manifest") ==
-    "halo2-kzg-migration-pasta-ipa-fixtures-v1",
+    "halo2-kzg-migration-pasta-ipa-fixtures-v2",
     "manifest revision pin")
   check(strField(manifest, "description", "manifest").toLowerAscii().contains("no witness"),
     "manifest description no-witness statement")
@@ -1200,8 +1452,24 @@ proc main() =
     statementDescriptions.hasKey("single") and
     statementDescriptions.hasKey("multi"),
     "manifest statement descriptions for single and multi")
+  let history = jsonField(manifest, "history", "manifest")
+  check(history.kind == JObject and history.hasKey("multi_v1"),
+    "manifest has historical multi_v1 entry")
+  if history.kind == JObject and history.hasKey("multi_v1"):
+    let historical = history["multi_v1"]
+    check(historical.kind == JObject and
+      intField(historical, "circuit_version", "history.multi_v1") == 1 and
+      strField(historical, "status", "history.multi_v1").contains("historical"),
+      "history multi_v1 is marked historical version 1")
 
-  let doProve = verifyDir.len == 0 or emitDir.len > 0
+  var doProve = false
+  when VerifyOnlyProfile:
+    if emitDir.len > 0:
+      quit("--emit is not supported in verify-only profile", 2)
+  else:
+    doProve = verifyDir.len == 0 or emitDir.len > 0
+  echo("HALO2_KZG_MIGRATION_MODE profile=" & halo2KzgMigrationProfileLabel &
+    " target=" & halo2KzgMigrationTargetLabel)
   runSingle(manifest, verifyDir, emitDir, doProve)
   runMulti(manifest, verifyDir, emitDir, doProve)
 

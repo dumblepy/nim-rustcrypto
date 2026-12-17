@@ -1,60 +1,50 @@
-//! K4 migration example: legacy Halo2 KZG/BN254 multi-instance fixture as a
-//! Plonky3 external AIR.
+//! K4 migration example revision 2: common Halo2 KZG/BN254 multi-instance
+//! statement as a Plonky3 external AIR.
 //!
-//! The removed legacy fixture (`tests/fixtures/halo2_kzg_bn254_v1.hex` and
-//! `halo2_kzg_bn254_multi_v1.hex`) used:
+//! Revision 1 (`super::halo2_kzg_migration_v1`) was the historical 128-row
+//! exposure of the multi-instance relation. It is preserved as a historical
+//! source module and fixture but is not registered for FFI. Revision 2 aligns
+//! this FRI AIR with the common multi statement shared with the Pasta/IPA
+//! migration:
 //!
-//! - two instance columns, each holding two public values:
-//!   column 0 = `[1, 2]`, column 1 = `[2, 4]`;
-//! - two advice columns with `advice0 = 1, 2, 3, ...` and
-//!   `advice1 = 2, 4, 6, ...`;
-//! - a current-row selector gate `advice1 = 2 * advice0` enabled on every row;
-//! - copy constraints binding the first two rows of each advice column to the
-//!   corresponding instance column values;
-//! - a bounded range/lookup relation (the legacy range-lookup fixture family
-//!   constrained values to 16-bit limbs; here the same relation is enforced
-//!   in-AIR as an explicit 16-bit bit decomposition).
+//! - logical trace height `N = 256` rows; the HidingFRI profile commits it at
+//!   `committed_degree_bits = 9` (blinding/PCS domain doubling is part of the
+//!   profile, not additional logical rows);
+//! - two instance columns, each holding two public values, flattened in this
+//!   fixed order: `[instance0_value0, instance0_value1, instance1_value0,
+//!   instance1_value1]` (the fixture values are `[1, 2, 2, 4]`);
+//! - two advice columns with `advice0[r] = start + r` and
+//!   `advice1[r] = 2 * advice0[r]`;
+//! - copy constraints binding rows 0 and 1 of both advice columns to the four
+//!   public values;
+//! - a current-row selector gate `advice1 = 2 * advice0` pinned on every row;
+//! - an explicit next-row transition `advice0[r+1] = advice0[r] + 1` for
+//!   rows `0..=254` (the last row is not constrained to wrap to row 0);
+//! - an explicit 16-bit range decomposition of `advice0` on every row (16
+//!   boolean bit columns with recomposition), so the accepted values are
+//!   exactly `[0, 2^16)`. `advice1` is the integer `2 * advice0`, bounded by
+//!   `131070`, and is not itself a 16-bit limb.
 //!
-//! This module re-expresses that same statement over the current application
-//! profile (Goldilocks, HidingFRI) with a pinned [`AirDescriptor`]. No old
-//! BN254 `Fr` bytes, params, verifying key, proof or public-instance wire is
-//! reused or reinterpreted. The old `RCH2P1`/`RCH2V1`/`RCH2I1` artifacts are
-//! rejected structurally by the new `RCP3PRF2`/`RCP3PUB2` envelope parser.
+//! ## Witness schema
 //!
-//! ## Public schema
+//! The private witness carries 16 bytes: two canonical little-endian Goldilocks
+//! field elements, `advice0_start = s` and `advice1_start = b_start`.
+//! `b_start` is **redundant**: it is retained for schema continuity with the
+//! historical fixture, and both the AIR (row-0 gate plus the explicit first-row
+//! equality) and `build_trace` require `b_start = 2 * s`. `s` must be an
+//! integer in `0..=65280` (`2^16 - 1 - (256 - 1)`); values above that would
+//! make a later row exceed the 16-bit range and are rejected. The witness and
+//! public values are checked by `build_trace`; the trace constraints still
+//! enforce every relation independently of that decoder.
 //!
-//! The two logical instance columns are flattened in this fixed, documented
-//! order:
+//! ## Public schema and wire
 //!
-//! ```text
-//! [instance0_value0, instance0_value1, instance1_value0, instance1_value1]
-//! ```
-//!
-//! For the legacy multi-instance fixture that is `[1, 2, 2, 4]`.
-//!
-//! ## Trace layout (128 rows, 21 columns, deterministic)
-//!
-//! - column 0 (`advice0`): `start + row`, with `start = 1` for the fixture;
-//! - column 1 (`advice1`): `2 * advice0` (or `advice1_start + 2 * row`);
-//! - column 2 (`gate_sel`): current-row selector pinned to one on every row;
-//! - columns 3 and 4 (`copy0_sel`, `copy1_sel`): one-hot row schedule for rows
-//!   0 and 1;
-//! - columns 5..=20: the 16 little-endian boolean bits of `advice0` on that
-//!   row.
-//!
-//! The range relation is a real in-AIR constraint, not a witness decoder
-//! precheck: every one of the 16 bit columns is constrained boolean and its
-//! weighted sum must equal the `advice0` field cell. Because the accepted bit
-//! strings are exactly those in `[0, 2^16)`, this is equivalent to membership
-//! in the 16-bit lookup table used by the legacy range relation, without
-//! needing a framework lookup argument. The first two rows of `advice0` and
-//! `advice1` are copy-constrained to the four public values; hence the public
-//! statement is also 16-bit range bounded.
-//!
-//! The witness schema carries the two private starting values
-//! `advice0_start` and `advice1_start` as canonical little-endian Goldilocks
-//! field elements. `build_trace` computes all 128 rows deterministically and
-//! rejects a witness or public input that does not match the relation.
+//! The four schema names and field encodings are unchanged from revision 1.
+//! The application wire identity is `(AIR_ID=10, AIR_REVISION=2)` with a new
+//! layout and context digest domain, so revision-1 proofs/public envelopes and
+//! all legacy `RCH2*` / `RCZKUR*` artifacts are rejected structurally or as a
+//! descriptor mismatch. No old BN254 `Fr` bytes, params, verifying key, proof
+//! or instance wire is reused or reinterpreted.
 //!
 //! This is an experimental migration example and does not change the security
 //! status of the application profile or of any legacy KZG artifact.
@@ -79,14 +69,13 @@ use {
 
 use crate::{DEPENDENCY_DIGEST, SOURCE_DIGEST};
 
-/// Example AIR identity. Existing example AIRs use ids 1, 3, 4, 5, 6, 8 and
-/// 9 (plus local test-only ids); id 10 / revision 1 is reserved for this
-/// migration example and does not collide with any registered AIR.
+/// Example AIR identity. Revision 2 is the common multi-statement revision;
+/// revision 1 is retained only as historical source/fixture.
 pub const AIR_ID: u32 = 10;
-pub const AIR_REVISION: u32 = 1;
+pub const AIR_REVISION: u32 = 2;
 
-/// Fixed trace height required by the HidingFRI application profile floor.
-pub const TRACE_ROWS: usize = 128;
+/// Logical trace height of the common multi statement.
+pub const TRACE_ROWS: usize = 256;
 
 /// Number of flattened public fields: two instance columns x two values.
 pub const PUBLIC_COUNT: usize = 4;
@@ -94,7 +83,7 @@ pub const PUBLIC_COUNT: usize = 4;
 /// 16-bit limb width used by the explicit range decomposition.
 pub const RANGE_BITS: usize = 16;
 
-// Deterministic column layout.
+// Deterministic column layout (unchanged from revision 1).
 const ADVICE0: usize = 0;
 const ADVICE1: usize = 1;
 const GATE_SEL: usize = 2;
@@ -127,11 +116,18 @@ pub const WITNESS_BYTES: usize = 16;
 pub const WITNESS_ADVICE0_START: usize = 0;
 pub const WITNESS_ADVICE1_START: usize = 8;
 
-/// Largest starting value such that all 128 rows remain in `[0, 2^16)`.
-#[cfg(not(feature = "verify-only"))]
-const MAX_ADVICE0_START: u64 = 0xffff - (TRACE_ROWS as u64 - 1);
+/// Largest starting value such that all 256 rows remain in `[0, 2^16)`:
+/// `65535 - 255 = 65280` (0xff00). The corresponding `advice1` maximum is
+/// `2 * 65535 = 131070`.
+pub const MAX_ADVICE0_START: u64 = 0xffff - (TRACE_ROWS as u64 - 1);
 
-static NEXT_ROW_COLUMNS: [u32; 2] = [COPY0_SEL as u32, COPY1_SEL as u32];
+/// Next-row columns accessed by the AIR, sorted and unique. `ADVICE0` is used
+/// by the progression transition, `COPY0_SEL`/`COPY1_SEL` by the copy schedule.
+static NEXT_ROW_COLUMNS: [u32; 3] = [
+    ADVICE0 as u32,
+    COPY0_SEL as u32,
+    COPY1_SEL as u32,
+];
 
 const fn schema(name: &'static str, encoding: ValueEncoding) -> SchemaField {
     SchemaField { name, encoding }
@@ -143,26 +139,31 @@ static DESCRIPTOR: AirDescriptor = AirDescriptor {
     air_id: AIR_ID,
     air_revision: AIR_REVISION,
     source_digest: SOURCE_DIGEST,
-    layout_digest: *b"p3-halo2-kzg-mig-layout-v1-00001",
+    layout_digest: *b"p3-halo2-kzg-mig-layout-v2-00001",
     dependency_digest: DEPENDENCY_DIGEST,
-    context_digest: *b"rustcrypto-p3-halo2-kzg-mig-v1-0",
+    context_digest: *b"rustcrypto-p3-halo2-kzg-mig-v2-0",
     public_schema: &[
         schema("instance0_value0", Field),
         schema("instance0_value1", Field),
         schema("instance1_value0", Field),
         schema("instance1_value1", Field),
     ],
+    // `advice1_start` (b_start) is redundant and constrained to 2 * s by the
+    // AIR gate and build_trace; the schema name is preserved for revision
+    // continuity.
     witness_schema: &[
         schema("advice0_start", Field),
         schema("advice1_start", Field),
     ],
     shape: AirShape {
         trace_rows: TRACE_ROWS as u32,
-        committed_degree_bits: 8,
+        committed_degree_bits: 9,
         trace_width: TRACE_WIDTH as u32,
         public_count: PUBLIC_COUNT as u32,
         // Boolean selector/bit constraints, selector-gated copy constraints
-        // and the current-row gate have exact symbolic degree 2.
+        // and the current-row gate have exact symbolic degree 2. The range
+        // recomposition and next-row progression are linear (or degree 2 when
+        // filtered by `is_transition`).
         max_constraint_degree: 2,
         constraint_count_bound: 64,
         quotient_chunks: 4,
@@ -171,7 +172,9 @@ static DESCRIPTOR: AirDescriptor = AirDescriptor {
     limits: AirLimits {
         witness_bytes: WITNESS_BYTES as u32,
         public_bytes: 62 + PUBLIC_COUNT as u32 * 8,
-        max_proof_bytes: 1 << 20,
+        // Measured rev2 proof envelope: roughly 165-168 KiB depending on
+        // hiding randomness. 256 KiB keeps headroom below the profile cap.
+        max_proof_bytes: 1 << 18,
         max_decode_alloc_bytes: 2 << 20,
     },
 };
@@ -224,8 +227,8 @@ impl<AB: AirBuilder<F = Val>> Air<AB> for Halo2KzgMigrationAir {
         builder.assert_bool(expr[COPY0_SEL].clone());
         builder.assert_bool(expr[COPY1_SEL].clone());
 
-        // The legacy gate was enabled on every constrained row. Pin the
-        // current-row selector to one so it cannot be switched off.
+        // The gate is enabled on every row. Pin the current-row selector to one
+        // so it cannot be switched off.
         builder.assert_eq(expr[GATE_SEL].clone(), one.clone());
 
         // Copy selector schedule: COPY0=1 only on row 0, COPY1=1 only on row 1.
@@ -260,8 +263,21 @@ impl<AB: AirBuilder<F = Val>> Air<AB> for Halo2KzgMigrationAir {
         let advice0: AB::Expr = row[ADVICE0].into();
         let advice1: AB::Expr = row[ADVICE1].into();
         builder.assert_zero(
-            expr[GATE_SEL].clone() * (advice1 - advice0.clone() - advice0.clone()),
+            expr[GATE_SEL].clone() * (advice1.clone() - advice0.clone() - advice0.clone()),
         );
+
+        // Explicitly bind the redundant witness start on row 0: advice1(0) =
+        // 2 * advice0(0), so b_start = 2 * s cannot disagree with the trace.
+        builder
+            .when_first_row()
+            .assert_zero(advice1 - advice0.clone() - advice0.clone());
+
+        // ---- common multi progression: advice0[r+1] = advice0[r] + 1 ----------
+        // `when_transition` applies to rows 0..=254 only; the last row is not
+        // constrained to wrap around to row 0.
+        builder
+            .when_transition()
+            .assert_zero(next[ADVICE0].into() - advice0.clone() - one.clone());
 
         // ---- explicit 16-bit range decomposition -----------------------------
         // Every row's advice0 cell is recomposed from 16 boolean bit columns.
@@ -276,7 +292,9 @@ impl<AB: AirBuilder<F = Val>> Air<AB> for Halo2KzgMigrationAir {
 
 /// Build a canonical witness for explicit private starting values.
 ///
-/// The honest fixture uses `advice0_start = 1`, `advice1_start = 2`.
+/// The honest fixture uses `advice0_start = 1`, `advice1_start = 2`. The
+/// second value is redundant and must equal `2 * advice0_start`; `build_trace`
+/// rejects any other pairing.
 #[cfg(not(feature = "verify-only"))]
 pub fn witness_for(advice0_start: u64, advice1_start: u64) -> Vec<u8> {
     let mut witness = Vec::with_capacity(WITNESS_BYTES);
@@ -334,13 +352,13 @@ impl ProverAir for Halo2KzgMigration {
         let advice1_start =
             decode_field_elem(&witness[8..16]).ok_or(P3Error::InvalidWitness)?;
 
-        // The private starting values must satisfy the gate at row 0.
-        if advice1_start != advice0_start + advice0_start {
+        let start = advice0_start.as_canonical_u64();
+        let start1 = advice1_start.as_canonical_u64();
+        // The redundant witness start must satisfy b_start = 2 * s.
+        if start1 != 2 * start {
             return Err(P3Error::InvalidWitness);
         }
-
-        let start = advice0_start.as_canonical_u64();
-        // All 128 rows must fit in the 16-bit advice0 range; the adder chain
+        // All 256 rows must fit in the 16-bit advice0 range; the progression
         // below is deterministic and never wraps.
         if start > MAX_ADVICE0_START {
             return Err(P3Error::InvalidWitness);
@@ -360,12 +378,11 @@ impl ProverAir for Halo2KzgMigration {
             return Err(P3Error::InvalidWitness);
         }
 
-        let start1 = advice1_start.as_canonical_u64();
         let mut values = vec![Val::ZERO; TRACE_ROWS * TRACE_WIDTH];
         for row_index in 0..TRACE_ROWS {
             let row = &mut values[row_index * TRACE_WIDTH..(row_index + 1) * TRACE_WIDTH];
             let advice0 = start + row_index as u64;
-            let advice1 = start1 + 2 * row_index as u64;
+            let advice1 = 2 * advice0;
             row[ADVICE0] = Val::new(advice0);
             row[ADVICE1] = Val::new(advice1);
             row[GATE_SEL] = Val::ONE;

@@ -1,5 +1,6 @@
 {
   "schemaVersion": 1,
+  "profile": "verify-only",
   "description": "Consumer-owned manifest for the verify-only halo2-kzg-migration example staticlib (`--features verify-only`). Separate target-dir paths keep the prover-enabled manifest and archives untouched. The Rust staticlib is self-contained; the prebuilt core archive is not linked a second time. Target selection is compile-time fail-closed. This is NOT the core rustcrypto-ffi archives.json and is not installed into src/rustcrypto.",
   "targets": {
     "linux-x86_64": {

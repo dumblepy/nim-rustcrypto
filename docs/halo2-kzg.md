@@ -201,19 +201,41 @@ previously panicked.
 
 - 既存 legacy 回帰（Nim `test_halo2*.nim`、Rust `halo2_multi_fixture.rs` /
   `halo2_robustness.rs`、`ci/test_bn254_legacy_optin.sh`、`ci/test_migration_priority.sh`）
-  は維持する。実測では legacy delta は Native 114 / WASI 110 cases、Bare は
-  bn254-legacy final link（`halo2_kzg` archive + Halo2 KZG 4 symbols を含む
-  961,304 bytes、imports 0、実行しない）である。
-- 新 Pasta IPA external circuit example（`examples/halo2-kzg-migration`、circuit
-  `0x2_1001` single / `0x2_1002` multi）と Plonky3 AIR 例の検証、および旧 KZG blob の
-  新 profile 拒否・新 profile proof の旧 legacy verifier 拒否は
-  `ci/test_halo2_kzg_migration.sh`（Rust 11 tests、Native/WASI Nim consumer 各
-  333+331 checks、両方向 proof 交換、Bare link-only 1,265,863 bytes / imports 0）と
-  `ci/test_halo2_kzg_migration_legacy.sh`（`lib halo2` 117、`halo2_multi_fixture` 1、
-  `halo2_robustness` 12、`halo2_kzg_migration` 3 tests）で実行済み。実測結果は
-  [migration evidence](engineering/halo2-kzg-migration-evidence.md) §6 に記録する。
-- 外部 producer 向けの手順・非互換・rollback policy は
-  [Halo2 KZG migration guide](engineering/halo2-kzg-migration-guide.md) を参照する。
+  は維持する。2026-12-17 実測では legacy delta は Native 114 / WASI 110 cases PASS、
+  legacy gate は `lib_halo2` 117 / `halo2_multi_fixture` 1 / `halo2_robustness` 12 /
+  `halo2_kzg_migration` 3 tests、Bare は bn254-legacy final link（`halo2_kzg` archive +
+  Halo2 KZG 4 symbols を含む 961,304 B、imports 0、link-only・実行しない）である。
+- 現行の新 Pasta IPA external circuit example（`examples/halo2-kzg-migration`、circuit
+  `0x2_1001` single v1 / `0x2_1002` multi **version 2**、256 rows、16-bit boolean+
+  recomposition range、fixture revision `halo2-kzg-migration-pasta-ipa-fixtures-v2`、
+  historical `history/multi_v1.*` は拒否）は `ci/test_halo2_kzg_migration.sh` で検証済み:
+  Rust 20 tests / verify-only 14 tests、Native/WASI Nim consumer `--emit` 各 **356** /
+  cross-target 各 **354** checks（failed 0）、verify-only 3 target archives 各 10 roots /
+  prove stubs 2（status 27）、verify-only Nim pinned **360** / fresh prover proofs **372**
+  checks 各 target failed 0、Bare Nim verify-only final link（link-only・実行しない）
+  **1,301,833 B** / SHA-256
+  `61abc6be668ac34346947c10ffd5064328450a34d2223e87816f6adda1c6e287`、imports 0 /
+  exports 2、required roots 9、final prove stubs 0。local manifest resolver/generator
+  負例 20 cases PASS。
+- 現行の Plonky3 FRI AIR `(10,2)` revision 2 移行例（`examples/plonky3-external-air`、
+  256 rows、Hiding FRI、descriptor manifest `RCP3AIR2` 334 B / 独立 pin
+  `614a7cb760bfb3b5c5f579ed7057bf8ddea1864ab8945aaa38c8aadbc0d06eed`、historical
+  `(10,1)` rev1 は未登録・拒否、fixture は `fri/{v1,v2,manifest.json}` public-only）は
+  `ci/test_halo2_kzg_migration_fri.sh` で検証済み: Rust example 14 / verify-only 6、
+  raw FFI 8 / verify-only 5、prover suite Native/WASI 各 11 cases（WASI wasm 6,482,034 B）、
+  proof interop 3 cases×両方向、verify-only Native/WASI 各 9 cases（prove compile-negative、
+  prover/PK/secret-RNG roots 不在）、Bare verify-only final link（link-only・実行しない）
+  **1,921,876 B** / SHA-256
+  `7b54fcaf81c411bac454891d459bcb08d66cc611117bb26516e536efe6741061`、imports 0 /
+  exports 2、required roots 10、defined 531 / undefined 0 / sections 13、local manifest
+  負例 39 / report 負例 15 PASS。
+- 旧 KZG blob の新 profile 拒否・新 profile proof の旧 legacy verifier 拒否は
+  `ci/test_halo2_kzg_migration_legacy.sh`（`lib_halo2` 117、`halo2_multi_fixture` 1、
+  `halo2_robustness` 12、`halo2_kzg_migration` 3 tests）と両 migration gate で確認する。
+- 現行実測は [migration evidence](engineering/halo2-kzg-migration-evidence.md) §7、
+  再現手順は [Halo2 KZG migration guide](engineering/halo2-kzg-migration-guide.md) を参照。
+  2026-12-16 の旧 v1/rev1 実測（Rust 11 tests、Native/WASI 333/331 checks、Bare
+  1,265,863 B 等）は evidence §6 の履歴であり現行値ではない。
 
 The same fixture is exercised through the C ABI by
 `rustcrypto-ffi/examples/halo2_verify.rs` and

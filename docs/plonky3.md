@@ -509,23 +509,53 @@ multi-target の評価、実 Chromium と PocketIC の記録、Wallet 実 6 AIR 
 が揃っていない。**本番資産用途で enable してはならない**。自動 fallback
 （非 hiding / Groth16 / IPA 等）も行わない。
 
-### 8.5 Halo2 KZG/BN254 multi statement 移行例（#121、experimental）
+### 8.5 Halo2 KZG/BN254 multi statement 移行例（#121、AIR `(10,2)` rev2、experimental）
 
-`examples/plonky3-external-air/src/halo2_kzg_migration.rs`（実測は
-[Halo2 KZG migration evidence](engineering/halo2-kzg-migration-evidence.md)。Native
-11 tests / verify-only 4 tests PASS、Bare は既存 Plonky3 link gate で担保）は、
-legacy Halo2 KZG/BN254 multi instance fixture の論理関係を Goldilocks / Hiding FRI の
-application AIR（`0x5033_0003` / revision 1）へ再記述する例である。
+`examples/plonky3-external-air/src/halo2_kzg_migration.rs` は、legacy Halo2 KZG/BN254
+multi instance fixture の論理関係を Goldilocks / Hiding FRI の application AIR
+（`0x5033_0003` / revision 1）上の **AIR id 10 / revision 2** として再記述する例です
+（2026-12-17 実測は [Halo2 KZG migration evidence](engineering/halo2-kzg-migration-evidence.md)
+§7、旧 2026-12-16 rev1 は §6.3 の履歴）。**experimental / 未監査 / production-blocked**。
 
-- public schema は旧 2 列 × 2 値を平坦化した
+- shape / limits: 256 logical rows、`committed_degree_bits = 9`、width 21、
+  `next_row_columns = [0, 3, 4]`、public 4 fields（94 B）、witness 16 B、max constraint
+  degree 2、constraint count bound 64、quotient chunks 4、max proof bytes 262,144。
+- public schema は旧 2 列 × 2 値を固定順序に平坦化した
   `[col0_0, col0_1, col1_0, col1_1] = [1, 2, 2, 4]`。
-- 先頭行の copy/equality binding（advice 列先頭 2 行を対応 public 値へ equality 束縛）、
-  `advice1 = 2 * advice0` の gate、明示的な range decomposition constraint
-  （witness decoder だけに依存せず limb/bit の boolean と再構成を AIR 制約で拘束）を持つ。
-- `AirDescriptor` の source / layout / dependency digest を trusted 定数として pin し、
-  descriptor manifest `RCP3AIR2` を transcript に束縛する。
+- witness は 2 個の canonical little-endian Goldilocks 要素 `advice0_start = s` と
+  冗長な `advice1_start = b_start = 2s`。`s in 0..=65280` を consumer/FFI 境界で検査し
+  （`s=0/1/65280` 正例、`s=65281` 負例）、`b_start` は `advice1 = 2 * advice0` gate で拘束。
+- 制約: 先頭 2 行の copy/equality binding（advice 2 列先頭 2 行を 4 public field へ
+  equality 束縛）、全行 `b[r] = 2*a[r]` gate、`r=0..254` の next-row progression
+  `a[r+1] = a[r] + 1`（最終行 wrap なし）、全行の 16-bit range decomposition
+  （16 個の boolean bits と再構成不一致を AIR 制約で拘束し、witness decoder のみに依存
+  しない）。`b` は最大 131070 の整数（16-bit ではない）。
+- FFI registry（`examples/plonky3-external-air/src/ffi.rs`）は `(10,2) => Halo2KzgMigration`
+  を登録し、既存 7 AIR `(3,1),(3,2),(4,1),(4,2),(6,1),(8,1),(9,1)` を維持、historical
+  `(10,1)` rev1 は未登録で unknown/revision 拒否。`rustcrypto_plonky3_app_max_proof_len`
+  は全 8 登録 descriptor の最大値から導出し、新 C ABI は追加しない。
+- descriptor manifest `RCP3AIR2`（334 B）の SHA-256
+  `614a7cb760bfb3b5c5f579ed7057bf8ddea1864ab8945aaa38c8aadbc0d06eed` を consumer pin と
+  して独立保持し、`AirDescriptor` の source / layout / dependency / context digest、
+  profile / AIR identity / schema 順序 / shape / limits を verify 前に検査する。proof や
+  public の自己申告 digest を承認根拠にしない。historical rev1 source は
+  `src/halo2_kzg_migration_v1.rs`、fixture は
+  `tests/fixtures/halo2_kzg_migration/fri/{v1,v2,manifest.json}`（public-only、witness/PK
+  なし、v2 proof 168,755 B / public 94 B / descriptor 334 B）。
+- consumer Nim typed API `Halo2KzgMigrationFri`（`nim/halo2_kzg_migration_fri.nim`）は
+  `inspect` / `validatePublicValues` / `validateProof` / `prove` / `verify` /
+  `verifyPinned` / `expectedPublicValues` を提供する。Native/WASI 共通 prover suite は
+  各 11 cases（WASI wasm 6,482,034 B）、proof interop は 3 cases×両方向、verify-only
+  suite は Native/WASI 各 9 cases（prove compile-negative、反復検証の決定性、prover/PK/
+  secret-RNG roots 不在、WASI `random_get` import なし）。Rust example は 14 tests /
+  verify-only 6 tests、raw FFI は 8 / verify-only 5。Bare は verify-only Nim final link
+  （**link-only、実行しない**）**1,921,876 B** / SHA-256
+  `7b54fcaf81c411bac454891d459bcb08d66cc611117bb26516e536efe6741061`、imports 0 /
+  exports 2、required roots 10、defined 531 / undefined 0 / sections 13、local manifest
+  負例 39 / report 負例 15 PASS（prover-enabled Bare は主張しない）。
 - 旧 BN254 `Fr` / KZG proof / VK / params は再利用せず、新規 witness / public / proof を
-  生成する。境界の詳細は
+  生成する。従来 2026-12-16 rev1（128 rows、Rust 11 / verify-only 4 tests）は履歴。
+  境界の詳細は
   [Groth16 → Plonky3 migration guide](engineering/groth16-to-plonky3-migration.md)、
   [Plonky3 application AIR spec](engineering/plonky3-application-spec.md)、
   [ADR-0130](adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md) を参照。

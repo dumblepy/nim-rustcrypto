@@ -75,6 +75,16 @@ Older Node `WebAssembly` / Node WASI C ABI fixture measurements are **historical
 superseded by [ADR-0126](docs/adr/ADR-0126-nim-centered-test-platform.md)** and are not
 a current test-platform guarantee; current capability status is recorded in
 [`docs/engineering/wasi-capability-table.md`](docs/engineering/wasi-capability-table.md).
+The current opt-in migration examples (`examples/halo2-kzg-migration` single v1 / multi v2,
+and `examples/plonky3-external-air` Hiding FRI AIR `(10,2)` rev2) are consumer-owned and
+not part of the standard bundle or default task inventory. They are verified by
+`ci/test_halo2_kzg_migration.sh`, `ci/test_halo2_kzg_migration_fri.sh`, and
+`ci/test_halo2_kzg_migration_legacy.sh` (Nimble tasks `testHalo2KzgMigration`,
+`testHalo2KzgMigrationFri`, `benchHalo2KzgMigration`); current local results are in
+[evidence §7](docs/engineering/halo2-kzg-migration-evidence.md) (the former v1/rev1
+results in §6 are historical). Native/WASI execution and Bare link-only are the verified
+scope; everything remains experimental / unaudited / production-blocked and BN254
+opt-in/standard-bundle policy is unchanged (25 archives / 129 roots, no BN254).
 See [Halo2 KZG docs](docs/halo2-kzg.md) for the legacy v1 K0 profile, vendored
 `halo2-axiom` feature patch, and security notes.
 
@@ -249,10 +259,13 @@ there is no claim of production approval, audit completion, AI-proof, or PQ safe
 **Halo2 KZG/BN254 SHPLONK（#121）** は新規用途で廃止し、Pasta/Zakura IPA または
 Goldilocks/Plonky3 Hiding FRI の external AIR へ statement を再設計・再証明する。
 data-only 外部 VK import は新 profile で再現せず、外部 legacy BLS12-381 KZG は
-NOT ADOPTED / unsupported、BN254 への rollback は禁止する。詳細は
+NOT ADOPTED / unsupported、BN254 への rollback は禁止する。2026-12-17 再監査で
+T01–T08 を実装・検証し Gate A–D をローカル完了と再判定（現行は IPA multi v2 / FRI
+AIR `(10,2)` rev2、historical v1/rev1 は拒否。外部監査・本番承認・公開 release・
+Browser/JS/ICP/macOS は対象外・未実施で PASS ではない）。詳細は
 [ADR-0130](docs/adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md)、
 [migration guide](docs/engineering/halo2-kzg-migration-guide.md)、
-[evidence](docs/engineering/halo2-kzg-migration-evidence.md)、
+[evidence](docs/engineering/halo2-kzg-migration-evidence.md) §7、
 [Pasta IPA example](examples/halo2-kzg-migration)。
 H0a/H0b evaluated the preferred profiles and BLS
 hash candidates; ADR-0116 selects **Neptune / Filecoin Poseidon (BLS12-381
@@ -375,6 +388,7 @@ diagnosis, and environment variables.
 | S3 Bare Wasm | `nimble buildWasm` (canonical entrypoint; calls `ci/build_wasm.sh`) | `wasm32-unknown-unknown` build/link validation **only**, not execution PASS |
 | Bare archive coverage | `nimble testBareArchiveCoverage` (`ci/test_bare_archive_coverage.sh`) | All applicable Bare profiles, 100% archive/probe coverage, still link-only (never executed) |
 | Proof interop | `nimble testProofInterop` (`ci/test_proof_interop.sh --profile all`) | Fresh Native↔WASI proof exchange with negative cases; see [proof interop coverage](docs/engineering/proof-interop-coverage.md) |
+| #121 Halo2 KZG migration (opt-in) | `nimble testHalo2KzgMigration` / `nimble testHalo2KzgMigrationFri` / `nimble benchHalo2KzgMigration` | Consumer-owned IPA single v1/multi v2 and FRI AIR `(10,2)` rev2 examples; not in standard `nimble test`/bundle; Native/WASI run + Bare link-only, experimental/unaudited/production-blocked ([evidence §7](docs/engineering/halo2-kzg-migration-evidence.md)) |
 | Archive build | `ci/build_test_archives.sh --target ... --profile ... --profile-label ...` | Per-target/per-profile archives, split/validate/vendor sync |
 
 - WASI uses the pinned **Wasmer 7.6.0** runner and **WASI SDK 35**; Node WASI is not used.

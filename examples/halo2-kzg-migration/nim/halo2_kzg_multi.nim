@@ -1,6 +1,7 @@
 ## Raw + high-level type-first Nim bindings for the consumer-owned Pasta/IPA
-## migration circuit `0x2_1002` (`multi`, k=10..=12, two columns of two public
-## values each).
+## migration circuit `0x2_1002` revision 2 (`multi`, common 256-row statement
+## with 16-bit range constraints, k=10..=12, two columns of two public values
+## each).
 ##
 ## The circuit stays a compile-time Rust `ApprovedCircuit`; this module wraps
 ## the five generated C ABI roots:
@@ -24,7 +25,7 @@ proc zakuraHandleDigestRaw(
 proc zakuraHalo2KzgMultiPrepareRaw(k: uint32, handleOut: ptr uint64): cint {.
   cdecl, importc: "zakura_halo2_kzg_multi_prepare".}
 
-proc zakuraHalo2KzgMultiProveRaw(
+proc zakuraHalo2KzgMultiProveRaw*(
   handle: uint64,
   witness: ptr uint8,
   witnessLen: csize_t,
@@ -64,7 +65,7 @@ proc zakuraHalo2KzgMultiInstancesRaw(
 
 const
   Halo2KzgMultiCircuitId* = 0x2_1002'u32
-  Halo2KzgMultiCircuitVersion* = 1'u32
+  Halo2KzgMultiCircuitVersion* = 2'u32
   Halo2KzgMultiK* = 10'u32
   Halo2KzgMultiKMin* = 10'u32
   Halo2KzgMultiKMax* = 12'u32
@@ -72,7 +73,7 @@ const
   Halo2KzgMultiPublicValues* = 4
   Halo2KzgMultiFieldLen* = 32
   Halo2KzgMultiInstancesLen* = 168
-  Halo2KzgMultiProofLen* = 1920
+  Halo2KzgMultiProofLen* = 3008
   Halo2KzgMultiMaxProofLen* = 1_048_576
   Halo2KzgMultiInstanceColumns* = [2, 2]
 
@@ -83,7 +84,7 @@ type
     handle*: uint64
 
   Halo2KzgMulti* = object
-    ## Type-first namespace for the `0x2_1002` migrated multi circuit.
+    ## Type-first namespace for the `0x2_1002` revision-2 migrated multi circuit.
 
 proc statusName(status: cint): string =
   case status
@@ -124,22 +125,37 @@ proc prepareImpl(k: uint32): Halo2KzgMultiPrepared =
 
 proc proveImpl(prepared: Halo2KzgMultiPrepared,
                witness, instances: seq[byte]): seq[byte] =
-  if witness.len != Halo2KzgMultiWitnessLen:
-    raiseStatus(9, "prove witness")
-  var length: csize_t
-  let sized = zakuraHalo2KzgMultiProveRaw(
-    prepared.handle, bytesPtr(witness), csize_t(witness.len),
-    bytesPtr(instances), csize_t(instances.len), nil, 0, addr length)
-  if sized notin [0.cint, 1.cint]:
-    raiseStatus(sized, "prove sizing")
-  result = newSeq[byte](int(length))
-  let status = zakuraHalo2KzgMultiProveRaw(
-    prepared.handle, bytesPtr(witness), csize_t(witness.len),
-    bytesPtr(instances), csize_t(instances.len),
-    bytesPtr(result), csize_t(result.len), addr length)
-  if status != 0:
+  when defined(halo2KzgMigrationVerifyOnly):
+    # Verify-only profile: the C ABI prove root is an unconditional
+    # unsupported stub (status 27).  No witness length/canonicality check,
+    # decoding, zeroization, output allocation, or entropy request occurs;
+    # the raw stub is called with a null output so the status is observed
+    # without any partial output write.
+    var length: csize_t = 0
+    let status = zakuraHalo2KzgMultiProveRaw(
+      prepared.handle, bytesPtr(witness), csize_t(witness.len),
+      bytesPtr(instances), csize_t(instances.len), nil, 0, addr length)
+    if status == 0:
+      raiseStatus(25, "prove unsupported stub unexpectedly succeeded")
     raiseStatus(status, "prove")
-  result.setLen(int(length))
+    result = @[]
+  else:
+    if witness.len != Halo2KzgMultiWitnessLen:
+      raiseStatus(9, "prove witness")
+    var length: csize_t
+    let sized = zakuraHalo2KzgMultiProveRaw(
+      prepared.handle, bytesPtr(witness), csize_t(witness.len),
+      bytesPtr(instances), csize_t(instances.len), nil, 0, addr length)
+    if sized notin [0.cint, 1.cint]:
+      raiseStatus(sized, "prove sizing")
+    result = newSeq[byte](int(length))
+    let status = zakuraHalo2KzgMultiProveRaw(
+      prepared.handle, bytesPtr(witness), csize_t(witness.len),
+      bytesPtr(instances), csize_t(instances.len),
+      bytesPtr(result), csize_t(result.len), addr length)
+    if status != 0:
+      raiseStatus(status, "prove")
+    result.setLen(int(length))
 
 proc verifyImpl(prepared: Halo2KzgMultiPrepared,
                 proof, instances: seq[byte]): bool =

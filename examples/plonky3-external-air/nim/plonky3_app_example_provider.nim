@@ -14,11 +14,44 @@
 ## The application profile is experimental and has not been independently
 ## audited. Do not use it for mainnet asset custody.
 
+import std/[os, strutils]
+
 import rustcrypto/algorithm/ffi/link
 import rustcrypto/algorithm/plonky3_app
 import ./plonky3_app_raw
 
-linkRustCryptoArchive("plonky3_app")
+const
+  ## Optional example-local Bare bundle manifest. Empty by default, in which
+  ## case the standard manifest-aware link registration below is unchanged.
+  ## Set only by an example-local Bare probe (for example the FRI migration
+  ## verify-only probe) to link its generated schemaVersion 2 bundle through
+  ## the fail-closed local resolver instead of the core dist manifest.
+  rustcryptoPlonky3LocalManifest {.strdefine.} = ""
+
+when rustcryptoPlonky3LocalManifest.len > 0:
+  const rustcryptoPlonky3LocalProfile {.strdefine: "rustCryptoProfile".} =
+    "plonky3-app-verify-only"
+  when defined(wasm32) and defined(rustcryptoBare):
+    const rustcryptoPlonky3LocalTarget = "wasm32-unknown-unknown"
+  else:
+    {.error: "rustcryptoPlonky3LocalManifest is supported only for the Bare wasm32-unknown-unknown target".}
+  const rustcryptoPlonky3LocalResolver =
+    currentSourcePath.parentDir / "resolve_halo2_kzg_migration_fri_manifest.py"
+  const localResolverRun = gorgeEx(
+    "python3 " & quoteShell(rustcryptoPlonky3LocalResolver) & " " &
+      quoteShell(rustcryptoPlonky3LocalManifest) &
+      " --target " & quoteShell(rustcryptoPlonky3LocalTarget) &
+      " --profile " & quoteShell(rustcryptoPlonky3LocalProfile)
+  )
+  when localResolverRun.exitCode != 0:
+    {.error: "Plonky3 example-local manifest resolver failed: " &
+      localResolverRun.output.}
+  const plonky3LocalLinkArgs = localResolverRun.output.strip
+  when plonky3LocalLinkArgs.len == 0:
+    {.error: "Plonky3 example-local manifest resolver produced empty link arguments".}
+  {.passL: plonky3LocalLinkArgs.}
+else:
+  linkRustCryptoArchive("plonky3_app")
 
 type
   ## Compile-time provider for the bundled example C ABI.

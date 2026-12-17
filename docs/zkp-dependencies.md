@@ -118,7 +118,11 @@ historically verified through the C ABI with Node `WebAssembly` / Node WASI
 (`ci/test_halo2_wasm.sh`) before ADR-0126; that script and those runtime claims are
 superseded and not current test-platform guarantees. Current WASI/Bare status is in
 `docs/engineering/wasi-capability-table.md`; Wasmer/WASI does not guarantee Browser,
-Web Crypto, or ICP host API execution.
+Web Crypto, or ICP host API execution. The #121 migration examples (Pasta IPA multi v2
+and Plonky3 FRI AIR `(10,2)` rev2) use only the existing `zakura-halo2-*` / `p3-*` pins
+with no Cargo.toml/lock change; their current Native/WASI execution and Bare link-only
+results are in `docs/engineering/halo2-kzg-migration-evidence.md` §7 (local container only;
+macOS/ICP/Browser runtime not measured).
 
 ## Per-algorithm archive ownership (Branch 97)
 
@@ -277,19 +281,30 @@ so wasm can build without atomics, plus warning-only cleanups. See
 update steps. `ci/check_halo2_axiom_warnings.sh` enforces `-D warnings` for native
 and both wasm targets in the `ZKP vendored halo2-axiom warnings` job.
 
-## #121: Halo2 KZG/BN254 SHPLONK 廃止と Pasta IPA / Goldilocks FRI 移行（2026-12-16）
+## #121: Halo2 KZG/BN254 SHPLONK 廃止と Pasta IPA / Goldilocks FRI 移行（2026-12-16 設計・2026-12-17 T01–T08 最終検証）
 
 [ADR-0130](adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md) により、
 Halo2 KZG/BN254 SHPLONK は新規用途で廃止（legacy opt-in の履歴検証のみ）とし、
 移行先を Pasta / Zakura IPA と Goldilocks / Plonky3 Hiding FRI とする。
 `snark-verifier` / vendored `halo2-axiom` の依存・checksum と利用範囲は変更しない。
-`halo2_kzg` は標準 bundle に含めない（0.4.0 Stage C で実装済み）。新しい
-`examples/halo2-kzg-migration` と Plonky3 AIR migration example は consumer-owned であり、
-標準 bundle や library 固定 registry に追加しない。既存の `zakura-halo2-proofs` /
-`zakura-halo2-gadgets` / `zakura-halo2-poseidon` 4.0.0 と `p3-*` 0.8.0 を使い、
-新しい KZG / 曲線 crate は追加しない。詳細・negative test 結果・実測は
-[`halo2-kzg-migration-guide.md`](engineering/halo2-kzg-migration-guide.md) と
-[`halo2-kzg-migration-evidence.md`](engineering/halo2-kzg-migration-evidence.md)。
+`halo2_kzg` は標準 bundle に含めない（0.4.0 Stage C で実装済み、標準 bundle は 25
+archives / 129 roots で BN254 archive なしを維持）。現行の移行例は
+`examples/halo2-kzg-migration`（IPA single v1 / multi v2、circuit `0x2_1002` version 2）と
+`examples/plonky3-external-air` の AIR `(10,2)` rev2 で、いずれも consumer-owned であり、
+標準 bundle や library 固定 registry には追加しない。既存の `zakura-halo2-proofs` /
+`zakura-halo2-gadgets` / `zakura-halo2-poseidon` 4.0.0 と `p3-*` 0.8.0 の既存 pin のみを
+使い、新しい KZG / 曲線 crate・新規依存・新規ライセンスは追加しない。
+2026-12-17 再監査では `rustcrypto-ffi/Cargo.toml` / `Cargo.lock` と examples の
+Cargo/lock 差分は空、`rustcrypto-ffi/Cargo.lock` SHA-256 は
+`ce5294a24ee26542237bd73cee6ed75d74b672d1e7bba29a43df2a19ddc6f672` のまま不変である。
+FRI の独立 descriptor pin は manifest `RCP3AIR2` 334 B の
+`614a7cb760bfb3b5c5f579ed7057bf8ddea1864ab8945aaa38c8aadbc0d06eed`。詳細・negative
+test 結果・実測（IPA multi v2 / FRI rev2、Native/WASI、Bare link-only、legacy 回帰）は
+[`halo2-kzg-migration-guide.md`](engineering/halo2-kzg-migration-guide.md)、
+[`halo2-kzg-migration-evidence.md`](engineering/halo2-kzg-migration-evidence.md) §7
+（§6 は 2026-12-16 の旧 revision 履歴）を参照する。移行例も experimental / 未監査 /
+production-blocked であり、Native/WASI 実行と Bare build/link-only がローカル検証範囲で、
+macOS 実機・Browser/JS/ICP/mobile runtime 実行は対象外・未実施である。
 
 ### K3: 外部 legacy BLS12-381 KZG は NOT ADOPTED / unsupported
 

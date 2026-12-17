@@ -189,3 +189,17 @@ task testProofInterop, "Generate and verify fresh proofs across Native and WASI 
 # Requires prepared Bare Wasm archive bundles for all applicable profiles.
 task testBareArchiveCoverage, "Link representative roots in every distributed Bare Wasm archive":
   exec "bash ci/test_bare_archive_coverage.sh"
+
+# Opt-in Halo2 KZG/BN254 -> Pasta IPA migration example and legacy regression.
+# Uses example-local archives and never changes the standard bundle or test inventory.
+task testHalo2KzgMigration, "Run the opt-in Halo2 KZG migration IPA example and legacy regression gates":
+  exec "bash ci/test_halo2_kzg_migration.sh"
+  exec "bash ci/test_halo2_kzg_migration_legacy.sh"
+
+# Opt-in Plonky3 FRI AIR (10,2) rev2 migration example gate (S1/S2/S3 link-only).
+task testHalo2KzgMigrationFri, "Run the opt-in Halo2 KZG migration FRI AIR S1/S2/S3 gate":
+  exec "bash ci/test_halo2_kzg_migration_fri.sh"
+
+# Manual benchmark; pass HALO2_KZG_BENCH_RUNS>=20 and WARMUP>=2 through the environment.
+task benchHalo2KzgMigration, "Run the Halo2 KZG migration IPA/FRI Native/WASI benchmark (runs>=20, warmup>=2)":
+  exec "bash ci/bench_halo2_kzg_migration.sh"

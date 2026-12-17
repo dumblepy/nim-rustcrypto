@@ -182,76 +182,327 @@ def verify_report(
             manifest_digest = _sha256_bytes(manifest_bytes)
             if report.get("manifest_sha256") != manifest_digest:
                 errors.append("manifest sha256 mismatch")
-            if manifest_data.get("schemaVersion") != 1:
-                errors.append("manifest schemaVersion is not 1")
-            if manifest_data.get("package") != "rustcrypto-ffi":
-                errors.append(f"manifest package mismatch: {manifest_data.get('package')!r}")
-            if manifest_data.get("target") != target:
-                errors.append(f"manifest target mismatch: {manifest_data.get('target')!r}")
-            if manifest_data.get("profile") != profile:
-                errors.append(f"manifest profile mismatch: {manifest_data.get('profile')!r}")
-            summary_data = report.get("manifest_summary")
-            if not isinstance(summary_data, dict):
-                errors.append("manifest_summary is missing")
-            else:
-                expected_summary = {
-                    "target": manifest_data.get("target"),
-                    "profile": manifest_data.get("profile"),
-                    "cargoTarget": manifest_data.get("cargoTarget"),
-                    "package": manifest_data.get("package"),
-                    "packageVersion": manifest_data.get("packageVersion"),
-                    "schemaVersion": manifest_data.get("schemaVersion"),
-                    "archives": len(manifest_data.get("archives", {}))
-                    if isinstance(manifest_data.get("archives"), dict) else None,
-                    "roots": len(manifest_data.get("symbolOwners", {}))
-                    if isinstance(manifest_data.get("symbolOwners"), dict) else None,
-                    "algorithms": len(manifest_data.get("algorithms", []))
-                    if isinstance(manifest_data.get("algorithms"), list) else None,
-                }
-                for key, expected in expected_summary.items():
-                    if summary_data.get(key) != expected:
-                        errors.append(
-                            f"manifest summary mismatch for {key}: "
-                            f"report={summary_data.get(key)!r} actual={expected!r}"
-                        )
-            archives = manifest_data.get("archives")
-            if isinstance(archives, dict):
-                for entry in archives.values():
-                    if isinstance(entry, dict):
-                        for symbol in entry.get("symbols", []):
-                            if isinstance(symbol, str):
-                                manifest_symbols.add(symbol)
-                summary["archives"] = sorted(archives)
-            owners = manifest_data.get("symbolOwners")
-            if isinstance(owners, dict):
-                manifest_symbols.update(s for s in owners if isinstance(s, str))
-            # Bind report link metadata to the manifest.
-            link = report.get("link")
-            if not isinstance(link, dict):
-                errors.append("report link metadata is missing")
-            else:
-                linked = link.get("linked_archives")
-                if not isinstance(linked, list) or not all(isinstance(x, str) for x in linked):
-                    errors.append("link.linked_archives is missing or invalid")
-                    linked = []
-                archive_files = {
-                    entry.get("file")
-                    for entry in archives.values()
-                    if isinstance(entry, dict) and isinstance(entry.get("file"), str)
-                } if isinstance(archives, dict) else set()
-                unknown = [name for name in linked if name not in archive_files]
-                if unknown:
-                    errors.append(f"link contains archives absent from manifest: {unknown}")
-                required_ids = link.get("required_archive_ids")
-                if not isinstance(required_ids, list) or not all(isinstance(x, str) for x in required_ids):
-                    errors.append("link.required_archive_ids is missing or invalid")
+            manifest_kind = manifest_data.get("manifestKind")
+            is_local_staticlib = manifest_kind == "example-local-consumer-staticlib"
+            is_local_bundle = manifest_kind == "example-local-plonky3-bundle"
+            if is_local_staticlib:
+                if manifest_data.get("schemaVersion") != 2:
+                    errors.append("local manifest schemaVersion is not 2")
+                if manifest_data.get("package") != "halo2-kzg-migration":
+                    errors.append(
+                        f"local manifest package mismatch: {manifest_data.get('package')!r}"
+                    )
+                if manifest_data.get("target") != target:
+                    errors.append(
+                        f"local manifest target mismatch: {manifest_data.get('target')!r}"
+                    )
+                if manifest_data.get("profile") != profile:
+                    errors.append(
+                        f"local manifest profile mismatch: {manifest_data.get('profile')!r}"
+                    )
+                archive = manifest_data.get("archive")
+                ownership = archive.get("ownership") if isinstance(archive, dict) else None
+                summary_data = report.get("manifest_summary")
+                if not isinstance(summary_data, dict):
+                    errors.append("manifest_summary is missing")
                 else:
-                    for archive_id in required_ids:
-                        entry = archives.get(archive_id) if isinstance(archives, dict) else None
-                        if not isinstance(entry, dict):
-                            errors.append(f"link requires archive absent from manifest: {archive_id}")
-                        elif entry.get("file") not in linked:
-                            errors.append(f"link required archive not linked: {archive_id}")
+                    expected_summary = {
+                        "path": str(manifest_path),
+                        "manifestKind": manifest_data.get("manifestKind"),
+                        "package": manifest_data.get("package"),
+                        "packageVersion": manifest_data.get("packageVersion"),
+                        "schemaVersion": manifest_data.get("schemaVersion"),
+                        "target": manifest_data.get("target"),
+                        "profile": manifest_data.get("profile"),
+                        "consumerFeatures": manifest_data.get("consumerFeatures"),
+                        "archiveId": archive.get("id") if isinstance(archive, dict) else None,
+                        "archiveFile": archive.get("file") if isinstance(archive, dict) else None,
+                        "archiveSize": archive.get("size") if isinstance(archive, dict) else None,
+                        "archiveSha256": archive.get("sha256")
+                        if isinstance(archive, dict)
+                        else None,
+                        "roots": len(ownership.get("rootOwners", {}))
+                        if isinstance(ownership, dict)
+                        and isinstance(ownership.get("rootOwners"), dict)
+                        else None,
+                        "verificationRoots": len(ownership.get("verificationRoots", []))
+                        if isinstance(ownership, dict)
+                        and isinstance(ownership.get("verificationRoots"), list)
+                        else None,
+                        "proveStubRoots": len(ownership.get("proveStubRoots", []))
+                        if isinstance(ownership, dict)
+                        and isinstance(ownership.get("proveStubRoots"), list)
+                        else None,
+                        "sharedRoots": len(ownership.get("sharedRoots", []))
+                        if isinstance(ownership, dict)
+                        and isinstance(ownership.get("sharedRoots"), list)
+                        else None,
+                    }
+                    for key, expected in expected_summary.items():
+                        if summary_data.get(key) != expected:
+                            errors.append(
+                                f"manifest summary mismatch for {key}: "
+                                f"report={summary_data.get(key)!r} actual={expected!r}"
+                            )
+                if isinstance(ownership, dict) and isinstance(
+                    ownership.get("rootOwners"), dict
+                ):
+                    manifest_symbols.update(
+                        s for s in ownership["rootOwners"] if isinstance(s, str)
+                    )
+                if isinstance(archive, dict):
+                    summary["archives"] = [archive.get("id")]
+                link = report.get("link")
+                if not isinstance(link, dict):
+                    errors.append("report link metadata is missing")
+                else:
+                    linked = link.get("linked_archives")
+                    if not isinstance(linked, list) or not all(
+                        isinstance(x, str) for x in linked
+                    ):
+                        errors.append("link.linked_archives is missing or invalid")
+                        linked = []
+                    archive_file = (
+                        archive.get("file") if isinstance(archive, dict) else None
+                    )
+                    if linked != [archive_file]:
+                        errors.append(
+                            f"link linked_archives mismatch: {linked!r} != {[archive_file]!r}"
+                        )
+                    required_ids = link.get("required_archive_ids")
+                    if not isinstance(required_ids, list) or not all(
+                        isinstance(x, str) for x in required_ids
+                    ):
+                        errors.append("link.required_archive_ids is missing or invalid")
+                    else:
+                        archive_id = (
+                            archive.get("id") if isinstance(archive, dict) else None
+                        )
+                        if required_ids != [archive_id]:
+                            errors.append(
+                                f"link required_archive_ids mismatch: "
+                                f"{required_ids!r} != {[archive_id]!r}"
+                            )
+            elif is_local_bundle:
+                expected_link_order = ["plonky3_app", "common"]
+                expected_files = {
+                    "plonky3_app": "librust_crypto_ffi_plonky3_app.a",
+                    "common": "librust_crypto_ffi_common.a",
+                }
+                if manifest_data.get("schemaVersion") != 2:
+                    errors.append("local bundle manifest schemaVersion is not 2")
+                if manifest_data.get("package") != "plonky3-external-air":
+                    errors.append(
+                        f"local bundle manifest package mismatch: {manifest_data.get('package')!r}"
+                    )
+                if manifest_data.get("packageVersion") != "0.1.0":
+                    errors.append(
+                        f"local bundle manifest packageVersion mismatch: "
+                        f"{manifest_data.get('packageVersion')!r}"
+                    )
+                if manifest_data.get("target") != target:
+                    errors.append(
+                        f"local bundle manifest target mismatch: {manifest_data.get('target')!r}"
+                    )
+                if manifest_data.get("profile") != profile:
+                    errors.append(
+                        f"local bundle manifest profile mismatch: {manifest_data.get('profile')!r}"
+                    )
+                if manifest_data.get("consumerFeatures") != ["verify-only"]:
+                    errors.append(
+                        f"local bundle consumerFeatures mismatch: "
+                        f"{manifest_data.get('consumerFeatures')!r}"
+                    )
+                link_order = manifest_data.get("linkOrder")
+                if link_order != expected_link_order:
+                    errors.append(f"local bundle linkOrder mismatch: {link_order!r}")
+                    link_order = expected_link_order
+                archives = manifest_data.get("archives")
+                if not isinstance(archives, dict) or sorted(archives) != sorted(expected_link_order):
+                    errors.append("local bundle archives table mismatch")
+                    archives = {}
+                for aid in expected_link_order:
+                    entry = archives.get(aid)
+                    if not isinstance(entry, dict):
+                        errors.append(f"local bundle archive {aid!r} must be an object")
+                        continue
+                    if entry.get("id") != aid:
+                        errors.append(f"local bundle archive id mismatch for {aid!r}")
+                    if entry.get("file") != expected_files[aid]:
+                        errors.append(f"local bundle archive file mismatch for {aid!r}")
+                    if entry.get("profile") != "plonky3-app-verify-only":
+                        errors.append(f"local bundle archive profile mismatch for {aid!r}")
+                    if entry.get("features") != ["verify-only"]:
+                        errors.append(f"local bundle archive features mismatch for {aid!r}")
+                    if not isinstance(entry.get("size"), int) or isinstance(entry.get("size"), bool) or entry.get("size", 0) <= 0:
+                        errors.append(f"local bundle archive size invalid for {aid!r}")
+                    sha = entry.get("sha256")
+                    if not isinstance(sha, str) or len(sha) != 64 or any(c not in "0123456789abcdef" for c in sha):
+                        errors.append(f"local bundle archive sha256 invalid for {aid!r}")
+                symbol_owners = manifest_data.get("symbolOwners")
+                ownership = manifest_data.get("ownership")
+                summary_data = report.get("manifest_summary")
+                if not isinstance(summary_data, dict):
+                    errors.append("manifest_summary is missing")
+                else:
+                    expected_summary = {
+                        "path": str(manifest_path),
+                        "manifestKind": manifest_data.get("manifestKind"),
+                        "package": manifest_data.get("package"),
+                        "packageVersion": manifest_data.get("packageVersion"),
+                        "schemaVersion": manifest_data.get("schemaVersion"),
+                        "target": manifest_data.get("target"),
+                        "profile": manifest_data.get("profile"),
+                        "consumerFeatures": manifest_data.get("consumerFeatures"),
+                        "linkOrder": link_order,
+                        "archives": list(expected_link_order),
+                        "archiveFiles": {
+                            aid: archives.get(aid, {}).get("file")
+                            for aid in expected_link_order
+                        },
+                        "archiveSizes": {
+                            aid: archives.get(aid, {}).get("size")
+                            for aid in expected_link_order
+                        },
+                        "archiveSha256": {
+                            aid: archives.get(aid, {}).get("sha256")
+                            for aid in expected_link_order
+                        },
+                        "symbolOwners": len(symbol_owners)
+                        if isinstance(symbol_owners, dict)
+                        else None,
+                        "rootOwners": len(ownership.get("rootOwners", {}))
+                        if isinstance(ownership, dict)
+                        and isinstance(ownership.get("rootOwners"), dict)
+                        else None,
+                        "roots": len(symbol_owners)
+                        if isinstance(symbol_owners, dict)
+                        else None,
+                    }
+                    for key, expected in expected_summary.items():
+                        if summary_data.get(key) != expected:
+                            errors.append(
+                                f"manifest summary mismatch for {key}: "
+                                f"report={summary_data.get(key)!r} actual={expected!r}"
+                            )
+                if isinstance(symbol_owners, dict):
+                    manifest_symbols.update(
+                        s for s in symbol_owners if isinstance(s, str)
+                    )
+                if isinstance(ownership, dict) and isinstance(
+                    ownership.get("rootOwners"), dict
+                ):
+                    manifest_symbols.update(
+                        s for s in ownership["rootOwners"] if isinstance(s, str)
+                    )
+                summary["archives"] = list(expected_link_order)
+                link = report.get("link")
+                if not isinstance(link, dict):
+                    errors.append("report link metadata is missing")
+                else:
+                    linked = link.get("linked_archives")
+                    if not isinstance(linked, list) or not all(
+                        isinstance(x, str) for x in linked
+                    ):
+                        errors.append("link.linked_archives is missing or invalid")
+                        linked = []
+                    expected_linked = [expected_files[aid] for aid in expected_link_order]
+                    if linked != expected_linked:
+                        errors.append(
+                            f"link linked_archives mismatch: {linked!r} != {expected_linked!r}"
+                        )
+                    required_ids = link.get("required_archive_ids")
+                    if not isinstance(required_ids, list) or not all(
+                        isinstance(x, str) for x in required_ids
+                    ):
+                        errors.append("link.required_archive_ids is missing or invalid")
+                    elif required_ids != expected_link_order:
+                        errors.append(
+                            f"link required_archive_ids mismatch: "
+                            f"{required_ids!r} != {expected_link_order!r}"
+                        )
+            else:
+                if manifest_data.get("schemaVersion") != 1:
+                    errors.append("manifest schemaVersion is not 1")
+                if manifest_data.get("manifestKind") is not None:
+                    errors.append(
+                        f"unexpected local manifestKind for core profile: "
+                        f"{manifest_data.get('manifestKind')!r}"
+                    )
+                if manifest_data.get("package") != "rustcrypto-ffi":
+                    errors.append(
+                        f"manifest package mismatch: {manifest_data.get('package')!r}"
+                    )
+                if manifest_data.get("target") != target:
+                    errors.append(
+                        f"manifest target mismatch: {manifest_data.get('target')!r}"
+                    )
+                if manifest_data.get("profile") != profile:
+                    errors.append(
+                        f"manifest profile mismatch: {manifest_data.get('profile')!r}"
+                    )
+                summary_data = report.get("manifest_summary")
+                if not isinstance(summary_data, dict):
+                    errors.append("manifest_summary is missing")
+                else:
+                    expected_summary = {
+                        "target": manifest_data.get("target"),
+                        "profile": manifest_data.get("profile"),
+                        "cargoTarget": manifest_data.get("cargoTarget"),
+                        "package": manifest_data.get("package"),
+                        "packageVersion": manifest_data.get("packageVersion"),
+                        "schemaVersion": manifest_data.get("schemaVersion"),
+                        "archives": len(manifest_data.get("archives", {}))
+                        if isinstance(manifest_data.get("archives"), dict) else None,
+                        "roots": len(manifest_data.get("symbolOwners", {}))
+                        if isinstance(manifest_data.get("symbolOwners"), dict) else None,
+                        "algorithms": len(manifest_data.get("algorithms", []))
+                        if isinstance(manifest_data.get("algorithms"), list) else None,
+                    }
+                    for key, expected in expected_summary.items():
+                        if summary_data.get(key) != expected:
+                            errors.append(
+                                f"manifest summary mismatch for {key}: "
+                                f"report={summary_data.get(key)!r} actual={expected!r}"
+                            )
+                archives = manifest_data.get("archives")
+                if isinstance(archives, dict):
+                    for entry in archives.values():
+                        if isinstance(entry, dict):
+                            for symbol in entry.get("symbols", []):
+                                if isinstance(symbol, str):
+                                    manifest_symbols.add(symbol)
+                    summary["archives"] = sorted(archives)
+                owners = manifest_data.get("symbolOwners")
+                if isinstance(owners, dict):
+                    manifest_symbols.update(s for s in owners if isinstance(s, str))
+                # Bind report link metadata to the manifest.
+                link = report.get("link")
+                if not isinstance(link, dict):
+                    errors.append("report link metadata is missing")
+                else:
+                    linked = link.get("linked_archives")
+                    if not isinstance(linked, list) or not all(isinstance(x, str) for x in linked):
+                        errors.append("link.linked_archives is missing or invalid")
+                        linked = []
+                    archive_files = {
+                        entry.get("file")
+                        for entry in archives.values()
+                        if isinstance(entry, dict) and isinstance(entry.get("file"), str)
+                    } if isinstance(archives, dict) else set()
+                    unknown = [name for name in linked if name not in archive_files]
+                    if unknown:
+                        errors.append(f"link contains archives absent from manifest: {unknown}")
+                    required_ids = link.get("required_archive_ids")
+                    if not isinstance(required_ids, list) or not all(isinstance(x, str) for x in required_ids):
+                        errors.append("link.required_archive_ids is missing or invalid")
+                    else:
+                        for archive_id in required_ids:
+                            entry = archives.get(archive_id) if isinstance(archives, dict) else None
+                            if not isinstance(entry, dict):
+                                errors.append(f"link requires archive absent from manifest: {archive_id}")
+                            elif entry.get("file") not in linked:
+                                errors.append(f"link required archive not linked: {archive_id}")
         elif manifest_data is not None:
             errors.append("manifest is not a JSON object")
 
@@ -390,19 +641,24 @@ def verify_report(
                 check_bundle(spec, manifest_path, nm_path) if nm_path is not None else None
             except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
                 errors.append(f"verify-only bundle rejected: {error}")
-            for required_archive in spec.get("required_archives", [spec["required_archive"]]):
-                entry = manifest_data.get("archives", {}).get(required_archive)
-                if isinstance(entry, dict) and isinstance(report.get("link"), dict):
-                    linked = report["link"].get("linked_archives", [])
-                    if entry.get("file") not in linked:
-                        errors.append(
-                            f"required verify-only archive not linked: {required_archive}"
-                        )
-            for forbidden_archive in spec.get("forbidden_archives", []):
-                entry = manifest_data.get("archives", {}).get(forbidden_archive)
-                if isinstance(entry, dict) and isinstance(report.get("link"), dict):
-                    if entry.get("file") in report["link"].get("linked_archives", []):
-                        errors.append(f"forbidden prover archive linked: {forbidden_archive}")
+            if isinstance(manifest_data.get("archives"), dict):
+                for required_archive in spec.get(
+                    "required_archives", [spec["required_archive"]]
+                ):
+                    entry = manifest_data.get("archives", {}).get(required_archive)
+                    if isinstance(entry, dict) and isinstance(report.get("link"), dict):
+                        linked = report["link"].get("linked_archives", [])
+                        if entry.get("file") not in linked:
+                            errors.append(
+                                f"required verify-only archive not linked: {required_archive}"
+                            )
+                for forbidden_archive in spec.get("forbidden_archives", []):
+                    entry = manifest_data.get("archives", {}).get(forbidden_archive)
+                    if isinstance(entry, dict) and isinstance(report.get("link"), dict):
+                        if entry.get("file") in report["link"].get("linked_archives", []):
+                            errors.append(
+                                f"forbidden prover archive linked: {forbidden_archive}"
+                            )
         if wasm_valid and nm_path is not None:
             try:
                 check_wasm(spec, wasm_path, nm_path)
@@ -418,7 +674,17 @@ def verify_report(
         final_spec["patterns"] = [
             p for p in spec.get("patterns", []) if p not in scoped
         ]
-        recomputed_hits = hits(final_spec, candidates)
+        recomputed_hits = set(hits(final_spec, candidates))
+        final_only_patterns = list(spec.get("final_patterns", []))
+        if final_only_patterns:
+            # final_patterns describe symbols that are allowed in the archive
+            # (for example documented verify-only prove ABI stubs) but must not
+            # survive into the final linked module.
+            final_candidates = set(actual_symbols) | set(actual_export_map)
+            recomputed_hits.update(
+                hits({"patterns": final_only_patterns}, final_candidates)
+            )
+        recomputed_hits = sorted(recomputed_hits)
         if recomputed_hits:
             errors.append(f"actual forbidden prover symbols present: {_format_hits(recomputed_hits)}")
     elif looks_verify_only_profile(profile):

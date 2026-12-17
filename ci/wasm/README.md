@@ -20,7 +20,13 @@ other runtime.
 - `link_probe.py` — compiles all Nim C units and the support unit for
   `wasm32-unknown-unknown`, validates the Nim link closure against the resolved
   manifest bundle, and links with `rust-lld`/`wasm-ld` using `--no-entry`,
-  `--gc-sections`, `--export-memory`, and explicit `--export` flags.
+  `--gc-sections`, `--export-memory`, and explicit `--export` flags. It also
+  accepts example-local schemaVersion 2 manifests: the IPA single-archive kind
+  (`manifestKind: example-local-consumer-staticlib`) and the FRI multi-archive
+  kind (`manifestKind: example-local-plonky3-bundle`, `plonky3_app` + `common`
+  with explicit `linkOrder`, measured size/SHA-256, target/profile, root
+  ownership and forbidden-flag checks). Standard core bundle manifests keep
+  their existing validation path.
 - `validate_wasm.py` — strict local Wasm parser/validator (no `wasm-tools`
   dependency) checking magic/version, wasm32 architecture, sections,
   imports/exports, required exports/symbols, import allowlist, and forbidden

@@ -21,6 +21,7 @@ use rust_crypto_ffi::plonky3::profile::DIGEST_BYTES;
 
 use crate::deposit::DepositLike;
 use crate::deposit_v2::DepositV2;
+use crate::halo2_kzg_migration::Halo2KzgMigration;
 use crate::prf_unit::PrfUnit;
 use crate::spend::Spend;
 use crate::spend_u128::SpendU128;
@@ -43,6 +44,7 @@ macro_rules! dispatch {
                 (6, 1) => SpendU128,
                 (8, 1) => SpendU128Prf,
                 (9, 1) => PrfUnit,
+                (10, 2) => Halo2KzgMigration,
             },
             $operation($($argument)*)
         )
@@ -81,8 +83,8 @@ pub extern "C" fn rustcrypto_plonky3_app_max_public_fields() -> usize {
 }
 
 /// Maximum proof envelope accepted by the registry (the largest descriptor
-/// budget across both revisions). A short output buffer is always rejected
-/// before proving.
+/// budget across every registered AIR). A short output buffer is rejected
+/// without writing partial output.
 #[unsafe(no_mangle)]
 pub extern "C" fn rustcrypto_plonky3_app_max_proof_len() -> usize {
     app::max_proof_bytes::<DepositLike>()
@@ -92,6 +94,7 @@ pub extern "C" fn rustcrypto_plonky3_app_max_proof_len() -> usize {
         .max(app::max_proof_bytes::<SpendU128>())
         .max(app::max_proof_bytes::<SpendU128Prf>())
         .max(app::max_proof_bytes::<PrfUnit>())
+        .max(app::max_proof_bytes::<Halo2KzgMigration>())
 }
 
 /// Write the canonical descriptor manifest for one approved AIR.
@@ -207,6 +210,23 @@ pub unsafe extern "C" fn rustcrypto_plonky3_app_merkle(
     unsafe { app::merkle_entry(left, left_len, right, right_len, output, capacity, written) }
 }
 
+#[cfg(test)]
+fn expected_registered_max_proof_len() -> usize {
+    [
+        app::max_proof_bytes::<DepositLike>(),
+        app::max_proof_bytes::<Spend>(),
+        app::max_proof_bytes::<DepositV2>(),
+        app::max_proof_bytes::<SpendV2>(),
+        app::max_proof_bytes::<SpendU128>(),
+        app::max_proof_bytes::<SpendU128Prf>(),
+        app::max_proof_bytes::<PrfUnit>(),
+        app::max_proof_bytes::<Halo2KzgMigration>(),
+    ]
+    .into_iter()
+    .max()
+    .expect("non-empty registry")
+}
+
 #[cfg(all(test, feature = "verify-only"))]
 mod verify_only_tests {
     use super::*;
@@ -226,8 +246,42 @@ mod verify_only_tests {
             },
             RUSTCRYPTO_ERR_INVALID_PARAMETER
         );
+        // `(10, 2)` is registered and inspectable without the prover, while the
+        // historical `(10, 1)` revision stays unknown.
+        let mut manifest = [0u8; 512];
+        assert_eq!(
+            unsafe {
+                rustcrypto_plonky3_app_inspect(
+                    10,
+                    2,
+                    manifest.as_mut_ptr(),
+                    manifest.len(),
+                    &mut written,
+                )
+            },
+            rust_crypto_ffi::RUSTCRYPTO_OK
+        );
+        assert_eq!(&manifest[..8], b"RCP3AIR2");
+        written = 7;
+        assert_eq!(
+            unsafe {
+                rustcrypto_plonky3_app_inspect(
+                    10,
+                    1,
+                    manifest.as_mut_ptr(),
+                    manifest.len(),
+                    &mut written,
+                )
+            },
+            RUSTCRYPTO_ERR_INVALID_PARAMETER
+        );
+        assert_eq!(written, 0);
         // `rustcrypto_plonky3_app_prove` is intentionally not compiled or
         // exported by a verify-only build.
+        assert_eq!(
+            rustcrypto_plonky3_app_max_proof_len(),
+            expected_registered_max_proof_len()
+        );
         assert_eq!(rustcrypto_plonky3_app_max_proof_len(), 1 << 20);
     }
 }
@@ -292,13 +346,53 @@ mod tests {
     }
 
     #[test]
-    fn max_proof_len_is_derived_from_the_registered_descriptors() {
+    fn max_proof_len_is_derived_from_all_registered_descriptors() {
         use rust_crypto_ffi::plonky3::application::ApprovedAir;
-        let expected = DepositLike::descriptor()
-            .limits
-            .max_proof_bytes
-            .max(Spend::descriptor().limits.max_proof_bytes) as usize;
-        assert_eq!(rustcrypto_plonky3_app_max_proof_len(), expected);
+        let registered = [
+            ((3, 1), DepositLike::descriptor()),
+            ((3, 2), DepositV2::descriptor()),
+            ((4, 1), Spend::descriptor()),
+            ((4, 2), SpendV2::descriptor()),
+            ((6, 1), SpendU128::descriptor()),
+            ((8, 1), SpendU128Prf::descriptor()),
+            ((9, 1), PrfUnit::descriptor()),
+            ((10, 2), Halo2KzgMigration::descriptor()),
+        ];
+        let expected = registered
+            .iter()
+            .map(|(_, descriptor)| descriptor.limits.max_proof_bytes as usize)
+            .max()
+            .expect("non-empty registry");
+        assert_eq!(
+            rustcrypto_plonky3_app_max_proof_len(),
+            expected,
+            "max_proof_len must match the largest registered descriptor budget"
+        );
+        assert_eq!(rustcrypto_plonky3_app_max_proof_len(), 1 << 20);
+        assert_eq!(
+            rustcrypto_plonky3_app_max_proof_len(),
+            expected_registered_max_proof_len()
+        );
+        for ((air, revision), descriptor) in registered {
+            assert_eq!((descriptor.air_id, descriptor.air_revision), (air, revision));
+            let mut buffer = vec![0u8; 64 * 1024];
+            let mut written = 0usize;
+            assert_eq!(
+                unsafe {
+                    rustcrypto_plonky3_app_inspect(
+                        air,
+                        revision,
+                        buffer.as_mut_ptr(),
+                        buffer.len(),
+                        &mut written,
+                    )
+                },
+                rust_crypto_ffi::RUSTCRYPTO_OK,
+                "registered pair ({air}, {revision}) must dispatch"
+            );
+            assert_eq!(&buffer[..8], b"RCP3AIR2");
+            assert_eq!(written, descriptor.manifest().unwrap().len());
+        }
     }
 
     #[test]

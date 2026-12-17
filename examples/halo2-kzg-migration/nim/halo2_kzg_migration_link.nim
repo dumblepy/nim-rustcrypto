@@ -40,20 +40,44 @@ const
       "native"
     else:
       "wasi"
+  halo2KzgMigrationProfileLabel* =
+    when defined(halo2KzgMigrationVerifyOnly):
+      "verify-only"
+    else:
+      "prover"
 
 const
+  halo2KzgMigrationManifest {.strdefine.} = ""
   consumerManifestName =
     when defined(halo2KzgMigrationVerifyOnly):
       "halo2_kzg_migration_verifyonly_manifest.json"
     else:
       "halo2_kzg_migration_manifest.json"
-  manifestPath = currentSourcePath.parentDir / consumerManifestName
+  manifestPath =
+    when halo2KzgMigrationManifest.len > 0:
+      halo2KzgMigrationManifest
+    else:
+      currentSourcePath.parentDir / consumerManifestName
+  manifestProfile =
+    when defined(halo2KzgMigrationVerifyOnly):
+      when defined(rustcryptoBare):
+        "halo2-kzg-migration-verify-only"
+      else:
+        "verify-only"
+    else:
+      "prover"
   resolverPath = currentSourcePath.parentDir / "resolve_halo2_kzg_migration_manifest.py"
 
-const halo2KzgMigrationLinkArgs = staticExec(
+const resolverRun = gorgeEx(
   "python3 " & quoteShell(resolverPath) & " " & quoteShell(manifestPath) &
-    " --target " & quoteShell(halo2KzgMigrationTarget)
-).strip
+    " --target " & quoteShell(halo2KzgMigrationTarget) &
+    " --profile " & quoteShell(manifestProfile)
+)
+
+when resolverRun.exitCode != 0:
+  {.error: "Halo2 KZG migration archive resolver failed: " & resolverRun.output.}
+
+const halo2KzgMigrationLinkArgs = resolverRun.output.strip
 
 when halo2KzgMigrationLinkArgs.len == 0:
   {.error: "Halo2 KZG migration archive resolver produced empty link arguments".}

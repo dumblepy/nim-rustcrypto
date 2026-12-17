@@ -1528,6 +1528,186 @@
           "required": true
         }
       ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_halo2_kzg_migration_fri",
+      "source": "tests/algorithm/test_halo2_kzg_migration_fri.nim",
+      "group": "halo2_kzg_migration_fri",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "plonky3-app"
+      ],
+      "cases": [
+        {
+          "case_id": "halo2_kzg_migration_fri.001",
+          "suite": "Halo2KzgMigrationFri profile and fixture",
+          "test": "profile constants and descriptor pin match the checked-in fixture",
+          "required": true
+        },
+        {
+          "case_id": "halo2_kzg_migration_fri.002",
+          "suite": "Halo2KzgMigrationFri profile and fixture",
+          "test": "honest v2 fixture validates and verifies through the typed API",
+          "required": true
+        },
+        {
+          "case_id": "halo2_kzg_migration_fri.003",
+          "suite": "Halo2KzgMigrationFri profile and fixture",
+          "test": "descriptor validation rejects relabel, schema and limit mutations",
+          "required": true
+        },
+        {
+          "case_id": "halo2_kzg_migration_fri.004",
+          "suite": "Halo2KzgMigrationFri profile and fixture",
+          "test": "rejects the historical v1 fixture proof, public and descriptor",
+          "required": true
+        },
+        {
+          "case_id": "halo2_kzg_migration_fri.005",
+          "suite": "Halo2KzgMigrationFri profile and fixture",
+          "test": "rejects legacy KZG and IPA artifacts without reinterpretation",
+          "required": true
+        },
+        {
+          "case_id": "halo2_kzg_migration_fri.006",
+          "suite": "Halo2KzgMigrationFri profile and fixture",
+          "test": "rejects another AIR proof and unsupported AIR or revision",
+          "required": true
+        },
+        {
+          "case_id": "halo2_kzg_migration_fri.007",
+          "suite": "Halo2KzgMigrationFri profile and fixture",
+          "test": "distinguishes valid-but-false public values from malformed envelopes",
+          "required": true
+        },
+        {
+          "case_id": "halo2_kzg_migration_fri.008",
+          "suite": "Halo2KzgMigrationFri profile and fixture",
+          "test": "rejects tampered, trailing, truncated and oversized proofs",
+          "required": true
+        },
+        {
+          "case_id": "halo2_kzg_migration_fri.009",
+          "suite": "Halo2KzgMigrationFri fresh proofs",
+          "test": "proves and verifies boundary starts s=0, s=1 and s=65280",
+          "required": true
+        },
+        {
+          "case_id": "halo2_kzg_migration_fri.010",
+          "suite": "Halo2KzgMigrationFri fresh proofs",
+          "test": "rejects s=65281, wrong b_start and malformed witnesses",
+          "required": true
+        },
+        {
+          "case_id": "halo2_kzg_migration_fri.011",
+          "suite": "Halo2KzgMigrationFri fresh proofs",
+          "test": "prove rejects unbound or noncanonical public envelopes",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_halo2_kzg_migration_fri_verify_only",
+      "source": "tests/algorithm/test_halo2_kzg_migration_fri_verify_only.nim",
+      "group": "halo2_kzg_migration_fri_verify_only",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "plonky3-app-verify-only"
+      ],
+      "cases": [
+        {
+          "case_id": "halo2_kzg_migration_fri_verify_only.001",
+          "suite": "Halo2KzgMigrationFri verify-only profile and fixture",
+          "test": "profile constants and descriptor pin match the checked-in fixture",
+          "required": true
+        },
+        {
+          "case_id": "halo2_kzg_migration_fri_verify_only.002",
+          "suite": "Halo2KzgMigrationFri verify-only profile and fixture",
+          "test": "honest v2 fixture validates and verifies through the typed API",
+          "required": true
+        },
+        {
+          "case_id": "halo2_kzg_migration_fri_verify_only.003",
+          "suite": "Halo2KzgMigrationFri verify-only profile and fixture",
+          "test": "descriptor validation rejects relabel, schema and limit mutations",
+          "required": true
+        },
+        {
+          "case_id": "halo2_kzg_migration_fri_verify_only.004",
+          "suite": "Halo2KzgMigrationFri verify-only profile and fixture",
+          "test": "rejects the historical v1 fixture proof, public and descriptor",
+          "required": true
+        },
+        {
+          "case_id": "halo2_kzg_migration_fri_verify_only.005",
+          "suite": "Halo2KzgMigrationFri verify-only profile and fixture",
+          "test": "rejects legacy KZG and IPA artifacts without reinterpretation",
+          "required": true
+        },
+        {
+          "case_id": "halo2_kzg_migration_fri_verify_only.006",
+          "suite": "Halo2KzgMigrationFri verify-only profile and fixture",
+          "test": "rejects another AIR proof and unsupported AIR or revision",
+          "required": true
+        },
+        {
+          "case_id": "halo2_kzg_migration_fri_verify_only.007",
+          "suite": "Halo2KzgMigrationFri verify-only profile and fixture",
+          "test": "distinguishes valid-but-false public values from malformed envelopes",
+          "required": true
+        },
+        {
+          "case_id": "halo2_kzg_migration_fri_verify_only.008",
+          "suite": "Halo2KzgMigrationFri verify-only profile and fixture",
+          "test": "rejects tampered, trailing, truncated and oversized proofs",
+          "required": true
+        },
+        {
+          "case_id": "halo2_kzg_migration_fri_verify_only.009",
+          "suite": "Halo2KzgMigrationFri verify-only capability",
+          "test": "prove API is unavailable and repeated verification is entropy-independent",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.interop.halo2_kzg_migration_fri_interop",
+      "source": "tests/interop/halo2_kzg_migration_fri_interop.nim",
+      "group": "halo2_kzg_migration_fri_interop",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "plonky3-app"
+      ],
+      "cases": [
+        {
+          "case_id": "halo2_kzg_migration_fri_interop.001",
+          "suite": "Halo2KzgMigrationFri proof exchange",
+          "test": "fixture v2 proof verifies with pinned descriptor",
+          "required": true
+        },
+        {
+          "case_id": "halo2_kzg_migration_fri_interop.002",
+          "suite": "Halo2KzgMigrationFri proof exchange",
+          "test": "fresh proof exchange verifies and rejects mutations",
+          "required": true
+        },
+        {
+          "case_id": "halo2_kzg_migration_fri_interop.003",
+          "suite": "Halo2KzgMigrationFri proof exchange",
+          "test": "artifact metadata is public-only and pinned",
+          "required": true
+        }
+      ]
     }
   ]
 }

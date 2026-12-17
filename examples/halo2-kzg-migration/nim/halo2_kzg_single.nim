@@ -23,7 +23,7 @@ proc zakuraHandleDigestRaw(
 proc zakuraHalo2KzgSinglePrepareRaw(k: uint32, handleOut: ptr uint64): cint {.
   cdecl, importc: "zakura_halo2_kzg_single_prepare".}
 
-proc zakuraHalo2KzgSingleProveRaw(
+proc zakuraHalo2KzgSingleProveRaw*(
   handle: uint64,
   witness: ptr uint8,
   witnessLen: csize_t,
@@ -123,22 +123,37 @@ proc prepareImpl(k: uint32): Halo2KzgSinglePrepared =
 
 proc proveImpl(prepared: Halo2KzgSinglePrepared,
                witness, instances: seq[byte]): seq[byte] =
-  if witness.len != Halo2KzgSingleWitnessLen:
-    raiseStatus(9, "prove witness")
-  var length: csize_t
-  let sized = zakuraHalo2KzgSingleProveRaw(
-    prepared.handle, bytesPtr(witness), csize_t(witness.len),
-    bytesPtr(instances), csize_t(instances.len), nil, 0, addr length)
-  if sized notin [0.cint, 1.cint]:
-    raiseStatus(sized, "prove sizing")
-  result = newSeq[byte](int(length))
-  let status = zakuraHalo2KzgSingleProveRaw(
-    prepared.handle, bytesPtr(witness), csize_t(witness.len),
-    bytesPtr(instances), csize_t(instances.len),
-    bytesPtr(result), csize_t(result.len), addr length)
-  if status != 0:
+  when defined(halo2KzgMigrationVerifyOnly):
+    # Verify-only profile: the C ABI prove root is an unconditional
+    # unsupported stub (status 27).  No witness length/canonicality check,
+    # decoding, zeroization, output allocation, or entropy request occurs;
+    # the raw stub is called with a null output so the status is observed
+    # without any partial output write.
+    var length: csize_t = 0
+    let status = zakuraHalo2KzgSingleProveRaw(
+      prepared.handle, bytesPtr(witness), csize_t(witness.len),
+      bytesPtr(instances), csize_t(instances.len), nil, 0, addr length)
+    if status == 0:
+      raiseStatus(25, "prove unsupported stub unexpectedly succeeded")
     raiseStatus(status, "prove")
-  result.setLen(int(length))
+    result = @[]
+  else:
+    if witness.len != Halo2KzgSingleWitnessLen:
+      raiseStatus(9, "prove witness")
+    var length: csize_t
+    let sized = zakuraHalo2KzgSingleProveRaw(
+      prepared.handle, bytesPtr(witness), csize_t(witness.len),
+      bytesPtr(instances), csize_t(instances.len), nil, 0, addr length)
+    if sized notin [0.cint, 1.cint]:
+      raiseStatus(sized, "prove sizing")
+    result = newSeq[byte](int(length))
+    let status = zakuraHalo2KzgSingleProveRaw(
+      prepared.handle, bytesPtr(witness), csize_t(witness.len),
+      bytesPtr(instances), csize_t(instances.len),
+      bytesPtr(result), csize_t(result.len), addr length)
+    if status != 0:
+      raiseStatus(status, "prove")
+    result.setLen(int(length))
 
 proc verifyImpl(prepared: Halo2KzgSinglePrepared,
                 proof, instances: seq[byte]): bool =

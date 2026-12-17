@@ -218,6 +218,14 @@ class ValidatorTests(unittest.TestCase):
             ("native", "lean", "test_lean_vm", 3),
             ("native", "plonky3-app", "air_prf_smoke", 3),
             ("wasi", "plonky3-app", "air_prf_smoke", 3),
+            ("native", "plonky3-app", "halo2_kzg_migration_fri_suite", 11),
+            ("wasi", "plonky3-app", "halo2_kzg_migration_fri_suite", 11),
+            ("native", "plonky3-app-verify-only",
+             "halo2_kzg_migration_fri_verify_only_suite", 9),
+            ("wasi", "plonky3-app-verify-only",
+             "halo2_kzg_migration_fri_verify_only_suite", 9),
+            ("native", "plonky3-app", "halo2_kzg_migration_fri_interop", 3),
+            ("wasi", "plonky3-app", "halo2_kzg_migration_fri_interop", 3),
         )
         for target, profile, entry, count in counts:
             with self.subTest(target=target, profile=profile, entry=entry):
@@ -227,7 +235,7 @@ class ValidatorTests(unittest.TestCase):
                     count,
                 )
         modules = load_inventory_modules()
-        self.assertEqual(sum(len(m["cases"]) for m in modules), 514)
+        self.assertEqual(sum(len(m["cases"]) for m in modules), 537)
         for module in modules:
             self.assertTrue(module["suite_id"])
             self.assertTrue(module["targets"])
@@ -258,10 +266,10 @@ class ValidatorTests(unittest.TestCase):
 
     def test_inventory_groups_keep_shared_sources_and_case_total(self):
         modules = load_inventory_modules()
-        self.assertEqual(len(modules), 66)
+        self.assertEqual(len(modules), 69)
         sources = [module["source"] for module in modules]
         self.assertEqual(len(sources), len(set(sources)))
-        self.assertEqual(sum(len(module["cases"]) for module in modules), 514)
+        self.assertEqual(sum(len(module["cases"]) for module in modules), 537)
         group_cases = {}
         for module in modules:
             group_cases[module["group"]] = (

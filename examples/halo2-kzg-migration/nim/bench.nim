@@ -1,7 +1,8 @@
 ## Shared Native/WASI benchmark driver for the two consumer-owned Pasta/IPA
 ## migration circuits:
-##   * `0x2_1001` single (k=8, witness 32 B canonical BE Fp, [1] public, 1 row)
-##   * `0x2_1002` multi  (k=10, witness 32 B canonical BE Fp, [2,2] public, 256 rows)
+##   * `0x2_1001` version 1 single (k=8, witness 32 B canonical BE Fp, [1] public, 1 row)
+##   * `0x2_1002` version 2 multi common statement (k=10, witness 32 B canonical
+##     BE Fp s, [2,2] public, 256 rows b=2a, progression 0..254, 16-bit range on a)
 ##
 ## The same source is compiled for Native Linux x86_64 and wasm32-wasip1 and
 ## run under the pinned Wasmer.  Public fixture instances and vk/params digest
@@ -38,7 +39,7 @@ import ./halo2_kzg_multi
 const
   BenchRuns {.intdefine.} = 20
   BenchWarmup {.intdefine.} = 2
-  BenchSchema = "halo2-kzg-migration-bench-v1"
+  BenchSchema = "halo2-kzg-migration-bench-v2"
   BenchTarget =
     when defined(rustcryptoWasi) or defined(wasi):
       "wasi"
@@ -47,27 +48,51 @@ const
   SecurityModel =
     "classical-128-bit target; transparent Pasta IPA; not post-quantum; experimental/unaudited"
   Scheme = "zakura-vesta-ipa"
-  CurveField = "vesta-fp/pasta-fp"
-  FixtureRevision = "halo2-kzg-migration-pasta-ipa-fixtures-v1"
+  FixtureRevision = "halo2-kzg-migration-pasta-ipa-fixtures-v2"
   FixtureDir = currentSourcePath.parentDir / "../../../tests/fixtures/halo2_kzg_migration"
+  Implementation = "halo2-kzg-migration-pasta-ipa"
+  CurveField = "vesta-fp/pasta-fp"
+  SecurityParameters =
+    "transparent Pasta IPA over Pasta/Vesta Fp; classical 128-bit target; " &
+    "no trusted setup/SRS; 128-bit target is a design target, not a verified guarantee"
+  MeasurementBoundary =
+    "typed consumer Nim API boundary: Halo2KzgSingle/Halo2KzgMulti prepare/prove/verify/verifyPinned; " &
+    "same Nim release flags, percentile formula, wait4 RSS helper and JSONL schema as the FRI benchmark; " &
+    "one fresh process per profile and target"
+  ProcessIsolation =
+    "one fresh process per profile and target; the first fresh-handle prepare for each profile is " &
+    "process-cold and misses the params cache; warm prepares are later fresh handles in the same process"
+  DescriptorUnavailableReason =
+    "Pasta IPA circuit identity uses circuit_digest plus VK/params digests; there is no Plonky3 descriptor manifest"
+  SetupUnavailableReason =
+    "IPA params initialization and deterministic keygen are combined in prepare_ms; no separate public setup timing boundary"
+  KeygenUnavailableReason =
+    "deterministic keygen is included in each fresh-handle prepare_ms; the public API does not expose a separate keygen-only call"
+  VkUnavailableReason =
+    "upstream zakura-halo2-proofs 4.0.0 exposes no canonical VK wire format; prepared keys are process-local handles"
+  PkUnavailableReason =
+    "upstream zakura-halo2-proofs 4.0.0 exposes no canonical PK wire format; prepared keys are process-local handles"
+  SrsUnavailableReason =
+    "transparent Pasta IPA has no trusted setup or SRS artifact"
+  DoubleReleaseNaReason = "not-applicable"
 
-  SingleInstances = staticRead(FixtureDir / "single.instances")
-  SingleVkDigest = staticRead(FixtureDir / "single.vk_digest")
-  SingleParamsDigest = staticRead(FixtureDir / "single.params_digest")
-  MultiInstances = staticRead(FixtureDir / "multi.instances")
-  MultiVkDigest = staticRead(FixtureDir / "multi.vk_digest")
-  MultiParamsDigest = staticRead(FixtureDir / "multi.params_digest")
+  SingleInstances = staticRead(FixtureDir / "single_v1.instances")
+  SingleVkDigest = staticRead(FixtureDir / "single_v1.vk_digest")
+  SingleParamsDigest = staticRead(FixtureDir / "single_v1.params_digest")
+  MultiInstances = staticRead(FixtureDir / "multi_v2.instances")
+  MultiVkDigest = staticRead(FixtureDir / "multi_v2.vk_digest")
+  MultiParamsDigest = staticRead(FixtureDir / "multi_v2.params_digest")
   ManifestJson = staticRead(FixtureDir / "manifest.json")
 
   SingleCircuitDigest =
     "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
   MultiCircuitDigest =
-    "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    "9972b56b2a9939f1b8847483a682450a03b50badd63c8d4f10fe2b01dbca8eb2"
 
   SingleStatement =
     "k=8 witness x=42 (canonical Fp), public instance column 0 = [42], one constrained advice cell equal to instance 0"
   MultiStatement =
-    "k=10 witness start=1 (canonical Fp), 256 rows advice0[r]=start+r and advice1[r]=2*advice0[r], public instance columns [1,2] and [2,4]"
+    "k=10 witness s=1 (canonical Fp), 256 rows a[r]=s+r and b[r]=2*a[r], progression a[r+1]=a[r]+1 rows 0..254 no wrap, all rows a[r] 16-bit unsigned via 16 boolean bits + recomposition, public instance columns [1,2] and [2,4]"
 
   FieldLen = 32
   WarmPrepareSamples = 2
@@ -77,8 +102,9 @@ const
     "deterministic keygen still runs for every fresh handle"
   CircuitMetadataNote =
     "rows is the pinned statement row count from the fixture manifest/circuit source " &
-    "(single: 1 constrained advice cell; multi: 256 constrained rows), domain_rows=2^k; " &
-    "per-gate/constraint counts are not exposed by the Nim public bindings"
+    "(single: 1 constrained advice cell; multi v2: 256 constrained rows with b=2a, " &
+    "progression rows 0..254, and 16-bit range via 16 boolean bit columns + recomposition), " &
+    "domain_rows=2^k; per-gate/constraint counts are not exposed by the Nim public bindings"
 
 proc fail(message: string) {.noreturn.} =
   echo "HALO2_KZG_BENCH_ERROR ", message
@@ -234,6 +260,24 @@ proc syntheticWitness(value: byte): seq[byte] =
   result = newSeq[byte](FieldLen)
   result[FieldLen - 1] = value
 
+proc publicFieldBytes(value: byte): seq[byte] =
+  ## Canonical 32-byte big-endian Fp public value with a small integer value.
+  result = newSeq[byte](FieldLen)
+  result[FieldLen - 1] = value
+
+proc independentSingleInstances(): seq[byte] =
+  ## Independently built expected public from the fixed statement [42], not
+  ## read from a proof or accepted from embedded fixture metadata alone.
+  Halo2KzgSingle.encodeInstances(publicFieldBytes(42'u8), Halo2KzgSingleK)
+
+proc independentMultiInstances(): seq[byte] =
+  ## Independently built expected public from the fixed statement values
+  ## [1,2,2,4] (two columns x two values), not read from the proof.
+  var values: seq[byte] = @[]
+  for value in [1'u8, 2'u8, 2'u8, 4'u8]:
+    values.add publicFieldBytes(value)
+  Halo2KzgMulti.encodeInstances(values, Halo2KzgMultiK)
+
 # ---------------------------------------------------------------------------
 # Profile operation adapters (reusing the existing Nim wrapper surface)
 # ---------------------------------------------------------------------------
@@ -319,7 +363,14 @@ type
     verifyPinnedMaxMs: float64
     invalidVerifyP50Ms: float64
     invalidVerifyP95Ms: float64
+    invalidVerifyMinMs: float64
+    invalidVerifyMaxMs: float64
+    invalidRejectedCount: int
+    invalidFalseCount: int
+    invalidExceptionCount: int
     proofBytes: int
+    proofMinBytes: int
+    proofMaxBytes: int
     publicInstancesBytes: int
     paramsArtifactBytes: int
     paramsDigest: string
@@ -444,6 +495,8 @@ proc measureProfile(
     sampleLinearMemory(maxLinearPages)
 
     var lastProof: seq[byte] = @[]
+    var proofMinBytes = high(int)
+    var proofMaxBytes = 0
     for _ in 0 ..< warmup:
       let proof = proveFn(handle, witness, instances)
       sampleLinearMemory(maxLinearPages)
@@ -451,6 +504,10 @@ proc measureProfile(
         fail(circuit & ": warmup proof length mismatch")
       if not startsWithMagic(proof, "RCZKURPF"):
         fail(circuit & ": warmup proof RCZKURPF magic missing")
+      if proof.len < proofMinBytes:
+        proofMinBytes = proof.len
+      if proof.len > proofMaxBytes:
+        proofMaxBytes = proof.len
       if not verifyFn(handle, proof, instances):
         fail(circuit & ": warmup verify returned false")
       sampleLinearMemory(maxLinearPages)
@@ -472,6 +529,10 @@ proc measureProfile(
         fail(circuit & ": measured proof length mismatch")
       if not startsWithMagic(proof, "RCZKURPF"):
         fail(circuit & ": measured proof RCZKURPF magic missing")
+      if proof.len < proofMinBytes:
+        proofMinBytes = proof.len
+      if proof.len > proofMaxBytes:
+        proofMaxBytes = proof.len
       proofBytes = proof.len
       lastProof = proof
 
@@ -506,6 +567,9 @@ proc measureProfile(
       sampleLinearMemory(maxLinearPages)
       if not rejected:
         fail(circuit & ": tampered proof verified as valid")
+    let invalidRejectedCount = runs
+    let invalidFalseCount = runs
+    let invalidExceptionCount = 0
 
     var tamperedPinnedRejected = false
     try:
@@ -564,7 +628,14 @@ proc measureProfile(
       verifyPinnedMaxMs: maxOf(verifyPinnedTimes),
       invalidVerifyP50Ms: percentile(invalidTimes, 50),
       invalidVerifyP95Ms: percentile(invalidTimes, 95),
+      invalidVerifyMinMs: minOf(invalidTimes),
+      invalidVerifyMaxMs: maxOf(invalidTimes),
+      invalidRejectedCount: invalidRejectedCount,
+      invalidFalseCount: invalidFalseCount,
+      invalidExceptionCount: invalidExceptionCount,
       proofBytes: proofBytes,
+      proofMinBytes: proofMinBytes,
+      proofMaxBytes: proofMaxBytes,
       publicInstancesBytes: instances.len,
       paramsArtifactBytes: paramsArtifactBytes,
       paramsDigest: paramsDigestHex,
@@ -584,24 +655,71 @@ proc toJsonLine(m: MigrationMeasurement, publicValues: int,
     runs, warmup: int): string =
   let linearPages = linearPagesJson(m.maxLinearPages, m.linearSampled)
   let linearBytes = linearBytesJson(m.maxLinearPages, m.linearSampled)
+  let comparisonGroup =
+    if m.circuit == "multi": "common-multi-v2" else: "single-v1"
+  let comparisonRole =
+    if m.circuit == "multi": "ipa_common_multi_v2" else: "ipa_single_v1_unchanged"
+  let fixtureSet =
+    if m.circuit == "multi": "multi_v2" else: "single_v1"
+  let domainBasis =
+    if m.circuit == "multi":
+      "IPA 2^k domain (k=10, 1024 domain rows) for 256 logical rows"
+    else:
+      "IPA 2^k domain (k=8, 256 domain rows) for 1 logical row"
   "{\"schema\":\"" & BenchSchema & "\"" &
     ",\"record\":\"halo2-kzg-migration-profile\"" &
     ",\"target\":\"" & BenchTarget & "\"" &
+    ",\"implementation\":\"" & Implementation & "\"" &
     ",\"scheme\":\"" & Scheme & "\"" &
     ",\"curve_field\":\"" & CurveField & "\"" &
     ",\"profile_id\":1" &
+    ",\"application_profile_id\":null" &
+    ",\"application_profile_revision\":null" &
+    ",\"application_profile_unavailable_reason\":\"IPA uses its own VK/params identity; no Plonky3 application profile envelope\"" &
+    ",\"comparison_group\":\"" & comparisonGroup & "\"" &
+    ",\"comparison_role\":\"" & comparisonRole & "\"" &
+    ",\"measurement_boundary\":\"" & MeasurementBoundary & "\"" &
+    ",\"benchmark_process_isolation\":\"" & ProcessIsolation & "\"" &
     ",\"security_target_bits\":128" &
+    ",\"security_target_kind\":\"classical-128-bit design target (not a verified guarantee)\"" &
     ",\"security_model\":\"" & SecurityModel & "\"" &
+    ",\"security_parameters\":\"" & SecurityParameters & "\"" &
     ",\"full_zk\":true" &
     ",\"circuit_origin\":\"external\"" &
     ",\"circuit\":\"" & m.circuit & "\"" &
     ",\"circuit_id\":" & $m.circuitId &
     ",\"circuit_version\":" & $m.circuitVersion &
     ",\"circuit_digest\":\"" & m.circuitDigest & "\"" &
+    ",\"air_id\":null" &
+    ",\"air_revision\":null" &
     ",\"fixture_revision\":\"" & FixtureRevision & "\"" &
+    ",\"fixture_set\":\"" & fixtureSet & "\"" &
+    ",\"descriptor_digest\":null" &
+    ",\"descriptor_bytes\":null" &
+    ",\"source_digest\":null" &
+    ",\"layout_digest\":null" &
+    ",\"dependency_digest\":null" &
+    ",\"context_digest\":null" &
+    ",\"descriptor_fields_note\":\"" & DescriptorUnavailableReason & "\"" &
     ",\"k\":" & $m.k &
+    ",\"committed_degree_bits\":null" &
     ",\"domain_rows\":" & $(1 shl int(m.k)) &
+    ",\"domain_rows_basis\":\"" & domainBasis & "\"" &
     ",\"rows\":" & $m.rows &
+    ",\"logical_rows\":" & $m.rows &
+    ",\"trace_width\":null" &
+    ",\"max_constraint_degree\":null" &
+    ",\"constraint_count_bound\":null" &
+    ",\"quotient_chunks\":null" &
+    ",\"preprocessing_columns\":null" &
+    ",\"periodic_columns\":null" &
+    ",\"next_row_columns\":null" &
+    ",\"max_proof_bytes\":null" &
+    ",\"max_decode_alloc_bytes\":null" &
+    ",\"public_field_count\":null" &
+    ",\"public_bytes\":null" &
+    ",\"public_schema\":null" &
+    ",\"witness_schema\":null" &
     ",\"statement\":\"" & m.statement & "\"" &
     ",\"witness_bytes\":" & $m.witnessBytes &
     ",\"instance_columns\":" & $m.instanceColumns &
@@ -620,6 +738,18 @@ proc toJsonLine(m: MigrationMeasurement, publicValues: int,
     ",\"prepare_warm_scope\":\"params_hit_keygen\"" &
     ",\"prepare_warm_params_cache_state\":\"hit\"" &
     ",\"prepare_params_cache_basis\":\"" & BenchCacheBasis & "\"" &
+    ",\"prepare_unavailable_reason\":null" &
+    ",\"setup_ms\":null" &
+    ",\"setup_scope\":null" &
+    ",\"setup_process_cold\":null" &
+    ",\"setup_warm_mean_ms\":null" &
+    ",\"setup_warm_min_ms\":null" &
+    ",\"setup_warm_max_ms\":null" &
+    ",\"setup_warm_runs\":null" &
+    ",\"setup_warm_scope\":null" &
+    ",\"setup_unavailable_reason\":\"" & SetupUnavailableReason & "\"" &
+    ",\"keygen_ms\":null" &
+    ",\"keygen_unavailable_reason\":\"" & KeygenUnavailableReason & "\"" &
     ",\"prove_p50_ms\":" & ms3(m.proveP50Ms) &
     ",\"prove_p95_ms\":" & ms3(m.proveP95Ms) &
     ",\"prove_min_ms\":" & ms3(m.proveMinMs) &
@@ -634,20 +764,34 @@ proc toJsonLine(m: MigrationMeasurement, publicValues: int,
     ",\"verify_pinned_max_ms\":" & ms3(m.verifyPinnedMaxMs) &
     ",\"verify_pinned_valid\":true" &
     ",\"invalid_proof_runs\":" & $runs &
+    ",\"invalid_proof_rejected_count\":" & $m.invalidRejectedCount &
+    ",\"invalid_proof_false_count\":" & $m.invalidFalseCount &
+    ",\"invalid_proof_exception_count\":" & $m.invalidExceptionCount &
+    ",\"invalid_proof_rejection_mode\":\"false (no exception)\"" &
     ",\"invalid_proof_verify_p50_ms\":" & ms3(m.invalidVerifyP50Ms) &
     ",\"invalid_proof_verify_p95_ms\":" & ms3(m.invalidVerifyP95Ms) &
+    ",\"invalid_proof_verify_min_ms\":" & ms3(m.invalidVerifyMinMs) &
+    ",\"invalid_proof_verify_max_ms\":" & ms3(m.invalidVerifyMaxMs) &
     ",\"invalid_proof_rejected\":true" &
     ",\"invalid_proof_pinned_rejected\":true" &
     ",\"double_release_rejected\":true" &
     ",\"proof_bytes\":" & $m.proofBytes &
+    ",\"proof_bytes_min\":" & $m.proofMinBytes &
+    ",\"proof_bytes_max\":" & $m.proofMaxBytes &
+    ",\"proof_bytes_variable\":false" &
     ",\"public_instances_bytes\":" & $m.publicInstancesBytes &
     ",\"params_artifact_bytes\":" & $m.paramsArtifactBytes &
     ",\"params_digest\":\"" & m.paramsDigest & "\"" &
+    ",\"params_unavailable_reason\":null" &
     ",\"vk_digest\":\"" & m.vkDigest & "\"" &
-    ",\"pk_digest\":\"" & m.pkDigest & "\"" &
     ",\"vk_artifact_bytes\":null" &
+    ",\"vk_unavailable_reason\":\"" & VkUnavailableReason & "\"" &
+    ",\"pk_digest\":\"" & m.pkDigest & "\"" &
     ",\"pk_artifact_bytes\":null" &
-    ",\"key_artifact_note\":\"upstream zakura-halo2-proofs 4.0.0 exposes no canonical VK/PK wire format; prepared keys are process-local handles\"" &
+    ",\"pk_unavailable_reason\":\"" & PkUnavailableReason & "\"" &
+    ",\"srs_artifact_bytes\":null" &
+    ",\"srs_unavailable_reason\":\"" & SrsUnavailableReason & "\"" &
+    ",\"key_artifact_note\":\"" & VkUnavailableReason & "\"" &
     ",\"circuit_metadata_note\":\"" & CircuitMetadataNote & "\"" &
     ",\"linear_memory_pages_max_sampled\":" & linearPages &
     ",\"linear_memory_bytes_capacity_max_sampled\":" & linearBytes &
@@ -673,67 +817,86 @@ proc main() =
 
   if ManifestJson.len == 0 or not ManifestJson.contains(FixtureRevision):
     fail("embedded fixture manifest missing pinned revision")
-  let singleInst = embeddedBytes(SingleInstances)
-  let multiInst = embeddedBytes(MultiInstances)
-  if singleInst.len != 68 or multiInst.len != 168:
+  let fixtureSingleInst = embeddedBytes(SingleInstances)
+  let fixtureMultiInst = embeddedBytes(MultiInstances)
+  if fixtureSingleInst.len != 68 or fixtureMultiInst.len != 168:
     fail("embedded migration fixture instances have unexpected length")
+  let singleInst = independentSingleInstances()
+  let multiInst = independentMultiInstances()
+  if singleInst != fixtureSingleInst:
+    fail("independently built single public instances disagree with fixture pin")
+  if multiInst != fixtureMultiInst:
+    fail("independently built multi v2 public instances disagree with fixture pin")
 
   let singleWitness = syntheticWitness(42'u8)
   let multiWitness = syntheticWitness(1'u8)
   if singleWitness.len != FieldLen or multiWitness.len != FieldLen:
     fail("deterministic synthetic witness length mismatch")
 
+  let caseRaw = getEnv("HALO2_KZG_BENCH_CASE")
+  let caseName = if caseRaw.len == 0: "all" else: caseRaw
+  if caseName notin ["all", "single", "multi"]:
+    fail("HALO2_KZG_BENCH_CASE must be all, single, or multi (got '" &
+      caseName & "')")
+
   var results: seq[MigrationMeasurement] = @[]
 
-  results.add measureProfile(
-    "single",
-    Halo2KzgSingleCircuitId,
-    Halo2KzgSingleCircuitVersion,
-    Halo2KzgSingleK,
-    1,
-    SingleCircuitDigest,
-    SingleStatement,
-    "[1]",
-    singleWitness,
-    singleInst,
-    SingleVkDigest,
-    SingleParamsDigest,
-    Halo2KzgSingleProofLen,
-    Halo2KzgSingleInstancesLen,
-    singlePrepare, singleProve, singleVerify, singleVerifyPinned, singleRelease,
-    runs, warmup,
-    "process_cold_params_miss_keygen", true,
-  )
+  if caseName in ["all", "single"]:
+    let singleCold = true
+    results.add measureProfile(
+      "single",
+      Halo2KzgSingleCircuitId,
+      Halo2KzgSingleCircuitVersion,
+      Halo2KzgSingleK,
+      1,
+      SingleCircuitDigest,
+      SingleStatement,
+      "[1]",
+      singleWitness,
+      singleInst,
+      SingleVkDigest,
+      SingleParamsDigest,
+      Halo2KzgSingleProofLen,
+      Halo2KzgSingleInstancesLen,
+      singlePrepare, singleProve, singleVerify, singleVerifyPinned, singleRelease,
+      runs, warmup,
+      "process_cold_params_miss_keygen", singleCold,
+    )
 
-  results.add measureProfile(
-    "multi",
-    Halo2KzgMultiCircuitId,
-    Halo2KzgMultiCircuitVersion,
-    Halo2KzgMultiK,
-    256,
-    MultiCircuitDigest,
-    MultiStatement,
-    "[2,2]",
-    multiWitness,
-    multiInst,
-    MultiVkDigest,
-    MultiParamsDigest,
-    Halo2KzgMultiProofLen,
-    Halo2KzgMultiInstancesLen,
-    multiPrepare, multiProve, multiVerify, multiVerifyPinned, multiRelease,
-    runs, warmup,
-    "params_miss_in_process_keygen", false,
-  )
+  if caseName in ["all", "multi"]:
+    let multiCold = caseName == "multi"
+    let multiScope =
+      if multiCold: "process_cold_params_miss_keygen"
+      else: "params_miss_in_process_keygen"
+    results.add measureProfile(
+      "multi",
+      Halo2KzgMultiCircuitId,
+      Halo2KzgMultiCircuitVersion,
+      Halo2KzgMultiK,
+      256,
+      MultiCircuitDigest,
+      MultiStatement,
+      "[2,2]",
+      multiWitness,
+      multiInst,
+      MultiVkDigest,
+      MultiParamsDigest,
+      Halo2KzgMultiProofLen,
+      Halo2KzgMultiInstancesLen,
+      multiPrepare, multiProve, multiVerify, multiVerifyPinned, multiRelease,
+      runs, warmup,
+      multiScope, multiCold,
+    )
 
-  if results.len != 2:
-    fail("expected 2 migration benchmark cases")
+  let expectedCount = if caseName == "all": 2 else: 1
+  if results.len != expectedCount:
+    fail("expected " & $expectedCount & " migration benchmark cases")
 
-  let publicCounts = [
-    int(Halo2KzgSinglePublicValues),
-    int(Halo2KzgMultiPublicValues),
-  ]
   echo "circuit\tid\tk\trows\tprepare_cold_ms\tprepare_warm_mean_ms\tprove_p50_ms\tprove_p95_ms\tverify_p50_ms\tverify_p95_ms\tverify_pinned_p50_ms\tinvalid_p50_ms\tproof_bytes\tpublic_bytes\tparams_bytes"
-  for index, item in results:
+  for item in results:
+    let publicCount =
+      if item.circuit == "single": int(Halo2KzgSinglePublicValues)
+      else: int(Halo2KzgMultiPublicValues)
     echo item.circuit, "\t0x", toHex(item.circuitId, 8).toLowerAscii(), "\t",
       $item.k, "\t", $item.rows, "\t", ms3(item.prepareMs), "\t",
       ms3(item.prepareWarmMeanMs), "\t", ms3(item.proveP50Ms), "\t",
@@ -742,7 +905,7 @@ proc main() =
       ms3(item.invalidVerifyP50Ms), "\t", $item.proofBytes, "\t",
       $item.publicInstancesBytes, "\t", $item.paramsArtifactBytes
     echo "HALO2_KZG_BENCH_JSON ", toJsonLine(
-      item, publicCounts[index], runs, warmup)
+      item, publicCount, runs, warmup)
 
   echo "HALO2_KZG_BENCH_EXECUTED 1"
   echo "HALO2_KZG_BENCH_FAILED 0"

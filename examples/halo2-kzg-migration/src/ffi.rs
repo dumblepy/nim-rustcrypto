@@ -32,6 +32,7 @@
 use crate::multi::MultiInstanceCircuit;
 use crate::single::SingleInstanceCircuit;
 
+#[cfg(not(feature = "verify-only"))]
 rust_crypto_ffi::external_circuit_ffi!(
     SingleInstanceCircuit,
     prepare = zakura_halo2_kzg_single_prepare,
@@ -41,6 +42,7 @@ rust_crypto_ffi::external_circuit_ffi!(
     instances = zakura_halo2_kzg_single_instances,
 );
 
+#[cfg(not(feature = "verify-only"))]
 rust_crypto_ffi::external_circuit_ffi!(
     MultiInstanceCircuit,
     prepare = zakura_halo2_kzg_multi_prepare,
@@ -49,3 +51,168 @@ rust_crypto_ffi::external_circuit_ffi!(
     verify_pinned = zakura_halo2_kzg_multi_verify_pinned,
     instances = zakura_halo2_kzg_multi_instances,
 );
+
+/// Verify-only ABI profile.
+///
+/// The ten literal C ABI roots stay present for link/ABI compatibility, but
+/// the two `*_prove` roots are unconditional unsupported stubs: they return
+/// `RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE` (27) without inspecting the handle,
+/// witness, instances, output buffer, or length (no sizing write, no partial
+/// output, no witness decoding/zeroization, no entropy request).  The eight
+/// verifier-side roots delegate to the core unchanged.
+#[cfg(feature = "verify-only")]
+mod verify_only_ffi {
+    use super::{MultiInstanceCircuit, SingleInstanceCircuit};
+    use core::ffi::c_int;
+    use rust_crypto_ffi::RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE;
+    use rust_crypto_ffi::zakura::external::{
+        ffi_instances_encode, ffi_prepare, ffi_verify, ffi_verify_pinned,
+    };
+
+    // Distinct, side-effect-free volatile marker reads keep the two otherwise
+    // identical status-27 stub functions from being merged by the optimizer in
+    // the final Wasm symbol table; no witness/output/entropy state is touched.
+    static SINGLE_PROVE_STUB_MARKER: u8 = 0;
+    static MULTI_PROVE_STUB_MARKER: u8 = 0;
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn zakura_halo2_kzg_single_prepare(
+        k: u32,
+        handle_out: *mut u64,
+    ) -> c_int {
+        ffi_prepare::<SingleInstanceCircuit>(k, handle_out)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn zakura_halo2_kzg_single_prove(
+        _handle: u64,
+        _witness: *const u8,
+        _witness_len: usize,
+        _instances: *const u8,
+        _instances_len: usize,
+        _proof_out: *mut u8,
+        _proof_cap: usize,
+        _proof_len: *mut usize,
+    ) -> c_int {
+        let _ = unsafe { core::ptr::read_volatile(&SINGLE_PROVE_STUB_MARKER) };
+        RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn zakura_halo2_kzg_single_verify(
+        handle: u64,
+        proof: *const u8,
+        proof_len: usize,
+        instances: *const u8,
+        instances_len: usize,
+    ) -> c_int {
+        ffi_verify::<SingleInstanceCircuit>(handle, proof, proof_len, instances, instances_len)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn zakura_halo2_kzg_single_verify_pinned(
+        handle: u64,
+        vk_digest: *const u8,
+        vk_digest_len: usize,
+        proof: *const u8,
+        proof_len: usize,
+        instances: *const u8,
+        instances_len: usize,
+    ) -> c_int {
+        ffi_verify_pinned::<SingleInstanceCircuit>(
+            handle,
+            vk_digest,
+            vk_digest_len,
+            proof,
+            proof_len,
+            instances,
+            instances_len,
+        )
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn zakura_halo2_kzg_single_instances(
+        k: u32,
+        values: *const u8,
+        values_len: usize,
+        out: *mut u8,
+        out_cap: usize,
+        out_len: *mut usize,
+    ) -> c_int {
+        ffi_instances_encode::<SingleInstanceCircuit>(
+            k, values, values_len, out, out_cap, out_len,
+        )
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn zakura_halo2_kzg_multi_prepare(
+        k: u32,
+        handle_out: *mut u64,
+    ) -> c_int {
+        ffi_prepare::<MultiInstanceCircuit>(k, handle_out)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn zakura_halo2_kzg_multi_prove(
+        _handle: u64,
+        _witness: *const u8,
+        _witness_len: usize,
+        _instances: *const u8,
+        _instances_len: usize,
+        _proof_out: *mut u8,
+        _proof_cap: usize,
+        _proof_len: *mut usize,
+    ) -> c_int {
+        let _ = unsafe { core::ptr::read_volatile(&MULTI_PROVE_STUB_MARKER) };
+        RUSTCRYPTO_ERR_UNSUPPORTED_PROFILE
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn zakura_halo2_kzg_multi_verify(
+        handle: u64,
+        proof: *const u8,
+        proof_len: usize,
+        instances: *const u8,
+        instances_len: usize,
+    ) -> c_int {
+        ffi_verify::<MultiInstanceCircuit>(handle, proof, proof_len, instances, instances_len)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn zakura_halo2_kzg_multi_verify_pinned(
+        handle: u64,
+        vk_digest: *const u8,
+        vk_digest_len: usize,
+        proof: *const u8,
+        proof_len: usize,
+        instances: *const u8,
+        instances_len: usize,
+    ) -> c_int {
+        ffi_verify_pinned::<MultiInstanceCircuit>(
+            handle,
+            vk_digest,
+            vk_digest_len,
+            proof,
+            proof_len,
+            instances,
+            instances_len,
+        )
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn zakura_halo2_kzg_multi_instances(
+        k: u32,
+        values: *const u8,
+        values_len: usize,
+        out: *mut u8,
+        out_cap: usize,
+        out_len: *mut usize,
+    ) -> c_int {
+        ffi_instances_encode::<MultiInstanceCircuit>(
+            k, values, values_len, out, out_cap, out_len,
+        )
+    }
+}
+
+#[cfg(feature = "verify-only")]
+pub use verify_only_ffi::*;

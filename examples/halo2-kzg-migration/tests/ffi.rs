@@ -1,5 +1,6 @@
 //! Direct C ABI root contract tests for `zakura_halo2_kzg_single_*` and
 //! `zakura_halo2_kzg_multi_*`.
+#![cfg(not(feature = "verify-only"))]
 
 use halo2_proofs::pasta::Fp;
 use rust_crypto_ffi::zakura::MAX_PROOF_LEN;

@@ -21,7 +21,7 @@ use rust_crypto_ffi::zakura::profile::{DIGEST_LEN, FIELD_LEN};
 /// Application-owned external circuit id.
 pub const CIRCUIT_ID: u32 = 0x2_1001;
 
-/// Application-owned circuit version.  The external adapter accepts only `1`.
+/// Application-owned circuit version.  The single statement stays at revision 1.
 pub const CIRCUIT_VERSION: u32 = 1;
 
 /// Circuit name recorded in the profile.

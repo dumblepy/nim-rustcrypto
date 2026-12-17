@@ -657,6 +657,9 @@ def main() -> None:
             forbidden_patterns.extend(
                 re.compile(p) for p in spec["patterns"] if p not in scoped
             )
+            forbidden_patterns.extend(
+                re.compile(p) for p in spec.get("final_patterns", [])
+            )
         elif looks_verify_only_profile(manifest.get("profile")):
             fail("unregistered verify-only policy")
         for archive_id, entry in sorted(manifest.get("archives", {}).items()):
