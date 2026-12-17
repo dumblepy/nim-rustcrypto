@@ -188,7 +188,10 @@ def verify_report(
             if is_local_staticlib:
                 if manifest_data.get("schemaVersion") != 2:
                     errors.append("local manifest schemaVersion is not 2")
-                if manifest_data.get("package") != "halo2-kzg-migration":
+                if manifest_data.get("package") not in (
+                    "halo2-kzg-migration",
+                    "plonk-bn254-migration",
+                ):
                     errors.append(
                         f"local manifest package mismatch: {manifest_data.get('package')!r}"
                     )

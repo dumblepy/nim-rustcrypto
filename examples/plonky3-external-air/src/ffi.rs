@@ -22,6 +22,9 @@ use rust_crypto_ffi::plonky3::profile::DIGEST_BYTES;
 use crate::deposit::DepositLike;
 use crate::deposit_v2::DepositV2;
 use crate::halo2_kzg_migration::Halo2KzgMigration;
+use crate::plonk_bn254_migration::{
+    PlonkBn254Add, PlonkBn254MulAdd, PlonkBn254U128,
+};
 use crate::prf_unit::PrfUnit;
 use crate::spend::Spend;
 use crate::spend_u128::SpendU128;
@@ -45,6 +48,9 @@ macro_rules! dispatch {
                 (8, 1) => SpendU128Prf,
                 (9, 1) => PrfUnit,
                 (10, 2) => Halo2KzgMigration,
+                (11, 1) => PlonkBn254Add,
+                (12, 1) => PlonkBn254MulAdd,
+                (13, 1) => PlonkBn254U128,
             },
             $operation($($argument)*)
         )
@@ -95,6 +101,9 @@ pub extern "C" fn rustcrypto_plonky3_app_max_proof_len() -> usize {
         .max(app::max_proof_bytes::<SpendU128Prf>())
         .max(app::max_proof_bytes::<PrfUnit>())
         .max(app::max_proof_bytes::<Halo2KzgMigration>())
+        .max(app::max_proof_bytes::<PlonkBn254Add>())
+        .max(app::max_proof_bytes::<PlonkBn254MulAdd>())
+        .max(app::max_proof_bytes::<PlonkBn254U128>())
 }
 
 /// Write the canonical descriptor manifest for one approved AIR.
@@ -221,6 +230,9 @@ fn expected_registered_max_proof_len() -> usize {
         app::max_proof_bytes::<SpendU128Prf>(),
         app::max_proof_bytes::<PrfUnit>(),
         app::max_proof_bytes::<Halo2KzgMigration>(),
+        app::max_proof_bytes::<PlonkBn254Add>(),
+        app::max_proof_bytes::<PlonkBn254MulAdd>(),
+        app::max_proof_bytes::<PlonkBn254U128>(),
     ]
     .into_iter()
     .max()
@@ -357,6 +369,9 @@ mod tests {
             ((8, 1), SpendU128Prf::descriptor()),
             ((9, 1), PrfUnit::descriptor()),
             ((10, 2), Halo2KzgMigration::descriptor()),
+            ((11, 1), PlonkBn254Add::descriptor()),
+            ((12, 1), PlonkBn254MulAdd::descriptor()),
+            ((13, 1), PlonkBn254U128::descriptor()),
         ];
         let expected = registered
             .iter()

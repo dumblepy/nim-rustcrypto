@@ -226,6 +226,8 @@ class ValidatorTests(unittest.TestCase):
              "halo2_kzg_migration_fri_verify_only_suite", 9),
             ("native", "plonky3-app", "halo2_kzg_migration_fri_interop", 3),
             ("wasi", "plonky3-app", "halo2_kzg_migration_fri_interop", 3),
+            ("native", "plonky3-app", "plonk_bn254_migration_fri_suite", 4),
+            ("wasi", "plonky3-app", "plonk_bn254_migration_fri_suite", 4),
         )
         for target, profile, entry, count in counts:
             with self.subTest(target=target, profile=profile, entry=entry):
@@ -235,7 +237,7 @@ class ValidatorTests(unittest.TestCase):
                     count,
                 )
         modules = load_inventory_modules()
-        self.assertEqual(sum(len(m["cases"]) for m in modules), 545)
+        self.assertEqual(sum(len(m["cases"]) for m in modules), 549)
         for module in modules:
             self.assertTrue(module["suite_id"])
             self.assertTrue(module["targets"])
@@ -266,10 +268,10 @@ class ValidatorTests(unittest.TestCase):
 
     def test_inventory_groups_keep_shared_sources_and_case_total(self):
         modules = load_inventory_modules()
-        self.assertEqual(len(modules), 69)
+        self.assertEqual(len(modules), 70)
         sources = [module["source"] for module in modules]
         self.assertEqual(len(sources), len(set(sources)))
-        self.assertEqual(sum(len(module["cases"]) for module in modules), 545)
+        self.assertEqual(sum(len(module["cases"]) for module in modules), 549)
         group_cases = {}
         for module in modules:
             group_cases[module["group"]] = (

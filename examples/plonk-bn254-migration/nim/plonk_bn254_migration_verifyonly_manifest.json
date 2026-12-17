@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "profile": "verify-only",
+  "description": "Consumer-owned manifest for the verify-only plonk-bn254-migration example staticlib (`--features verify-only`). Separate target-dir paths keep the prover-enabled manifest and archives untouched. The Rust staticlib is self-contained; the prebuilt core archive is not linked a second time. Target selection is compile-time fail-closed. This is NOT the core rustcrypto-ffi archives.json and is not installed into src/rustcrypto.",
+  "targets": {
+    "linux-x86_64": {
+      "archive": "../target/verifyonly/release/libplonk_bn254_migration.a",
+      "systemLinkFlags": ["-lm", "-lrt", "-lpthread", "-lgcc_s", "-lutil", "-ldl"]
+    },
+    "wasm32-wasip1": {
+      "archive": "../target/verifyonly/wasm32-wasip1/release/libplonk_bn254_migration.a",
+      "systemLinkFlags": []
+    },
+    "wasm32-unknown-unknown": {
+      "archive": "../target/verifyonly/wasm32-unknown-unknown/release/libplonk_bn254_migration.a",
+      "systemLinkFlags": []
+    }
+  }
+}

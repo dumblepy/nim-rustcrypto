@@ -45,10 +45,41 @@ alwaysApply: false
 - PLONK/KZG を維持する明確な相互運用要件がある場合のみ、BLS12-381 の upstream generic backend 候補を調査（genshi の curve swap を前提にしない）。license/MSRV/Rust native/WASM、audit、serialization、SRS provenance、開発 prover/外部 producer を比較。互換要件または安全性が不足なら新 KZG profile は追加しない。BLS12-381 は PQ/AI-safe ではない。
 - 新 PLONKish profile は既存 Zakura namespace を利用し、別名 PLONK を重複公開しない。独立 public inputs と pinned circuit/VK の contract を維持。FRI 側は新 AIR descriptor digest と trace/quotient/lookup の制約監査を行う。
 ## 実装順・完了条件
-- [ ] P0 genshi 依存、Nim/API/ABI、archive/fixtures を legacy 化。新推奨 build の genshi/KZG symbols 不在を確認。
-- [ ] P1 4-wire addition/mul、copy constraint、range u128、公開入力順序の等価 Zakura circuit と Plonky3 AIR を作成し相互に valid/invalid statement を比較。
-- [ ] P1 KZG 維持要否を ADR に記録。必要な場合だけ BLS12-381 profile PoC と SRS/codec/producer interop 試験。
-- [ ] P2 既存 proof/VK が新 profile に拒否されること、誤った selector/copy/public input/非canonical field を拒否すること、コンテナ内性能・安全性回帰を確認し、移行 guide を作成。
+- [x] P0 genshi 依存、Nim/API/ABI、archive/fixtures を legacy 化。新推奨 build の genshi/KZG symbols 不在を確認。
+- [x] P1 4-wire addition/mul、copy constraint、range u128、公開入力順序の等価 Zakura circuit と Plonky3 AIR を作成し相互に valid/invalid statement を比較。
+- [x] P1 KZG 維持要否を ADR に記録。必要な場合だけ BLS12-381 profile PoC と SRS/codec/producer interop 試験。
+- [x] P2 既存 proof/VK が新 profile に拒否されること、誤った selector/copy/public input/非canonical field を拒否すること、コンテナ内性能・安全性回帰を確認し、移行 guide を作成。
+
+## 2026-12-17 実装タスク分解・進捗（本ブランチ正規 checklist）
+
+### Gate A / P0: legacy 隔離の固定
+- [x] T01 `PlonkBn254` / genshi KZG / RCPLK1 の現行 legacy opt-in 契約・fixture・archive を固定
+  - [x] T01a archive manifest `plonk_bn254` の rootSymbols / forbidden prefixes を明示
+  - [x] T01b `ci/test_plonk_bn254_legacy.sh` で標準 build の genshi/KZG symbol 不在、legacy opt-in 回帰、fixture 不変、Nim define fail-closed を確認
+  - [x] T01c Rust legacy integration test で fixture 正例・不正形式・非 canonical/pubic input count/panic 不在を確認
+  - [x] T01d `tests/fixtures/plonk_bn254_v1.hex` と旧 API/wire を変更しないことを確認
+
+### Gate B / P1-P2: 新 profile 移行例
+- [x] T02 Plonky3 external AIR 移行例（`examples/plonky3-external-air`）
+  - [x] T02a AIR `(11,1)` addition + copy gate、witness/public schema、constraint-level negative
+  - [x] T02b AIR `(12,1)` mul-add + copy gate、witness/public schema、constraint-level negative
+  - [x] T02c AIR `(13,1)` u128 range + 2-in/2-out conservation（8x16-bit limb、carry/overflow、total equality）
+  - [x] T02d FFI registry / max proof / Nim adapter 同期、旧 RCPLK1 bytes 拒否、Rust tests PASS
+- [x] T03 Zakura/Pasta IPA 移行例（`examples/plonk-bn254-migration`）
+  - [x] T03a circuit `0x2_2001` add + copy constraint、旧 fixture addition 相当（a=3,b=5,c=8）
+  - [x] T03b circuit `0x2_2002` mul-add + copy constraint（c=a*b+a）
+  - [x] T03c circuit `0x2_2003` u128 range + 2x2 conservation（carry/overflow/total equality）
+  - [x] T03d ApprovedCircuit / external_circuit_ffi! / verify-only stubs / public-only fixtures / Rust tests PASS
+  - [x] T03e 旧 proof/VK/instances 拒否、wrong public/witness/noncanonical/wrong VK/k/profile 拒否
+- [x] T04 KZG 維持要否の ADR 判断（BLS12-381 PoC は need evidence がない限り NOT ADOPTED）
+- [x] T05 移行ガイド・ADR-0131・evidence・README/docs/zkp-dependencies/release-artifacts 同期
+
+### Gate C: コンテナ内 Native/WASI/Bare 検証
+- [x] T06 新 profile の Nim consumer / shared Native・WASI suite / Bare Wasm final link / verify-only closure
+- [x] T07 Native/WASI 性能・サイズ実測（runs>=20, warmup>=2）と evidence 記録
+
+### Gate D: 最終監査
+- [x] T08 ローカル差分・安全性レビュー、全 gate 実行結果・未実行/未対応の明示、branch rule/docs 最終同期
 
 ## 共通方針（親 Issue #115）
 2026-12-06 の [Ethereum Foundation BN254 security warning](https://blog.ethereum.org/en/2026/12/06/bn254-security-warning) を受けた予防的移行。公開された警告は古典攻撃も対象とするが、AIによる具体的な攻撃手法・完全解読の公開実証を意味しない。[CFRG pairing-friendly curves draft-16](https://datatracker.ietf.org/doc/draft-irtf-cfrg-pairing-friendly-curves/16/) の従来推定も参照し、別曲線を無条件に安全としない。長期の新規資産用途は EC-DLP 非依存の full-ZK FRI を優先し、Pasta IPA / BLS12-381 は従来型の条件付き候補とする。既存 API を別方式へ暗黙切替しない。
@@ -119,3 +150,12 @@ Native/WASI の実行対応 profile で positive fixture、tamper、wrong key/cu
 **P2: KZG 例外判定**: 既存 consumer が KZG interoperability を要求する証拠がない場合、新 backend を実装しないことを明示する。必要なら upstream 候補ごとに curve genericity, license, security/audit scope, producer, transcript, SRS format, WASM, trusted ceremony を比較。BLS12-381 profile の feasibility に fail した場合は ADR で reject。新設しても旧 RCPLK1 を解釈しない。
 **P3:** cargo test --locked --lib plonk（既存 feature）、tests/algorithm/test_plonk.nim、rustcrypto-ffi/examples/plonk_fixture.rs の旧 regression。新 migration examples は必要な cargo test --locked と #128 の共通 Nim Native/WASI suite、Zakura/Plonky3 の fresh consumer・Bare Wasm 最終 link/verify-only gate に接続。既存 ci/test_zakura_consumer.sh / ci/test_plonky3_fresh_air_consumer.sh は移行後の非 JS 経路または後継 helper を再利用する。ICP 実行 script は要求しない。copy gate を故意に不一致にした witness で制約-level reject、公開入力の順番・selector bit・field modulus・padding tamper を試験。verify-only archive の genshi roots 不在を確認。
 **受入:** legacy verify の回帰、2つの新 profile のコンテナ内 fresh consumer と migration guide、capability gap/不採用判断、Native/WASI のコンテナ内実測と Bare Wasm の link 証跡、ローカル安全性レビュー。KZG 代替を条件付きにすることは未実装の隠蔽ではなく要件に照らした ADR の決定。
+
+
+## 2026-12-17 最終検証結果（ローカル、Gate A–D）
+
+- **環境:** 開発コンテナ Ubuntu x86_64、Rust/Cargo 1.99.1、Nim 2.2.12、WASI SDK 35.0+m / LLVM 23.1.6、Wasmer 7.6.0。base commit `4341c0c915ce5b993aba20b9d2df459d1a9806ba`（作業ツリー未コミット、AGENTS.md により git add/commit なし）。`rustcrypto-ffi/Cargo.lock` sha256 `ce5294a24ee26542237bd73cee6ed75d74b672d1e7bba29a43df2a19ddc6f672`。
+- **Gate A / T01 (PASS):** `bash ci/test_plonk_bn254_legacy.sh` exit 0。fixture sha256 `568868deda064833a28bcb6c1178bbad14cd6ffa381ed5c647aabe237cb62392` 不変（VK 1148B / PROOF 1220B / INPUTS 32B）、`cargo test --lib plonk` 2 passed、`plonk_bn254_legacy` 8 passed（旧→新・新→旧 cross-profile 拒否含む）、`plonk_fixture` 完全一致、Nim `test_plonk` 9 cases + define なし compile fail、legacy bundle 34 archives / 159 roots、fresh standard bundle 25 archives / 129 roots で genshi/KZG/plonk symbol 不在、既存 dist/vendor standard bundle も同様。
+- **Gate B / T02–T05 (PASS):** `PLONK_BN254_SKIP_LEGACY_GATE=1 bash ci/test_plonk_bn254_migration.sh` exit 0（統合 gate 自身は legacy も先頭で実行）。Zakura/Pasta IPA example: Rust prover 13 passed / verify-only 5 passed、public-only fixtures `tests/fixtures/plonk_bn254_migration/` manifest sha256 `30e21fb4dab7314d26d7e3166b2ce8369a1095aa5685ea02732ab8aa6fdcece4`、circuit `0x2_2001`–`0x2_2003`。Plonky3 AIR `(11,1)`–`(13,1)`: Rust prover 10 passed / verify-only 4 passed、既存 #121 FRI fixture は `SOURCE_DIGEST` 互換維持で不変。KZG 維持要否は ADR-0131 で NOT ADOPTED / unsupported（BLS12-381 KZG PoC なし、新規依存なし）、移行 guide/evidence/docs 同期済み。
+- **Gate C / T06–T07 (PASS):** Nim same-source consumer Native checks=265 / WASI checks=275（fresh proof Native↔WASI 双方向 PASS）、verify-only Native/WASI checks=268（prove stub status 27）、verify-only archive native/wasi/bare 15 roots + release closure、Plonky3 共通 Nim suite Native/WASI 各 4 cases PASS（inventory validator PASS、WASI wasm 6,002,404 B）、Plonky3 verify-only bundles/check PASS。Bare Wasm verify-only final link: 1,388,045 B / sha256 `d5bbac101123d74a2cab50f30e2f8715a0dc789b47c13a2907a4c50282c71111`、imports 0 / exports 2 / roots 13 / prove stubs 0 / `verify_report.py` OK（link-only、未実行）。性能実測 runs=20/warmup=2（全 proof 検証済み、`docs/engineering/plonk-bn254-migration-benchmark.jsonl`）: warm prove p95 Native/WASI = add 56.993/338.392 ms、mul_add 46.842/361.238 ms、u128 206.594/1422.860 ms（すべて 5 秒参考値以下）、Native child max RSS 30,576 KiB / WASI child max RSS 181,888 KiB。
+- **Gate D / T08 (PASS・ローカル):** helper 回帰 `PYTHONPATH=ci/wasm python3 -m unittest test_verify_only_policy test_verify_report` 57 tests OK、`ci/test_validate_test_cases.py` 10 tests OK、`ci/audit_test_entrypoints.py` modules=70 cases=549 entries=29 PASS。evidence §6 / ADR-0131 / guide / test-migration を実測値で同期。未実行外部環境（GitHub Actions、PR/merge、macOS arm64、Browser/JS/Node/ICP/mobile、外部実環境 consumer、外部監査、本番承認、公開 release）は対象外・未実施・PASS ではない。**experimental / 未監査 / production-blocked** を維持。

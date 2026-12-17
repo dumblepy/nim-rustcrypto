@@ -95,7 +95,9 @@ bn254 bn254_field poseidon poseidon2 groth16 groth16_prover plonk_bn254 halo2_kz
 - define 付きでも標準 bundle のみでは link resolver が fail closed する。
   silent fallback / 旧集約 archive fallback はない。
 - opt-in 時の既存 API / wire の意味は不変。legacy は履歴検証のみに使い、旧 proof /
-  root / PK / VK / SRS の再利用・変換・cast を禁止する。Stage D（完全削除）は未完了。
+  root / PK / VK / SRS の再利用・変換・cast を禁止する。`plonk_bn254` も #120 / ADR-0131
+  により新規用途廃止（legacy opt-in の履歴検証のみ）であり、標準 default build に
+  genshi / KZG / plonk symbol を含めない。Stage D（完全削除）は未完了。
 
 opt-in bundle のローカル生成例:
 
@@ -174,6 +176,41 @@ cargo build --locked --release --lib --no-default-features \
   [migration guide](engineering/halo2-kzg-migration-guide.md)、
   [evidence](engineering/halo2-kzg-migration-evidence.md) §7（現行 v2/rev2。§6 は旧
   v1/rev1 の履歴）を参照する。experimental / 未監査 / production-blocked を維持する。
+
+### PLONK/BN254 legacy profile と移行 example（#120 / ADR-0131）
+
+- `plonk_bn254` archive（genshi-core / genshi-math 0.3.0、KZG SRS、Keccak transcript、
+  `RCPLK1` v1、verifier-only）は `optional: true` で標準 bundle / `full` から除外済み。
+  新規用途では廃止（abolished for new use）であり、0.4.x migration window の明示 legacy
+  opt-in（Cargo `full,bn254-legacy`、Nim `-d:rustcryptoBn254Legacy` +
+  `nimble fetchRustFfiBn254Legacy`）における履歴検証互換のみを維持する。標準 bundle は
+  **25 archives / 129 roots** で BN254 archive を含まない。新規の推奨 default build に
+  genshi / KZG / plonk symbol が含まれないことを symbol closure / manifest / final link で
+  確認する。旧 fixture `tests/fixtures/plonk_bn254_v1.hex` と opt-in 時の既存 API / wire
+  の意味は不変。Stage D（完全削除）の判断は #115。
+- consumer-owned 移行例は標準 bundle や library 固定 registry の一部ではない:
+  - `examples/plonk-bn254-migration`: Pasta/Vesta IPA の compile-time `ApprovedCircuit`
+    外部回路例。`0x2_2001` v1 addition + copy（`a=3,b=5,c=8`）、`0x2_2002` v1 mul-add +
+    copy（`a=3,b=5,c=18`）、`0x2_2003` v1 u128 range / 2-in/2-out value conservation
+    （8×16-bit limb、boolean carry / overflow reject、total equality、fixture `[18,18]`）。
+    独立 `vk_digest` / `params_digest` pin、`from_witness` の非 canonical / trailing /
+    wrong length 拒否、`prepare -> prove -> verifyPinned`、verify-only prover root 不在。
+  - `examples/plonky3-external-air/src/plonk_bn254_migration.rs`: Goldilocks Hiding FRI
+    external AIR 例。AIR `(11,1)` `PlonkBn254Add`（`3,5,8`）、`(12,1)`
+    `PlonkBn254MulAdd`（`3,5,18`）、`(13,1)` `PlonkBn254U128`（`[18,18]`）。descriptor の
+    source / layout / dependency digest を consumer が pin し、expected public を proof
+    外部から供給する。proof / key / descriptor を Pasta IPA や legacy `RCPLK1` と共有
+    しない。既存 AIR registry を維持し、標準配布には含めない。
+  - 両 example とも標準 `archives.json` / 標準 manifest / vendor tree へ混入させず、
+    手動 `--passL` や旧集約 `.a` への fallback を認めない。ローカル検証コマンド・
+    Native/WASI/Bare 結果は [evidence](engineering/plonk-bn254-migration-evidence.md) と
+    branch rule に記録する（実行前の項目を PASS としない）。
+- 外部 legacy BLS12-381 KZG は本 Issue では **NOT ADOPTED / unsupported** であり、新規
+  KZG archive / asset / 曲線 crate を追加しない。BN254 への rollback は禁止する。
+- 詳細は [ADR-0131](adr/ADR-0131-plonk-bn254-genshi-kzg-abolition-pasta-fri-migration.md)、
+  [migration guide](engineering/plonk-bn254-migration-guide.md)、
+  [evidence](engineering/plonk-bn254-migration-evidence.md) を参照する。experimental /
+  未監査 / production-blocked を維持する。
 
 ### Groth16/BLS12-381（experimental, optional）
 

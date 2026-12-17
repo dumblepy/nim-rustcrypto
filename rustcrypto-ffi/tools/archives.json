@@ -508,9 +508,18 @@
         "src/plonk_bn254.rs"
       ],
       "optional": true,
+      "rootSymbols": [
+        "rustcrypto_plonk_bn254_verify",
+        "rustcrypto_plonk_bn254_vk_validate",
+        "rustcrypto_plonk_bn254_proof_validate"
+      ],
       "forbiddenSymbolPrefixes": [
         "rustcrypto_groth16_bn254_prove",
-        "rustcrypto_halo2_ipa_"
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_zakura_",
+        "rustcrypto_plonky3_",
+        "rustcrypto_plonky2_",
+        "rustcrypto_bn254_"
       ],
       "systemLinkFlags": [
         "-lm"

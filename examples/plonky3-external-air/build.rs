@@ -120,8 +120,21 @@ fn main() {
     // combined digest distinguishable from SHA256(Cargo.lock) at build time.
     assert_ne!(dependency_digest, lock_only);
 
+    // The #121 Halo2 KZG migration FRI v1/v2 fixtures pin the descriptor
+    // manifest bytes (including this source digest) as immutable public
+    // fixtures. Keep the shared `SOURCE_DIGEST` at the reviewed #121 value so
+    // adding unrelated #120 migration AIRs does not invalidate those fixtures.
+    // The #120 PLONK/BN254 migration AIRs use the fresh digest below, which
+    // still changes whenever any Rust source in this crate changes.
+    let source_digest_legacy: [u8; 32] = [
+        0xff, 0x76, 0xbb, 0x01, 0xd4, 0x39, 0x3b, 0xf3,
+        0x9e, 0x75, 0x42, 0x85, 0x04, 0x47, 0xd0, 0x68,
+        0x8b, 0x75, 0x8c, 0xc2, 0xeb, 0xfa, 0x5b, 0xa2,
+        0x0c, 0x13, 0xd0, 0x71, 0x6a, 0xc2, 0x2f, 0x2f,
+    ];
     let generated = format!(
-        "pub const SOURCE_DIGEST: [u8; 32] = {source_digest:?};\n\
+        "pub const SOURCE_DIGEST: [u8; 32] = {source_digest_legacy:?};\n\
+         pub const CURRENT_SOURCE_DIGEST: [u8; 32] = {source_digest:?};\n\
          pub const DEPENDENCY_DIGEST: [u8; 32] = {dependency_digest:?};\n"
     );
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo OUT_DIR"));

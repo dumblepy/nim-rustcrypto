@@ -526,6 +526,7 @@ def _halo2_kzg_migration_policy() -> dict:
         "local_archive_id": archive_id,
         "local_archive_file": "libhalo2_kzg_migration.a",
         "local_consumer_roots": consumer_roots,
+        "local_consumer_prefix": "zakura_halo2_kzg_",
         "local_verification_roots": verification_roots,
         "local_prove_stub_roots": prove_stub_roots,
         "local_shared_roots": shared_roots,
@@ -538,6 +539,83 @@ def _halo2_kzg_migration_policy() -> dict:
                     root_package="halo2-kzg-migration",
                     required_features={
                         "halo2-kzg-migration": ["verify-only"],
+                        "rustcrypto-ffi": ["zakura-verify-only"],
+                    },
+                    forbidden_features={},
+                    forbidden_packages=[],
+                    features=["verify-only"],
+                )
+            },
+        },
+    }
+
+
+def _plonk_bn254_migration_policy() -> dict:
+    """Example-local PLONK/BN254 -> Pasta IPA migration verify-only policy."""
+    verification_roots = sorted(
+        [
+            "zakura_plonk_bn254_add_prepare",
+            "zakura_plonk_bn254_add_verify",
+            "zakura_plonk_bn254_add_verify_pinned",
+            "zakura_plonk_bn254_add_instances",
+            "zakura_plonk_bn254_mul_add_prepare",
+            "zakura_plonk_bn254_mul_add_verify",
+            "zakura_plonk_bn254_mul_add_verify_pinned",
+            "zakura_plonk_bn254_mul_add_instances",
+            "zakura_plonk_bn254_u128_prepare",
+            "zakura_plonk_bn254_u128_verify",
+            "zakura_plonk_bn254_u128_verify_pinned",
+            "zakura_plonk_bn254_u128_instances",
+        ]
+    )
+    prove_stub_roots = sorted(
+        [
+            "zakura_plonk_bn254_add_prove",
+            "zakura_plonk_bn254_mul_add_prove",
+            "zakura_plonk_bn254_u128_prove",
+        ]
+    )
+    consumer_roots = sorted(verification_roots + prove_stub_roots)
+    shared_roots = ["rustcrypto_zakura_release"]
+    archive_id = "plonk_bn254_migration_verifyonly"
+    patterns = [
+        r"(?:create_proof|keygen_pk|SecretWitness|new_prover_rng|prover_rng|Prover|random_cb)",
+    ]
+    final_patterns = [
+        r"^zakura_plonk_bn254_(?:add|mul_add|u128)_prove$",
+        r"^rustcrypto_zakura_prove$",
+    ]
+    return {
+        "id": "plonk-bn254-migration-verify-only",
+        "scheme": "plonk_bn254_migration",
+        "required_archive": archive_id,
+        "required_archives": [archive_id],
+        "forbidden_archives": ["plonk_bn254_migration_prover"],
+        "required_roots": sorted(verification_roots + prove_stub_roots + shared_roots),
+        "required_final_roots": sorted(verification_roots + shared_roots),
+        "patterns": patterns,
+        "final_patterns": final_patterns,
+        "local_manifest_kind": "example-local-consumer-staticlib",
+        "local_package": "plonk-bn254-migration",
+        "local_package_version": "0.1.0",
+        "local_target": "wasm32-unknown-unknown",
+        "local_profile": "verify-only",
+        "local_archive_id": archive_id,
+        "local_archive_file": "libplonk_bn254_migration.a",
+        "local_consumer_roots": consumer_roots,
+        "local_consumer_prefix": "zakura_plonk_bn254_",
+        "local_verification_roots": verification_roots,
+        "local_prove_stub_roots": prove_stub_roots,
+        "local_shared_roots": shared_roots,
+        "cargo": {
+            "manifest": "examples/plonk-bn254-migration/Cargo.toml",
+            "default_variant": "default",
+            "variants": {
+                "default": _cargo_variant(
+                    manifest="examples/plonk-bn254-migration/Cargo.toml",
+                    root_package="plonk-bn254-migration",
+                    required_features={
+                        "plonk-bn254-migration": ["verify-only"],
                         "rustcrypto-ffi": ["zakura-verify-only"],
                     },
                     forbidden_features={},
@@ -603,6 +681,7 @@ def _build_policies() -> dict[str, dict]:
         "zakura-verify-only": _zakura_policy(),
         "halo2-ipa-verify-only": _halo2_ipa_policy(),
         "halo2-kzg-migration-verify-only": _halo2_kzg_migration_policy(),
+        "plonk-bn254-migration-verify-only": _plonk_bn254_migration_policy(),
     }
 
 
@@ -968,7 +1047,8 @@ def _check_local_bundle(
             f"forbidden prover symbols in actual local archive: {_format_hits(found)}"
         )
     consumer_actual = {
-        symbol for symbol in symbols if symbol.startswith("zakura_halo2_kzg_")
+        symbol for symbol in symbols
+        if symbol.startswith(spec["local_consumer_prefix"])
     }
     if consumer_actual != set(spec["local_consumer_roots"]):
         missing = sorted(set(spec["local_consumer_roots"]) - consumer_actual)
@@ -1230,7 +1310,8 @@ def check_wasm(spec: dict, wasm_path: pathlib.Path | str, nm: pathlib.Path | str
         if missing:
             raise ValueError(f"required verifier roots missing from final wasm: {missing}")
         consumer_actual = {
-            symbol for symbol in symbols if symbol.startswith("zakura_halo2_kzg_")
+            symbol for symbol in symbols
+            if symbol.startswith(spec["local_consumer_prefix"])
         }
         expected_verification = set(spec["local_verification_roots"])
         if consumer_actual != expected_verification:

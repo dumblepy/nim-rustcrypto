@@ -1756,6 +1756,44 @@
           "required": true
         }
       ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_plonk_bn254_migration_fri",
+      "source": "tests/algorithm/test_plonk_bn254_migration_fri.nim",
+      "group": "plonk_bn254_migration_fri",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "plonky3-app"
+      ],
+      "cases": [
+        {
+          "case_id": "plonk_bn254_migration_fri.001",
+          "suite": "plonk bn254 migration plonky3 AIRs",
+          "test": "air 11 addition with copy gate proves and verifies",
+          "required": true
+        },
+        {
+          "case_id": "plonk_bn254_migration_fri.002",
+          "suite": "plonk bn254 migration plonky3 AIRs",
+          "test": "air 12 mul-add with copy gate proves and verifies",
+          "required": true
+        },
+        {
+          "case_id": "plonk_bn254_migration_fri.003",
+          "suite": "plonk bn254 migration plonky3 AIRs",
+          "test": "air 13 u128 conservation proves and rejects wrong totals and overflow",
+          "required": true
+        },
+        {
+          "case_id": "plonk_bn254_migration_fri.004",
+          "suite": "plonk bn254 migration plonky3 AIRs",
+          "test": "old genshi RCPLK1 proof/inputs are never accepted by the new AIRs",
+          "required": true
+        }
+      ]
     }
   ]
 }

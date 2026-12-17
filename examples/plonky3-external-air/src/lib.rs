@@ -19,6 +19,7 @@ pub mod ffi;
 pub mod halo2_kzg_migration;
 pub mod halo2_kzg_migration_v1;
 pub mod merkle_pair;
+pub mod plonk_bn254_migration;
 pub mod prf_unit;
 pub mod spend;
 pub mod spend_u128;
