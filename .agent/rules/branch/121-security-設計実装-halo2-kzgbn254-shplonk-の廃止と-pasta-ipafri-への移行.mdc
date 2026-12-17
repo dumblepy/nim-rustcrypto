@@ -45,7 +45,168 @@ alwaysApply: false
 - KZG interop が不可欠な場合にのみ BLS12-381 上の監査可能な backend（snark-verifier/halo2-axiom の trait/serialization 対応可否を実際に検証）を PoC。新 SRS ceremony、params digest、subgroup/identity、KZG multi-opening/transcript binding、Nim Native/WASI verify と Bare Wasm verifier final link が必須。独自 KZG/SHPLONK 実装は行わない。BLS12-381 は ECC 非依存ではない。
 - 長期は Plonky3 external AIR への移行例を用意。lookup/copy/selector/gate/instance constraints を再記述し ZK masking を監査。外部 producer の置換も必要。
 
-## 2026-12-17 再監査・残タスク実装仕様（規範、最優先）
+## 2026-12-17 追補：fixture 修正後の残タスク・最終受入（現行規範、最優先）
+
+基準コミット: [a0975c4](https://github.com/dumblepy/nim-rustcrypto/commit/a0975c4e559a5391e0c7639355b5d33aa18d93fa)（fix fixture naming）。T01–T08 と Gate A–D の従前のローカル実績は履歴として保持する。ただし、T08 の実績は base 2b7bdb8 + dirty worktree で実行したもので、コミット済みソースのみの再現性は保証していない。前回 f59305c では拡張子のない FRI fixture 8 files が Git 未追跡だった。a0975c4 で修正済み。現行の最終受入状況は「T12 未検証」。以下を旧完了表示より優先する。#115 の廃止境界、#122 の承認済み circuit、#128 の S1/S2/S3、experimental / 未監査 / production-blocked は維持する。
+
+### A. 現行 checklist・優先順位
+
+- [x] T09 — FRI fixture の命名・Git 管理修正（静的検証済み）
+  - [x] T09a v1/v2 各4 files を拡張子付きへ変更・追跡
+  - [x] T09b generator / manifest / Nim/Rust tests / bench / docs の参照更新
+  - [x] T09c GitHub 上の実体8 files を取得し bytes / SHA-256 を manifest と照合
+- [ ] T10 — FRI proof 生成の重複 proving 除去（優先度高、性能 follow-up）
+  - [ ] T10a generic provider/FFI 契約と既存テストの調査・baseline 固定
+  - [ ] T10b bounded initial allocation / single-call prove 実装
+  - [ ] T10c synthetic provider・実 AIR・異常系回帰
+  - [ ] T10d Native/WASI ベンチマークと ADR/evidence 更新
+- [ ] T11 — 共有 archive の競合防止（優先度中、共通基盤 follow-up）
+  - [ ] T11a 既存 lock / writer / reader / path の調査と競合再現
+  - [ ] T11b #121 関連 gate の snapshot 隔離または安全な逐次実行契約
+  - [ ] T11c manifest / archive / lock の整合性・並行実行回帰
+  - [ ] T11d 変更範囲の最終判断（必要なら共通基盤の別 Issue へ明示移管）
+- [ ] T12 — clean tracked-source snapshot からの再現性検証（マージ前必須）
+  - [ ] T12a fixture / pin / tracked files preflight の実装・負例
+  - [ ] T12b 隔離環境の S1 / S2 / interop 実行
+  - [ ] T12c S3 / manifest / verify-only closure の再検証
+  - [ ] T12d 最終 diff / provenance / docs / Gate A–D 再判定
+
+作業順: T10a→b→c→d を優先し、T11a と T12a は並行着手可。T11 は #121 内で完結する必要最小限の変更を実施し、広範な build/dist/vendor 基盤の再設計が必要なら設計・再現ログ・暫定逐次実行方針・別 Issue 向け残件を記録して DEFERRED（実装完了と偽らない）にできる。T12 はすべての採用変更が揃ってから実行する。T10/T11 は元の ADR で非ブロッカーの改善であるが、今回の採用変更が未検証・不合格ならマージ条件を満たさない。性能参考値5秒未達そのものは blocker ではない。T12 は省略不可。既に済んだ T01–T09 を理由なく再設計しない。
+
+AGENTS.md / project.mdc / branch.mdc / 本ファイル、ADR-0130、evidence §7、benchmark、関連 ci helper を読む。HEAD・git status --short・差分を確認し既存作業を上書きしない。AGENTS.md の git add/commit 禁止を守る。各 subtask は変更ファイル、コマンド、実測結果（件数/exit status/target/toolchain）、証跡 path、残 blocker を記録する。未実行は PASS にせず、BLOCKED/DEFERRED は理由・再開条件・暫定策を明記。Ubuntu 開発コンテナのみで実装・検証し、Docker daemon / 外部 runner / GitHub Actions / macOS / JS / 外部サービスを要求しない。
+
+### B. T09 修正済みの事実・恒久命名規約
+
+.gitignore の拡張子なしファイル除外方針は Nim 実行バイナリを追跡しないために維持する。例外追加や git add -f を通常の fixture 運用としない。tests/fixtures/halo2_kzg_migration/fri/{v1,v2}/ にそれぞれ fixture.proof, fixture.public, fixture.descriptor, fixture.descriptor.sha256 を配置する。拡張子のない旧 path は使わない。manifest JSON の意味・キー名、proof/public/descriptor の wire format、v1 の履歴 bytes、v2 pin は命名変更のみで変えない。
+
+a0975c4 で GitHub 上の8 blobs を取得し bytes と SHA-256 を独立照合済み。v1 proof 147179 B、public 94 B、descriptor 330 B、digest text 65 B、v2 proof 168755 B、public 94 B、descriptor 334 B、digest text 65 B、全8 hash が manifest と一致。旧 manifest の digest 値も維持。Nim staticRead、Rust exporter / tests、Nim test support、bench、docs 更新済み。.gitignore 差分なし。これは静的確認であって修正後 S1/S2/S3 の実行証跡ではない。T12 で gate を再実行する。v1 を現 rev2 の source で再生成・置換してはいけない。
+
+### C. T10 設計：FRI output buffer 最適化
+
+#### C.1 現状・変更境界
+
+- src/rustcrypto/algorithm/plonky3_app.nim の Plonky3Backend[P].prove (a0975c4 L391–446) は providerInfo 検証後 min(4096, info.maxProofLen) で確保し、OUTPUT_TOO_SHORT のみ容量を倍増して再呼出しする。
+- src/rustcrypto/algorithm/plonky3_app_provider.nim の providerInfo は profile/revision/header/digest/public cap と csize_t→int、maxProofLen>headerLen、global hard cap 1,048,576 B を検証する。
+- rustcrypto-ffi/src/plonky3/application_ffi.rs の prove_entry は prove::<A>() 後 write_output するので buffer 不足でも暗号 proving/entropy を消費する。約165 KiB の FRI rev2 proof は 4/8/16/32/64/128/256 KiB の7回呼出しとなる。旧 Native p50/p95 10329.503/11713.828 ms、WASI 15879.491/18959.847 ms（T07 20 runs / 2 warmup）。
+- examples/plonky3-external-air/nim/halo2_kzg_migration_fri.nim の typed prove は Plonky3ExampleBackend.prove に委譲する。generic adapter を修正すること。consumer 固有 AIR ID を core に埋め込まない。
+- Rust AIR / source_digest 対象、descriptor、profile/revision、proof wire format、FFI ABI/status/ownership、verify-only capability、security parameters、entropy/blinding、pin、lockfile を変更しない。Rust 内で proof を cache して秘密 witness を保持する方法、新規 C ABI、固定 proof size 推測、二段階 size-query による再 proving は採用しない。
+
+#### C.2 実装仕様
+
+第一選択は既存の validated provider registry maxProofLen を一度だけ確保する。現 API 契約で最大1 MiB と有限なので、この変更だけで正常な FRI proof の repeated proving を解消できる。AIR 個別の max_proof_bytes を使用する最適化は、既存の信頼できる descriptor parser と独立 pin を使え、provider ABI/互換性を壊さない場合だけ検討する。新しい必須 provider hook や AIR-specific hardcode を追加しない。必要性のない descriptor inspect/parse を prove hot path に追加しない。
+
+擬似コード（現行 Nim API / error 型に合わせて実装）:
+
+```nim
+let info = providerInfo(P, operation)
+checkWitnessInput(witness, operation)
+checkPublicForAir(expectedValues, airId, revision, operation)
+# providerHasProve / providerProve の既存 compile-time guard を保持
+let capacity = info.maxProofLen   # validated and bounded
+var buffer = newSeq[byte](capacity)
+var written: csize_t = 0
+let status = providerProve(P, airId, revision, ..., capacity, addr written)
+if status == RustCryptoOk:
+  if written == 0 or written > csize_t(capacity):
+    raise newException(ValueError, operation & ": invalid proof length")
+  buffer.setLen(int(written))
+  return proof(buffer)
+if status == RustCryptoErrOutputTooShort:
+  # provider 宣言上限との矛盾。再 proving しない。
+  raise newException(ValueError, operation & ": proof does not fit in " &
+                     $capacity & " bytes")
+raiseRustCryptoStatus(status, operation)
+```
+
+初期値を max に変更するだけでなく、不要な grow loop を取り除いて1 invocation 契約を明確にする。status が OK 以外なら written/partial bytes を成功として返さない。既存の validation順・error mapping・typed proof construction を維持する。verify-only では現行と同じく prove を compile/link できないこと。inspect の小さな descriptor buffer grow は対象外（暗号 proving ではない）。メモリ確保上限を超えないこと、capacity/written cast の overflow がないこと、buffer lifetime が FFI call 中有効であることを確認。返す proof の論理長は written、余分な padding を返さない。
+
+#### C.3 テスト設計
+
+主対象: tests/algorithm/test_plonky3_app_provider.nim（synthetic provider 既存 pattern）、test_plonky3_app_typed.nim、test_plonky3_app.nim、既存 migration FRI suite。必要なら test helper を増やすが Native/WASI で同一 suite を使用。既存 tests の expected retry 回数が変わる場合は意図と coverage mapping を記録し、異常系を消さない。
+
+| ケース | 期待結果 |
+|---|---|
+| 大きな正常 proof（4 KiB超、例 165 KiB） | providerProve call count=1、初期 capacity=検証済み上限、正確な written bytes |
+| 小さな正常 proof / cap と同じ長さ | 1 call、余分な bytes なし |
+| OUTPUT_TOO_SHORT at declared cap | 1 call、既存 ValueError 相当、retry/partial return なし |
+| OK なのに written=0 / capacity 超過 / csize_t 最大 | fail closed、範囲外 read/cast なし |
+| invalid profile/revision/header/digest/cap（0/上限超過） | allocation/prove 呼出し前拒否 |
+| empty / oversized / noncanonical / mismatched input | 既存 validation と同じ拒否、可能なものは provider call=0 |
+| invalid status / entropy failure / malformed response | error mapping 維持、retry/partial proof なし |
+| verify-only compile-negative | prover API/root 不在、既存 verifier 挙動維持 |
+| real AIR (10,2) / existing AIR registry | fresh proof を独立 public / pin で verify、tamper 拒否、S1/S2/interop |
+
+synthetic provider の call counter / requested capacity / status / written はテスト限定。実 product の public FFI に telemetry や fault injection roots を追加しない。実 AIR の「1 call」は generic path が単発であることと synthetic test で保証し、必要ならテスト限定 wrapper で観測する。単純な速度改善だけを回数証明に使わない。Rust raw FFI の OUTPUT_TOO_SHORT/written=0 契約を変えない。既存 provider tests/typed tests と migration inventory、ci/validate_test_cases.py、tests/inventory/optin-roots.json 等の必要箇所を同期。
+
+検証コマンド: bash ci/test_plonky3_application.sh、bash ci/test_plonky3_app_wasi.sh、nimble testHalo2KzgMigrationFri、bash ci/test_proof_interop.sh --profile halo2-kzg-migration-fri（実際の help/引数を確認）。verify-only closure と S3 final link は T12 でも実施。既存の #128 テスト入口を変更しない。
+
+#### C.4 性能測定と判定
+
+既存 ci/bench_halo2_kzg_migration.sh / nimble benchHalo2KzgMigration を使い同じ共通 statement、同じ security target/parameters、Native/WASI serial、toolchain、CPU/メモリ制限、cold/warm 定義、runs>=20/warmup>=2 で再測定。既存10 records の bytes を維持し新記録は追記または versioned artifact で区別する（現 benchmark validator が10件固定なら schema/validation を整合させる）。FRI warm prove p50/p95、verify/verifyPinned/invalid、proof size、peak RSS、WASI linear memory、binary/archive/wasm size、initial buffer capacity、invocation count の根拠、commit+dirty / snapshot identity を記録。IPA は比較対照として必要に応じ再測定。性能改善比は同条件実測から算出し、7倍を保証値としない。p95 5秒は参考目標、未達時は原因と次の独立改善を記録。最大1 MiB allocation のメモリ増加を隠さない。proof bytes/size の乱数差は許容し、独立 pin/descriptor/fixture は保持。失敗証明を計測成功に含めない。
+
+docs/adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md、docs/engineering/halo2-kzg-migration-benchmark.{md,jsonl}、evidence、runbook に before/after を区別して記載。T10 完了条件は1 call の正負例、既存 provider互換、Native/WASI 実行、性能/メモリ実測、既存 verify-only/FFI/security への非回帰。
+
+### D. T11 設計：共有 archive の競合解消
+
+#### D.1 競合分析と変更方針
+
+旧 T08 の FRI gate 初回/retry1 が並行 G2 Plonky3 gate による rustcrypto-ffi/dist 再ビルド競合で失敗し、逐次 retry2 で PASS した。ci/build_test_archives.sh は既に cargo_target_dir/.build_test_archives.lock（flock / mkdir fallback）を使うが、別 cargo_target_dir 間や build 終了→consumer compile/link/read の全期間を保護するかは未確認。writer lock を新設すれば解決すると仮定しない。
+
+調査対象: ci/build_test_archives.sh、ci/test_wasi.sh、ci/test_proof_interop.sh、ci/test_halo2_kzg_migration_fri.sh、ci/test_plonky3_application.sh と委譲 helper、ci/build_wasm.sh、Nim manifest resolver/provider、dist/vendor/cache の publish 処理。target/profile/policy/features/build mode、CARGO_TARGET_DIR、WASI_ARTIFACT_DIR、nimcache、output/staging、manifest/archives の実 path、writer/reader の lifetime を表に整理。既存の --no-prepare-archives / --no-sync / local manifest 機能の再利用を優先し、推測した環境変数を追加しない。
+
+推奨方式は gate ごとの immutable な archive+manifest snapshot を作り、consumer compile/link/closure が同じ snapshot のみを参照すること。既存 #121 の example-local manifest と bundle contract を再利用できるか確認。build staging→validate→atomic publish の場合、manifest だけでなく archive 全体が同一 generation であること、reader が途中の削除/切替を観測しないことを保証する。shared vendor に fallback させない。共通基盤が isolation 対応していなければ #121 の scoped wrapper で prepare→検証→consumer use 全期間を逐次化する暫定策を選べる。既存 lock の階層・flock FD 継承・nested gate を調べ、deadlock/reentrant lock を発生させない。同じ resource の lock key は cargo cache ではなく実共有 output path に結び付ける。単に sleep/retry を増やす、失敗を無視する、checksum を緩和する、whole-archive を使う、異なる profile を混ぜることは禁止。
+
+広範な標準 vendor/resolver API の再設計が必要なら #121 では逐次実行契約と再現条件を文書化し、別 Issue へ移管する。T11d に対象、再現コマンド、所有範囲、設計候補、回帰条件、残リスクを記録。移管時に完全な並列安全性を PASS としない。GitHub Issue 作成/ネットワークアクセス自体をコンテナ内受入条件にしない。
+
+#### D.2 テスト・受入
+
+- 同じ target/profile を2 gate が同時に準備/読み込みする小さい deterministic regression（synthetic archives/manifests で generation mismatch を再現してよい）。
+- 別 profile/target の並行実行が互いの archive を参照しない。prover/verify-only の root/capability 取り違えを fail closed。
+- writer interrupted/failure、missing archive、wrong hash、lock cleanup、timeout、snapshot reuse/stale rejection、nested helper の正常終了。
+- 実 gate の並行実行を隔離または排他制御で安全に行い、両方 exit 0、archive/manifest checksum、target/profile/ownership/linkOrder、Nim final link を確認。逐次方針を採用した場合は待機/拒否を含む契約を明示し、同じ shared workspace で無制御並列実行しない。
+- 既存 Native/WASI/Bare profile、標準 BN254 exclusion、fresh consumer、配布 staging の挙動を維持。必要な Python/shell unit tests を既存 test suite に追加。外部 runner を使わない。
+
+### E. T12 設計：tracked-source clean snapshot 最終検証
+
+#### E.1 fixture preflight / 再発防止（実装可能）
+
+既存 tests/algorithm/test_halo2_kzg_migration_fri_support.nim には fixture manifest/hash 検証があるが、staticRead の前にファイルが欠落すると compile failure になるだけで原因の診断が弱い。ci/test_halo2_kzg_migration_fri.sh の早い段階に Python3 stdlib 等の軽量な preflight を追加（既存 verifier を再利用できれば重複しない）。Rust/Nim build を始める前に以下を fail closed で確認する。
+
+- manifest schema/current_air_revision、v1 historical/v2 current、正確な8相対 path の allowlist、重複・絶対 path・親 directory escape・symlink・欠落・余分な秘密 artifact を拒否。
+- regular file の bytes/SHA-256、descriptor SHA と digest text/manifest hex の一致、独立 Nim pin との照合（既存 Nim/Rust tests の責務を重複実装しなくてよい）。v1 の元 hash は変更不可。
+- Git checkout であれば git ls-files --error-unmatch 等で配布 fixture の tracked 状態を検査するモードを用意する。git archive/tarball の非 Git snapshot では、別途元 tracked inventory で証明し、git がないだけで通常の配布 consumer が壊れないようにする。
+- witness/PK/secret を含めず、fixture 内容をログにダンプしない。拡張子なしの旧 path を fallback で読むことを禁止。.gitignore を変更しない。
+- missing/modified/renamed fixture、hash/size mismatch、旧名、path escape、未追跡 fixture、secret/PK 混入に対する負例を一時ディレクトリで実行。新規 test は既存 gate から呼ぶ。
+
+#### E.2 snapshot provenance
+
+基準コミットは a0975c4。採用変更の後に current HEAD と作業ツリーの差分を確認する。正式な clean checkout 証跡は maintainer がコミットした最新 SHA から git archive または隔離 worktree をコンテナ内の一時 dir に展開し、元の作業ツリーや dist/vendor/target/nimcache を参照せずに実行すること。ネットワーク checkout や nested Docker は不要。Git に追跡された fixture だけで compile できることを確認する。既存固定 toolchain・dependency download cache は利用可だが生成済み repo-local archive/vendor artifact の流用は禁止。
+
+AGENTS.md により agent が commit できない場合、作業中は tracked HEAD の archive とレビュー対象の明示的な変更ファイル一覧（新規ファイル含む）から候補 snapshot を組み立てて検証できる。未追跡 fixture や元の生成物の暗黙コピーは禁止。candidate source inventory/hash と base SHA / patch hash を記録し「候補 snapshot 検証」と表記する。コミット済み HEAD の clean checkout PASS と同一視しない。最終コミット後に maintainer が再検証する手順を明示し、それまでは T12d の正式 provenance を pending とする。必要なら他の実装タスクと候補検証は先に完了できる。
+
+#### E.3 ローカル受入 matrix
+
+隔離 snapshot で既存固定 toolchain 設定（WASI_SDK_PATH / WASMER 等）を使用、依存 gate は T11 の契約に従い逐次実行。各 gate の exit status、suite/case/target、log/report、manifest/checksum、commit/snapshot identity を保存。必須 gate の timeout・欠落・zero cases・unexpected SKIP は失敗。
+
+| gate | 受入 |
+|---|---|
+| fixture preflight | v1/v2 8 files、bytes/hash/pin、tracked-source-only、negative matrix |
+| nimble testHalo2KzgMigration | IPA Native/WASI 共通 suite、両方向 fresh proof、verify-only 実行、legacy regression、IPA Nim Bare final link |
+| nimble testHalo2KzgMigrationFri | FRI Native/WASI prover/verify-only suite、fresh interop、closure、FRI Nim Bare final link、manifest/report negatives |
+| nimble testProofInterop | 既存実装済み ZKP profile の Native↔WASI 相互検証（対象/skip を明示）。既存 --profile での個別 gate を補助利用可 |
+| Plonky3 provider / application / WASI regression | T10 の generic API 変更を反映した既存 registry・synthetic provider・typed tests |
+| S3 static reports | IPA/FRI 必須 verifier roots、archive hash、imports/exports、forbidden symbols、verify_report.py 再照合。Bare runtime は実行しない |
+| inventory / helper tests / local distribution | ci/test_validate_test_cases.py、ci/wasm unittest、関連 preflight/manifest/lock tests、fresh local consumer と標準 BN254 exclusion（変更影響に応じ T08 gate を再利用） |
+
+T10/T11 の変更が広がった場合は関連既存 gate（archive split / release consumer / staging / migration priority / verify-only / entropy等）を追加実行し、影響外の履歴証跡を引用する場合はその理由と source hash を記録する。外部 git-consumer、公開 release、任意 KAT の既存非必須 SKIP は PASS に数えない。標準 nimble test/testWasi/buildWasm と既定 profile は維持。
+
+#### E.4 最終記録・判定
+
+docs/engineering/halo2-kzg-migration-evidence.md に T09–T12 の追補、benchmark / guide / runbook / ADR-0130 の現行状態、本 checklist を同期。旧 v1/旧 T07/T08 証跡を消さない。git diff --check、git status --short、変更 scope、fixture/public-only、lock/dependency/ABI/wire、.gitignore、pin、legacy exclusion、verify-only closure、正負 case inventory を監査する。ログが /tmp のみならその旨と再現コマンドを記録し、実行していない結果を作らない。T09 は静的完了、T10/T11 の採用変更の回帰、T12 の正式 clean checkout PASS が揃ったときだけ #121 の最終ローカル受入を完了扱いにする。T11 を別件へ移す場合の残制限は明示。Gate A の廃止設計判断は維持し、Gate B/C/D の最新 source に対する再現性判定を更新する。外部監査や本番承認は行わない。
+
+---
+
+## 2026-12-17 再監査・残タスク実装仕様（T01–T08 の実装仕様・履歴、現行判定は上記追補優先）
 
 本節は #121 の 2026-12-16 ローカル完了報告を再監査した結果であり、完了判定・作業順・追加受入条件について先行節および ADR-0130 の旧完了表示に優先する。旧証跡は履歴として保存し、実施済みの試験を否定しないが、新 revision・新 archive・新実行経路の PASS には流用しない。#115 の legacy 廃止政策、#122 の approved circuit、#128 の Nim 中心 S1/S2/S3、暗号安全性・外部監査非対象の条件は維持する。Gate A の legacy 設計・K2/K3 採否判断は成立済み。K1/K4/K5 と Gate B/C/D は再開し、以下の全項目が検証済みになるまで #121 全体を完了扱いしない。
 
@@ -309,7 +470,7 @@ ci/bench_halo2_kzg_migration.sh と examples/halo2-kzg-migration/nim/bench.nim �
   production-blocked を維持する。この節の数値・完了表示は旧 revision に対する 2026-12-16
   時点の履歴であり、現行 v2/rev2 の PASS 証跡には流用しない。
 
-## 2026-12-17 再監査 最終完了・Gate B/C/D 再判定（ローカル）
+## 2026-12-17 再監査 最終完了・Gate B/C/D 再判定（旧ローカル実績、T12 の現行判定は追補参照）
 
 - **基準・環境**: base commit `2b7bdb8fd91edc1b82c7deabfe0952dc218fe6ff` + dirty 作業ツリー
   （`git add` / `git commit` 未実行）。Ubuntu x86_64 コンテナ、Rust/Cargo 1.99.1、
