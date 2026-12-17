@@ -284,11 +284,26 @@ fn tampered_proof_wrong_vk_handle_and_profile_are_rejected() {
         Err(ZakuraError::VersionMismatch)
     );
 
-    // The adapter accepts only circuit version 1.
-    let wrong_version = ExternalCircuitProfile::new(
+    // External circuit revisions are application-owned and non-zero (#121).
+    // A valid profile descriptor is not permission to use a different
+    // revision's prepared handle, proof or public instances.
+    let next_version = CIRCUIT_VERSION + 1;
+    let versioned_profile = ExternalCircuitProfile::new(
         CIRCUIT_ID,
-        2,
-        "prf-fp-wrong-version",
+        next_version,
+        "prf-fp-next-version",
+        MIN_K,
+        MAX_K,
+        INSTANCE_COLUMNS,
+        WITNESS_LEN,
+        CIRCUIT_DIGEST,
+    );
+    assert_eq!(versioned_profile.validate_binding(K), Ok(()));
+
+    let zero_version = ExternalCircuitProfile::new(
+        CIRCUIT_ID,
+        0,
+        "prf-fp-zero-version",
         MIN_K,
         MAX_K,
         INSTANCE_COLUMNS,
@@ -296,9 +311,61 @@ fn tampered_proof_wrong_vk_handle_and_profile_are_rejected() {
         CIRCUIT_DIGEST,
     );
     assert_eq!(
-        wrong_version.validate_binding(K),
+        zero_version.validate_binding(K),
         Err(ZakuraError::VersionMismatch)
     );
+
+    // Both canonical envelope headers place circuit_version after the
+    // 8-byte magic, codec version, profile id and circuit id (u32 BE).
+    const CIRCUIT_VERSION_OFFSET: usize = 8 + 3 * 4;
+    let version_end = CIRCUIT_VERSION_OFFSET + 4;
+    assert_eq!(
+        &fixture.proof[CIRCUIT_VERSION_OFFSET..version_end],
+        &CIRCUIT_VERSION.to_be_bytes()
+    );
+    assert_eq!(
+        &fixture.instances[CIRCUIT_VERSION_OFFSET..version_end],
+        &CIRCUIT_VERSION.to_be_bytes()
+    );
+    for wrong_version in [0, next_version] {
+        let mut wrong_proof = fixture.proof.clone();
+        wrong_proof[CIRCUIT_VERSION_OFFSET..version_end]
+            .copy_from_slice(&wrong_version.to_be_bytes());
+        let mut wrong_instances = fixture.instances.clone();
+        wrong_instances[CIRCUIT_VERSION_OFFSET..version_end]
+            .copy_from_slice(&wrong_version.to_be_bytes());
+
+        assert_eq!(
+            registry::verify(fixture.handle, &wrong_proof, &fixture.instances),
+            Err(ZakuraError::VersionMismatch)
+        );
+        assert_eq!(
+            registry::verify(fixture.handle, &fixture.proof, &wrong_instances),
+            Err(ZakuraError::VersionMismatch)
+        );
+        assert_eq!(
+            registry::verify_pinned(
+                fixture.handle,
+                &vk_digest,
+                &wrong_proof,
+                &fixture.instances
+            ),
+            Err(ZakuraError::VersionMismatch)
+        );
+        assert_eq!(
+            registry::verify_pinned(
+                fixture.handle,
+                &vk_digest,
+                &fixture.proof,
+                &wrong_instances
+            ),
+            Err(ZakuraError::VersionMismatch)
+        );
+        assert_eq!(
+            prove_external::<PrfCircuit>(fixture.handle, &fixture.witness, &wrong_instances),
+            Err(ZakuraError::VersionMismatch)
+        );
+    }
 }
 
 #[test]

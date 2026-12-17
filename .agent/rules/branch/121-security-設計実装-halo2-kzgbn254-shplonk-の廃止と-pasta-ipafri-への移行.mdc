@@ -2,6 +2,17 @@
 description: 121-security-設計実装-halo2-kzgbn254-shplonk-の廃止と-pasta-ipafri-への移行 ブランチでの開発時に読み込む
 alwaysApply: false
 ---
+## 2026-12-17 Actions 回帰修正（#121、最新追補）
+
+- [x] T13a — S1 native zkp-a の外部 PRF circuit revision 回帰を特定しテストを修正（静的確認）
+- [ ] T13b — 修正後の Rust 外部 circuit regression をローカルで再実行し結果を記録
+
+[失敗ジョブ 154282372177](https://github.com/dumblepy/nim-rustcrypto/actions/runs/50046674105/job/154282372177)（source head 13745ea）: consolidated S1 native profile group の examples/zakura-external-circuit/tests/prf_real.rs、tampered_proof_wrong_vk_handle_and_profile_are_rejected が L298 で left Ok(()) / right Err(VersionMismatch)。#121 の IPA multi v2 に必要な外部 circuit の非ゼロ version 許可に対し、旧テストだけが version 1 固定の契約を期待していた。T12 の正式 clean checkout 証跡は c98b6cb の履歴として維持し、追加で発見された regression は本節の T13b が未検証であることを明示する。
+
+修正: prf_real.rs の既存ケース内で version 2 の descriptor validate_binding 成功と予約 version 0 の拒否を検証。既存 v1 handle に対する version 0/2 proof/public envelope の改変は verify / verify_pinned / prove_external で VersionMismatch を期待する。既存 wrong VK、別 circuit id、tamper の負例は維持。暗号実装・ABI・wire・fixture・pin・version 2 の採用は変更しない。同ディレクトリ内の他 integration tests も version 固定 assertion を静的確認し、同種の旧 validate_binding 前提は見つからなかった。テストケース数は不変。
+
+再開条件: Ubuntu コンテナの固定 toolchain で `cd examples/zakura-external-circuit && cargo test --locked --release --test prf_real`（6 cases）を実行後、repo root から `bash ci/test_zakura.sh`（既存 gate の引数・prerequisites を確認、外部 circuit integration targets を含む）を実行。S1 native zkp-a の該当 regression が解消し他 integration test が成功することを確認する。今回の編集環境では Rust/Nim の実行検証を行っていないため T13b は未完了。CI の成功を未確認のまま記録しない。#128 に従い外部 Actions 実行をローカル受入条件に追加しない。T01–T12 の既存証跡は維持し、T13 の変更範囲と検証結果を追補する。
+
 ## 開発環境・完了条件（2026-12-16、規範）
 
 - 作業・実行環境は開発用 Docker コンテナ内の Ubuntu（コンテナの native Linux アーキテクチャ、既存開発イメージでは x86_64）のみ。リポジトリ、ローカル fixture、固定 toolchain（Nim/Rust/Cargo、WASI SDK、Wasmer、Python、LLVM 等）を使用する。Docker daemon や入れ子のコンテナ起動を要求しない。
