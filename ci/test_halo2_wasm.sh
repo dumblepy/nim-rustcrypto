@@ -138,6 +138,9 @@ fi
 echo "==> Native fixture smoke"
 cargo run --locked --release "${legacy_features[@]}" --example halo2_verify
 
+echo "==> K5 legacy Halo2 Rust regression tests"
+bash "$repo_root/ci/test_halo2_kzg_migration_legacy.sh"
+
 {
   uname -sm
   rustc --version

@@ -45,10 +45,97 @@ alwaysApply: false
 - KZG interop が不可欠な場合にのみ BLS12-381 上の監査可能な backend（snark-verifier/halo2-axiom の trait/serialization 対応可否を実際に検証）を PoC。新 SRS ceremony、params digest、subgroup/identity、KZG multi-opening/transcript binding、Nim Native/WASI verify と Bare Wasm verifier final link が必須。独自 KZG/SHPLONK 実装は行わない。BLS12-381 は ECC 非依存ではない。
 - 長期は Plonky3 external AIR への移行例を用意。lookup/copy/selector/gate/instance constraints を再記述し ZK masking を監査。外部 producer の置換も必要。
 ## 実装順・完了条件
-- [ ] P0 legacy feature/archive/symbol/deprecation の設計、現行 fixture 保持。
-- [ ] P1 既存単一/複数 instance fixture と等価な Pasta IPA circuit、lookup/range/composite、独立 public inputs を確認。外部 circuit で pinned digest 不一致、instance 列数・順序・長さの改変拒否。
-- [ ] P1 data-only KZG consumer の capability gap / 移行不能ケースを ADR に明記。KZG/BLS12-381 を作るか否かの判断を証拠付きで行う。
-- [ ] P2 Native Nim ↔ Wasmer/WASI の proof 相互検証（対応 profile）、Bare Wasm final link、WASM archive closure、コンテナ内性能・安全性回帰、外部 producer 向け guide の作成。旧 proof/params/VK の新 profile への混入を拒否。
+- [x] P0 legacy feature/archive/symbol/deprecation の設計、現行 fixture 保持。
+- [x] P1 既存単一/複数 instance fixture と等価な Pasta IPA circuit、lookup/range/composite、独立 public inputs を確認。外部 circuit で pinned digest 不一致、instance 列数・順序・長さの改変拒否。
+- [x] P1 data-only KZG consumer の capability gap / 移行不能ケースを ADR に明記。KZG/BLS12-381 を作るか否かの判断を証拠付きで行う。
+- [x] P2 Native Nim ↔ Wasmer/WASI の proof 相互検証（対応 profile）、Bare Wasm final link、WASM archive closure、コンテナ内性能・安全性回帰、外部 producer 向け guide の作成。旧 proof/params/VK の新 profile への混入を拒否。
+
+## 進捗・検証結果（2026-12-16、ローカル Gate A–D 完了）
+
+基準 revision: `86323076fabc6a2166ce3fa290cf6baaa49d79f6` + 本ブランチ作業ツリー
+（AGENTS.md により `git add` / `git commit` は未実行）。詳細は
+`docs/adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md`、
+`docs/engineering/halo2-kzg-migration-guide.md`、
+`docs/engineering/halo2-kzg-migration-evidence.md` §6、
+`docs/engineering/halo2-kzg-migration-benchmark.md` を正本とする。
+
+- **P0（K0 / legacy isolation）完了**:
+  - K0 の現行 legacy v1 profile（params `RCH2P1` 328B、VK `RCH2V1` bincode
+    `PlonkProtocol`、instances `RCH2I1`、raw SHPLONK/Blake2b）、error status、SRS point
+    checks（all-zero identity 受理は現行実装の観測どおり doc 訂正）、single/multi fixture
+    instance shape/bounds を `docs/halo2-kzg.md` と evidence §2 に固定。
+  - 0.4.0 の legacy opt-in（`full,bn254-legacy` / `-d:rustcryptoBn254Legacy` / 別 asset）と
+    標準 bundle 除外は維持し、旧 proof parser / VK codec / Nim API / fixture の意味・wire は
+    不変。vendored `halo2-axiom` patch も維持。
+  - `ci/test_bn254_legacy_optin.sh` PASS（legacy 34 archives/159 roots + tarball + Nim
+    consumer、field-only 28/135）、`ci/test_migration_priority.sh` PASS（default/full/
+    minimal+plonky3/minimal+zakura/BLS/wasm2 target closure、standard 25 archives/129 roots
+    no BN254、consumer/tarball、allowlist 17、Nim guards/negative imports）。
+  - legacy 回帰: `RUSTCRYPTO_TEST_PROFILE=legacy bash ci/test_native.sh` Native 114 cases
+    PASS、WASI `tests/wasi/bn254_legacy_suite.nim` 110 cases PASS（wasm 11,492,253 B、
+    Wasmer 7.6.0）。`ci/test_halo2_kzg_migration_legacy.sh` PASS（`lib_halo2` 117、
+    `halo2_multi_fixture` 1、`halo2_robustness` 12、`halo2_kzg_migration` 3 tests）。
+  - K5 Bare legacy probe に `halo2_kzg` archive + Halo2 KZG 4 roots を追加し、
+    `ci/test_halo2_wasm.sh --native-only` から legacy Rust gate を実行。Bare final link
+    961,304 bytes / imports 0 / exports 2 / 必須 5 symbols（実行しない）。
+- **P1（K1 / Pasta IPA 外部 circuit）完了**:
+  - 新規 consumer-owned `examples/halo2-kzg-migration` に compile-time `ApprovedCircuit`
+    single `0x2_1001`（k=8..10、witness x=42、public `[42]`、instances `[1]`）と multi
+    `0x2_1002`（k=10..12、witness start=1、256 rows、instances `[2,2]` = `[1,2]/[2,4]`、
+    `advice1=2*advice0` + next-row progression + copy/equality）を実装。C ABI 10 roots、
+    Nim type-first wrapper + Native/WASI 同一 consumer + manifest resolver を提供。
+  - 公開 fixture `tests/fixtures/halo2_kzg_migration/`（manifest + 8 public files、witness/PK
+    なし、独立 SHA-256/magic 検証）。pinned digest は evidence §6.2 に固定
+    （single VK `aed476d7...` / params `d8f7f29d...`、multi VK `73324097...` / params
+    `a7615f17...`）。`RCZKURPS` params artifact の strict validate / pinned load /
+    wrong-pin / tampered / truncated 拒否を tests で確認。
+  - Rust tests 11 passed。wrong public / witness / k / VK pin / params artifact、
+    instance column count / swap / order / length / trailing / truncated / oversize /
+    non-canonical scalar、proof tamper / truncate / trailing / oversize、descriptor
+    digest/shape mismatch、旧 KZG `RCH2*` 混入拒否を確認。lookup/range/composite は
+    #122 の既存範囲試験と K4 の明示 range constraint を参照。
+  - `ci/test_halo2_kzg_migration.sh` PASS: Rust 11 tests、fixture manifest 2 circuits /
+    8 files、core archive isolation（`zakura_halo2_kzg_` roots 不在）、Native/WASI prover
+    archive 各 10 roots、同一 Nim consumer Native/WASI 各 333 checks（emit）+ 331 checks
+    （cross verify）failed 0、Native↔WASI single/multi 両方向 proof 交換 PASS、
+    verify-only 3 target archives 10 roots（prove stubs 2）/ forbidden symbol 不在、
+    Bare verify-only final link 1,265,863 bytes / imports 0 / exports 2（link-only、実行しない）。
+- **P1（K2 / K3 capability gap・判断）完了**:
+  - ADR-0130 に data-only 外部 VK vs approved-circuit の capability matrix、移行不能ケース
+    （任意旧 VK bytes は受理せず、元 circuit source がない場合は legacy 履歴検証のみ）、
+    旧/新 wire 非互換、rollback 禁止を明記。
+  - K3: `snark-verifier 0.2.7` の generic trait / `halo2curves-axiom 0.7.3` の bls12_381
+    module 存在は確認したが、pinned `halo2-axiom 0.5.3` の feature/KZG/compile path/test は
+    BN254 指向で、未監査 fork/serialization 変更・新 SRS ceremony・params digest・
+    subgroup/identity・監査・Native/WASI/Bare 実測が不在。**BLS12-381 KZG は NOT ADOPTED /
+    unsupported**、新規 KZG/曲線 crate は追加せず、BN254 rollback 禁止。
+- **P2（K4 / K5 / 相互検証・性能・文書）完了**:
+  - K4: `examples/plonky3-external-air/src/halo2_kzg_migration.rs`（AIR id 10 / rev 1、
+    128 rows × 21 cols、public `[col0_0,col0_1,col1_0,col1_1]=[1,2,2,4]`、copy/equality、
+    `advice1=2*advice0` gate、明示 16-bit range decomposition constraint、Hiding FRI、
+    `AirDescriptor` source/layout/dependency digest pin）を追加。Native tests 11 passed、
+    verify-only tests 4 passed、wasm32-wasip1 / wasm32-unknown-unknown `cargo check --lib`
+    PASS。旧 KZG fixture bytes 拒否・descriptor mismatch/relabel 拒否を確認。新 AIR 自体の
+    WASI/Bare runtime 実行は行わず、既存 Plonky3 framework gates は未変更。
+  - Bare Wasm / archive closure: 新 profile consumer verify-only 3 target 10 roots
+    （2 prove stubs）、core archive isolation、Bare link-only 1,265,863 bytes / imports 0、
+    legacy Bare 961,304 bytes / imports 0。Node/JS/ICP/Browser は使用・主張しない。
+  - コンテナ内性能（`ci/bench_halo2_kzg_migration.sh` PASS、4 records、runs=20/warmup=2、
+    同一 Nim source Native `RAYON_NUM_THREADS=1` / WASI serial）: warm prove p95 は
+    Native single 82.485ms / multi 218.530ms、WASI single 342.900ms / multi 1,080.935ms
+    （5s 参考値未満、SLO ではない）。proof/public/params B: single 1,280/68/16,516、
+    multi 1,920/168/65,668、VK/PK artifact size は upstream 未提供で null。Native peak RSS
+    16,908 KiB、Wasmer host peak 156,780 KiB、WASI sampled pages max 94 (6,160,384 B)、
+    WASM 5,015,453 B。全 proof verify/verifyPinned 合格、tampered 20/20 拒否。
+  - 旧 proof/VK/params/instances → 新 IPA/FRI 拒否と新 IPA/FRI → 旧 legacy verifier 拒否を
+    明示テストで確認。外部 producer / consumer guide、ADR-0130、docs index/依存/配布/
+    capability table/test-migration/README を同期。
+- **未実行 / 対象外（PASS としない）**: GitHub Actions 実行、macOS arm64 実機、Browser/
+  Node/JS/ICP/mobile runtime、外部実環境 consumer 試験、外部監査・第三者 KAT・本番承認、
+  公開 release/tag/asset upload、Bare Wasm の実行（仕様上 link-only）。
+  `ci/test_migration_priority.sh` の任意 preferred-profile KAT suite は今回
+  `RUN_PROFILE_TESTS` 未設定のため SKIP（既存 #115/#124 記録範囲）。experimental / 未監査 /
+  production-blocked を維持する。
 
 ## 共通方針（親 Issue #115）
 2026-12-06 の [Ethereum Foundation BN254 security warning](https://blog.ethereum.org/en/2026/12/06/bn254-security-warning) を受けた予防的移行。公開された警告は古典攻撃も対象とするが、AIによる具体的な攻撃手法・完全解読の公開実証を意味しない。[CFRG pairing-friendly curves draft-16](https://datatracker.ietf.org/doc/draft-irtf-cfrg-pairing-friendly-curves/16/) の従来推定も参照し、別曲線を無条件に安全としない。長期の新規資産用途は EC-DLP 非依存の full-ZK FRI を優先し、Pasta IPA / BLS12-381 は従来型の条件付き候補とする。既存 API を別方式へ暗黙切替しない。

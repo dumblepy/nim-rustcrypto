@@ -23,6 +23,9 @@ wire format の互換性はない。
 設計判断と security の根拠は
 [ADR-0091](adr/ADR-0091-plonky3.md)、実測は
 [benchmarks-plonky3](engineering/benchmarks-plonky3.md) を参照。
+Halo2 KZG/BN254 からの AIR 移行は
+[ADR-0130](adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md) と
+[Halo2 KZG migration guide](engineering/halo2-kzg-migration-guide.md) を参照する。
 
 ## 0. Feature と責務境界（Branch 107 / ADR-0108）
 
@@ -505,6 +508,27 @@ proof は native verifier（`examples/plonky3-external-air-wasm/examples/verify.
 multi-target の評価、実 Chromium と PocketIC の記録、Wallet 実 6 AIR と台帳 E2E
 が揃っていない。**本番資産用途で enable してはならない**。自動 fallback
 （非 hiding / Groth16 / IPA 等）も行わない。
+
+### 8.5 Halo2 KZG/BN254 multi statement 移行例（#121、experimental）
+
+`examples/plonky3-external-air/src/halo2_kzg_migration.rs`（実測は
+[Halo2 KZG migration evidence](engineering/halo2-kzg-migration-evidence.md)。Native
+11 tests / verify-only 4 tests PASS、Bare は既存 Plonky3 link gate で担保）は、
+legacy Halo2 KZG/BN254 multi instance fixture の論理関係を Goldilocks / Hiding FRI の
+application AIR（`0x5033_0003` / revision 1）へ再記述する例である。
+
+- public schema は旧 2 列 × 2 値を平坦化した
+  `[col0_0, col0_1, col1_0, col1_1] = [1, 2, 2, 4]`。
+- 先頭行の copy/equality binding（advice 列先頭 2 行を対応 public 値へ equality 束縛）、
+  `advice1 = 2 * advice0` の gate、明示的な range decomposition constraint
+  （witness decoder だけに依存せず limb/bit の boolean と再構成を AIR 制約で拘束）を持つ。
+- `AirDescriptor` の source / layout / dependency digest を trusted 定数として pin し、
+  descriptor manifest `RCP3AIR2` を transcript に束縛する。
+- 旧 BN254 `Fr` / KZG proof / VK / params は再利用せず、新規 witness / public / proof を
+  生成する。境界の詳細は
+  [Groth16 → Plonky3 migration guide](engineering/groth16-to-plonky3-migration.md)、
+  [Plonky3 application AIR spec](engineering/plonky3-application-spec.md)、
+  [ADR-0130](adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md) を参照。
 
 ## 9. Upstream First リファクタリング（Issue 103）
 

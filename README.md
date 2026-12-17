@@ -64,13 +64,19 @@ for supported tests, and Bare Wasm build/link validation only (see
 [Test platform and support contract](#test-platform-and-support-contract)).
 The **legacy opt-in** Halo2 KZG/BN254 verifier is available on both wasm targets when
 built with `full,bn254-legacy` and fetched/linked with the legacy opt-in asset/define.
-Since 0.4.0 `halo2_kzg` is not in the standard bundle. Older Node `WebAssembly` /
-Node WASI C ABI fixture measurements are **historical, superseded by
-[ADR-0126](docs/adr/ADR-0126-nim-centered-test-platform.md)** and are not a current
-test-platform guarantee; current capability status is recorded in
+Since 0.4.0 `halo2_kzg` is not in the standard bundle. New use is **abolished** and
+legacy verification is historical-only ([ADR-0130](docs/adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md));
+migrate circuit statements to Pasta/Zakura IPA (`examples/halo2-kzg-migration`) or
+Goldilocks/Plonky3 AIR. See the
+[external producer migration guide](docs/engineering/halo2-kzg-migration-guide.md) and
+[evidence](docs/engineering/halo2-kzg-migration-evidence.md); external legacy
+BLS12-381 KZG is NOT ADOPTED / unsupported and rollback to BN254 is prohibited.
+Older Node `WebAssembly` / Node WASI C ABI fixture measurements are **historical,
+superseded by [ADR-0126](docs/adr/ADR-0126-nim-centered-test-platform.md)** and are not
+a current test-platform guarantee; current capability status is recorded in
 [`docs/engineering/wasi-capability-table.md`](docs/engineering/wasi-capability-table.md).
-See [Halo2 KZG docs](docs/halo2-kzg.md) for the vendored `halo2-axiom` feature patch
-and security notes.
+See [Halo2 KZG docs](docs/halo2-kzg.md) for the legacy v1 K0 profile, vendored
+`halo2-axiom` feature patch, and security notes.
 
 The **Plonky3** profile is an optional Cargo feature (`plonky3`, or
 `plonky3-verify-only`). The normal `plonky3` feature provides only the generic
@@ -240,6 +246,14 @@ casting is forbidden. See [v0.4.0 release notes](docs/releases/v0.4.0.md),
 [BN254 Stage C–D plan](docs/engineering/bn254-stage-c-d-plan.md), and
 [migration-priority evidence](docs/engineering/migration-priority-evidence.md);
 there is no claim of production approval, audit completion, AI-proof, or PQ safety.
+**Halo2 KZG/BN254 SHPLONK（#121）** は新規用途で廃止し、Pasta/Zakura IPA または
+Goldilocks/Plonky3 Hiding FRI の external AIR へ statement を再設計・再証明する。
+data-only 外部 VK import は新 profile で再現せず、外部 legacy BLS12-381 KZG は
+NOT ADOPTED / unsupported、BN254 への rollback は禁止する。詳細は
+[ADR-0130](docs/adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md)、
+[migration guide](docs/engineering/halo2-kzg-migration-guide.md)、
+[evidence](docs/engineering/halo2-kzg-migration-evidence.md)、
+[Pasta IPA example](examples/halo2-kzg-migration)。
 H0a/H0b evaluated the preferred profiles and BLS
 hash candidates; ADR-0116 selects **Neptune / Filecoin Poseidon (BLS12-381
 Fr)** as an experimental profile (L2, audit mapping pending). The H0d PoC now
@@ -325,7 +339,8 @@ per-protocol guides. Per-primitive and per-protocol guides (English):
 - [Groth16 / BLS12-381 prover / circuit IR RCCIRB2 (experimental, opt-in, v2-only)](docs/groth16-bls12381-prover.md) — [ADR-0118: v2 cutover / v1 removal](docs/adr/ADR-0118-groth16-bls12381-v2-cutover.md), [v2 cutover guide](docs/engineering/v2-cutover.md)
 - [PLONK / BN254 verifier (genshi-core profile)](docs/plonk-bn254.md)（deprecated legacy opt-in）
 - [Plonky2 / Goldilocks / FRI verifier](docs/plonky2.md)
-- [Halo2 KZG / BN254 verifier (PSE/Axiom SHPLONK profile)](docs/halo2-kzg.md)（deprecated legacy opt-in）
+- [Halo2 KZG / BN254 verifier (PSE/Axiom SHPLONK profile)](docs/halo2-kzg.md)（deprecated legacy opt-in / abolished for new use）
+- [Halo2 KZG/BN254 migration guide](docs/engineering/halo2-kzg-migration-guide.md) / [evidence](docs/engineering/halo2-kzg-migration-evidence.md) / [ADR-0130](docs/adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md)（experimental / production-blocked）
 - [Halo2 IPA / BN254 (transparent, no trusted setup; circuits, Poseidon gates, params, benchmarks; historical wasm/Browser/ICP records)](docs/halo2-ipa.md)（deprecated legacy opt-in）
 - [Zakura / Pasta transparent ZKP namespace (opt-in; Vesta IPA, 12 built-in circuits, Poseidon preimage, u64/u128 range, value conservation, ID12 u128 domain-bound conservation, depth-32/arbitrary-depth Merkle, conditional/equality, note commitment/nullifier, compile-time external circuits with 3-profile example; experimental; preferred Pasta migration path)](docs/zakura.md) — [ADR-0105](docs/adr/ADR-0105-zakura.md), [ADR-0127 migration](docs/adr/ADR-0127-zakura-pasta-migration.md), [ADR-0128 hardening/u128 conservation](docs/adr/ADR-0128-zakura-hardening-and-u128-conservation.md), [ADR-0129 high-load opt-in profile](docs/adr/ADR-0129-zakura-highload-optin-profile.md), [capability audit](docs/engineering/zakura-capability-audit.md), [security review](docs/engineering/zakura-security-review.md), [migration guide](docs/engineering/zakura-migration-guide.md), [evidence 122](docs/engineering/zakura-evidence-122.md), [verify-only coverage](docs/engineering/zakura-verifyonly-coverage-122.md), [Native execution modes](docs/engineering/zakura-native-execution-modes.md), [high-load profiling](docs/engineering/zakura-profiling-optimization-122.md), [resource admission](docs/engineering/zakura-resource-admission.md), [expanded Native/WASI benchmark](docs/engineering/zakura-benchmark-122-expanded.md), [memory/lifecycle](docs/engineering/zakura-memory-lifecycle-measurement.md), [Poseidon verification](docs/engineering/zakura-poseidon-verification.md), [optimization evaluation](docs/engineering/zakura-optimization-evaluation.md), [Udon PoC](docs/engineering/zakura-udon-poc.md), [Sinsemilla evaluation](docs/engineering/zakura-sinsemilla-evaluation.md)
 - [Plonky3 generic AIR framework / application profile / independent fixed v1 legacy package (experimental; Goldilocks, Poseidon2, Merkle/u128 AIRs, native benchmarks, real WASM gate; preferred Goldilocks migration path)](docs/plonky3.md) — [ADR-0108](docs/adr/ADR-0108-plonky3-air-framework-boundary.md), [ADR-0109](docs/adr/ADR-0109-plonky3-air-framework-ownership.md)

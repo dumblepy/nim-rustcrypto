@@ -9,6 +9,9 @@
 - #122 関連文書: [`adr/ADR-0127-zakura-pasta-migration.md`](adr/ADR-0127-zakura-pasta-migration.md)、
   [`adr/ADR-0128-zakura-hardening-and-u128-conservation.md`](adr/ADR-0128-zakura-hardening-and-u128-conservation.md)、
   [`adr/ADR-0129-zakura-highload-optin-profile.md`](adr/ADR-0129-zakura-highload-optin-profile.md)、
+  [`adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md`](adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md)、
+  [`engineering/halo2-kzg-migration-guide.md`](engineering/halo2-kzg-migration-guide.md)、
+  [`engineering/halo2-kzg-migration-evidence.md`](engineering/halo2-kzg-migration-evidence.md)、
   [`engineering/zakura-capability-audit.md`](engineering/zakura-capability-audit.md)、
   [`engineering/zakura-security-review.md`](engineering/zakura-security-review.md)、
   [`engineering/zakura-migration-guide.md`](engineering/zakura-migration-guide.md)、
@@ -423,6 +426,27 @@ cargo test --locked
 実験的な consumer example であり、監査済み・本番利用可能という主張はありません。
 upstream 4.0.0 に VK/PK の公開 serialization がないため、鍵はプロセス内 handle
 のみで、永続 artifact や cross-process の鍵受け渡しは扱いません。PRF は含みません。
+
+#### Halo2 KZG/BN254 からの移行例（#121、experimental・未監査）
+
+[`examples/halo2-kzg-migration`](../examples/halo2-kzg-migration) は、legacy Halo2
+KZG/BN254 SHPLONK の single/multi instance statement を Pasta/Vesta IPA の
+compile-time `ApprovedCircuit` として再記述する consumer-owned 例です（実測は
+[`engineering/halo2-kzg-migration-evidence.md`](engineering/halo2-kzg-migration-evidence.md)）。
+Native/WASI の `ci/test_halo2_kzg_migration.sh` で正負・pinned digest・instance shape
+改変拒否・両方向 proof 交換・Bare link-only を検証済みです（experimental・未監査）。
+
+| circuit id | version | k | witness | public instance |
+|---:|---:|---|---|---|
+| `0x2_1001` | 1 | 8..=10 | canonical 32B BE `Fp` `x` | 1 列 `[x]`（既定 42） |
+| `0x2_1002` | 1 | 10..=12 | canonical 32B BE `Fp` `start`（既定 1） | 2 列 `[1, 2]` / `[2, 4]`（256 rows） |
+
+独立 C ABI roots は `zakura_halo2_kzg_single_*` / `zakura_halo2_kzg_multi_*` で、
+core archive には含まれません。旧 `RCH2P1` / `RCH2V1` / `RCH2I1` / raw SHPLONK とは
+非互換の `RCZKURPF` / `RCZKURIN` / `RCZKURPS` を使い、任意の旧 VK bytes は受理しません。
+公式の移行手順・rollback policy（BN254 へ戻さない）は
+[`engineering/halo2-kzg-migration-guide.md`](engineering/halo2-kzg-migration-guide.md)、
+決定は [ADR-0130](adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md) を参照。
 
 #### Two-path Merkle32 / u128 external circuit（実験的・未監査）
 

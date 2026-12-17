@@ -43,6 +43,9 @@ PocketIC の実行保証ではない（ADR-0126）。既存の experimental / NO
 - [v0.4.0 release notes（breaking: BN254 legacy opt-in）](releases/v0.4.0.md)
 - [BN254 field/hash profile 移行ガイド](migration-bn254-field-profiles.md)
 - [ADR-0114: 移行優先順位（BN254 廃止 → Goldilocks / Pasta → BLS fallback）](adr/ADR-0114-migration-priority.md)
+- [ADR-0130: Halo2 KZG/BN254 SHPLONK の新規用途廃止と Pasta IPA / Goldilocks FRI 移行](adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md)
+- [Halo2 KZG/BN254 外部 producer 移行ガイド](engineering/halo2-kzg-migration-guide.md)
+- [Halo2 KZG/BN254 移行 evidence（設計調査 + 統合検証結果）](engineering/halo2-kzg-migration-evidence.md)
 - [BN254 Stage C–D migration plan（Stage C implemented / Stage D pending）](engineering/bn254-stage-c-d-plan.md)
 - [Migration priority evidence（Stage A/B/C、Stage D 未完了）](engineering/migration-priority-evidence.md)
 
@@ -121,7 +124,7 @@ PocketIC の実行保証ではない（ADR-0126）。既存の experimental / NO
 - [Groth16 / BLS12-381 prover / circuit IR RCCIRB2 (experimental, opt-in, v2-only)](groth16-bls12381-prover.md) — 旧 revision 1 は廃止: [ADR-0118](adr/ADR-0118-groth16-bls12381-v2-cutover.md), [v2 cutover guide](engineering/v2-cutover.md)
 - [PLONK / BN254 verifier (genshi-core profile)](plonk-bn254.md)（deprecated legacy opt-in。標準 bundle 外）
 - [Plonky2 / Goldilocks / FRI verifier](plonky2.md)
-- [Halo2 KZG / BN254 verifier (PSE/Axiom SHPLONK)](halo2-kzg.md)（deprecated legacy opt-in。標準 bundle 外）
+- [Halo2 KZG / BN254 verifier (PSE/Axiom SHPLONK)](halo2-kzg.md)（deprecated legacy opt-in / abolished for new use。標準 bundle 外、[ADR-0130](adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md)）
 - [Halo2 IPA / BN254 (transparent, no trusted setup)](halo2-ipa.md)（deprecated legacy opt-in。標準 bundle 外）
 - [Zakura / Pasta transparent namespace (opt-in; Vesta IPA)](zakura.md) — [ADR-0105](adr/ADR-0105-zakura.md), [ADR-0127 migration](adr/ADR-0127-zakura-pasta-migration.md), [ADR-0128 hardening/u128](adr/ADR-0128-zakura-hardening-and-u128-conservation.md), [ADR-0129 high-load opt-in](adr/ADR-0129-zakura-highload-optin-profile.md), [C header](zakura.h)
 - [Bulletproofs R1CS / Ristretto255](bulletproofs-r1cs.md)
@@ -172,6 +175,7 @@ PocketIC の実行保証ではない（ADR-0126）。既存の experimental / NO
 - [Groth16/BLS12-381 security review checklist（未実施）](engineering/groth16-bls12381-security-review.md)
 - [Groth16/BLS12-381 snarkjs/Circom 外部実装ベクトル](engineering/groth16-bls12381-snarkjs-vector.md)
 - [Groth16/R1CS → Plonky3 external AIR statement 移行ガイド](engineering/groth16-to-plonky3-migration.md)
+- [Halo2 KZG/BN254 → Pasta IPA / Plonky3 AIR 移行ガイド](engineering/halo2-kzg-migration-guide.md) / [evidence](engineering/halo2-kzg-migration-evidence.md) / [Pasta IPA example](../examples/halo2-kzg-migration)
 - [R1CS→Plonky3 移行の性能比較](engineering/groth16-to-plonky3-performance.md)
 - [BN254 field/hash inventory（H0 棚卸し）](engineering/bn254-field-hash-inventory.md)
 - [Hash profile KAT schema / 実行状態](engineering/hash-profile-kat.md)

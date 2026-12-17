@@ -16,6 +16,7 @@ pub mod cubic;
 pub mod deposit;
 pub mod deposit_v2;
 pub mod ffi;
+pub mod halo2_kzg_migration;
 pub mod merkle_pair;
 pub mod prf_unit;
 pub mod spend;

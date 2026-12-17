@@ -416,7 +416,7 @@ report の status/imports/exports/symbols を追検証できる。Browser/Node/W
 | default（SHA-256/Ed25519/BLS） | 145,382 bytes、imports 0 | 必須 exports/symbols 検証 PASS |
 | Plonky3 application prover/verify-only | imports 0、必須 symbols 5 | verify-only prover symbol 0 |
 | Bulletproofs R1CS | imports 0 | `rustcrypto_bulletproofs_r1cs_validate` |
-| BN254 legacy（34 archives / 159 roots） | 217,884 bytes、imports 0 | exports `memory` + `nim_probe_bn254_legacy`、`rustcrypto_bn254_g1_validate` |
+| BN254 legacy（34 archives / 159 roots） | 961,304 bytes、imports 0（#121 K5 で `halo2_kzg` archive + Halo2 KZG 4 symbols 追加後） | exports `memory` + `nim_probe_bn254_legacy`、`rustcrypto_bn254_g1_validate` + Halo2 KZG 4 roots |
 | BN254 field-only（28 archives / 135 roots） | 30,436 bytes、imports 0 | `rustcrypto_bn254_field_fr_validate` + `rustcrypto_bn254_field_codec_version`（`profile_id` は ICF alias） |
 | Groth16/BLS12-381 verifier | 455,558 bytes、imports 0 | 必須 5 symbols、forbidden symbol hit 0、`profile_id` は `codec_version` の ICF alias |
 | Zakura（26 archives / 159 roots） | 75,210 bytes、imports 0 | 必須 7 symbols（`field_len`/`digest_len` は ICF alias） |

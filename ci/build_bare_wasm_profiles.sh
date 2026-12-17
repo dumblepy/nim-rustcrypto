@@ -104,15 +104,23 @@ bash ci/build_wasm.sh --profile legacy \
   --nim-define rustcryptoBn254Legacy \
   --export nim_probe_bn254_legacy \
   --require-archive-id bn254 --require-archive-id bn254_field \
-  --require-archive-id common \
-  --require-symbol rustcrypto_bn254_g1_validate
+  --require-archive-id halo2_kzg --require-archive-id common \
+  --require-symbol rustcrypto_bn254_g1_validate \
+  --require-symbol rustcrypto_halo2_kzg_bn254_verify \
+  --require-symbol rustcrypto_halo2_kzg_bn254_params_validate \
+  --require-symbol rustcrypto_halo2_kzg_bn254_vk_validate \
+  --require-symbol rustcrypto_halo2_kzg_bn254_instances_validate
 
 echo '==> Verify BN254 legacy S3 report'
 python3 ci/wasm/verify_report.py \
   build/wasm/wasm32-unknown-unknown/legacy/report.json \
   --target wasm32-unknown-unknown --profile legacy \
   --export nim_probe_bn254_legacy \
-  --require-symbol rustcrypto_bn254_g1_validate
+  --require-symbol rustcrypto_bn254_g1_validate \
+  --require-symbol rustcrypto_halo2_kzg_bn254_verify \
+  --require-symbol rustcrypto_halo2_kzg_bn254_params_validate \
+  --require-symbol rustcrypto_halo2_kzg_bn254_vk_validate \
+  --require-symbol rustcrypto_halo2_kzg_bn254_instances_validate
 
 echo '==> Build BN254 field-only wasm32-unknown-unknown bundle'
 bash ci/build_test_archives.sh --target wasm32-unknown-unknown \

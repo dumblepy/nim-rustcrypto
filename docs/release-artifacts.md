@@ -112,6 +112,26 @@ cargo build --locked --release --lib --no-default-features \
 `ci/check_release_archive_listing.sh` で検証する。標準 bundle に BN254 archive が
 ないこと、opt-in asset に対象 archive があることを確認する。
 
+### Halo2 KZG legacy profile と移行 example（#121 / ADR-0130）
+
+- `halo2_kzg` archive は既に `optional: true` で標準 bundle / `full` から除外済み。
+  legacy opt-in 時の既存 API / wire の意味は変更しない。新規用途では廃止
+  （abolished for new use）であり、0.4.x migration window の履歴検証互換のみを
+  維持する（Stage D の完全削除判断は #115）。
+- 新 Pasta IPA 移行例 `examples/halo2-kzg-migration`（circuit `0x2_1001` / `0x2_1002`）と
+  Plonky3 AIR migration example は **consumer-owned** であり、標準 bundle や library の
+  固定 archive には含めない。`examples/halo2-kzg-migration` は
+  `crate-type = ["rlib", "staticlib"]` を持ち、`rustcrypto-ffi` の `zakura` feature と
+  `zakura-halo2-proofs` 4.0.0 を使って consumer 側でビルドする。standard bundle への
+  `zakura` / migration example archive の混入、手動 `--passL`、旧集約 `.a` の再導入は
+  認めない。
+- 外部 legacy BLS12-381 KZG は本 Issue では **NOT ADOPTED / unsupported** であり、
+  新規 KZG archive / asset を追加しない。BN254 への rollback は禁止する。
+- 詳細は [ADR-0130](adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md)、
+  [migration guide](engineering/halo2-kzg-migration-guide.md)、
+  [evidence](engineering/halo2-kzg-migration-evidence.md) を参照する。新 example の
+  Native/WASI/Bare 検証と legacy 回帰の実測は evidence §6 に記録済みである。
+
 ### Groth16/BLS12-381（experimental, optional）
 
 実験的な `groth16-bls12381` profile は標準 bundle に含めない。配布単位は
@@ -593,6 +613,13 @@ symbol が標準 release manifest に現れた場合、gate は fail-closed で�
 に記録する。
 
 ## 4. Halo2 IPA の canonical envelope（legacy opt-in）
+
+> **Halo2 KZG/BN254 の新規用途廃止（#121 / ADR-0130）:** Halo2 KZG v1（`RCH2P1` /
+> `RCH2V1` / `RCH2I1` / raw Blake2b SHPLONK）は legacy opt-in の履歴検証のみであり、
+> 新規資産・新規 circuit の移行先ではない。新 profile は Pasta/Vesta IPA
+> （`RCZKUR*`、`examples/halo2-kzg-migration`）または Goldilocks/Plonky3 FRI
+> （`RCP3*`）を使い、旧 wire と相互変換しない。詳細は
+> [ADR-0130](adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md)。
 
 > **0.4.0 Stage C:** `halo2_ipa` archive は deprecated legacy / opt-in であり、
 > 標準 bundle には含まれない。利用には Cargo `full,bn254-legacy` /

@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "description": "Consumer-owned manifest for the prover-enabled halo2-kzg-migration C ABI staticlib. The Rust staticlib is self-contained, so it is the single method-specific archive for this Nim consumer; the prebuilt core archive is not linked a second time. Target selection is compile-time fail-closed. This is NOT the core rustcrypto-ffi archives.json and is not installed into src/rustcrypto.",
+  "targets": {
+    "linux-x86_64": {
+      "archive": "../target/release/libhalo2_kzg_migration.a",
+      "systemLinkFlags": ["-lm", "-lrt", "-lpthread", "-lgcc_s", "-lutil", "-ldl"]
+    },
+    "wasm32-wasip1": {
+      "archive": "../target/wasm32-wasip1/release/libhalo2_kzg_migration.a",
+      "systemLinkFlags": []
+    }
+  }
+}
