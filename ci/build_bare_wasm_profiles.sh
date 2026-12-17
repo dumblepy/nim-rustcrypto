@@ -3,7 +3,22 @@
 # Shared by pull-request and release CI; no alternative or optional runtime.
 set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=ci/lib/shared_archive_lock.sh
+source "$repo_root/ci/lib/shared_archive_lock.sh"
 cd "$repo_root"
+
+cleanup_bare_profiles() {
+  local status=$?
+  if ! shared_archive_lock_release; then
+    if [[ "$status" -eq 0 ]]; then status=1; fi
+  fi
+  exit "$status"
+}
+trap cleanup_bare_profiles EXIT
+if ! shared_archive_lock_acquire "$repo_root"; then
+  echo "build_bare_wasm_profiles: ERROR: failed to acquire shared archive lock" >&2
+  exit 1
+fi
 
 echo '==> Build wasm32-unknown-unknown per-algorithm archives'
 bash ci/build_test_archives.sh --target wasm32-unknown-unknown --profile release --policy standard
@@ -104,15 +119,23 @@ bash ci/build_wasm.sh --profile legacy \
   --nim-define rustcryptoBn254Legacy \
   --export nim_probe_bn254_legacy \
   --require-archive-id bn254 --require-archive-id bn254_field \
-  --require-archive-id common \
-  --require-symbol rustcrypto_bn254_g1_validate
+  --require-archive-id halo2_kzg --require-archive-id common \
+  --require-symbol rustcrypto_bn254_g1_validate \
+  --require-symbol rustcrypto_halo2_kzg_bn254_verify \
+  --require-symbol rustcrypto_halo2_kzg_bn254_params_validate \
+  --require-symbol rustcrypto_halo2_kzg_bn254_vk_validate \
+  --require-symbol rustcrypto_halo2_kzg_bn254_instances_validate
 
 echo '==> Verify BN254 legacy S3 report'
 python3 ci/wasm/verify_report.py \
   build/wasm/wasm32-unknown-unknown/legacy/report.json \
   --target wasm32-unknown-unknown --profile legacy \
   --export nim_probe_bn254_legacy \
-  --require-symbol rustcrypto_bn254_g1_validate
+  --require-symbol rustcrypto_bn254_g1_validate \
+  --require-symbol rustcrypto_halo2_kzg_bn254_verify \
+  --require-symbol rustcrypto_halo2_kzg_bn254_params_validate \
+  --require-symbol rustcrypto_halo2_kzg_bn254_vk_validate \
+  --require-symbol rustcrypto_halo2_kzg_bn254_instances_validate
 
 echo '==> Build BN254 field-only wasm32-unknown-unknown bundle'
 bash ci/build_test_archives.sh --target wasm32-unknown-unknown \

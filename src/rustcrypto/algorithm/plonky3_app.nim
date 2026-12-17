@@ -401,9 +401,12 @@ when Plonky3AppProverEnabled:
     ## a canonical `RCP3PUB2` envelope bound to the same AIR and revision. The
     ## prover never derives the expected values from the witness.
     ##
-    ## The output buffer is caller-owned. Only an `OUTPUT_TOO_SHORT` status
-    ## grows the buffer, up to the provider's declared proof cap; every other
-    ## status is raised with `raiseRustCryptoStatus`.
+    ## The output buffer is caller-owned and allocated once at the validated
+    ## provider proof cap (`<= 1 MiB`), so the provider is invoked exactly once
+    ## and never retried on `OUTPUT_TOO_SHORT`. An `OK` status returns exactly
+    ## the reported written bytes; every other status is raised with
+    ## `raiseRustCryptoStatus` (or `ValueError` for an output that does not fit
+    ## in the declared cap).
     const operation = "Plonky3Backend.prove"
     let info = providerInfo(P, operation)
     checkWitnessInput(witness, operation)
@@ -411,38 +414,34 @@ when Plonky3AppProverEnabled:
     mixin providerHasProve, providerProve
     when compiles(providerHasProve(P)):
       when providerHasProve(P):
-        var capacity = min(4096, info.maxProofLen)
-        while capacity > 0:
-          var buffer = newSeq[byte](capacity)
-          var written: csize_t
-          let status = providerProve(
-            P,
-            airId,
-            revision,
-            bytesPtr(witness),
-            csize_t(witness.len),
-            bytesPtr(expectedValues),
-            csize_t(expectedValues.len),
-            cast[ptr uint8](addr buffer[0]),
-            csize_t(capacity),
-            addr written,
-          )
-          if status == RustCryptoOk:
-            if written == 0 or written > csize_t(capacity):
-              raise newException(
-                ValueError, operation & ": invalid proof length"
-              )
-            buffer.setLen(int(written))
-            return proof(buffer)
-          if status != RustCryptoErrOutputTooShort:
-            raiseRustCryptoStatus(status, operation)
-          if capacity >= info.maxProofLen:
-            break
-          capacity = min(capacity * 2, info.maxProofLen)
-        raise newException(
-          ValueError,
-          operation & ": proof does not fit in " & $info.maxProofLen & " bytes",
+        let capacity = info.maxProofLen
+        var buffer = newSeq[byte](capacity)
+        var written: csize_t
+        let status = providerProve(
+          P,
+          airId,
+          revision,
+          bytesPtr(witness),
+          csize_t(witness.len),
+          bytesPtr(expectedValues),
+          csize_t(expectedValues.len),
+          cast[ptr uint8](addr buffer[0]),
+          csize_t(capacity),
+          addr written,
         )
+        if status == RustCryptoOk:
+          if written == 0 or written > csize_t(capacity):
+            raise newException(
+              ValueError, operation & ": invalid proof length"
+            )
+          buffer.setLen(int(written))
+          return proof(buffer)
+        if status == RustCryptoErrOutputTooShort:
+          raise newException(
+            ValueError,
+            operation & ": proof does not fit in " & $capacity & " bytes",
+          )
+        raiseRustCryptoStatus(status, operation)
       else:
         {.error: "Plonky3Backend.prove: provider does not enable providerProve".}
     else:

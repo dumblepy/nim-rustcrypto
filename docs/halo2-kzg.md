@@ -1,28 +1,38 @@
-# Halo2 KZG verification (PSE/Axiom / BN254 / SHPLONK / Blake2b)
+# Halo2 KZG verification（DEPRECATED / legacy opt-in・新規用途では廃止）— PSE/Axiom / BN254 / SHPLONK / Blake2b
 
-> **DEPRECATED — legacy opt-in only（0.4.0 Stage C で標準 bundle / `full` から除外済み）。**
-> この Halo2 KZG/BN254 verifier は新規資産の発行・支出認可に使用しない。標準 default
-> bundle に `halo2_kzg` archive は含まれない。0.4.0 以降は明示 opt-in が必要:
+> **DEPRECATED — legacy opt-in only / abolished for new use（0.4.0 Stage C で標準 bundle /
+> `full` から除外済み、#121 / ADR-0130 で新規用途廃止を確定）。**
+> この Halo2 KZG/BN254 verifier は新規資産の発行・支出認可・新規 circuit / proof の
+> 移行先に使用しない。標準 default bundle に `halo2_kzg` archive は含まれない。
+> 0.4.0 以降は明示 opt-in が必要:
 > Cargo `full,bn254-legacy` / `minimal,bn254-legacy`、Nim
 > `-d:rustcryptoBn254Legacy` + `nimble fetchRustFfiBn254Legacy`、または
 > `rustcrypto-ffi-bn254-legacy-v<version>-<target>.tar.gz`（+ `.sha256`）。
 > define なしの直接 import は compile-time fail closed、archive 欠落は link fail closed
 > で silent fallback しない。opt-in 時の既存 API / wire の意味は不変。
-> 旧 proof / VK / params / SRS の再利用・変換・cast は禁止し、旧 proof の検証成功は
-> 履歴互換のみで新規認可の根拠にしない。移行先は **Pasta / Zakura（Halo2 IPA）** の
-> circuit semantics 移植、または **Goldilocks / Plonky3**。**Groth16/BLS12-381** は
-> experimental / opt-in fallback であり、KZG が必須なら別 backend / profile と相互運用
-> 要件の独立評価が必要である。BN254 からの暗黙移行はない。詳細は
+> 旧 proof / VK / params / instances / SRS の再利用・変換・cast・再解釈は禁止し、旧
+> proof の検証成功は履歴互換のみで新規認可の根拠にしない。移行先は **Pasta / Zakura
+> （Vesta / Pasta Fp IPA）** の compile-time 外部 circuit 移植、または **Goldilocks /
+> Plonky3 Hiding FRI AIR**。**Groth16/BLS12-381** は別の experimental / opt-in
+> profile であり Halo2 KZG を提供しない。外部 legacy BLS12-381 KZG は本 Issue では
+> **NOT ADOPTED / unsupported**（新しい承認済み SRS ceremony・監査・target 実測が
+> ないため実装しない）。BN254 への rollback は禁止する。詳細は
+> [ADR-0130](adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md)、
+> [Halo2 KZG migration guide](engineering/halo2-kzg-migration-guide.md)、
+> [migration evidence](engineering/halo2-kzg-migration-evidence.md)、
+> [Pasta IPA example](../examples/halo2-kzg-migration)、
 > [v0.4.0 release notes](releases/v0.4.0.md)、
 > [migration guide](migration-bn254-field-profiles.md)、
 > [ADR-0114](adr/ADR-0114-migration-priority.md) を参照する。
 
 Module: `rustcrypto/algorithm/halo2` (marker type `Halo2KzgBn254`)
 
-> **Fixed Halo2 KZG profile.** Halo2 is not a single proof format. This module accepts
+> **Fixed legacy Halo2 KZG profile（legacy opt-in only / abolished for new use）。**
+> Halo2 is not a single proof format. This module accepts
 > only the KZG/SHPLONK profile below. Zcash `halo2_proofs` IPA/Pasta proofs, PSE
 > Poseidon-transcript proofs, EVM/Keccak-transcript proofs, and gnark PLONK proofs
-> are different and are rejected.
+> are different and are rejected. Pasta / Zakura IPA（`RCZKUR*`）と Goldilocks /
+> Plonky3 FRI（`RCP3*`）は別 profile であり、旧 `RCH2*` wire と相互変換しない。
 >
 > The transparent **Halo2 IPA / BN254** profile (no trusted setup), its built-in
 > Poseidon1/Poseidon2 circuits, external-circuit registry, wasm/Browser/ICP
@@ -95,8 +105,12 @@ field values, mismatched instance columns, and trailing bytes raise `ValueError`
 | 72 | 128 | `[1]_2` (G2) |
 | 200 | 128 | `[tau]_2` (G2) |
 
-Points use the canonical big-endian encoding from [bn254.md](bn254.md). Points must be
-on-curve and in the prime-order subgroup; infinity is rejected.
+Points use the canonical big-endian encoding from [bn254.md](bn254.md). Non-infinity
+points must be on-curve and in the prime-order subgroup. **実装観測（ADR-0130 K0）:**
+現行 v1 parser は `allow_infinity = true` 相当で all-zero 点符号化を identity として
+受理する（`rustcrypto-ffi/src/halo2.rs:120-155`、`rustcrypto-ffi/src/bn254.rs:59-95`）。
+非ゼロ点の非 canonical 座標・off-curve・non-subgroup は `INVALID_CURVE_POINT` (21) で
+拒否する。旧記述の「infinity is rejected」は実装と一致しないため訂正した。
 
 ### Verifying key
 
@@ -141,18 +155,36 @@ Raw bytes written by halo2's `Blake2bWrite` transcript for the **SHPLONK** prove
 Proof length is bounded at 16 MiB. The verifier reads the proof with a counting reader
 and rejects trailing bytes.
 
+## K0 legacy v1 profile / fixture inventory（ADR-0130）
+
+| 項目 | 現行 legacy v1（変更しない） |
+|---|---|
+| Implementation / field / PCS | `snark-verifier` 0.2.7 / vendored `halo2-axiom` 0.5.3、BN254 `Fr`、KZG + SHPLONK (`Bdfg21`)、Blake2b transcript |
+| params | 328 B: magic `RCH2P1\0\0` + `[1]_1` (64) + `[1]_2` (128) + `[tau]_2` (128)。canonical BE Fq、非ゼロ点は on-curve + prime-order subgroup（all-zero は identity として受理、上記観測事項参照） |
+| VK | magic `RCH2V1\0\0` + `protocol_len` u32 BE (1..=2 MiB) + bincode 1.3.3 fixed-int `PlonkProtocol<G1Affine>`、bounded shape / subgroup 検査 |
+| instances | magic `RCH2I1\0\0` + `column_count` u32 BE (<=64) + 各列 `value_count` u32 BE + canonical BE `Fr`、合計 <= `2^20`、protocol の `num_instance` と完全一致 |
+| proof | halo2 `Blake2bWrite` raw SHPLONK bytes、上限 16 MiB、trailing bytes 拒否 |
+| single fixture | `tests/fixtures/halo2_kzg_bn254_v1.hex`（PARAMS 328B / VK 1,524B [protocol 1,512B] / PROOF 544B / INSTANCES 48B）。`k=8`、advice 1 列、instance 1 列 1 値 `[42]`、seeded test-only SRS |
+| multi fixture | `tests/fixtures/halo2_kzg_bn254_multi_v1.hex`（PARAMS 328B / VK 2,784B [protocol 2,772B] / PROOF 960B / INSTANCES 148B）。`k=10`、advice 2 列、instance 2 列 × 2 値（col0 `[1,2]`、col1 `[2,4]`）、256 constrained rows、gate `advice1 = 2 * advice0`、先頭 2 行を各 instance 列へ equality 拘束 |
+| error statuses | `0` OK / `8` VERIFICATION_FAILED / `9` INVALID_LENGTH / `20` INVALID_FIELD_ELEMENT / `21` INVALID_CURVE_POINT / `22` INVALID_PROOF_FORMAT / `23` INVALID_VERIFYING_KEY / `24` INVALID_PUBLIC_INPUT_COUNT / `3` NULL_INPUT_WITH_DATA。Nim `verify` は `8` のみ `false`、malformed は `ValueError` |
+| legacy isolation | `archives.json` で `halo2_kzg` は `optional: true`、`full` から除外済み。`-d:rustcryptoBn254Legacy` なしの直接 import は compile error、標準 manifest では link fail closed。既存 proof/VK codec と API の意味は不変 |
+
+詳細な行番号・既存テスト・依存 checksum は
+[migration evidence](engineering/halo2-kzg-migration-evidence.md) §2–§4 を参照する。
+
 ## Fixtures and tests
 
 `rustcrypto-ffi/examples/halo2_fixture.rs` builds a small halo2-axiom circuit (an advice
-cell constrained equal to one public instance), generates `ParamsKZG::setup(8, rng)` with
-a **seeded, test-only SRS**, and writes the v1 params/VK/proof/instances. The fixture is
-committed at `tests/fixtures/halo2_kzg_bn254_v1.hex`.
+cell constrained equal to one public instance `x = 42`), generates `ParamsKZG::setup(8,
+rng)` with a **seeded, test-only SRS**, and writes the v1 params/VK/proof/instances. The
+fixture is committed at `tests/fixtures/halo2_kzg_bn254_v1.hex`.
 
 The multi-instance fixture `tests/fixtures/halo2_kzg_bn254_multi_v1.hex` is generated by
 `rustcrypto-ffi/examples/halo2_fixture_multi.rs`: K=10, two advice columns, two instance
-columns with two public values each (`num_instance = vec![2, 2]`), the same seeded SRS,
-and a native halo2-axiom `verify_proof` check before the fixture is written. It is
-covered by `rustcrypto-ffi/tests/halo2_multi_fixture.rs` and
+columns with two public values each (`num_instance = vec![2, 2]`, col0 `[1,2]` and col1
+`[2,4]`), 256 constrained rows, the same seeded SRS, and a native halo2-axiom
+`verify_proof` check before the fixture is written. It is covered by
+`rustcrypto-ffi/tests/halo2_multi_fixture.rs` and
 `tests/algorithm/test_halo2_multi.nim`. The fixture is a committed artifact:
 re-running the generator produces a freshly randomized (but valid) `PROOF`, so
 regeneration is not byte-identical for that line.
@@ -164,6 +196,46 @@ layouts, non-canonical instance values, NULL pointers, zero lengths, and repeate
 (2000 iterations) over all four blobs and asserts the C ABI never returns
 `RUSTCRYPTO_ERR_PANIC`; a focused regression test pins the mutated protocol query that
 previously panicked.
+
+### 新規 profile への移行テスト（K5、ADR-0130）
+
+- 既存 legacy 回帰（Nim `test_halo2*.nim`、Rust `halo2_multi_fixture.rs` /
+  `halo2_robustness.rs`、`ci/test_bn254_legacy_optin.sh`、`ci/test_migration_priority.sh`）
+  は維持する。2026-12-17 実測では legacy delta は Native 114 / WASI 110 cases PASS、
+  legacy gate は `lib_halo2` 117 / `halo2_multi_fixture` 1 / `halo2_robustness` 12 /
+  `halo2_kzg_migration` 3 tests、Bare は bn254-legacy final link（`halo2_kzg` archive +
+  Halo2 KZG 4 symbols を含む 961,304 B、imports 0、link-only・実行しない）である。
+- 現行の新 Pasta IPA external circuit example（`examples/halo2-kzg-migration`、circuit
+  `0x2_1001` single v1 / `0x2_1002` multi **version 2**、256 rows、16-bit boolean+
+  recomposition range、fixture revision `halo2-kzg-migration-pasta-ipa-fixtures-v2`、
+  historical `history/multi_v1.*` は拒否）は `ci/test_halo2_kzg_migration.sh` で検証済み:
+  Rust 20 tests / verify-only 14 tests、Native/WASI Nim consumer `--emit` 各 **356** /
+  cross-target 各 **354** checks（failed 0）、verify-only 3 target archives 各 10 roots /
+  prove stubs 2（status 27）、verify-only Nim pinned **360** / fresh prover proofs **372**
+  checks 各 target failed 0、Bare Nim verify-only final link（link-only・実行しない）
+  **1,301,833 B** / SHA-256
+  `61abc6be668ac34346947c10ffd5064328450a34d2223e87816f6adda1c6e287`、imports 0 /
+  exports 2、required roots 9、final prove stubs 0。local manifest resolver/generator
+  負例 20 cases PASS。
+- 現行の Plonky3 FRI AIR `(10,2)` revision 2 移行例（`examples/plonky3-external-air`、
+  256 rows、Hiding FRI、descriptor manifest `RCP3AIR2` 334 B / 独立 pin
+  `614a7cb760bfb3b5c5f579ed7057bf8ddea1864ab8945aaa38c8aadbc0d06eed`、historical
+  `(10,1)` rev1 は未登録・拒否、fixture は `fri/{v1,v2,manifest.json}` public-only）は
+  `ci/test_halo2_kzg_migration_fri.sh` で検証済み: Rust example 14 / verify-only 6、
+  raw FFI 8 / verify-only 5、prover suite Native/WASI 各 11 cases（WASI wasm 6,482,034 B）、
+  proof interop 3 cases×両方向、verify-only Native/WASI 各 9 cases（prove compile-negative、
+  prover/PK/secret-RNG roots 不在）、Bare verify-only final link（link-only・実行しない）
+  **1,921,876 B** / SHA-256
+  `7b54fcaf81c411bac454891d459bcb08d66cc611117bb26516e536efe6741061`、imports 0 /
+  exports 2、required roots 10、defined 531 / undefined 0 / sections 13、local manifest
+  負例 39 / report 負例 15 PASS。
+- 旧 KZG blob の新 profile 拒否・新 profile proof の旧 legacy verifier 拒否は
+  `ci/test_halo2_kzg_migration_legacy.sh`（`lib_halo2` 117、`halo2_multi_fixture` 1、
+  `halo2_robustness` 12、`halo2_kzg_migration` 3 tests）と両 migration gate で確認する。
+- 現行実測は [migration evidence](engineering/halo2-kzg-migration-evidence.md) §7、
+  再現手順は [Halo2 KZG migration guide](engineering/halo2-kzg-migration-guide.md) を参照。
+  2026-12-16 の旧 v1/rev1 実測（Rust 11 tests、Native/WASI 333/331 checks、Bare
+  1,265,863 B 等）は evidence §6 の履歴であり現行値ではない。
 
 The same fixture is exercised through the C ABI by
 `rustcrypto-ffi/examples/halo2_verify.rs` and
@@ -179,14 +251,19 @@ guarantees:
 | `wasm32-unknown-unknown` | cdylib example instantiated by Node 24 `WebAssembly` | positive + negative checks pass |
 
 `ci/test_halo2_wasm.sh` was the historical gate that built both archives, checked the
-four Halo2 symbols with `llvm-nm`, and ran the native and both wasm smokes. It is not
-a current test entrypoint. Current verification uses Native Nim tests and
-Wasmer/WASI for supported profiles, plus Bare Wasm build/link validation only; see
+four Halo2 symbols with `llvm-nm`, and ran the native and both wasm smokes. Its wasm
+smoke rows are historical; the current entrypoint keeps the native legacy smoke plus
+the K5 Rust gate (`ci/test_halo2_kzg_migration_legacy.sh`), and K5 migration evidence is
+recorded in [`docs/engineering/test-migration.md`](engineering/test-migration.md) and
+[`docs/engineering/halo2-kzg-migration-evidence.md`](engineering/halo2-kzg-migration-evidence.md).
+Current verification uses Native Nim tests and Wasmer/WASI for supported profiles, plus
+Bare Wasm build/link validation only; see
 [`docs/engineering/wasi-capability-table.md`](engineering/wasi-capability-table.md).
 Halo2 KZG/BN254 is deprecated legacy opt-in; in the current capability table its WASI
 status is Supported (R10.5 BN254 legacy delta: WASI 110 tests / Native 114 tests PASS;
 common release 240 Native/WASI cases cover unchanged assertions) and Bare is Build-only
-(bn254-legacy final link PASS, 217,884 bytes, imports 0, not executed). Wasmer/WASI does not guarantee
+(bn254-legacy final link PASS with `halo2_kzg` archive/Halo2 KZG 4 symbols,
+961,304 bytes, imports 0, not executed). Wasmer/WASI does not guarantee
 Browser, Web Crypto, or ICP host API execution.
 Historical GitHub Actions job and `environment.txt` / `symbols.txt` artifacts were
 specific to that old gate.

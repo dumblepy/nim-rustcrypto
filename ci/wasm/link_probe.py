@@ -11,6 +11,7 @@ manifest bundle or legacy aggregate archives.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import pathlib
 import re
@@ -125,17 +126,108 @@ def main() -> None:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except Exception as error:
         fail(f"failed to parse manifest {manifest_path}: {error}")
-    archives_map = manifest.get("archives")
-    if not isinstance(archives_map, dict) or not archives_map:
-        fail("manifest archives table is empty or invalid")
-    allowed_archive_files: set[str] = set()
-    for archive_id, entry in archives_map.items():
-        if not isinstance(entry, dict) or not isinstance(entry.get("file"), str):
-            fail(f"manifest archive entry {archive_id!r} has no file")
-        file_name = entry["file"]
-        if "/" in file_name or "\\" in file_name or not file_name.endswith(".a"):
-            fail(f"manifest archive entry {archive_id!r} has invalid file {file_name!r}")
-        allowed_archive_files.add(file_name)
+    local_kind = manifest.get("manifestKind")
+    local_manifest = local_kind in (
+        "example-local-consumer-staticlib",
+        "example-local-plonky3-bundle",
+    )
+    local_link_order: list[str] = []
+    if local_manifest:
+        if manifest.get("schemaVersion") != 2:
+            fail("example-local manifest schemaVersion must be 2")
+        if manifest.get("target") != args.target:
+            fail(
+                f"example-local manifest target mismatch: {manifest.get('target')!r} "
+                f"!= {args.target!r}"
+            )
+        if local_kind == "example-local-consumer-staticlib":
+            archive_entry = manifest.get("archive")
+            if not isinstance(archive_entry, dict):
+                fail("example-local manifest archive must be an object")
+            archive_id = archive_entry.get("id")
+            file_name = archive_entry.get("file")
+            if not isinstance(archive_id, str) or not archive_id:
+                fail("example-local manifest archive.id is missing")
+            if not isinstance(file_name, str) or not file_name:
+                fail("example-local manifest archive.file is missing")
+            if "/" in file_name or "\\" in file_name or not file_name.endswith(".a"):
+                fail(f"example-local manifest archive has invalid file {file_name!r}")
+            if archive_entry.get("profile") != "verify-only":
+                fail(
+                    f"example-local archive profile must be verify-only, found "
+                    f"{archive_entry.get('profile')!r}"
+                )
+            archives_map = {
+                archive_id: {
+                    "file": file_name,
+                    "size": archive_entry.get("size"),
+                    "sha256": archive_entry.get("sha256"),
+                }
+            }
+            allowed_archive_files = {file_name}
+            local_link_order = [archive_id]
+        else:
+            if manifest.get("package") != "plonky3-external-air":
+                fail(f"example-local bundle package mismatch: {manifest.get('package')!r}")
+            if manifest.get("profile") != "plonky3-app-verify-only":
+                fail(f"example-local bundle profile mismatch: {manifest.get('profile')!r}")
+            if manifest.get("consumerFeatures") != ["verify-only"]:
+                fail(
+                    "example-local bundle consumerFeatures mismatch: "
+                    f"{manifest.get('consumerFeatures')!r}"
+                )
+            link_order = manifest.get("linkOrder")
+            if link_order != ["plonky3_app", "common"]:
+                fail(f"example-local bundle linkOrder mismatch: {link_order!r}")
+            local_link_order = list(link_order)
+            archives_entries = manifest.get("archives")
+            if not isinstance(archives_entries, dict) or sorted(archives_entries) != sorted(
+                local_link_order
+            ):
+                fail("example-local bundle archives table is invalid")
+            expected_files = {
+                "plonky3_app": "librust_crypto_ffi_plonky3_app.a",
+                "common": "librust_crypto_ffi_common.a",
+            }
+            archives_map = {}
+            allowed_archive_files = set()
+            for aid in local_link_order:
+                entry = archives_entries.get(aid)
+                if not isinstance(entry, dict):
+                    fail(f"example-local bundle archive {aid!r} must be an object")
+                if entry.get("id") != aid:
+                    fail(f"example-local bundle archive id mismatch for {aid!r}")
+                if entry.get("file") != expected_files[aid]:
+                    fail(
+                        f"example-local bundle archive file mismatch for {aid!r}: "
+                        f"{entry.get('file')!r}"
+                    )
+                if entry.get("profile") != "plonky3-app-verify-only":
+                    fail(f"example-local bundle archive profile mismatch for {aid!r}")
+                if entry.get("features") != ["verify-only"]:
+                    fail(f"example-local bundle archive features mismatch for {aid!r}")
+                if "/" in entry["file"] or "\\" in entry["file"]:
+                    fail(f"example-local bundle archive has invalid file {entry.get('file')!r}")
+                archives_map[aid] = {
+                    "file": entry["file"],
+                    "size": entry.get("size"),
+                    "sha256": entry.get("sha256"),
+                }
+                allowed_archive_files.add(entry["file"])
+    else:
+        if manifest.get("manifestKind") is not None:
+            fail(f"unsupported manifestKind: {manifest.get('manifestKind')!r}")
+        archives_map = manifest.get("archives")
+        if not isinstance(archives_map, dict) or not archives_map:
+            fail("manifest archives table is empty or invalid")
+        allowed_archive_files = set()
+        for archive_id, entry in archives_map.items():
+            if not isinstance(entry, dict) or not isinstance(entry.get("file"), str):
+                fail(f"manifest archive entry {archive_id!r} has no file")
+            file_name = entry["file"]
+            if "/" in file_name or "\\" in file_name or not file_name.endswith(".a"):
+                fail(f"manifest archive entry {archive_id!r} has invalid file {file_name!r}")
+            allowed_archive_files.add(file_name)
 
     nimcache_dir = nimcache_json.parent
     objects_dir = nimcache_dir / "objects"
@@ -226,8 +318,45 @@ def main() -> None:
             )
         if resolved.stat().st_size <= 0:
             fail(f"archive is empty: {resolved}")
+        if local_manifest:
+            matching = [
+                entry
+                for entry in archives_map.values()
+                if entry.get("file") == resolved.name
+            ]
+            if len(matching) != 1:
+                fail(
+                    f"example-local archive selection ambiguous/missing in manifest: "
+                    f"{resolved.name}"
+                )
+            entry = matching[0]
+            declared_size = entry.get("size")
+            declared_sha = entry.get("sha256")
+            if not isinstance(declared_size, int) or isinstance(declared_size, bool) or declared_size <= 0:
+                fail("example-local manifest archive.size is invalid")
+            if resolved.stat().st_size != declared_size:
+                fail(
+                    f"archive size mismatch: manifest declares {declared_size} bytes, "
+                    f"on-disk is {resolved.stat().st_size} bytes at {resolved}"
+                )
+            actual_sha = hashlib.sha256(resolved.read_bytes()).hexdigest()
+            if not isinstance(declared_sha, str) or actual_sha != declared_sha:
+                fail(
+                    f"archive checksum mismatch: manifest declares {declared_sha!r}, "
+                    f"on-disk is {actual_sha} at {resolved}"
+                )
         linked_archives.append(resolved)
 
+    if local_manifest:
+        expected_linked = [
+            archives_map[aid]["file"] for aid in local_link_order
+        ]
+        actual_linked = [path.name for path in linked_archives]
+        if actual_linked != expected_linked:
+            fail(
+                f"example-local archive link selection/order mismatch: "
+                f"actual={actual_linked!r} expected={expected_linked!r}"
+            )
     linked_names = {path.name for path in linked_archives}
     for archive_id in args.require_archive_id:
         entry = archives_map.get(archive_id)

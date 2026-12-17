@@ -4,6 +4,8 @@ set -euo pipefail
 umask 077
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
+# shellcheck source=ci/lib/shared_archive_lock.sh
+source "$repo_root/ci/lib/shared_archive_lock.sh"
 reuse_prepared="${PROOF_INTEROP_REUSE_PREPARED:-0}"
 case "$reuse_prepared" in
   0|1) ;;
@@ -41,15 +43,25 @@ TEST_ARTIFACT_PHASE="toolchain"
 TEST_ARTIFACT_FAILURE_REASON="none"
 work=""
 cleanup_bls() {
+  local status=0
   if [[ -n "$work" && -d "$work" ]]; then
-    rm -rf "$work"
+    if ! rm -rf -- "$work"; then
+      status=1
+    fi
   fi
-  return 0
+  if ! shared_archive_lock_release; then
+    status=1
+  fi
+  return "$status"
 }
 test_artifact_install_exit_trap cleanup_bls || {
   echo "test_groth16_bls12381_interop: ERROR: failed to install artifact EXIT trap" >&2
   exit 1
 }
+if ! shared_archive_lock_acquire "$repo_root"; then
+  echo "test_groth16_bls12381_interop: ERROR: failed to acquire shared archive lock" >&2
+  exit 1
+fi
 test_toolchain_validate nim
 work="$(mktemp -d)"
 TEST_ARTIFACT_WORK_DIR="$work"

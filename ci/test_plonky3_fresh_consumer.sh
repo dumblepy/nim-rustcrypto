@@ -23,6 +23,8 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+# shellcheck source=ci/lib/shared_archive_lock.sh
+source "$repo_root/ci/lib/shared_archive_lock.sh"
 
 usage() {
   echo "usage: $0 [output-dir]" >&2
@@ -40,6 +42,19 @@ else
 fi
 mkdir -p "$out_dir"
 out_dir="$(cd "$out_dir" && pwd -P)"
+
+cleanup_fresh_consumer() {
+  local status=$?
+  if ! shared_archive_lock_release; then
+    if [[ "$status" -eq 0 ]]; then status=1; fi
+  fi
+  exit "$status"
+}
+trap cleanup_fresh_consumer EXIT
+if ! shared_archive_lock_acquire "$repo_root"; then
+  echo "fresh consumer check FAILED: cannot acquire shared archive lock" >&2
+  exit 1
+fi
 
 consumer_dir="$out_dir/consumer"
 fixtures="$out_dir/fixtures"

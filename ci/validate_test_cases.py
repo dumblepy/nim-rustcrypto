@@ -77,6 +77,14 @@ OPTIN = {
         "plonky3_app_verify_only"),
     "air_prf_smoke": (
         {"native", "wasi"}, {"plonky3-app"}, "air_prf_smoke"),
+    "halo2_kzg_migration_fri_suite": (
+        {"native", "wasi"}, {"plonky3-app"}, "halo2_kzg_migration_fri"),
+    "halo2_kzg_migration_fri_verify_only_suite": (
+        {"native", "wasi"}, {"plonky3-app-verify-only"},
+        "halo2_kzg_migration_fri_verify_only"),
+    "halo2_kzg_migration_fri_interop": (
+        {"native", "wasi"}, {"plonky3-app"},
+        "halo2_kzg_migration_fri_interop"),
 }
 ENTRY_SPECS = {
     "native-root": ({"native"}, {"release", "debug"}),

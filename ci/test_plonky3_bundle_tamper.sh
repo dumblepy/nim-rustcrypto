@@ -19,6 +19,8 @@ out_dir="${1:-$(mktemp -d "${TMPDIR:-/tmp}/plonky3-bundle-tamper.XXXXXX")}"
 mkdir -p "$out_dir"
 out_dir="$(cd "$out_dir" && pwd -P)"
 
+# shellcheck source=ci/lib/shared_archive_lock.sh
+source "$repo_root/ci/lib/shared_archive_lock.sh"
 target="linux-x86_64"
 profile="plonky3-tamper"
 bundle_parent="$repo_root/rustcrypto-ffi/dist/$target"
@@ -36,9 +38,24 @@ restored_resolver_log="$out_dir/restored-resolver.log"
 report="$out_dir/tamper-report.txt"
 
 cleanup() {
-  rm -rf "$tamper_bundle"
+  local status=$?
+  if ! rm -rf -- "$tamper_bundle"; then
+    echo "bundle tamper check: failed to remove throwaway profile: $tamper_bundle" >&2
+    if [[ "$status" -eq 0 ]]; then status=1; fi
+  fi
+  if ! shared_archive_lock_release; then
+    if [[ "$status" -eq 0 ]]; then status=1; fi
+  fi
+  exit "$status"
 }
 trap cleanup EXIT
+
+# The tamper gate builds the shared prover bundle and then compiles against
+# its throwaway copy; hold/reuse the shared archive workspace lock throughout.
+if ! shared_archive_lock_acquire "$repo_root"; then
+  echo "bundle tamper check FAILED: cannot acquire shared archive lock" >&2
+  exit 1
+fi
 
 fail() {
   echo "bundle tamper check FAILED: $*" >&2

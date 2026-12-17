@@ -13,9 +13,18 @@
 # library bundle, so no aggregate `.a` reaches a consumer and each C ABI root
 # has one owner. The `plonky3_app` archive and its profile labels are example
 # identifiers; they are not part of the standard release artifacts.
+#
+# Concurrency contract (T11): the shared dist/vendor/cache workspace is
+# protected by ci/lib/shared_archive_lock.sh. The bundle is split, validated
+# and symbol-audited in a sibling staging directory, then published atomically
+# so a failed/interrupted writer never leaves a partial generation at the
+# canonical dist path.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=ci/lib/shared_archive_lock.sh
+source "$repo_root/ci/lib/shared_archive_lock.sh"
+
 target="${1:-wasm32-unknown-unknown}"
 kind="${2:-verify-only}"
 
@@ -35,6 +44,27 @@ case "$kind" in
     exit 2
     ;;
 esac
+
+staging_output=""
+cleanup_application_bundle() {
+  local status=$?
+  if [[ -n "$staging_output" && -d "$staging_output" && ! -L "$staging_output" ]]; then
+    if ! rm -rf -- "$staging_output"; then
+      echo "build_plonky3_application_bundle: ERROR: failed to remove staging output: $staging_output" >&2
+      if [[ "$status" -eq 0 ]]; then status=1; fi
+    fi
+  fi
+  if ! shared_archive_lock_release; then
+    if [[ "$status" -eq 0 ]]; then status=1; fi
+  fi
+  exit "$status"
+}
+trap cleanup_application_bundle EXIT
+
+if ! shared_archive_lock_acquire "$repo_root"; then
+  echo "build_plonky3_application_bundle: ERROR: failed to acquire shared archive lock" >&2
+  exit 1
+fi
 
 app_manifest="$repo_root/examples/plonky3-external-air/Cargo.toml"
 extra_config="$repo_root/examples/plonky3-external-air/tools/archives-app.json"
@@ -61,21 +91,29 @@ else
 fi
 test -s "$staging"
 
-output="$repo_root/rustcrypto-ffi/dist/$target/$profile_label"
-rm -rf "$output"
+dist_parent="$repo_root/rustcrypto-ffi/dist/$target"
+if ! mkdir -p "$dist_parent"; then
+  echo "build_plonky3_application_bundle: ERROR: cannot create dist parent: $dist_parent" >&2
+  exit 1
+fi
+output="$dist_parent/$profile_label"
+if ! staging_output="$(mktemp -d "$dist_parent/.${profile_label}.staging.XXXXXX")"; then
+  echo "build_plonky3_application_bundle: ERROR: cannot create staging output under $dist_parent" >&2
+  exit 1
+fi
 python3 tools/build_archives.py \
   --target "$target" \
   --profile release \
   --profile-label "$profile_label" \
   --staging "$staging" \
-  --output "$output" \
+  --output "$staging_output" \
   --extra-config "$extra_config" \
   "${missing_roots[@]}"
 bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
-  "$output" "$target" "" "$profile_label"
+  "$staging_output" "$target" "" "$profile_label"
 
 # Symbol audit. A verify-only bundle must not contain any prover entry point.
-app_archive="$output/librust_crypto_ffi_plonky3_app.a"
+app_archive="$staging_output/librust_crypto_ffi_plonky3_app.a"
 test -s "$app_archive"
 nm_tool="nm"
 if [[ "$target" == wasm32* ]]; then
@@ -86,21 +124,26 @@ if [[ "$target" == wasm32* ]]; then
     nm_tool="$(command -v llvm-nm)"
   fi
 fi
-"$nm_tool" -g --defined-only "$app_archive" | sort -u >"$output/symbols-plonky3_app.txt"
+"$nm_tool" -g --defined-only "$app_archive" | sort -u >"$staging_output/symbols-plonky3_app.txt"
 for symbol in rustcrypto_plonky3_app_verify rustcrypto_plonky3_app_inspect \
   rustcrypto_plonky3_app_sponge rustcrypto_plonky3_app_merkle; do
-  grep -q " T $symbol\$" "$output/symbols-plonky3_app.txt"
+  grep -q " T $symbol\$" "$staging_output/symbols-plonky3_app.txt"
 done
 if [[ "$kind" == "verify-only" ]]; then
-  if grep -qE ' T rustcrypto_plonky3_app_prove$' "$output/symbols-plonky3_app.txt" \
-    || { [[ -f "$output/librust_crypto_ffi_plonky3.a" ]] \
-      && grep -qE ' T rustcrypto_plonky3_prove$' "$output/librust_crypto_ffi_plonky3.a"; }; then
+  if grep -qE ' T rustcrypto_plonky3_app_prove$' "$staging_output/symbols-plonky3_app.txt" \
+    || { [[ -f "$staging_output/librust_crypto_ffi_plonky3.a" ]] \
+      && grep -qE ' T rustcrypto_plonky3_prove$' "$staging_output/librust_crypto_ffi_plonky3.a"; }; then
     echo "verify-only bundle unexpectedly exports a prover entry point" >&2
     exit 1
   fi
 else
-  grep -q ' T rustcrypto_plonky3_app_prove$' "$output/symbols-plonky3_app.txt"
+  grep -q ' T rustcrypto_plonky3_app_prove$' "$staging_output/symbols-plonky3_app.txt"
 fi
 
-sha256sum "$output"/*.a >"$output/archive-sha256.txt"
+sha256sum "$staging_output"/*.a >"$staging_output/archive-sha256.txt"
+if ! shared_archive_publish_dir "$staging_output" "$output"; then
+  echo "build_plonky3_application_bundle: ERROR: failed to publish validated bundle: $output" >&2
+  exit 1
+fi
+staging_output=""
 echo "$output"

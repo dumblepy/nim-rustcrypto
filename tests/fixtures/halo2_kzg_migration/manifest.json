@@ -1,0 +1,121 @@
+{
+  "circuits": {
+    "single": {
+      "description": "Single advice cell constrained to one public instance value (unchanged v1 Pasta/IPA migration circuit and fixture).",
+      "circuit_digest": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "circuit_id": 135169,
+      "circuit_version": 1,
+      "fixture_k": 8,
+      "instance_columns": [1],
+      "instances": {
+        "bytes": 68,
+        "file": "single_v1.instances",
+        "sha256": "367e82ffac014a2935973d935edbbe0466d99544c41af507e0fb08a01debb08b"
+      },
+      "k_max": 10,
+      "k_min": 8,
+      "name": "halo2-kzg-single-ipa-migration",
+      "params_digest": {
+        "bytes": 65,
+        "hex": "d8f7f29d5d81a0195cbbb72ac40cad4bdd4e2a501d946635d2e986603c676f64",
+        "file": "single_v1.params_digest",
+        "sha256": "aa54a6a7fd5046c49286da11760cd6232c180e0b112d5ebd3a61691770cbf315"
+      },
+      "proof": {
+        "bytes": 1280,
+        "file": "single_v1.proof",
+        "sha256": "d87d22a0b7e6fb33aae848c8f77d807eedfe1408f5b1c31e567703d9862d6b2c"
+      },
+      "public_values": 1,
+      "public_value_columns_be_hex": [["000000000000000000000000000000000000000000000000000000000000002a"]],
+      "vk_digest": {
+        "bytes": 65,
+        "hex": "aed476d7fd21ed9053d6851f55f1e37d26bfe190fae29b29c624ea1c2b1bdf7d",
+        "file": "single_v1.vk_digest",
+        "sha256": "297b5403cfd3406fcc4b7a62e9d297f165842f01a270216b8b580594f44220f8"
+      },
+      "witness_len": 32
+    },
+    "multi": {
+      "description": "256-row common multi statement over Pasta Fp: copy rows 0/1 to two instance columns, b[r] = 2*a[r] on all rows, a[r+1] = a[r] + 1 on rows 0..254 without row-255 wraparound, and a[r] 16-bit unsigned on all rows via 16 boolean bit columns plus recomposition (no lookup tables).",
+      "circuit_digest": "9972b56b2a9939f1b8847483a682450a03b50badd63c8d4f10fe2b01dbca8eb2",
+      "circuit_id": 135170,
+      "circuit_version": 2,
+      "fixture_k": 10,
+      "instance_columns": [2, 2],
+      "instances": {
+        "bytes": 168,
+        "file": "multi_v2.instances",
+        "sha256": "3ed64e6f984bc3bdc028b02690a982ac3005d9fd7213c047b7fdcc5a976cc076"
+      },
+      "k_max": 12,
+      "k_min": 10,
+      "name": "halo2-kzg-multi-ipa-migration-v2",
+      "params_digest": {
+        "bytes": 65,
+        "hex": "a7615f171200a78c26b00f33b7a0a1e44ae9261d83dcaeb50c7d24749daaf64d",
+        "file": "multi_v2.params_digest",
+        "sha256": "273ec7b317ea98a695b83cf5f23cb898268ab17522971a1966855a03fd872d13"
+      },
+      "proof": {
+        "bytes": 3008,
+        "file": "multi_v2.proof",
+        "sha256": "bbea72e9c9c427df464b58ea65d817e245a0e4984846d25c63e3d11586dab2c2"
+      },
+      "public_values": 4,
+      "public_value_columns_be_hex": [["0000000000000000000000000000000000000000000000000000000000000001", "0000000000000000000000000000000000000000000000000000000000000002"], ["0000000000000000000000000000000000000000000000000000000000000002", "0000000000000000000000000000000000000000000000000000000000000004"]],
+      "vk_digest": {
+        "bytes": 65,
+        "hex": "1f55b797f9fcfcd7ec07c28aae18f1c3801f896ed9f3e7bd3f16171e85c9f3d7",
+        "file": "multi_v2.vk_digest",
+        "sha256": "8be36ede165e3abef2ce5a70d981ebeac663781ee965934efb715df26b5b988e"
+      },
+      "witness_len": 32
+    }
+  },
+  "description": "Versioned public proof/instances/vk_digest/params_digest fixtures for the experimental Pasta/IPA migration: current single v1 (0x2_1001) and current multi v2 common statement (0x2_1002 version 2), plus historical multi v1 metadata/files under history/. No witness, proving key, secret, or legacy BN254 bytes are stored here.",
+  "generator": "cargo run --locked --release --example export_fixtures -- [out-dir] (from examples/halo2-kzg-migration)",
+  "history": {
+    "multi_v1": {
+      "status": "historical_superseded_rejected_by_v2",
+      "note": "Historical multi v1 fixture preserved only for rejection/regression tests; not a current fixture and rejected by the 0x2_1002 version 2 profile.",
+      "circuit_id": 135170,
+      "circuit_version": 1,
+      "fixture_k": 10,
+      "instance_columns": [2, 2],
+      "public_values": 4,
+      "public_value_columns_be_hex": [["0000000000000000000000000000000000000000000000000000000000000001", "0000000000000000000000000000000000000000000000000000000000000002"], ["0000000000000000000000000000000000000000000000000000000000000002", "0000000000000000000000000000000000000000000000000000000000000004"]],
+      "name": "halo2-kzg-multi-ipa-migration",
+      "circuit_digest": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+      "instances": {
+        "bytes": 168,
+        "file": "history/multi_v1.instances",
+        "sha256": "d04840a073998b6915d4c5bd4b31a38056a1663c79c3f808f2fafc5e0634eb29"
+      },
+      "params_digest": {
+        "bytes": 65,
+        "hex": "a7615f171200a78c26b00f33b7a0a1e44ae9261d83dcaeb50c7d24749daaf64d",
+        "file": "history/multi_v1.params_digest",
+        "sha256": "273ec7b317ea98a695b83cf5f23cb898268ab17522971a1966855a03fd872d13"
+      },
+      "proof": {
+        "bytes": 1920,
+        "file": "history/multi_v1.proof",
+        "sha256": "9c727cce8d5dc220caf3711b679bb8ba1523a1b41838ab6e4ca2d6622f6c38b1"
+      },
+      "vk_digest": {
+        "bytes": 65,
+        "hex": "73324097f2e73c3b139cdeb22e7aef77800b4bf4cb3f891e30c78c4663dbfb34",
+        "file": "history/multi_v1.vk_digest",
+        "sha256": "beaf3bbda34da5cc4bf9d0167621bd2c58c0b0b0150e1df7d1caf0ca70e9b7b0"
+      }
+    }
+  },
+  "revision": "halo2-kzg-migration-pasta-ipa-fixtures-v2",
+  "schemaVersion": 1,
+  "statement_descriptions": {
+    "single": "k=8 witness x=42 (canonical Fp), public instance column 0 = [42], advice cell equal to instance 0 (v1 unchanged).",
+    "multi": "k=10 witness s=1 (canonical Fp), 256 rows a[r]=s+r, b[r]=2*a[r], copy a[0]/a[1] and b[0]/b[1] to public columns [1,2] and [2,4], progression a[r+1]=a[r]+1 for rows 0..254 with no row-255 wraparound, all rows a[r] 16-bit unsigned via 16 boolean bits + recomposition; b max integer 131070 (not 16-bit); boundary s=0 and s=65280 valid, s=65281 invalid."
+  },
+  "witness_policy": "No witness or secret material is written to fixture files, manifest, logs, or provenance. Witness values listed in statement_descriptions are deterministic test-only synthetic statements and are never stored in fixtures."
+}

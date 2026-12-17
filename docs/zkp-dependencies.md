@@ -118,7 +118,11 @@ historically verified through the C ABI with Node `WebAssembly` / Node WASI
 (`ci/test_halo2_wasm.sh`) before ADR-0126; that script and those runtime claims are
 superseded and not current test-platform guarantees. Current WASI/Bare status is in
 `docs/engineering/wasi-capability-table.md`; Wasmer/WASI does not guarantee Browser,
-Web Crypto, or ICP host API execution.
+Web Crypto, or ICP host API execution. The #121 migration examples (Pasta IPA multi v2
+and Plonky3 FRI AIR `(10,2)` rev2) use only the existing `zakura-halo2-*` / `p3-*` pins
+with no Cargo.toml/lock change; their current Native/WASI execution and Bare link-only
+results are in `docs/engineering/halo2-kzg-migration-evidence.md` §7 (local container only;
+macOS/ICP/Browser runtime not measured).
 
 ## Per-algorithm archive ownership (Branch 97)
 
@@ -139,7 +143,7 @@ roots in `rustcrypto-ffi/tools/archives.json` and validated by
 | `groth16_prover` | Groth16/BN254 setup and prover | **Optional (`optional: true` since 0.4.0; legacy opt-in only).** Separate archive for `rustcrypto_groth16_bn254_setup` / `_prove`. The verifier archive does not own these symbols. |
 | `plonk_bn254` | Fixed PLONK/BN254 verifier | **Optional (`optional: true` since 0.4.0; legacy opt-in only).** Depends on `bn254`; no prover roots. |
 | `plonky2` | Plonky2/Goldilocks verifier | **Standard bundle** (non-BN254). Depends on `common`; the verifier is the public profile. |
-| `halo2_kzg` | Halo2 KZG/BN254 verifier | **Optional (`optional: true` since 0.4.0; legacy opt-in only).** Depends on `bn254`; KZG-specific verify/validate roots. |
+| `halo2_kzg` | Halo2 KZG/BN254 verifier | **Optional (`optional: true` since 0.4.0; legacy opt-in only; abolished for new use by #121 / ADR-0130).** Depends on `bn254`; KZG-specific verify/validate roots. |
 | `halo2_ipa` | Halo2 IPA/BN254 prepare/prove/verify and validate roots | **Optional (`optional: true` since 0.4.0; legacy opt-in only).** Also owns the Poseidon2 Halo2 circuit entry points registered under the `halo2_ipa` roots. The `halo2-ipa-verify-only` feature produces a **separate bundle/profile** of this same archive ID without `prepare` / `prove`; it is not a separate archive ID. |
 | `common` | Shared Rust runtime and dependency objects | Defines no public C ABI root, including no ZKP root. It is not a backend and must not be used as a fallback for an omitted ZKP archive. |
 | `plonky3` (optional) | Plonky3 transparent STARK (prove/verify) | Separate optional bundle/profile. `plonky3-verify-only` omits the prove root. Not part of the standard bundle. |
@@ -276,6 +280,55 @@ so wasm can build without atomics, plus warning-only cleanups. See
 `rustcrypto-ffi/third_party/PATCH.md` for provenance, the exact change list, and
 update steps. `ci/check_halo2_axiom_warnings.sh` enforces `-D warnings` for native
 and both wasm targets in the `ZKP vendored halo2-axiom warnings` job.
+
+## #121: Halo2 KZG/BN254 SHPLONK 廃止と Pasta IPA / Goldilocks FRI 移行（2026-12-16 設計・2026-12-17 T01–T08 最終検証）
+
+[ADR-0130](adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md) により、
+Halo2 KZG/BN254 SHPLONK は新規用途で廃止（legacy opt-in の履歴検証のみ）とし、
+移行先を Pasta / Zakura IPA と Goldilocks / Plonky3 Hiding FRI とする。
+`snark-verifier` / vendored `halo2-axiom` の依存・checksum と利用範囲は変更しない。
+`halo2_kzg` は標準 bundle に含めない（0.4.0 Stage C で実装済み、標準 bundle は 25
+archives / 129 roots で BN254 archive なしを維持）。現行の移行例は
+`examples/halo2-kzg-migration`（IPA single v1 / multi v2、circuit `0x2_1002` version 2）と
+`examples/plonky3-external-air` の AIR `(10,2)` rev2 で、いずれも consumer-owned であり、
+標準 bundle や library 固定 registry には追加しない。既存の `zakura-halo2-proofs` /
+`zakura-halo2-gadgets` / `zakura-halo2-poseidon` 4.0.0 と `p3-*` 0.8.0 の既存 pin のみを
+使い、新しい KZG / 曲線 crate・新規依存・新規ライセンスは追加しない。
+2026-12-17 再監査では `rustcrypto-ffi/Cargo.toml` / `Cargo.lock` と examples の
+Cargo/lock 差分は空、`rustcrypto-ffi/Cargo.lock` SHA-256 は
+`ce5294a24ee26542237bd73cee6ed75d74b672d1e7bba29a43df2a19ddc6f672` のまま不変である。
+FRI の独立 descriptor pin は manifest `RCP3AIR2` 334 B の
+`614a7cb760bfb3b5c5f579ed7057bf8ddea1864ab8945aaa38c8aadbc0d06eed`。詳細・negative
+test 結果・実測（IPA multi v2 / FRI rev2、Native/WASI、Bare link-only、legacy 回帰）は
+[`halo2-kzg-migration-guide.md`](engineering/halo2-kzg-migration-guide.md)、
+[`halo2-kzg-migration-evidence.md`](engineering/halo2-kzg-migration-evidence.md) §7
+（§6 は 2026-12-16 の旧 revision 履歴）を参照する。移行例も experimental / 未監査 /
+production-blocked であり、Native/WASI 実行と Bare build/link-only がローカル検証範囲で、
+macOS 実機・Browser/JS/ICP/mobile runtime 実行は対象外・未実施である。
+
+### K3: 外部 legacy BLS12-381 KZG は NOT ADOPTED / unsupported
+
+ローカル依存 source を確認した結果、`snark-verifier 0.2.7` の KZG / accumulation /
+PLONK verifier 型は `CurveAffine` / `MultiMillerLoop` 等の generic trait 上にあり、
+`halo2curves-axiom 0.7.3` には `bls12_381` module が存在する。しかし pinned
+`halo2-axiom 0.5.3` の `Cargo.toml` は `halo2curves-axiom` に `bits` /
+`bn256-table` / `derive_serde` のみを有効化し、KZG / compile path とテストは
+BN254（`Bn256`）指向である。generic BLS12-381 対応には未監査 fork / feature /
+serialization 変更が必要で、新しい承認済み SRS ceremony、params digest、
+transcript / subgroup / identity handling、独立監査 evidence、Native / WASI verify と
+Bare Wasm final link の実測がすべて不在である。既存 SRS の再利用は禁止し、既存の
+Groth16/BLS12-381 は別 experimental profile であって Halo2 KZG を提供しない。
+KZG interop は必須要件ではないため **新規 KZG は実装せず、外部 legacy BLS12-381 KZG は
+NOT ADOPTED / unsupported** とする。BN254 への rollback は禁止する。
+
+| crate | version | checksum / 備考 |
+|---|---|---|
+| `snark-verifier` | 0.2.7 | `8922663c4862f3ed772789c0071cc1d33b35a7512ebf29a9a55e065772cb224f`（`Cargo.lock`） |
+| `halo2-axiom` | 0.5.3 | vendored path patch。registry checksum は `18316396f9bc7dcd6ac1602443ea4f83f2c93fa5abe448a28db3abceb9c7aab3`（既存記録） |
+| `halo2-base` | 0.5.5 | `0ae3595065fd35f19fa1aa2ff290b8f268ea7368f19bad21eaed00f822c4d4ab` |
+| `halo2curves-axiom` | 0.7.3 | `276d6c463e0e8e70c1a221baae62b670453f6ef851dd1c73f0764e5215fda64d` |
+| `bincode` | 1.3.3 | `b1f45e9417d87227c7a56d22e471c6206462cba514c7590c09aff4cf6d1ddcad` |
+| `zakura-halo2-proofs` / `-gadgets` / `-poseidon` | 4.0.0 | 既存 checksum は [docs/zakura.md](zakura.md) §upstream pin を参照 |
 
 ## Branch 91: Plonky3 transparent STARK (2026-11-29)
 

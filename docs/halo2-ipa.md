@@ -1515,7 +1515,8 @@ ICP verify-only canister も同じく legacy opt-in 構成の対象である。w
 列は historical な旧記録である。現在の capability table ではこの legacy profile は
 WASI Supported（R10.5 BN254 legacy delta: WASI 110 tests / Native 114 tests PASS、
 共通 release 240 Native/WASI cases が未変更分を代替）、Bare は Build-only（bn254-legacy final link
-PASS、217,884 bytes、imports 0、実行しない）である。
+PASS、961,304 bytes、imports 0、実行しない。`halo2_kzg` archive/Halo2 KZG 4 symbols を
+legacy probe に追加した #121 K5 後の値）である。
 
 | Target | Build | Execute |
 |---|---|---|

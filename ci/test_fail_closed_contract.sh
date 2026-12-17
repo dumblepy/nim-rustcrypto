@@ -88,6 +88,9 @@ expect_pass "contract cleanup and staging policy static checks" \
 expect_pass "prepared bundle identity and release distribution contract" \
   bash "$repo_root/ci/test_prepared_bundle_contract.sh"
 
+expect_pass "shared archive lock / atomic publish concurrency contract" \
+  python3 "$repo_root/ci/test_shared_archive_concurrency.py"
+
 expect_pass "proof interop runner fail-closed contract" \
   bash "$repo_root/ci/test_proof_interop_contract.sh"
 

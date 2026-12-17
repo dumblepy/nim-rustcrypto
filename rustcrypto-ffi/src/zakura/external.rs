@@ -67,7 +67,9 @@ const MAX_INSTANCES_BLOB_LEN: usize = MAX_INSTANCE_VALUES * FIELD_LEN + 64;
 pub struct ExternalCircuitProfile {
     /// Circuit id.  Must be `>= EXTERNAL_CIRCUIT_ID_BASE`.
     pub circuit_id: u32,
-    /// Application-owned circuit version.  The adapter currently requires `1`.
+    /// Application-owned circuit version.  Must be non-zero; the descriptor
+    /// identity includes the exact version, so different revisions coexist as
+    /// separate profiles.
     pub circuit_version: u32,
     /// Short human-readable name (not part of the wire format).
     pub name: &'static str,
@@ -157,10 +159,12 @@ impl ExternalCircuitProfile {
         Ok(())
     }
 
-    /// Validates this profile for the requested `k`, including version `1`.
+    /// Validates this profile for the requested `k`.  Version `0` is reserved
+    /// and rejected; valid revisions are distinguished by the exact wire
+    /// version and compile-time descriptor binding.
     pub fn validate_binding(&self, k: u32) -> Result<(), ZakuraError> {
         self.validate()?;
-        if self.circuit_version != 1 {
+        if self.circuit_version == 0 {
             return Err(ZakuraError::VersionMismatch);
         }
         self.to_circuit_profile().validate_k(k)
@@ -211,7 +215,7 @@ fn registered_profile_in(
     external: &ExternalCircuitProfile,
 ) -> Result<&'static CircuitProfile, ZakuraError> {
     external.validate()?;
-    if external.circuit_version != 1 {
+    if external.circuit_version == 0 {
         return Err(ZakuraError::VersionMismatch);
     }
     let key = (external.circuit_id, external.circuit_version);
@@ -263,7 +267,7 @@ fn checked_external_handle<C: ApprovedCircuit>(
 ) -> Result<Arc<PreparedKeys>, ZakuraError> {
     let external = C::PROFILE;
     external.validate()?;
-    if external.circuit_version != 1 {
+    if external.circuit_version == 0 {
         return Err(ZakuraError::VersionMismatch);
     }
     let prepared = registry::prepared(handle)?;
@@ -347,7 +351,7 @@ where
     {
         let external = C::PROFILE;
         external.validate()?;
-        if external.circuit_version != 1 {
+        if external.circuit_version == 0 {
             return Err(ZakuraError::VersionMismatch);
         }
         if witness.len() != external.witness_len {
@@ -1230,10 +1234,10 @@ mod tests {
         );
         assert_eq!(shadow.validate(), Err(ZakuraError::InvalidParameter));
 
-        // Version must be exactly 1.
+        // Version 0 is reserved.
         let wrong_version = ExternalCircuitProfile::new(
             TEST_CIRCUIT_ID + 1,
-            2,
+            0,
             "wrong-version",
             8,
             10,

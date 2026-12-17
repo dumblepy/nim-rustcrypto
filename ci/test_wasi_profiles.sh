@@ -10,6 +10,8 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
+# shellcheck source=ci/lib/shared_archive_lock.sh
+source "$repo_root/ci/lib/shared_archive_lock.sh"
 prepared_helper="$repo_root/ci/lib/prepared_bundle.py"
 [[ -f "$prepared_helper" ]] || {
   echo "test_wasi_profiles: ERROR: missing prepared bundle helper: $prepared_helper" >&2
@@ -21,10 +23,23 @@ mkdir -p "$temp_base"
 work_root="$(mktemp -d "$temp_base/rustcrypto-wasi-profiles.XXXXXX")"
 cleanup() {
   local status=$?
-  rm -rf "$work_root"
+  if ! rm -rf -- "$work_root"; then
+    echo "test_wasi_profiles: ERROR: failed to remove workspace: $work_root" >&2
+    if [[ "$status" -eq 0 ]]; then status=1; fi
+  fi
+  if ! shared_archive_lock_release; then
+    if [[ "$status" -eq 0 ]]; then status=1; fi
+  fi
   exit "$status"
 }
 trap cleanup EXIT
+
+# Hold the shared archive workspace lock from the first bundle preparation
+# through all reuse/prepared-identity/interop/WASI consumer phases.
+if ! shared_archive_lock_acquire "$repo_root"; then
+  echo "test_wasi_profiles: ERROR: failed to acquire shared archive lock" >&2
+  exit 1
+fi
 
 build_wasm_bundle() {
   local label="$1" features="$2" policy="$3"

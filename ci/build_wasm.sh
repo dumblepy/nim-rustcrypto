@@ -21,6 +21,8 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 # shellcheck source=ci/lib/test_artifacts.sh
 source "$repo_root/ci/lib/test_artifacts.sh"
+# shellcheck source=ci/lib/shared_archive_lock.sh
+source "$repo_root/ci/lib/shared_archive_lock.sh"
 
 work_dir=""
 TEST_ARTIFACT_FAILURE_REASON="none"
@@ -29,9 +31,11 @@ usage() {
   cat >&2 <<'EOF'
 usage: bash ci/build_wasm.sh [--target wasm32-unknown-unknown] [--profile PROFILE]
                              [--out-dir DIR] [--probe FILE] [--nim-define NAME]
+                             [--nim-strdefine NAME=VALUE]
                              [--nim-path DIR] [--export NAME]
                              [--require-archive-id ID] [--require-symbol NAME]
                              [--forbid-symbol-file FILE]
+                             [--local-manifest FILE --local-resolver FILE]
                              [target] [profile]
 EOF
 }
@@ -51,11 +55,16 @@ out_from_option=0
 positionals=()
 probe_override=""
 nim_defines=()
+nim_strdefines=()
 nim_paths=()
 exports=()
 required_archives=()
 required_symbols=()
 forbid_symbol_files=()
+local_manifest=""
+local_resolver=""
+local_manifests=0
+local_resolvers=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -112,6 +121,41 @@ while [[ $# -gt 0 ]]; do
       ;;
     --nim-define=*)
       nim_defines+=("${1#*=}")
+      shift
+      ;;
+    --nim-strdefine)
+      [[ $# -ge 2 ]] || { usage; exit 2; }
+      nim_strdefines+=("$2")
+      shift 2
+      ;;
+    --nim-strdefine=*)
+      nim_strdefines+=("${1#*=}")
+      shift
+      ;;
+    --local-manifest)
+      [[ $# -ge 2 ]] || { usage; exit 2; }
+      [[ "$local_manifests" == "0" ]] || fail "--local-manifest specified more than once"
+      local_manifest="$2"
+      local_manifests=1
+      shift 2
+      ;;
+    --local-manifest=*)
+      [[ "$local_manifests" == "0" ]] || fail "--local-manifest specified more than once"
+      local_manifest="${1#*=}"
+      local_manifests=1
+      shift
+      ;;
+    --local-resolver)
+      [[ $# -ge 2 ]] || { usage; exit 2; }
+      [[ "$local_resolvers" == "0" ]] || fail "--local-resolver specified more than once"
+      local_resolver="$2"
+      local_resolvers=1
+      shift 2
+      ;;
+    --local-resolver=*)
+      [[ "$local_resolvers" == "0" ]] || fail "--local-resolver specified more than once"
+      local_resolver="${1#*=}"
+      local_resolvers=1
       shift
       ;;
     --nim-path)
@@ -210,12 +254,16 @@ TEST_ARTIFACT_PHASE="toolchain"
 TEST_ARTIFACT_FAILURE_REASON="none"
 
 cleanup_bare() {
+  local status=0
   if [[ -n "${work_dir:-}" && -e "$work_dir" ]]; then
     if ! rm -rf -- "$work_dir"; then
-      return 1
+      status=1
     fi
   fi
-  return 0
+  if ! shared_archive_lock_release; then
+    status=1
+  fi
+  return "$status"
 }
 # Install the shared EXIT trap before the workspace is created so early
 # validation failures save metadata only (no fabricated logs/wasm).
@@ -226,6 +274,12 @@ if [[ "$target" != "wasm32-unknown-unknown" ]]; then
 fi
 if [[ ! "$profile" =~ ^[A-Za-z0-9._-]+$ ]]; then
   fail "invalid profile '$profile'"
+fi
+if [[ -n "$local_manifest" || -n "$local_resolver" ]]; then
+  [[ -n "$local_manifest" ]] || fail "--local-resolver requires --local-manifest"
+  [[ -n "$local_resolver" ]] || fail "--local-manifest requires --local-resolver"
+  [[ -f "$local_manifest" ]] || fail "local manifest is missing: $local_manifest"
+  [[ -f "$local_resolver" ]] || fail "local manifest resolver is missing: $local_resolver"
 fi
 if [[ -z "$out_dir" ]]; then
   out_dir="$repo_root/build/wasm/$target/$profile"
@@ -298,13 +352,95 @@ test_artifact_add_file "manifest-check.json" "$work_dir/manifest-check.json" || 
 test_artifact_add_file "report.json" "$work_dir/report.json" || \
   fail "failed to register final report artifact"
 
-test_artifact_set_phase archive
-resolver="$repo_root/src/rustcrypto/tools/resolve_rustcrypto_ffi.nim"
-[[ -f "$resolver" ]] || fail "manifest resolver is missing: $resolver"
-if ! resolver_output="$(nim r --hints:off --warnings:off "$resolver" --manifest-path --profile="$profile" "$target")"; then
-  fail "manifest resolution failed for target=$target profile=$profile"
+# Hold/reuse the shared archive workspace lock across manifest resolution,
+# compile, final link and static validation.
+if ! shared_archive_lock_acquire "$repo_root"; then
+  fail "failed to acquire shared archive lock"
 fi
-if ! manifest_path="$(python3 - "$resolver_output" <<'PY'
+
+test_artifact_set_phase archive
+bundle_validated_by=""
+if [[ -n "$local_manifest" ]]; then
+  manifest_abs="$(cd "$(dirname "$local_manifest")" && pwd)/$(basename "$local_manifest")"
+  [[ "$(basename "$manifest_abs")" == "manifest.json" ]] || {
+    fail "local manifest must be named manifest.json: $manifest_abs"
+  }
+  bundle_dir="$(dirname "$manifest_abs")"
+  manifest_path="$manifest_abs"
+  TEST_ARTIFACT_MANIFEST="$manifest_path"
+  if ! resolver_output="$(python3 "$local_resolver" "$manifest_path" \
+      --target "$target" --profile "$profile")"; then
+    fail "local manifest resolution failed for target=$target profile=$profile"
+  fi
+  if ! resolved_local="$(python3 - "$resolver_output" "$manifest_path" <<'PY'
+import json
+import os
+import shlex
+import sys
+
+output, manifest_path = sys.argv[1], sys.argv[2]
+parts = shlex.split(output)
+if not parts:
+    print("local resolver produced empty output", file=sys.stderr)
+    raise SystemExit(1)
+manifest = json.loads(open(manifest_path, encoding="utf-8").read())
+if not isinstance(manifest, dict) or manifest.get("schemaVersion") != 2:
+    print("local manifest schemaVersion must be 2", file=sys.stderr)
+    raise SystemExit(1)
+kind = manifest.get("manifestKind")
+if kind == "example-local-consumer-staticlib":
+    archive = manifest.get("archive")
+    if not isinstance(archive, dict) or not isinstance(archive.get("file"), str):
+        print("local manifest archive is missing", file=sys.stderr)
+        raise SystemExit(1)
+    expected_paths = [
+        os.path.realpath(os.path.join(os.path.dirname(manifest_path), archive["file"]))
+    ]
+elif kind == "example-local-plonky3-bundle":
+    archives = manifest.get("archives")
+    link_order = manifest.get("linkOrder")
+    if (
+        not isinstance(archives, dict)
+        or not isinstance(link_order, list)
+        or not link_order
+        or any(not isinstance(aid, str) or not isinstance(archives.get(aid), dict) for aid in link_order)
+    ):
+        print("local bundle manifest archives/linkOrder is invalid", file=sys.stderr)
+        raise SystemExit(1)
+    expected_paths = []
+    for aid in link_order:
+        file_name = archives[aid].get("file")
+        if not isinstance(file_name, str) or not file_name:
+            print(f"local bundle archive {aid!r} file is missing", file=sys.stderr)
+            raise SystemExit(1)
+        expected_paths.append(
+            os.path.realpath(os.path.join(os.path.dirname(manifest_path), file_name))
+        )
+else:
+    print(f"unsupported local manifestKind: {kind!r}", file=sys.stderr)
+    raise SystemExit(1)
+selected = [os.path.realpath(part) for part in parts]
+if selected != expected_paths:
+    print(
+        f"local resolver selected {selected!r}, expected manifest archives {expected_paths!r}",
+        file=sys.stderr,
+    )
+    raise SystemExit(1)
+print(" ".join(expected_paths))
+PY
+)"; then
+    fail "failed to validate local manifest resolver output"
+  fi
+  echo "local manifest resolver selected archive: $resolved_local"
+  bundle_validated_by="example-local schemaVersion 2 manifest resolver ($local_resolver)"
+else
+  bundle_validated_by="ci/validate_rustcrypto_ffi_bundle.sh"
+  resolver="$repo_root/src/rustcrypto/tools/resolve_rustcrypto_ffi.nim"
+  [[ -f "$resolver" ]] || fail "manifest resolver is missing: $resolver"
+  if ! resolver_output="$(nim r --hints:off --warnings:off "$resolver" --manifest-path --profile="$profile" "$target")"; then
+    fail "manifest resolution failed for target=$target profile=$profile"
+  fi
+  if ! manifest_path="$(python3 - "$resolver_output" <<'PY'
 import shlex
 import sys
 
@@ -315,15 +451,16 @@ if len(parts) != 1 or not parts[0]:
 print(parts[0])
 PY
 )"; then
-  fail "failed to parse manifest resolver output"
+    fail "failed to parse manifest resolver output"
+  fi
+  [[ -f "$manifest_path" ]] || fail "resolved manifest is missing: $manifest_path"
+  [[ "$(basename "$manifest_path")" == "manifest.json" ]] || {
+    fail "resolved manifest has unexpected filename: $manifest_path"
+  }
+  bundle_dir="$(cd "$(dirname "$manifest_path")" && pwd)" || fail "failed to resolve bundle directory"
+  manifest_path="$bundle_dir/manifest.json"
+  TEST_ARTIFACT_MANIFEST="$manifest_path"
 fi
-[[ -f "$manifest_path" ]] || fail "resolved manifest is missing: $manifest_path"
-[[ "$(basename "$manifest_path")" == "manifest.json" ]] || {
-  fail "resolved manifest has unexpected filename: $manifest_path"
-}
-bundle_dir="$(cd "$(dirname "$manifest_path")" && pwd)" || fail "failed to resolve bundle directory"
-manifest_path="$bundle_dir/manifest.json"
-TEST_ARTIFACT_MANIFEST="$manifest_path"
 
 # Refuse the legacy aggregate archive anywhere the resolver could have fallen
 # back to, even when a valid per-algorithm manifest is also present.
@@ -354,7 +491,157 @@ for candidate in "${legacy_candidates[@]}"; do
 done
 
 manifest_check_json="$work_dir/manifest-check.json"
-if ! python3 - "$manifest_path" "$target" "$profile" "$manifest_check_json" <<'PY'
+if [[ -n "$local_manifest" ]]; then
+  if ! python3 - "$manifest_path" "$target" "$profile" "$manifest_check_json" <<'PY'
+import json
+import pathlib
+import sys
+
+manifest_path = pathlib.Path(sys.argv[1]).resolve()
+target = sys.argv[2]
+profile = sys.argv[3]
+out_path = pathlib.Path(sys.argv[4])
+try:
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+except Exception as error:
+    print(f"failed to parse local manifest {manifest_path}: {error}", file=sys.stderr)
+    raise SystemExit(1)
+errors = []
+kind = manifest.get("manifestKind")
+if manifest.get("schemaVersion") != 2:
+    errors.append(f"local schemaVersion must be 2, found {manifest.get('schemaVersion')!r}")
+if manifest.get("target") != target:
+    errors.append(f"local target mismatch: {manifest.get('target')!r}")
+if manifest.get("profile") != profile:
+    errors.append(f"local profile mismatch: {manifest.get('profile')!r}")
+if kind == "example-local-consumer-staticlib":
+    if manifest.get("package") != "halo2-kzg-migration":
+        errors.append(f"local package mismatch: {manifest.get('package')!r}")
+    archive = manifest.get("archive")
+    ownership = archive.get("ownership") if isinstance(archive, dict) else None
+    if not isinstance(archive, dict):
+        errors.append("local archive must be an object")
+    if not isinstance(ownership, dict):
+        errors.append("local archive ownership must be an object")
+    if errors:
+        print(f"local manifest validation FAILED: {manifest_path}", file=sys.stderr)
+        for error in errors:
+            print(f"  - {error}", file=sys.stderr)
+        raise SystemExit(1)
+    root_owners = ownership.get("rootOwners", {})
+    verification_roots = ownership.get("verificationRoots", [])
+    prove_stub_roots = ownership.get("proveStubRoots", [])
+    shared_roots = ownership.get("sharedRoots", [])
+    summary = {
+        "path": str(manifest_path),
+        "manifestKind": manifest.get("manifestKind"),
+        "package": manifest.get("package"),
+        "packageVersion": manifest.get("packageVersion"),
+        "schemaVersion": manifest.get("schemaVersion"),
+        "target": manifest.get("target"),
+        "profile": manifest.get("profile"),
+        "consumerFeatures": manifest.get("consumerFeatures"),
+        "archiveId": archive.get("id"),
+        "archiveFile": archive.get("file"),
+        "archiveSize": archive.get("size"),
+        "archiveSha256": archive.get("sha256"),
+        "roots": len(root_owners) if isinstance(root_owners, dict) else None,
+        "verificationRoots": len(verification_roots) if isinstance(verification_roots, list) else None,
+        "proveStubRoots": len(prove_stub_roots) if isinstance(prove_stub_roots, list) else None,
+        "sharedRoots": len(shared_roots) if isinstance(shared_roots, list) else None,
+    }
+    out_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    print(
+        f"local manifest ok: target={summary['target']} profile={summary['profile']} "
+        f"archive={summary['archiveFile']} size={summary['archiveSize']} "
+        f"sha256={summary['archiveSha256']} roots={summary['roots']}"
+    )
+elif kind == "example-local-plonky3-bundle":
+    if manifest.get("package") != "plonky3-external-air":
+        errors.append(f"local package mismatch: {manifest.get('package')!r}")
+    if manifest.get("packageVersion") != "0.1.0":
+        errors.append(f"local packageVersion mismatch: {manifest.get('packageVersion')!r}")
+    if manifest.get("consumerFeatures") != ["verify-only"]:
+        errors.append(f"local consumerFeatures mismatch: {manifest.get('consumerFeatures')!r}")
+    link_order = manifest.get("linkOrder")
+    archives = manifest.get("archives")
+    symbol_owners = manifest.get("symbolOwners")
+    ownership = manifest.get("ownership")
+    if link_order != ["plonky3_app", "common"]:
+        errors.append(f"local linkOrder mismatch: {link_order!r}")
+    expected_files = {
+        "plonky3_app": "librust_crypto_ffi_plonky3_app.a",
+        "common": "librust_crypto_ffi_common.a",
+    }
+    if not isinstance(archives, dict) or sorted(archives) != sorted(expected_files):
+        errors.append("local archives table mismatch")
+    else:
+        for aid, expected_file in expected_files.items():
+            entry = archives.get(aid)
+            if not isinstance(entry, dict):
+                errors.append(f"local archive {aid!r} must be an object")
+                continue
+            if entry.get("id") != aid:
+                errors.append(f"local archive id mismatch for {aid!r}")
+            if entry.get("file") != expected_file:
+                errors.append(f"local archive file mismatch for {aid!r}")
+            if entry.get("profile") != "plonky3-app-verify-only":
+                errors.append(f"local archive profile mismatch for {aid!r}")
+            if entry.get("features") != ["verify-only"]:
+                errors.append(f"local archive features mismatch for {aid!r}")
+            if not isinstance(entry.get("size"), int) or isinstance(entry.get("size"), bool) or entry.get("size", 0) <= 0:
+                errors.append(f"local archive size invalid for {aid!r}")
+            sha = entry.get("sha256")
+            if not isinstance(sha, str) or len(sha) != 64 or any(c not in "0123456789abcdef" for c in sha):
+                errors.append(f"local archive sha256 invalid for {aid!r}")
+            if not isinstance(entry.get("symbols"), list):
+                errors.append(f"local archive symbols invalid for {aid!r}")
+    if not isinstance(symbol_owners, dict) or not symbol_owners:
+        errors.append("local symbolOwners must be a non-empty object")
+    if not isinstance(ownership, dict):
+        errors.append("local ownership must be an object")
+    elif not isinstance(ownership.get("rootOwners"), dict) or not ownership.get("rootOwners"):
+        errors.append("local ownership.rootOwners must be a non-empty object")
+    if errors:
+        print(f"local manifest validation FAILED: {manifest_path}", file=sys.stderr)
+        for error in errors:
+            print(f"  - {error}", file=sys.stderr)
+        raise SystemExit(1)
+    summary = {
+        "path": str(manifest_path),
+        "manifestKind": manifest.get("manifestKind"),
+        "package": manifest.get("package"),
+        "packageVersion": manifest.get("packageVersion"),
+        "schemaVersion": manifest.get("schemaVersion"),
+        "target": manifest.get("target"),
+        "profile": manifest.get("profile"),
+        "consumerFeatures": manifest.get("consumerFeatures"),
+        "linkOrder": link_order,
+        "archives": list(link_order),
+        "archiveFiles": {aid: archives[aid].get("file") for aid in link_order},
+        "archiveSizes": {aid: archives[aid].get("size") for aid in link_order},
+        "archiveSha256": {aid: archives[aid].get("sha256") for aid in link_order},
+        "symbolOwners": len(symbol_owners),
+        "rootOwners": len(ownership.get("rootOwners", {})),
+        "roots": len(symbol_owners),
+    }
+    out_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    print(
+        f"local bundle manifest ok: target={summary['target']} profile={summary['profile']} "
+        f"archives={','.join(link_order)} roots={summary['roots']}"
+    )
+else:
+    errors.append(f"local manifestKind mismatch: {kind!r}")
+    if errors:
+        print(f"local manifest validation FAILED: {manifest_path}", file=sys.stderr)
+        for error in errors:
+            print(f"  - {error}", file=sys.stderr)
+        raise SystemExit(1)
+PY
+  then
+    fail "local manifest validation failed"
+  fi
+elif ! python3 - "$manifest_path" "$target" "$profile" "$manifest_check_json" <<'PY'
 import json
 import pathlib
 import sys
@@ -435,9 +722,11 @@ then
   fail "manifest validation failed"
 fi
 
-if ! bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
-  "$bundle_dir" "$target" "" "$profile" any; then
-  fail "per-algorithm bundle validation failed: $bundle_dir"
+if [[ -z "$local_manifest" ]]; then
+  if ! bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
+    "$bundle_dir" "$target" "" "$profile" any; then
+    fail "per-algorithm bundle validation failed: $bundle_dir"
+  fi
 fi
 
 if [[ ${#exports[@]} -eq 0 ]]; then
@@ -487,6 +776,15 @@ for define_name in "${nim_defines[@]}"; do
     fail "invalid --nim-define name: $define_name"
   fi
   nim_compile_args+=("-d:$define_name")
+done
+for strdefine in "${nim_strdefines[@]}"; do
+  if ! [[ "$strdefine" =~ ^[A-Za-z_][A-Za-z0-9_]*=.*$ ]]; then
+    fail "invalid --nim-strdefine (expected NAME=VALUE): $strdefine"
+  fi
+  if [[ "$strdefine" == *$'\n'* || "$strdefine" == *$'\r'* ]]; then
+    fail "invalid --nim-strdefine value: $strdefine"
+  fi
+  nim_compile_args+=("-d:$strdefine")
 done
 nim_compile_args+=("$probe_source")
 if ! nim "${nim_compile_args[@]}" >"$work_dir/build.log" 2>&1; then
@@ -563,7 +861,7 @@ final_wasm="$out_dir/probe.wasm"
 final_report="$out_dir/report.json"
 report_tmp="$work_dir/report.json"
 
-if ! python3 - "$final_report" "$report_tmp" "$manifest_path" "$manifest_check_json" "$final_wasm" "$validation_json" "$link_json" "$target" "$profile" "$nim_version" "$rustc_version" "$clang_version" "$linker_version" "$nm_version" "$python_version" "$linker" "$nm_tool" <<'PY'
+if ! python3 - "$final_report" "$report_tmp" "$manifest_path" "$manifest_check_json" "$final_wasm" "$validation_json" "$link_json" "$target" "$profile" "$nim_version" "$rustc_version" "$clang_version" "$linker_version" "$nm_version" "$python_version" "$linker" "$nm_tool" "$bundle_validated_by" <<'PY'
 import hashlib
 import json
 import pathlib
@@ -587,6 +885,7 @@ import sys
     python_version,
     linker,
     nm_tool,
+    bundle_validated_by,
 ) = sys.argv[1:]
 
 
@@ -620,7 +919,7 @@ report = {
     "manifest": str(manifest),
     "manifest_sha256": sha256(manifest),
     "manifest_summary": manifest_check,
-    "bundle_validated_by": "ci/validate_rustcrypto_ffi_bundle.sh",
+    "bundle_validated_by": bundle_validated_by,
     "link": {
         "linker": link.get("linker"),
         "required_archive_ids": link.get("required_archive_ids"),
@@ -662,10 +961,13 @@ report = json.loads(open(sys.argv[1], encoding="utf-8").read())
 validation = report["wasm_validation"]
 print("==> Bare Wasm gate PASS (build/link validation only; not executed)")
 print(f"    target/profile: {report['target']} / {report['profile']}")
+manifest_summary = report["manifest_summary"]
+archive_summary = manifest_summary.get(
+    "archives", manifest_summary.get("archiveId")
+)
 print(
     f"    manifest: {report['manifest']} "
-    f"(archives={report['manifest_summary']['archives']}, "
-    f"roots={report['manifest_summary']['roots']})"
+    f"(archives={archive_summary}, roots={manifest_summary.get('roots')})"
 )
 print(f"    linked archives: {', '.join(report['link']['linked_archives'])}")
 print(

@@ -23,6 +23,8 @@
 set -uo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+# shellcheck source=ci/lib/shared_archive_lock.sh
+source "$repo_root/ci/lib/shared_archive_lock.sh"
 if [[ $# -gt 1 ]]; then
   echo "usage: $0 [output-dir]" >&2
   exit 2
@@ -34,6 +36,19 @@ else
 fi
 mkdir -p "$out_dir"
 out_dir="$(cd "$out_dir" && pwd -P)"
+
+cleanup_removed_api() {
+  local status=$?
+  if ! shared_archive_lock_release; then
+    if [[ "$status" -eq 0 ]]; then status=1; fi
+  fi
+  exit "$status"
+}
+trap cleanup_removed_api EXIT
+if ! shared_archive_lock_acquire "$repo_root"; then
+  echo "plonky3 removed Nim application API isolation: cannot acquire shared archive lock" >&2
+  exit 1
+fi
 
 report="$out_dir/removed-nim-api-report.txt"
 : > "$report"

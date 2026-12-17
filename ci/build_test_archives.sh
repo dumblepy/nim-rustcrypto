@@ -32,6 +32,8 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=ci/lib/shared_archive_lock.sh
+source "$repo_root/ci/lib/shared_archive_lock.sh"
 
 target="linux-x86_64"
 profile="release"
@@ -211,46 +213,35 @@ fi
 temp_base="${TMPDIR:-/tmp/opencode}"
 mkdir -p "$temp_base"
 work_root="$(mktemp -d "$temp_base/rustcrypto-build-archives.XXXXXX")"
-lock_dir=""
 tmp_output=""
 cleanup() {
   local status=$?
   if [[ -n "$tmp_output" && -d "$tmp_output" ]]; then
-    rm -rf "$tmp_output"
-  fi
-  if [[ -n "$lock_dir" && -d "$lock_dir" ]]; then
-    if ! rmdir "$lock_dir" 2>/dev/null; then
-      :
+    if ! rm -rf -- "$tmp_output"; then
+      echo "build_test_archives: ERROR: failed to remove temporary output: $tmp_output" >&2
+      if [[ "$status" -eq 0 ]]; then status=1; fi
     fi
   fi
-  rm -rf "$work_root"
+  if ! shared_archive_lock_release; then
+    if [[ "$status" -eq 0 ]]; then status=1; fi
+  fi
+  if ! rm -rf -- "$work_root"; then
+    echo "build_test_archives: ERROR: failed to remove temporary workspace: $work_root" >&2
+    if [[ "$status" -eq 0 ]]; then status=1; fi
+  fi
   exit "$status"
 }
 trap cleanup EXIT
 
-# Serialize shared-workspace builds so dist/vendor/cache cannot race.
-lock_file="$cargo_target_dir/.build_test_archives.lock"
-if command -v flock >/dev/null 2>&1; then
-  exec 9>"$lock_file"
-  if ! flock 9; then
-    die "failed to acquire build lock: $lock_file"
-  fi
-else
-  lock_dir="$cargo_target_dir/.build_test_archives.lockdir"
-  waited=0
-  while ! mkdir "$lock_dir" 2>/dev/null; do
-    sleep 1
-    waited=$((waited + 1))
-    if [[ "$waited" -ge 600 ]]; then
-      die "timed out waiting for build lock: $lock_dir"
-    fi
-  done
-fi
-# Never leave a stale bundle or stale identity sidecar that could masquerade
-# as this build's output.  The sidecar lives outside the distributed bundle
+# Serialize the complete prepare -> validate -> publish -> sync transaction
+# against the actual shared dist/vendor/cache output root (not CARGO_TARGET_DIR)
+# and reentrantly reuse an ancestor gate's lock.  The previous validated dist
+# and identity stay in place until the new generation is fully staged and
+# validated.  The identity sidecar lives outside the distributed bundle
 # directory so tar/listing/staging never see it.
-rm -rf "$final_output" "$vendor_dir" "$cache_dir"
-rm -f "$identity_file"
+if ! shared_archive_lock_acquire "$repo_root"; then
+  die "failed to acquire shared archive lock"
+fi
 mkdir -p "$dist_parent"
 
 echo "==> cargo build --locked $profile${cargo_triple:+ --target $cargo_triple} --lib ${features:+--features $features}"
@@ -314,8 +305,10 @@ if [[ -e "$tmp_output/librust_crypto_ffi.a" ]]; then
   die "aggregate staging archive leaked into bundle output: $tmp_output/librust_crypto_ffi.a"
 fi
 
-rm -rf "$final_output"
-mv "$tmp_output" "$final_output"
+if ! shared_archive_publish_dir "$tmp_output" "$final_output"; then
+  die "failed to publish validated bundle for target=$target profile-label=$profile_label"
+fi
+tmp_output=""
 
 if [[ "$sync_bundle" -eq 1 ]]; then
   if [[ "$target" == "linux-x86_64" || "$target" == "macos-arm64" ]]; then
