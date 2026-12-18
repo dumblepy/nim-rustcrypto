@@ -48,7 +48,7 @@ experimental / 未監査 / production-blocked。以下は #122 の記録時点�
 4. **ICP / Browser / JS / mobile runtime**: #128 以降の受入範囲外。Bare Wasm は
    Build-only であり実行 PASS ではない。ICP 実行は保証しない。`0x2_0003` ICP は k=14 init 時間により blocked
    （代表経路は `0x2_0004`、ADR-0125）。
-5. **性能の適用範囲**: §3 は 4 circuits の同一-source Native/WASI 計測。
+5. **性能の適用範囲**: 過去の計測は 4 circuits の同一-source Native/WASI 計測。
    range-u128 / Merkle / arbitrary-depth / external composite の Native/WASI
    正式比較や、WASI linear memory / Wasmer RSS、MT/Udon/Bento ablation は未計測。
    Rust FFI probe は Native 11 circuits のみ。
@@ -70,3 +70,104 @@ experimental / 未監査 / production-blocked。以下は #122 の記録時点�
 [移行ガイド](zakura-migration-guide.md)、
 [runbook](test-platform-runbook.md) を参照する。
 旧測定・受入の詳細は [整理前の記録](https://github.com/dumblepy/nim-rustcrypto/blob/eb3cb10980fc580143a85f2a5448ec319ea4362c/docs/engineering/zakura-evidence-122.md) を参照する。
+## 10. T13–T20 追加実装の証跡（2026-12-16）
+
+基準 HEAD `083dbc3ef1b578e58069dbac26b1cfa98ed4e794` に対する T13–T20 のローカル実装・
+検証記録。既存 T01–T12 の決定・ID/wire/status/security contract は変更せず、Zakura/Pasta は
+**experimental / 未監査 / production-blocked** を維持する。環境は開発コンテナ内
+Ubuntu Linux x86_64（Nim 2.2.12、Rust/Cargo 1.99.1、WASI SDK 35、Wasmer 7.6.0）。
+固定 toolchain は `ci/toolchain.env`、詳細な各タスク証跡は下記の個別 docs / branch rule §27 を
+正本とする。T20 文書整合の時点では TF2 最終ローカル受入は未実施だったが、その後最終
+オーケストレータが §26 のゲートを実走し、結果を §10.4 に記録した。T20 時点の記述と
+最終 TF2 結果を混同せず、未実施ゲートを PASS として扱わない。
+
+### 10.1 タスク別 実装・検証結果
+
+| Task | 実装・検証結果 | 実行コマンド / 件数・exit | 生成 docs / JSONL |
+|---|---|---|---|
+| T13 | `ci/test_zakura.sh` に core prover 5 targets（`zakura_application` / `zakura_codec_props` / `zakura_ffi_hardening` / `zakura_poseidon_kat` / `zakura_range_lookup`）と verify-only 2 targets（`zakura_codec_props` / `zakura_ffi_hardening`）を明示接続。external は crate 全 target を parser で検査し、`descriptor_binding` を含む 9 required targets（`external_circuit` / `ffi` / `prf` / `prf_independent_kat` / `prf_real` / `two_path_u128` / `two_path_u128_prf` / `two_path_u128_prf_matrix` / `descriptor_binding`）を要求。parser suites は `external` / `core-prover` / `core-verify-only`、ANSI/OSC/CRLF 正規化・pipefail 伝播・missing/0/failed/filtered/duplicate/wrong summary/unexpected ignore/nonzero exit を fail closed。allowlist は exact 名の `prf::dump_native_kat` と `zakura_range_lookup::benchmark_range_lookup_vs_boolean` のみ。 | `python3 ci/test_parse_zakura_external_log.py`: 21 tests OK / exit 0。`python3 ci/test_ci_consolidation.py`: 13 tests OK / exit 0。`bash ci/test_zakura.sh`: exit 0（core prover 5 targets + verify-only 2 targets + external 9 targets 64 passed / 1 allowed ignore + Nim 13 cases + identity + external runtime + T15 gate）。`nimble testZakura` は同 script に委譲。 | `ci/test_zakura.sh`、`ci/parse_zakura_external_log.py`、`ci/test_parse_zakura_external_log.py`、`ci/test_ci_consolidation.py` |
+| T14 | `registry.rs` の built-in / external / verify-only 共通 snapshot verifier に `CountingReader` を接続し、upstream cryptographic verify 成功後に transcript payload の完全消費を検査。正規 fixture の内部 transcript 末尾へ 1 byte を追加し `proof_len` と全体長を正しく更新した envelope は `validateProof` の構造検査を通るが、actual `verify` / `verifyPinned` / typed external / raw FFI は false / status 8 `VERIFICATION_FAILED` で拒否。未変更 proof は成功し、malformed envelope は既存別 status。既存 VK/params pin・independent public inputs・codec version・proof wire/framing は不変。 | Rust/Nim 回帰: prover suite 13 cases、verify-only suite 9 cases（T16 拡張後；T14 時点 7 cases から最終9）、`tests/interop/zakura_interop.nim` 12 cases 各方向、external `descriptor_binding` 3 passed、すべて exit 0。T20 時点の実測: `cargo test --locked --release --no-default-features --features zakura --lib` = 146 passed / 1 ignored / exit 0、verify-only `--lib` = 122 passed / exit 0。 | `rustcrypto-ffi/src/zakura/registry.rs`、`docs/engineering/zakura-codec-hardening.md` §7、`docs/engineering/proof-interop-coverage.md` 追補 |
+| T15 | `ci/test_zakura_entropy_fault.sh` で Native と wasm32-wasip1（Wasmer 7.6.0）の実 prover RNG 失敗経路を cfg(test) seed 取得 seam から実行。Native/WASI 各 3 entropy failure tests（registry / external / FFI）で `RANDOM_FAILED` (19)、proof 非生成、output/out_len 不変、固定 seed/時刻 fallback 不在、正常復旧を確認。Native/WASI 各 3 verify-only tests で VK prepare/fixture verify 成功、`prove` の `UNSUPPORTED_PROFILE` (27)、entropy 非要求を確認。native / wasm32-wasip1 / wasm32-unknown-unknown の 3 target の製品 archive と verify-only archive を fresh build/split し、nm/llvm-nm で test-only hook symbol（`force_rng_failure_for_test` / `FORCE_RNG_FAILURE` / `force_proof_error_for_test` / `FORCE_PROOF_ERROR` 等）不在を確認。 | `bash ci/test_zakura_entropy_fault.sh`: exit 0（Native 3 entropy + 3 verify-only、WASI 3 entropy + 3 verify-only、3 target archive symbol 検査、toolchain/import/timeout fail closed）。`ci/test_zakura.sh` からも実行。T20 時点 Rust lib 146 passed / 1 ignored、verify-only lib 122 passed。 | `ci/test_zakura_entropy_fault.sh`、`docs/engineering/zakura-security-review.md` §16 |
+| T16 | `tests/fixtures/zakura/verifyonly/` に全12 built-in の public fixture 60 files + `manifest.json`（fixture 608,216 bytes、proof 30,528 bytes、witness/PK/secret なし）を整備。`ci/generate_zakura_verifyonly_fixtures.sh` と `ci/validate_zakura_verifyonly_fixtures.py` で独立 pin と再生成時の proof sha256 変化を確認。verify-only 共通 suite を 9 cases に拡張し、Native/WASI で manifest identity、prepare、pinned verify、wrong instance/VK/params、tamper、T14 trailing、stale handle、prove拒否、release、wrong-profile を検証。external 3 profile は専用 consumer（Native/WASI 同一 source）で 63 checks×2 target、15 ABI roots（prove 3 は status 27 stub）、core consumer-root 非混入、禁止 internal symbol 不在、k=14 timeout 600s（実測 Native 4s / WASI 89s）を確認。Bare built-in probe は ID12 含む 19 roots / 1,819,567 bytes final link、external Bare 3 profile と既存 IC canister 2 種は link-only。policy は allowlist を緩和せず forbidden token 追加と scoped 規則を final に整合。 | `bash ci/generate_zakura_verifyonly_fixtures.sh --out tests/fixtures/zakura/verifyonly`: exit 0（12 circuits / 60 files、独立 pin 一致）。`python3 ci/validate_zakura_verifyonly_fixtures.py tests/fixtures/zakura/verifyonly`: exit 0、`circuits=12 files=60 bytes=608216 proof_bytes=30528`。`bash ci/test_zakura_verifyonly.sh`: exit 0（Native/WASI 9 cases、external 63×2、Bare 19 roots、policy/report、validate 10 / audit 5+1 / consolidation 13）。`bash ci/test_zakura_verifyonly_wasm.sh`: exit 0（19 symbols、analysis imports 0、実行しない）。 | `tests/fixtures/zakura/verifyonly/`、`docs/engineering/zakura-verifyonly-coverage-122.md`、`ci/generate_zakura_verifyonly_fixtures.sh`、`ci/validate_zakura_verifyonly_fixtures.py`、`ci/test_zakura_external_verifyonly.sh` |
+| T17 | Native default の upstream multicore / rayon global pool を維持し、single-worker control は `RAYON_NUM_THREADS=1`、2/4-worker control は同環境変数、WASI は serial build / Wasmer 実行、Bare は build/link-only。新 feature/profile 分離・Cargo.toml/Cargo.lock 変更・upstream fork/unsafe patch・JS threads は導入せず固定 hash 一致。strict serial Native は CLI 選択不可を確認し、一時 manifest 変更（復元済み）で compile/build/実行可能・観測 threads 1 を記録したが製品経路にしない。 | `bash -n ci/bench_zakura_execution_modes.sh`: exit 0。`bash ci/bench_zakura_execution_modes.sh`: exit 0、34 records、runs=20/warmup=2、threads 2/3/5/9（1/2/4/default）、cubic prove p50 59.216/43.148/23.832/25.500 ms、range-u64 56.834/40.676/23.263/24.352 ms、digest/proof bytes 全 mode 一致、tamper 0/20 reject、cross-mode interop 1↔default 両方向 exit 0、resource probe MAX_HANDLES=64 / witness cap ResourceLimit。`bash ci/test_zakura_identity.sh`: exit 0。固定 env の `ci/test_zakura_verifyonly.sh`: exit 0。Rust lib 146 passed/1 ignored、verify-only lib 122 passed。 | `docs/engineering/zakura-native-execution-modes.md`、`docs/engineering/zakura-native-execution-modes.jsonl`（34 records、SHA-256 `87db66af58156f21142cca0fea13f9703ff178627f5d59de34be79974699bd20`）、`ci/bench_zakura_execution_modes.sh` |
+| T18 | k=14 external 2 profile の phase 分解、CircuitGates/CircuitCost/MockProver 調査、orbits/worker control 比較、Native default multicore formal candidate 比較を実施。T18a Native single-worker phase: params generation 5,918/6,377 ms、artifact encode 3.438/4.055 ms、validate cold 246.747/345.343 ms、load cold 247.055/305.424 ms、cache hit ~1.5–2.0 ms、VK 4,240/5,412 ms + PK 2,597/3,335 ms、prepare_external cold 13,064/14,921 ms、proof 6,564/7,182 ms、verify 137.237/134.743 ms、invalid 126.464/122.920 ms。witness assignment と FFT/MSM/Poseidon は公開 seam なしのため `null` + 理由、WASI 新規 phase は未実施で T08 formal WASI を引用。T18b gates 16/17、constraints 41/42、max_rows 2,624/2,706、MockProver k=14/13/12 satisfied・k=11 `NotEnoughRowsAvailable`、観測 min feasible k=12 だが既存 `min_k=14` 契約は不変更、k=13 prepare は `InvalidParameter`。T18c orbits capability baseline k11–14 false / orbits k11,12 true・k13,14 false、k14 orbits は feature forwarding なし + k>=13 decline で対象外、orbits 既定不採用・Udon/Bento 隔離維持。T18d formal candidate Native default multicore runs=20/warmup=2: prove p50/p95 `two-path-u128` 1,396.341/1,848.713 ms、`two-path-u128-prf` 1,555.843/1,783.714 ms（T08 1-worker baseline 7,121.877/7,712.802、7,767.475/8,474.325 ms から短縮）、verify 38.703/53.159・37.816/47.184 ms、invalid 33.964/39.394・37.398/45.538 ms、20/20 verify+verifyPinned、tamper/wrong instance/wrong pin reject、digests/proof/public/params bytes baseline 一致、peak RSS 575,044/621,884 KiB（scope 差あり非比較）。T18e は ADR-0129 に重い opt-in 位置付け・5s 超過理由・採否・将来課題を記録。 | `bash -n ci/bench_zakura_highload_profiling.sh`: exit 0。`bash ci/bench_zakura_highload_profiling.sh`: exit 0、83 records。固定 env `bash ci/test_zakura_verifyonly.sh`: exit 0（Native/WASI 63 checks、Bare link-only closure）。`git diff --check`: exit 0。5s warm p95 は参考値で SLO ではなく、WASI/single-worker は超過。 | `docs/engineering/zakura-profiling-optimization-122.md`、`docs/engineering/zakura-highload-profiling-122.jsonl`（83 records、SHA-256 `b840b0879a68d942f060cec2b256a6cdcf81108ff61726e0ce001f8cda0350d5`）、`docs/adr/ADR-0129-zakura-highload-optin-profile.md`、`ci/bench_zakura_highload_profiling.sh`、`examples/zakura-external-circuit/examples/profile_highload.rs` |
+| T19 | `DEFAULT_RESOURCE_BUDGET_UNITS=1024` の deterministic weighted budget（`k_weight=1<<(k-8)`、prepared prover 4x / verify-only 1x、transient params 1x、in-flight prove 2x / verify 1x、checked overflow→`ResourceLimit`/status 28）と RAII `BudgetPermit` を `registry.rs` / `external.rs` に実装。prepare/external は params/keygen 前に予約し `PreparedKeys` 最後の Arc まで保持、params generate/decode/validate/load/serialize を bounded admission、header/canonical pin 後の cache hit で decode 省略、prove/verify in-flight RAII、lock order 固定・poison fail-closed。64 handles と params cache count 4 / 16 MiB serialized-body cap は別上限として維持。local budget/cost tests・低 k concurrency・k=13 built-in 単発・k=14 external 単発・verify-only closure を検証。before（T09）/after の lifecycle 計測を既存 JSONL を上書きせず一時出力で実施し、after Native peak 49,044 KiB / Wasmer 191,108 KiB / 629 pages、68 records exit 0。意図的 OS OOM なし。 | after lifecycle 実行: `WASI_SDK_PATH=/tmp/opencode/wasi-sdk WASMER=/tmp/opencode/wasmer-extract/bin/wasmer NIM=/root/.nimble/bin/nim ZAKURA_BENCH_122_OUT=/tmp/opencode/t19-builtin-after.jsonl bash ci/bench_zakura_native_wasi.sh` exit 0、68 records。k=13 built-in 単発 test: 1 passed / exit 0（fresh process peak RSS 60,560 KiB）。k=14 external 単発 `two_path_u128 honest_prepare_prove_verify_roundtrip --exact`: 1 passed / exit 0（fresh process peak RSS 564,456 KiB、5.655 s）。Rust lib 146 passed/1 ignored、verify-only lib 122 passed、hardening 6 passed、external `descriptor_binding` 3 passed、external k14 1 passed。意図的 OOM なし。 | `docs/engineering/zakura-resource-admission.md`、`docs/engineering/zakura-memory-lifecycle-measurement.md` T19 ポインタ、`docs/engineering/zakura-security-review.md` §16 |
+| T20 | 現行仕様・履歴・証跡の最終整合。branch rule §17–§27、`docs/zakura.md` / `docs/zakura.h`（コメントのみ）、README、external example README、ADR-0127 参照追記、ADR-0128 T13–T20 追補、本 evidence §10、security review / capability audit / migration guide / external consumer evidence / codec hardening / poseidon verification / optimization evaluation / benchmark expanded / memory lifecycle / wasi capability table / tests/wasi/inventory.nim（説明文字列のみ）/ proof interop coverage / test execution inventory / engineering README / docs README を同期。T20c の Poseidon arity 範囲・ID4 domain_tag・ID12 deterministic commitment 非hiding 警告を反映。 | T20d 検証は §10.2 のとおりすべて exit 0（markdown 相対リンク 644 件 / 33 files、broken 0、新規 docs/scripts/fixtures 20 名すべて実在、Python contracts validate 10 / audit 5 / audit PASS modules=66 cases=514 entries=25 / consolidation 13 / parse 21 tests、`tests/wasi/inventory.nim` `nim c --compileOnly` exit 0、`docs/zakura.h` C syntax check OK、`git diff --check` exit 0）。T20 時点では TF2 未実施、最終結果は §10.4。 | `docs/adr/ADR-0128-zakura-hardening-and-u128-conservation.md` T13–T20 追補、本 §10、branch rule §17/§27 |
+
+### 10.2 T20d 検証コマンドと結果（未実施の TF2 は含まない）
+
+2026-12-16、最終編集後に以下を実行した。
+
+| 検証 | 結果 |
+|---|---|
+| Python markdown 相対リンク実在検査（変更 markdown + Zakura engineering docs + ADR-0127/0128/0129、33 files） | **PASS**。検査リンク 644 件、broken 0。新規 docs / scripts / fixtures 20 名（`ci/test_zakura_entropy_fault.sh` / `ci/test_parse_zakura_external_log.py` / `ci/test_zakura_external_verifyonly.sh` / `ci/generate_zakura_verifyonly_fixtures.sh` / `ci/validate_zakura_verifyonly_fixtures.py` / `ci/bench_zakura_execution_modes.sh` / `ci/bench_zakura_highload_profiling.sh` / ADR-0129 / 新 engineering docs・JSONL / `tests/fixtures/zakura/verifyonly/manifest.json`・`cubic.proof` / external verify-only consumer・Bare probe・profile example）すべて実在（missing 0）。 |
+| 古い矛盾件数 grep 検査（「11 tests」「6 tests」「Nim 未対応」「旧10 roots」「11 回路」「75,210」等） | **整合確認**。current 文脈の矛盾を現行件数（prover 13 cases / verify-only 9 cases / 全12 circuits / 19 roots 1,819,567 bytes / 15 roots / parser 9 targets 等）へ更新し、残存言及は基準履歴・superseded・ADR-0127 の当時の記述・historical 明示節・T20d 説明文のみ。 |
+| `python3 ci/test_validate_test_cases.py` | exit 0、10 tests OK |
+| `python3 ci/test_audit_test_entrypoints.py` | exit 0、5 tests OK |
+| `python3 ci/audit_test_entrypoints.py` | exit 0、`PASS modules=66 cases=514 entries=25` |
+| `python3 ci/test_ci_consolidation.py` | exit 0、13 tests OK |
+| `python3 ci/test_parse_zakura_external_log.py` | exit 0、21 tests OK |
+| `python3 ci/validate_zakura_verifyonly_fixtures.py tests/fixtures/zakura/verifyonly` | exit 0、`circuits=12 files=60 bytes=608216 proof_bytes=30528` |
+| `nim c --compileOnly --hints:off --warnings:off --path:src tests/wasi/test_inventory.nim` | exit 0（説明文字列変更後も compile 可、挙動不変） |
+| `cc -fsyntax-only -x c docs/zakura.h` | exit 0（コメント追記のみで C header contract 不変） |
+| `git diff --check` | exit 0 |
+| Rust 最終件数確認（T20 時点再実行）: `cargo test --locked --release --no-default-features --features zakura --lib` / `--features zakura-verify-only --lib` | prover 146 passed / 1 ignored / exit 0、verify-only 122 passed / exit 0 |
+| TF2 最終ローカル受入（§26） | **T20 時点では未実施**。T20 終了後に最終オーケストレータが実走し、結果を §10.4 に記録（PASS）。 |
+
+過去の raw benchmark/evidence JSONL は削除・上書き・捏造しない。TF2 ゲートの未実行を PASS として
+扱わない。
+
+### 10.3 未解決 blocker / 非主張（T13–T20 後も不変）
+
+1. **canonical VK/PK 永続 artifact（upstream blocker）**: upstream 4.0.0 は公開 VK/PK
+   serialization を持たない。永続 VK/PK 配布・cross-version identity・prepared VK/PK
+   cache・cold key load は production-blocked のまま。`vk_digest` は同一 pinned
+   upstream/build/target の framed binding であり canonical VK/PK artifact ではない。
+2. **第三者監査・第三者 KAT・cross-implementation**: 未実施。T12 の Pasta Poseidon
+   KAT は independent local reference による自己生成 KAT であり、承認範囲は arity 2
+   （`ConstantLength<2>`）のみ。note/nullifier の `ConstantLength<4>` / `<3>` と外部 PRF は
+   別 profile/experimental であり、arity 2 検証で承認されない。
+3. **production approval / release**: 未承認・未実施。experimental /
+   production-blocked を維持し、性能値は SLO ではない。
+4. **Browser / Node / JS / ICP / mobile**: #128 以降の受入範囲外。旧 JS/Browser/ICP
+   runtime 記録は historical / superseded。Bare Wasm（built-in / external / IC canister）は
+   build/link-only で実行 PASS ではない。`0x2_0003` ICP は k=14 init 時間により blocked
+   （ADR-0125）。
+5. **性能**: k=14 external 2 profile は重い opt-in profile（ADR-0129）で、5s warm p95 は
+   参考値。Native default multicore formal candidate は T08 single-worker baseline より短縮したが、
+   single-worker/WASI では 5s を超過する。WASI 新規 phase probe、witness assignment /
+   upstream FFT/MSM/Poseidon の分離、k=12 real proof/新 revision closure は未実施であり
+   `null` + 理由で記録する。T18c matrix は profiling smoke（runs=3/warmup=1）。
+6. **resource admission**: T19 の weighted budget（1024 units、status 28）と 64-handle /
+   16 MiB serialized params cache cap は相対的な admission 制御であり、RSS/PK/VK/
+   allocator の実メモリ保証ではない。allocator abort / OS OOM / Wasm guest grow trap は
+   捕捉を主張しない。before/after の RSS/pages は scope が異なり差分主張しない。
+7. **entropy fault injection scope**: T15 は cfg(test) の seed 取得 seam を Native/WASI で
+   実行したもので、WASI host syscall 自体への障害注入や production backdoor ではない。
+8. **TF2**: T20 時点では未実施だったが、最終オーケストレータが §26 ゲートを実走し
+   §10.4 に記録済み。残る blocker は上記 1–7 のとおり。
+
+## 10.4 TF2 最終ローカル受入結果（2026-12-16、最終オーケストレータ実走）
+
+作業ツリーは基準 HEAD `30c23ed` に T13–T20 の未コミット差分を加えた状態（`git add` /
+`git commit` は AGENTS.md により未実行）。固定 toolchain は Rust/Cargo 1.99.1、
+Nim 2.2.12、WASI SDK 35.0+m（LLVM/clang 23.1.6-wasi-sdk）、Wasmer 7.6.0、host
+clang/LLVM 21.1.8、wasm linker 23.1.1。下表のゲートを `/application` から実行し、
+すべて exit 0 を確認した。
+
+| TF2項目 | コマンド / 検証 | 結果 |
+|---|---|---|
+| 差分・構文 | `git diff --check`、`bash -n`（追加・変更 `ci/` script） | **PASS**（exit 0、空白/構文エラーなし） |
+| Python contracts | `ci/test_parse_zakura_external_log.py` / `ci/test_validate_test_cases.py` / `ci/test_audit_test_entrypoints.py` / `ci/audit_test_entrypoints.py` / `ci/wasm/test_verify_only_policy.py` / `ci/wasm/test_verify_report.py` / `ci/wasm/test_archive_coverage.py` / `ci/test_ci_consolidation.py` / `ci/validate_zakura_verifyonly_fixtures.py tests/fixtures/zakura/verifyonly` | **PASS**。21 / 10 / 5 / `PASS modules=66 cases=514 entries=25` / 45 / 12 / 17 / 13 tests OK、fixture validator `circuits=12 files=60 bytes=608216 proof_bytes=30528`。 |
+| S1 Native 統合（TF2a） | `bash ci/test_zakura.sh` | **PASS**（exit 0）。Rust lib 146 passed / 1 ignored、verify-only lib filter 97 passed / 25 filtered（full verify-only lib 単体は 122 passed）、core prover 5/5 target 32 passed / 1 allowed ignore、core verify-only 2/2 target 13 passed、external 9/9 target 64 passed / 1 allowed ignore、Nim `zakura_suite` 13 cases PASS、identity gate PASS、external runtime PASS（canister 2種 link PASS）、T15 Native entropy 3 passed + Native verify-only 3 passed + WASI entropy 3 passed + WASI verify-only 3 passed（Wasmer、compiled inventory 147/122、0 failed）、3 target full/verify-only 製品 archive hook 0、umbrella smoke PASS。 |
+| Verify-only (Native / external / Bare) | `bash ci/test_zakura_verifyonly.sh`、`bash ci/test_zakura_verifyonly_wasm.sh` | **PASS**（exit 0）。manifest zakura 33 roots、Native suite 9 cases PASS、Bare built-in final link 19 required symbols / imports 0 / 1,819,567 bytes / policy/report PASS（実行しない）、external verify-only 3 profile は Native 63 checks / WASI 63 checks / `prove=stub27`（timeout 600s、Native 約5s / WASI 約86s）、Bare external final link 12 non-prove roots / prove stub GC / link-only PASS、既存 IC canister 2種 link-only PASS。 |
+| 配布・隔離・C ABI | `bash ci/test_zakura_isolation.sh`、`bash ci/test_zakura_c_header.sh`、`bash ci/test_zakura_consumer.sh`、`bash ci/test_zakura_release_tarball.sh` | **PASS**（exit 0）。minimal zakura 隔離（`librust_crypto_ffi_zakura.a`/`common.a` のみ、foreign root なし）、C header 33 zakura symbols match / circuits=12、standalone consumer PASS、release tarball 26 archives / 162 roots / checksum PASS。 |
+| S2 WASI 実行 | `bash ci/test_wasi.sh --source tests/wasi/zakura_suite.nim --features full,zakura --profile-label zakura --policy any --nim-define rustcryptoZakura --timeout 600`、`bash ci/test_wasi.sh --source tests/wasi/zakura_verifyonly_suite.nim --features full,zakura-verify-only --profile-label zakura-verify-only --policy any --nim-define rustcryptoZakura --require-symbol rustcrypto_zakura_verify --require-symbol rustcrypto_zakura_verify_pinned --timeout 600` | **PASS**（exit 0）。prover 13 cases / wasm 6,193,251 bytes、verify-only 9 cases / wasm 4,834,634 bytes、verify-only policy fingerprint `d429bc0d...` PASS、Wasmer 実行で `tests_executed` と failures=0 を機械検証。 |
+| Proof interop / external consumer | `PROOF_INTEROP_REUSE_PREPARED=0 bash ci/test_proof_interop.sh --profile zakura`、`bash ci/test_zakura_external_nim.sh` | **PASS**（exit 0）。interop 12 cases `native->wasi=12` / `wasi->native=12`（internal trailing 拒否含む）、external Native 56 checks / WASI 59 checks / Native reverse 50 checks、15 consumer roots、fixture manifest/regeneration、core isolation、双方向 proof 検証 PASS。 |
+| S3 Bare archive | `bash ci/test_zakura_wasm_archive.sh`、`ZAKURA_WASM_TARGET=wasm32-wasip1 bash ci/test_zakura_wasm_archive.sh` | **PASS**（exit 0、compile/archive 検証のみ、実行しない）。両 target で 26 archives / 162 roots、zakura 33 roots、manifest/checksum/symbol owner 検証 PASS。 |
+| 正規 Nimble entry | `nimble test -y`、`nimble testWasi -y`、`nimble buildWasm -y` | **PASS**（exit 0）。Native test discovery、WASI algorithm 220 + roots 20 cases（failures=0）、Bare default probe 145,382 bytes / imports 0 / final link validation PASS。 |
+| TF2b feature / symbol 境界 | `cargo tree --locked --no-default-features --features minimal,zakura --edges normal,build`、`... full,zakura-verify-only --edges normal,build`、`... full,zakura --edges normal,build`、WASI verify-only の production edges | **PASS**。対象 production graph に `bn254` / `ark-bn254` / `halo2-axiom` / `grumpkin` なし。dev-dependency edge を含む default `cargo tree` では test-only dev-dependency `genshi-core` 経由で `ark-bn254` が表示されるが、製品 archive/root/feature graph には含まれない（以前の §9.3 の表現は production edges の意味として読む）。verify-only archive/final wasm に create_proof/keygen_pk/Prover/secret RNG/test entropy hook なし、許容済み upstream VK keygen helper のみ。 |
+| TF2c 設計・証跡監査 | T17/T18/T19 raw JSONL・docs・ADR-0129、T20 文書整合、branch rule 全チェック再読、API/ABI/wire/status/security contract 差分確認 | **PASS**。formal 測定は同一変更につき重複実行せず既存 raw evidence を参照（T17 34 records、T18 83 records、T19 68 records 一時出力 + k13/k14 単発）。公開 C ABI/status（false vs error、27/28/19/8）、wire framing、既存 circuit/id/k/pin 互換を維持。残 blocker（canonical VK/PK 永続 artifact、第三者監査/KAT、production approval、Browser/ICP/mobile 対象外、Bare build-only、k=14 heavy opt-in / 5s 非保証、budget は RSS 保証でない）は §10.3 のまま記録する。 |
+
+TF2 実行後も experimental / 未監査 / production-blocked を維持し、本番承認・公開 release・
+第三者監査・Browser/ICP/mobile 実行を主張しない。

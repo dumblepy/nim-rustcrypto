@@ -18,13 +18,13 @@ Not verified は実行保証なし。Browser/ICP 実行は対象外。
 | `bls-random-scalar` | `Bls.randomScalar` の entropy | Supported | Supported | Build-only | 詳細は inventory・正規 runner を参照。 |
 | `hpke` | HPKE RFC 9180 Base | Supported | Supported | Build-only | 詳細は inventory・正規 runner を参照。 |
 | `jwt` | JWT/JWK marker API | Supported | Supported | Build-only | 詳細は inventory・正規 runner を参照。 |
-| `lean-pq` | leanSPHINCS / leanXMSS / leanVM（opt-in） | Supported | Unsupported | Unsupported | 詳細は inventory・正規 runner を参照。 |
+| `lean-pq` | leanSPHINCS / leanXMSS / leanVM（opt-in） | Supported | Unsupported | Unsupported | Native 専用。`ci/test_lean.sh` で検証。 |
 | `bn254` | 独立 BN254 standalone（`-d:rustcryptoBn254`、Cargo `minimal,bn254`、archives `bn254` + `bn254_field` + shared `field_profile`/`common`、asset `rustcrypto-ffi-bn254-v<version>-<target>.tar.gz`、Nimble `fetchRustFfiBn254` / `buildRustFfiBn254` / `testBn254`） | Supported（`testBn254` / `ci/test_native.sh` bn254: 35 cases） | Supported（`nimble testWasi` / `ci/test_wasi_profiles.sh` BN254: 35 cases + Wasmer） | Build-only（`nimble buildWasm` / `ci/build_bare_wasm_profiles.sh`: final link + static validation、実行しない） | 詳細は inventory・正規 runner を参照。 |
 | `halo2-kzg-migration-example` | Halo2 KZG/BN254 legacy → Pasta/Vesta IPA external example（`examples/halo2-kzg-migration`、`0x2_1001` single v1 / `0x2_1002` multi v2） | Supported | Supported | Build-only (link-only) | 詳細は inventory・正規 runner を参照。 |
 | `halo2-kzg-migration-fri` | Plonky3 external AIR `(10,2)` rev2 migration（`examples/plonky3-external-air`、application profile `plonky3-app` / `plonky3-app-verify-only`、interop profile `halo2-kzg-migration-fri`） | Supported | Supported | Build-only (link-only) | 詳細は inventory・正規 runner を参照。 |
 | `plonky3-app` | Generic external Plonky3 application AIR | Supported | Supported | Build-only | 詳細は inventory・正規 runner を参照。 |
 | `groth16-bls12381-verifier` | Groth16/BLS12-381 verifier v2 | Supported | Supported | Build-only | 詳細は inventory・正規 runner を参照。 |
-| `groth16-bls12381-prover` | Groth16/BLS12-381 experimental prover | Supported | Supported | Unsupported | 詳細は inventory・正規 runner を参照。 |
+| `groth16-bls12381-prover` | Groth16/BLS12-381 experimental prover | Supported | Supported | Unsupported | Bare では CSPRNG を提供せず fail closed。 |
 | `zakura` | Zakura/Pasta transparent ZKP（12 built-in、ID12 u128 conservation、T14 transcript trailing 拒否、T15 entropy failure Native/WASI、T17 default multicore/control、T18 k=14 heavy opt-in、T19 weighted budget 1024 units） | Supported | Supported | Build-only | 詳細は inventory・正規 runner を参照。 |
 | `zakura-external-example` | consumer-owned external circuits（0x2_0002 two-path-u128 / 0x2_0003 two-path-u128-prf / 0x2_0004 prf） | Supported | Supported | Build-only (link-only) | 詳細は inventory・正規 runner を参照。 |
 | `bulletproofs-r1cs-poc` | Bulletproofs R1CS PoC（opt-in） | Supported | Supported | Build-only | 詳細は inventory・正規 runner を参照。 |
