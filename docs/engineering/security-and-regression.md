@@ -19,7 +19,7 @@
 Halo2 IPA / Poseidon2 / Range Lookup / verify-only の内部レビューと
 非回帰監査の要約。**外部監査ではない**。数値の詳細は
 [`halo2-ipa-performance.md`](halo2-ipa-performance.md) と
-[`ic-performance.md`](ic-performance.md) を参照。
+[`ic-performance.md`](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/ic-performance.md) を参照。
 
 ## 1. セキュリティ上の結論
 

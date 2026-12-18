@@ -323,7 +323,7 @@ the capacity is still four lanes, so the count is unchanged from revision 1.
 ## Cross-runtime evidence（S09b 追補）
 
 S09b は revision 3 multi-context profile を consumer runtime へ接続した
-（[s09b-p1-p2-kat.md](s09b-p1-p2-kat.md)）。本節は追補であり、上の profile /
+（[s09b-p1-p2-kat.md](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/s09b-p1-p2-kat.md)）。本節は追補であり、上の profile /
 KAT / 非主張を置き換えない。
 
 - PRF 単体 AIR は `9 / 1`。public は `prf_digest` 4 limb（94 B envelope）、

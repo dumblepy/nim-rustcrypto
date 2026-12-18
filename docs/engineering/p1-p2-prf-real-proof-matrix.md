@@ -16,7 +16,7 @@ R08 cross-runtime and R11 formal performance measurement remain open.
 - Branch HEAD at measurement: `df3e3dc9d2bf4fdcc74eeb7150997757808a11a9`
 - Rust: `rustc 1.99.1 (58cf8f9c3 2026-10-13)`
 - Host: `Linux 3e9abb3f33a6 7.0.0-42-generic #42~24.04.1-Ubuntu SMP PREEMPT_DYNAMIC Mon Oct 19 14:43:01 UTC 2 x86_64 GNU/Linux`
-- Existing H5 benchmark: [p1-p2-composite-benchmark.md](p1-p2-composite-benchmark.md)
+- Existing H5 benchmark: [p1-p2-composite-benchmark.md](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/p1-p2-composite-benchmark.md)
   (not modified; this file only links to it)
 - R02 detail: [goldilocks-spend-u128-prf.md](goldilocks-spend-u128-prf.md)
 - R03 detail: [pasta-prf-composite.md](pasta-prf-composite.md)

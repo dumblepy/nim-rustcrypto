@@ -358,7 +358,7 @@ cargo test --locked --release --test bridge_lifecycle indicative_performance_nat
 ## 参照
 
 - [ADR-0115](../adr/ADR-0115-bls12381-hash-profile-review.md)
-- [H0b BLS12-381 hash 候補比較](h0b-bls-hash-candidates.md)
+- [H0b BLS12-381 hash 候補比較](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/h0b-bls-hash-candidates.md)
 - [H0d 独立参照実装 KAT](h0d-independent-kat.md)
 - [H0d KAT audit / 残リスク](h0d-neptune-kat-audit.md)
 - [docs/hash-profiles.md](../hash-profiles.md)（HP-5 は unsupported）

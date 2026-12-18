@@ -162,8 +162,8 @@ BLS は fallback であり、hash gadget は引き続き unsupported である�
 
 | 作業 | 結果 | 証跡 |
 |---|---|---|
-| H0a: Goldilocks / Pasta の hash-bearing statement 評価 | Goldilocks は 2-path Merkle32 + u64 value conservation + secret witness + WASM、u128 range は Deposit。Pasta は single-path Merkle32 + u128 range + u64 conservation。**u128 2-in/2-out composite と PRF は両者に無い** | [H0a](h0a-goldilocks-pasta-evaluation.md) |
-| H0b: BLS hash 候補比較 | Neptune/Filecoin Poseidon が最有力（native + bellpepper R1CS、2020 audit）だが型橋渡し・独立 KAT・audit mapping が未了。ark-crypto-primitives は exact BLS parameter なし / 0.5.0 yank。HorizenLabs は R1CS なし。Dusk は PLONK-only。SHA-256 は別 profile | [H0b](h0b-bls-hash-candidates.md) |
+| H0a: Goldilocks / Pasta の hash-bearing statement 評価 | Goldilocks は 2-path Merkle32 + u64 value conservation + secret witness + WASM、u128 range は Deposit。Pasta は single-path Merkle32 + u128 range + u64 conservation。**u128 2-in/2-out composite と PRF は両者に無い** | [H0a](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/h0a-goldilocks-pasta-evaluation.md) |
+| H0b: BLS hash 候補比較 | Neptune/Filecoin Poseidon が最有力（native + bellpepper R1CS、2020 audit）だが型橋渡し・独立 KAT・audit mapping が未了。ark-crypto-primitives は exact BLS parameter なし / 0.5.0 yank。HorizenLabs は R1CS なし。Dusk は PLONK-only。SHA-256 は別 profile | [H0b](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/h0b-bls-hash-candidates.md) |
 | H0c: profile 承認 | **どの BLS hash profile も未承認**。HP-5 は unsupported のまま。maintainer 承認まで H1–H3 は BLOCKED | [ADR-0115](../adr/ADR-0115-bls12381-hash-profile-review.md) |
 | H-FRI: Plonky3 hash-bearing example | 2-path Merkle32 + value conservation、u128 range、PRF 非公開の end-to-end test 3 件 PASS。Pasta は `examples/zakura-external-circuit/` の compile-time external circuit example（`y=x^2`、PRF なし）を追加。u128 2-in/2-out composite は未提供 | [migration guide](groth16-to-plonky3-migration.md#103-h-fri-goldilocks-hash-bearing-example-status), [Pasta example](../../examples/zakura-external-circuit/README.md), `examples/plonky3-external-air/tests/hash_bearing_composite.rs` |
 
@@ -270,7 +270,7 @@ H3 の確認内容:
 - P2 constraint view 41 custom constraint polynomials / 16 gates。
 - 環境: AMD EPYC 8 vCPU、rustc 1.99.1、commit `7226085`。
 - WASM/Browser/ICP/mobile/peak RSS は **NOT MEASURED**。
-- 詳細は [P1/P2 benchmark](p1-p2-composite-benchmark.md)。SLA・本番保証ではない。
+- 詳細は [P1/P2 benchmark](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/p1-p2-composite-benchmark.md)。SLA・本番保証ではない。
 
 ## 4g. V2-CUTOVER（2026-12-11、契約確定 / 実装進行中）
 

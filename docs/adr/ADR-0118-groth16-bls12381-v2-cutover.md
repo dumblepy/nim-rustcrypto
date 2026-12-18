@@ -225,7 +225,7 @@ status の割り当ては入口（parse / validate / verify / prove）ごとに�
 | v1 fail-closed の全入口テスト | **PASS** | `RCG16B1P/V`、`RCG16B1K`、`RCCIRB1`、`RCCIR01` の固定 bytes を拒否 |
 | archive split / fresh consumer | **PASS** | root ownership / forbidden symbol 検査、Nim manifest resolver、verify-only closure |
 | WASM runtime / Browser Worker / PocketIC | **PASS** | Node WASM、Chromium 158 Worker、WASI、PocketIC（261,272,556 instructions） |
-| 性能（v2-only、prepared-key 削除後） | **PASS（measured）** | [H5](../engineering/h5-v2-benchmarks.md)。desktop p95 未達 case は残課題 |
+| 性能（v2-only、prepared-key 削除後） | **PASS（measured）** | [H5](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/h5-v2-benchmarks.md)。desktop p95 未達 case は残課題 |
 | H3 PRF | **NOT IMPLEMENTED** | ADR 0117 C 選択済み。field-native PRF の選定・実装・検証は未完了。HMAC は v2 IR に統合しない |
 | 独立監査 / Gate D | **NONE** | production 承認ではない |
 

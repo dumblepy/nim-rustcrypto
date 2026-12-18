@@ -12,7 +12,7 @@ ceremony は未承認（Gate D 未了）**
 - [ADR 0120](ADR-0120-groth16-prepared-key-cache.md)（Rust-only prepared key）
 - [Prepared-key FFI evidence](../engineering/groth16-prepared-key-ffi.md)
 - [Prepared-key memory evidence](../engineering/groth16-prepared-key-memory.md)
-- [Browser PK cache](../engineering/browser-pk-cache.md)
+- [Browser PK cache](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/browser-pk-cache.md)
 - Branch 124 ルール R05a–R05c
 
 ## Context
@@ -171,5 +171,5 @@ clear semantics、`prepared_bytes()` の意味は不変。
 - [ADR 0120](ADR-0120-groth16-prepared-key-cache.md)
 - [ADR 0121](ADR-0121-groth16-prepared-key-c-abi.md)
 - [Prepared-key memory evidence](../engineering/groth16-prepared-key-memory.md)
-- [Browser PK cache](../engineering/browser-pk-cache.md)
+- [Browser PK cache](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/browser-pk-cache.md)
 - `rustcrypto-ffi/tests/groth16_bls12381_prepared_memory.rs`

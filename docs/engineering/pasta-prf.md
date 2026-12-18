@@ -14,7 +14,7 @@ native reference、in-circuit gadget、KAT、`MockProver` の正負例を実装�
 - 日付: 2026-12-12
 - 対象: `examples/zakura-external-circuit/src/prf.rs`
 - テスト: `examples/zakura-external-circuit/tests/prf.rs`
-- 関連: [H3 BLS PRF](h3-poseidon-prf.md) / [H0a Goldilocks/Pasta 評価](h0a-goldilocks-pasta-evaluation.md)
+- 関連: [H3 BLS PRF](h3-poseidon-prf.md) / [H0a Goldilocks/Pasta 評価](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/h0a-goldilocks-pasta-evaluation.md)
 - 上位方針: `.agent/rules/branch/124-security-設計実装-groth16-bls12-381-の-poseidonmerkle32prf-gadget-移植123-完了後.mdc`
   の 2026-12-11 実装優先方針 / P2 / H3
 

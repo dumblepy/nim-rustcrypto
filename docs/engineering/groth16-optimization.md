@@ -9,8 +9,8 @@ target / circuit へ一般化しない。数値は本稿の実行で得た実測
 - 対象 profile: `groth16-bls12381-rccirb2-rcg16b2`
   （`RCCIRB2`、PK `RCG16B2K`、proof `RCG16B2P` 276 B、VK `RCG16B2V`）
 - 正本: [ADR-0120](../adr/ADR-0120-groth16-prepared-key-cache.md)
-- 関連: [H5 v2 benchmarks](h5-v2-benchmarks.md) /
-  [H3 PRF benchmarks](h3-prf-benchmarks.md) /
+- 関連: [H5 v2 benchmarks](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/h5-v2-benchmarks.md) /
+  [H3 PRF benchmarks](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/h3-prf-benchmarks.md) /
   [H3 T10 constraints](h3-t10-constraints.md) /
   [ADR-0118](../adr/ADR-0118-groth16-bls12381-v2-cutover.md)
 

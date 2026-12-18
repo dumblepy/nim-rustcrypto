@@ -19,7 +19,7 @@
 > V2-CUTOVER は実装・統合検証済み。Rust の v2-only 統合、C header、
 > `archives.json`、CI、Nim wrapper/define、fixture、verifier 公開 doc は
 > v2 へ同期した。Rust/Nim/FFI tests、Node WASM、Chromium Worker、WASI、
-> PocketIC、性能計測を実行済み（詳細は §10 と [H5](h5-v2-benchmarks.md) /
+> PocketIC、性能計測を実行済み（詳細は §10 と [H5](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/h5-v2-benchmarks.md) /
 > [H6](h6-t01-t14-evidence.md)）。**experimental のまま**であり、第三者監査・
 > ceremony/key provenance・production/release 承認は Gate D として未了。
 
@@ -251,7 +251,7 @@ verify-only closure は `neptune` / `blstrs` / `ark-r1cs-std` / `chacha20` を
 
 ## 7. ビルド・テスト
 
-以下は統合検証で実行済み。個別の結果とログは §10、[H5](h5-v2-benchmarks.md)、
+以下は統合検証で実行済み。個別の結果とログは §10、[H5](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/h5-v2-benchmarks.md)、
 [H6](h6-t01-t14-evidence.md) に記録する。
 
 ```sh
@@ -360,7 +360,7 @@ magic の書き換え、旧 proof の再ラップ、旧 PK/VK の再ラベル、
 | v1 fail-closed（全入口） | **PASS** | 固定 bytes を C ABI / verifier / fixture test で拒否 |
 | archive split / fresh consumer / symbol closure | **PASS** | verify-only closure に prover/hash/R1CS なし |
 | WASM runtime / Browser Worker / WASI / PocketIC | **PASS** | Node WASM、Chromium 158、WASI、PocketIC 261,272,556 instructions |
-| 性能（v2-only、prepared-key 削除後） | **PASS（measured）** | [H5](h5-v2-benchmarks.md)。未達 p95 case は残課題 |
+| 性能（v2-only、prepared-key 削除後） | **PASS（measured）** | [H5](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/h5-v2-benchmarks.md)。未達 p95 case は残課題 |
 | H3 PRF（field-native, opcode 9） | **implemented / measured（experimental）** | Rust/C ABI 実装済み。237 constraints、T07/T08、T10 est 21,808 / actual 21,212、PRF C ABI fixture PASS。Node WASM/Chromium 158 Worker/WASI/PocketIC も PRF T10 fixture で PASS（PocketIC 326,844,556 instructions、browser linear memory 89,325,568 B）。p50/p95 は NOT MEASURED。[ADR-0117](../adr/ADR-0117-h3-hmac-constraint-cap.md) / [ADR-0119](../adr/ADR-0119-h3-poseidon-keyed-sponge-prf.md) |
 | HMAC-SHA-256 統合 | **NOT IMPLEMENTED（比較 evidence のみ）** | 200,368 constraints で cap 超過。統合しない |
 | 独立監査 / Gate D | **NONE** | production 承認ではない |

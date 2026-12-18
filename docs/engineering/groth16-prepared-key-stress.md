@@ -21,8 +21,8 @@ semantics を変更していない。
 - 正本: [ADR-0123](../adr/ADR-0123-groth16-prepared-key-memory-budget.md)
 - 関連: [prepared-key memory](groth16-prepared-key-memory.md) /
   [prepared-key FFI](groth16-prepared-key-ffi.md) /
-  [browser PK cache](browser-pk-cache.md) /
-  [browser PK cache profiling](browser-pk-cache-profiling.md)
+  [browser PK cache](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/browser-pk-cache.md) /
+  [browser PK cache profiling](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/browser-pk-cache-profiling.md)
 - harness（本作業で追加）:
   `rustcrypto-ffi/tests/groth16_bls12381_prepared_stress.rs`、
   `web/groth16-bls12381-prover/stress-cache.mjs`

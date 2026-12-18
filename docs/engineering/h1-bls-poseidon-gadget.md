@@ -20,7 +20,7 @@ C ABI・Nim・WASM への統合は未実施であり、production / audit 済み
 - 日付: 2026-12-10
 - 対象ブランチ: `124-security-設計実装-groth16-bls12-381-の-poseidonmerkle32prf-gadget-移植123-完了後`
 - 関連: [ADR-0116](../adr/ADR-0116-experimental-hash-profile-selection.md)、
-  [H0b](h0b-bls-hash-candidates.md)、
+  [H0b](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/h0b-bls-hash-candidates.md)、
   [H0d PoC](h0d-neptune-poc.md)、
   [H0d 独立実装 KAT](h0d-independent-kat.md)
 - 実装:

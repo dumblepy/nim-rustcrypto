@@ -9,8 +9,8 @@
 - Branch 124 ルール（2026-12-11 V2-CUTOVER / H5 / §8）
 - [ADR 0118](ADR-0118-groth16-bls12381-v2-cutover.md)（v2 一本化。prepared-key の C ABI/handle を削除）
 - [ADR 0119](ADR-0119-h3-poseidon-keyed-sponge-prf.md)（H3 PRF。PRF/T10 の制約数）
-- [H5 v2 benchmarks](../engineering/h5-v2-benchmarks.md)
-- [H3 PRF benchmarks](../engineering/h3-prf-benchmarks.md)
+- [H5 v2 benchmarks](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/h5-v2-benchmarks.md)
+- [H3 PRF benchmarks](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/h3-prf-benchmarks.md)
 - [Groth16 optimization evidence](../engineering/groth16-optimization.md)（実測の正規記録）
 - [docs/groth16-bls12381-prover.md](../groth16-bls12381-prover.md)
 
@@ -212,6 +212,6 @@ PRF bench 回路 **235**、T10 **21,212** を test で assert する。bench も
 - [ADR 0118](ADR-0118-groth16-bls12381-v2-cutover.md)
 - [ADR 0119](ADR-0119-h3-poseidon-keyed-sponge-prf.md)
 - [Groth16 optimization evidence](../engineering/groth16-optimization.md)
-- [H5 v2 benchmarks](../engineering/h5-v2-benchmarks.md)
-- [H3 PRF benchmarks](../engineering/h3-prf-benchmarks.md)
+- [H5 v2 benchmarks](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/h5-v2-benchmarks.md)
+- [H3 PRF benchmarks](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/h3-prf-benchmarks.md)
 - [H3 T10 constraints](../engineering/h3-t10-constraints.md)

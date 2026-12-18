@@ -99,7 +99,7 @@ AIR `9 / 1`。
   検査で拒否される。旧 AIR 7 は `(7,1)/(7,2)` で拒否する。
 - AIR 8 の full-digest context は ADR-0124。AIR 9 の descriptor digest は
   `eccaad96dacb551919aec483b997db0bc632c2a779830ca0c726f77730ceee82`
-  （[s09b-p1-p2-kat](s09b-p1-p2-kat.md)）。
+  （[s09b-p1-p2-kat](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/s09b-p1-p2-kat.md)）。
 
 ## 3. P1: FFI dispatch と C ABI smoke
 
@@ -154,7 +154,7 @@ R08 時点では AIR 6/7 を Nim wrapper に追加し、8 PASS を確認した�
 AIR 8 に更新し、`plonky3_app_example.nim` の固定定数・marker・typed API を
 維持している（provider の archive 名・ABI は不変）。AIR 9 は Nim canister
 で verify できるが、Nim prover wrapper は未統合（NOT MEASURED、
-[s09b-p1-p2-kat](s09b-p1-p2-kat.md)）。
+[s09b-p1-p2-kat](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/s09b-p1-p2-kat.md)）。
 
 ```sh
 cd /application
@@ -401,10 +401,10 @@ bash ci/test_zakura_wasm_archive.sh  # PASS (4m02.922s)
 ## 9. 変更ファイル（S10a で更新した索引）
 
 - 本ファイル（R08 の履歴を残し、S03–S09b の結果を統合）
-- [p1-prf-target-runtime.md](p1-prf-target-runtime.md)（S04）
+- [p1-prf-target-runtime.md](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/p1-prf-target-runtime.md)（S04）
 - [pasta-prf-target-runtime.md](pasta-prf-target-runtime.md)（S05）
 - [prf-unit-real-proof.md](prf-unit-real-proof.md)（S09a）
-- [s09b-p1-p2-kat.md](s09b-p1-p2-kat.md)（S09b）
+- [s09b-p1-p2-kat.md](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/s09b-p1-p2-kat.md)（S09b）
 - [pasta-wasm-target.md](pasta-wasm-target.md)（S03）
 
 S03–S09b の実装変更ファイルは各ドキュメントに記録されている。S10a では

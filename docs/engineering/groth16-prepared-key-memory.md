@@ -17,7 +17,7 @@
 - 関連: [ADR-0120](../adr/ADR-0120-groth16-prepared-key-cache.md) /
   [ADR-0121](../adr/ADR-0121-groth16-prepared-key-c-abi.md) /
   [prepared-key FFI](groth16-prepared-key-ffi.md) /
-  [browser PK cache](browser-pk-cache.md)
+  [browser PK cache](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/browser-pk-cache.md)
 - 実装: `rustcrypto-ffi/src/groth16_bls12381_prover.rs`、
   `web/groth16-bls12381-prover/src/lib.rs`、
   `rustcrypto-ffi/tests/groth16_bls12381_prepared_memory.rs`

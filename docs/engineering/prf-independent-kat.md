@@ -105,7 +105,7 @@ revision 2 とは別 profile である。固定 vector は
 S09b は AIR 9 の direct native-helper KAT 9 本（`prf_multi_digest`）を
 Node と実 Chromium Worker で比較し、expected public に束縛した real proof
 検証とは別に記録した。詳細は
-[s09b-p1-p2-kat](s09b-p1-p2-kat.md) §2。P1 の KAT も第三者 KAT ではない。
+[s09b-p1-p2-kat](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/s09b-p1-p2-kat.md) §2。P1 の KAT も第三者 KAT ではない。
 
 ## 3. P2: Pasta / Zakura keyed sponge
 
@@ -174,7 +174,7 @@ key/domain/context/output mutation、wrong descriptor/VK/proof、非canonical
 input を拒否する。S09b はこの `0x2_0004` を C ABI / Nim / Node / 実 Worker /
 ICP（k=8）で実行し、WASI は NOT MEASURED と記録した。詳細は
 [prf-unit-real-proof](prf-unit-real-proof.md) /
-[s09b-p1-p2-kat](s09b-p1-p2-kat.md) §3。第三者 KAT ではない。
+[s09b-p1-p2-kat](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/s09b-p1-p2-kat.md) §3。第三者 KAT ではない。
 
 ## 4. P3: BLS12-381 / Groth16 Poseidon keyed sponge
 
@@ -227,7 +227,7 @@ runtime ごとの詳細 matrix と再現コマンドは
 
 ### 4.4 S09b 追補: 7 PRF + Poseidon 3 + Merkle32 の cross-runtime
 
-S09b は BLS の KAT を次の runtime に拡張した（[s09b-bls-kat](s09b-bls-kat.md)）。
+S09b は BLS の KAT を次の runtime に拡張した（[s09b-bls-kat](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/s09b-bls-kat.md)）。
 
 | runtime | PRF 7 vector | Poseidon 3 vector | Merkle32 root | 比較方法 |
 |---|---|---|---|---|
@@ -311,7 +311,7 @@ vector の byte-reversal 対応を静的に確認した。Nim の実行 evidence
   した（S09b）。P2 `0x2_0004` は real proof/verify（C ABI/Nim/Node/Worker/
   ICP）だが、WASM direct digest KAT と WASI は **NOT MEASURED**。matrix と
   限界は [t01-cross-runtime-kat.md](t01-cross-runtime-kat.md) /
-  [s09b-p1-p2-kat.md](s09b-p1-p2-kat.md) を参照する。
+  [s09b-p1-p2-kat.md](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/s09b-p1-p2-kat.md) を参照する。
 - **単一 field 出力**: BLS / Pasta は単一 `Fr` / `Fp` 出力で、generic bound
   は約 `2^-127.5`。strict 128-bit ではない。Goldilocks は 4 limb = 256 bit
   を保持するが、keyed mode の安全性は ideal-permutation model と pinned

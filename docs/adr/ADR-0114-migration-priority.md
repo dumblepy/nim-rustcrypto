@@ -270,8 +270,8 @@ runtime/FFI/性能は残検証（[ADR-0118](ADR-0118-groth16-bls12381-v2-cutover
 - [docs/migration-bn254-field-profiles.md](../migration-bn254-field-profiles.md)
 - [v0.4.0 release notes](../releases/v0.4.0.md)
 - [BN254 Stage C–D migration plan](../engineering/bn254-stage-c-d-plan.md)
-- [docs/engineering/h0a-goldilocks-pasta-evaluation.md](../engineering/h0a-goldilocks-pasta-evaluation.md)
-- [docs/engineering/h0b-bls-hash-candidates.md](../engineering/h0b-bls-hash-candidates.md)
+- [docs/engineering/h0a-goldilocks-pasta-evaluation.md](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/h0a-goldilocks-pasta-evaluation.md)
+- [docs/engineering/h0b-bls-hash-candidates.md](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/h0b-bls-hash-candidates.md)
 - [docs/engineering/migration-priority-evidence.md](../engineering/migration-priority-evidence.md)
 - [docs/engineering/groth16-to-plonky3-migration.md](../engineering/groth16-to-plonky3-migration.md)
 - `ci/test_migration_priority.sh`

@@ -17,8 +17,8 @@
 - [ADR 0111](ADR-0111-bn254-field-only-and-hash-profiles.md)（field / hash profile registry）
 - [ADR 0113](ADR-0113-bls12381-hash-gadget-blocked.md)（BLS hash gadget の条件付き不採用）
 - [ADR 0114](ADR-0114-migration-priority.md)（BN254 廃止 → Goldilocks / Pasta → BLS fallback）
-- [H0a: Goldilocks / Pasta 評価](../engineering/h0a-goldilocks-pasta-evaluation.md)
-- [H0b: BLS12-381 hash 候補比較](../engineering/h0b-bls-hash-candidates.md)
+- [H0a: Goldilocks / Pasta 評価](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/h0a-goldilocks-pasta-evaluation.md)
+- [H0b: BLS12-381 hash 候補比較](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/h0b-bls-hash-candidates.md)
 - [H0d: Neptune / Filecoin Poseidon 隔離 PoC](../engineering/h0d-neptune-poc.md)
 - [H0d: Neptune 独立 KAT・監査 mapping・残リスク](../engineering/h0d-neptune-kat-audit.md)
 - [H3: PRF / keyed construction 評価](../engineering/h3-prf-construction-evaluation.md)
@@ -58,7 +58,7 @@ H0b の結論:
 
 全候補の詳細、URL、version/commit、license/MSRV、parameter provenance、audit、
 constraint 数、未確認事項は
-[H0b](../engineering/h0b-bls-hash-candidates.md) を single source of truth とする。
+[H0b](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/h0b-bls-hash-candidates.md) を single source of truth とする。
 
 ## Decision
 
@@ -135,8 +135,8 @@ experimental 完了には exact profile、独立参照 KAT、native/circuit equa
 
 ## References
 
-- [H0a: Goldilocks / Pasta 評価](../engineering/h0a-goldilocks-pasta-evaluation.md)
-- [H0b: BLS12-381 hash 候補比較](../engineering/h0b-bls-hash-candidates.md)
+- [H0a: Goldilocks / Pasta 評価](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/h0a-goldilocks-pasta-evaluation.md)
+- [H0b: BLS12-381 hash 候補比較](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/h0b-bls-hash-candidates.md)
 - [H0d: Neptune / Filecoin Poseidon 隔離 PoC](../engineering/h0d-neptune-poc.md)
 - [H0d: Neptune 独立 KAT・監査 mapping・残リスク](../engineering/h0d-neptune-kat-audit.md)
 - [H3: PRF / keyed construction 評価](../engineering/h3-prf-construction-evaluation.md)

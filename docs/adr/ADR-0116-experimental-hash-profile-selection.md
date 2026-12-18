@@ -22,7 +22,7 @@
 - [v2 cutover 実装・再生成記録](../engineering/v2-cutover.md)
 - [ADR 0114](ADR-0114-migration-priority.md)（BN254 廃止 → Goldilocks / Pasta → BLS fallback）
 - [ADR 0115](ADR-0115-bls12381-hash-profile-review.md)（BLS hash profile の条件付き採用方針）
-- [H0b: BLS12-381 hash 候補比較](../engineering/h0b-bls-hash-candidates.md)
+- [H0b: BLS12-381 hash 候補比較](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/h0b-bls-hash-candidates.md)
 - [H0d PoC](../engineering/h0d-neptune-poc.md)
 - [H0d 独立参照 KAT](../engineering/h0d-independent-kat.md)
 - [H0d KAT / audit mapping](../engineering/h0d-neptune-kat-audit.md)
@@ -102,7 +102,7 @@ PLONK-only、ark-crypto-primitives は BLS Fr の承認済み production paramet
 | performance | **INDICATIVE ONLY** | release native hash p50 19.20 µs、bridge synthesis p50 3.63 ms |
 | P1 Goldilocks u128 AIR | **PASS** | 7 tests + 3 lib tests。性能/ICP は NOT MEASURED |
 | P2 Pasta two-path/u128 circuit | **PASS** | 10 tests。性能/監査は NOT MEASURED |
-| P1/P2 native benchmark | **MEASURED（indicative）** | P1 prove p50 3,620.6 ms / verify 30.2 ms / proof 518,955 B。P2 prove p50 2,063.6 ms / verify 45.3 ms / proof 7,232 B。詳細は [benchmark](../engineering/p1-p2-composite-benchmark.md) |
+| P1/P2 native benchmark | **MEASURED（indicative）** | P1 prove p50 3,620.6 ms / verify 30.2 ms / proof 518,955 B。P2 prove p50 2,063.6 ms / verify 45.3 ms / proof 7,232 B。詳細は [benchmark](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/p1-p2-composite-benchmark.md) |
 | H1/H2 BLS Poseidon/Merkle gadget | **PASS（gadget core）** | 4 lib + 6 integration tests。Poseidon 234 constraints、Merkle32 7584 constraints（237/level）。IR/builder/C ABI/Nim/FFI/WASM は未統合 |
 | H1/H2 RCCIRB2 IR / setup-prove | **PASS（Rust experimental）** | `RCCIRB2` tags 7/8、typed builder、v2 setup/prove/verify。6 integration + 7 + 5 lib tests。proof 276B。C ABI/Nim/FFI/WASM は未統合 |
 | H1/H2 RCCIRB2 C ABI | **PASS（Rust C ABI）** | v2 setup/prove roots、archive ownership、5 passed / 1 ignored FFI tests。`--check-only` archive invariants PASS。Nim/WASM/ICP は未統合 |

@@ -13,7 +13,7 @@
 - 日付: 2026-12-10 / 状態: **評価 + 実装 evidence（experimental）。** PRF の production 利用・外部監査承認ではない。
 - 対象: BLS12-381 `Fr` を第一候補とする H3（PRF）の独立 gate。Goldilocks / Pasta も比較するが profile 間の digest は相互運用しない。
 - 関連: [ADR-0115](../adr/ADR-0115-bls12381-hash-profile-review.md) /
-  [H0a](./h0a-goldilocks-pasta-evaluation.md) / [H0b](./h0b-bls-hash-candidates.md) /
+  [H0a](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/h0a-goldilocks-pasta-evaluation.md) / [H0b](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/h0b-bls-hash-candidates.md) /
   [hash-profiles.md](../hash-profiles.md)
 
 ## 1. Scope and non-claims
@@ -182,8 +182,8 @@ node hash、commitment、nullifier、key derivation は **別の用途**であ�
 
 Access date: 2026-12-10（外部 URL）。
 
-- [ADR-0115](../adr/ADR-0115-bls12381-hash-profile-review.md) / [H0a](./h0a-goldilocks-pasta-evaluation.md) /
-  [H0b](./h0b-bls-hash-candidates.md) / [hash-profiles.md](../hash-profiles.md)
+- [ADR-0115](../adr/ADR-0115-bls12381-hash-profile-review.md) / [H0a](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/h0a-goldilocks-pasta-evaluation.md) /
+  [H0b](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/h0b-bls-hash-candidates.md) / [hash-profiles.md](../hash-profiles.md)
 - Poseidon: <https://eprint.iacr.org/2019/458> / Poseidon2: <https://eprint.iacr.org/2023/323>
 - Filecoin Poseidon: <https://spec.filecoin.io/algorithms/crypto/poseidon> / Neptune:
   <https://github.com/lurk-lab/neptune> / HorizenLabs: <https://github.com/HorizenLabs/poseidon2>

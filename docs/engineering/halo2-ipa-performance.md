@@ -7,7 +7,7 @@ IPA(BGH19) / Blake2b`。Trusted Setup は不要で、SRS ceremony・秘密 trapd
 
 数値は同一ホスト上の release 計測（主に単発）である。native 時間、Browser 時間、
 WASM 時間、ICP instructions は相互換算できない。ICP の詳細は
-[`ic-performance.md`](ic-performance.md) を参照。
+[`ic-performance.md`](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/ic-performance.md) を参照。
 
 ## 1. 採用済みの最適化
 
@@ -181,7 +181,7 @@ warm 94.976 ms。
   次の改善対象は hash の行数（packed）と最終 MSM。
 - **PK 配布サイズが実用上の制約**。k=13 の 2-path PK は約 24.4 MB、
   k=15 級では 64 MiB 上限に近づく。
-- **ICP 目標には未達**。詳細は [`ic-performance.md`](ic-performance.md)。
+- **ICP 目標には未達**。詳細は [`ic-performance.md`](https://github.com/dumblepy/nim-rustcrypto/blob/1709c0afd7adf5dcc7beb3611acc43e2327e95b7/docs/engineering/ic-performance.md)。
 
 ## 9. 未計測・制約
 
