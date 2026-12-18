@@ -1,5 +1,15 @@
 # CI 統合 coverage ledger（R10.1 / R10.4 / R10.7）
 
+> **0.4.0 breaking cutover（#129、2026-12-18）追記:** 本書は #128 時点の CI 統合台帳で
+> あり、本文中の `field-only` / `legacy` profile、`bn254-legacy` / `bn254-field-only`、
+> 旧 BN254 legacy/field-only/poseidon/Halo2/Groth16/PLONK 行・件数・archive coverage は
+> **Historical / superseded** である。現行 profile は標準非 BN254 + 独立 BN254
+> standalone（`-d:rustcryptoBn254` / Cargo `minimal,bn254` / archives `bn254` +
+> `bn254_field` / `testBn254`）で、退役 7 archive IDs と旧 tests/fixtures/gates は削除済み。
+> 現行の coverage / 実行結果は [bn254-stage-d-evidence.md](bn254-stage-d-evidence.md)、
+> [test-migration.md](test-migration.md)、[wasi-capability-table.md](wasi-capability-table.md)
+> を参照する。
+
 - 対象: Issue #128 / T08 再オープン（branch rule §8.2）、ADR-0126、SYW-TEST-001〜009
 - 基準日: 2026-12-16
 - 比較基準: 現行 pre-R10 HEAD `d988a26`、直前の参照 `eb7d310`、旧 `main`

@@ -25,8 +25,10 @@ const
   U128InstancesText = staticRead(FixtureDir / "u128_conservation_v1.instances")
   U128VkText = staticRead(FixtureDir / "u128_conservation_v1.vk_digest")
   AllParamsText = staticRead(FixtureDir / "u128_conservation_v1.params_digest")
+  # Inert negative vector: example-owned copy of the retired BN254 fixture
+  # bytes, used only to assert rejection by the new Pasta/IPA profiles.
   LegacyText = staticRead(
-    currentSourcePath.parentDir / "../../../tests/fixtures/plonk_bn254_v1.hex")
+    currentSourcePath.parentDir / "../tests/inert_negative/plonk_bn254_v1.hex")
 
   FieldLen = 32
   VerifyOnlyProfile = defined(plonkBn254MigrationVerifyOnly)

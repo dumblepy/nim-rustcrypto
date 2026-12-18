@@ -1,5 +1,12 @@
 # Halo2 KZG/BN254 SHPLONK 廃止・Pasta IPA / Goldilocks FRI 移行 evidence（#121）
 
+> **0.4.0 breaking cutover（#129、2026-12-18）追記 — Historical evidence:** Halo2
+> KZG/BN254 SHPLONK、`halo2_kzg` archive / C ABI / fixture と旧 `bn254-legacy` /
+> `rustcryptoBn254Legacy` 経路は **完全削除（REMOVED）** された。本文の旧 legacy
+> fixture / legacy opt-in / `test_bn254_legacy_optin.sh` 記録は historical であり現行
+> 手順ではない。現行の移行例 gate 結果・退役拒否結果は
+> [bn254-stage-d-evidence.md](bn254-stage-d-evidence.md) を参照する。
+
 - 対象 branch rule:
   `.agent/rules/branch/121-security-設計実装-halo2-kzgbn254-shplonk-の廃止と-pasta-ipafri-への移行.mdc`
 - 関連: [ADR-0130](../adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md) /
@@ -1451,3 +1458,11 @@ python3 -m unittest -v ci/test_shared_archive_concurrency.py
   lock 状態を監査する。実行していない結果を PASS と記載しない。`experimental / 未監査 /
   production-blocked` を維持し、外部監査・本番承認・公開 release・GitHub Actions/macOS/JS/ICP の
   非主張を変更しない。
+
+
+> **0.4.0 Stage D 追記（2026-12-18、#129）:** 退役依存・feature の削除により
+> `rustcrypto-ffi/Cargo.toml` / `Cargo.lock` が変化し、`DEPENDENCY_DIGEST` が更新された。
+> 現行 FRI rev2 fixture / pin を exporter で再生成した（v2 descriptor digest
+> `35ef1898...`、manifest sha256 `a9848fa6...`、proof 167,315 B）。historical
+> `fri/v1/*` は変更していない。本文中の旧 pin・旧 proof bytes・旧 benchmark JSONL は
+> 当時の historical 記録であり、現行 fixture を表さない。

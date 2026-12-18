@@ -3,7 +3,6 @@
 # Plonky3 external AIR.
 #
 # Covers:
-#   * legacy opt-in isolation/regression via ci/test_plonk_bn254_legacy.sh,
 #   * Rust tests for the Zakura/Pasta IPA example (prover + verify-only),
 #   * Rust tests for the Plonky3 external AIR migration examples,
 #   * same-source Nim Native + wasm32-wasip1/Wasmer prover consumer with
@@ -17,7 +16,6 @@
 # Environment:
 #   WASI_SDK_PATH (default /tmp/opencode/wasi-sdk)
 #   WASMER / WASMER_BIN (default /tmp/opencode/wasmer-extract/bin/wasmer)
-#   PLONK_BN254_SKIP_LEGACY_GATE=1 (manual fast rerun only; default runs it)
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -128,17 +126,7 @@ run_cargo_tests() {
 unset CARGO_TARGET_DIR
 
 # ---------------------------------------------------------------------------
-# 1. Legacy opt-in isolation and regression (P0)
-# ---------------------------------------------------------------------------
-if [[ "${PLONK_BN254_SKIP_LEGACY_GATE:-0}" != "1" ]]; then
-  echo "==> P0 legacy opt-in gate"
-  bash "$repo_root/ci/test_plonk_bn254_legacy.sh"
-else
-  echo "==> P0 legacy opt-in gate skipped by PLONK_BN254_SKIP_LEGACY_GATE=1"
-fi
-
-# ---------------------------------------------------------------------------
-# 2. Rust tests (S1)
+# 1. Rust tests (S1)
 # ---------------------------------------------------------------------------
 example="$repo_root/examples/plonk-bn254-migration"
 plonky3_example="$repo_root/examples/plonky3-external-air"
@@ -910,7 +898,7 @@ fri_wasi_vo_sha="$(sha256sum "$vo_fri_wasi_wasm" | awk '{print $1}')"
 
 echo "PLONK_BN254_MIGRATION_GATE PASS"
 echo "  FRI fixture manifest sha256=$fri_fixture_manifest_sha"
-echo "  FRI descriptor pins: add=7662a223aaf53cdc2e476256d2da4e5bea6ad3ba4aa40df4912a7ec58db67771 mul_add=4ab3e5802e624534aa2ae189c2b918b372e8df796a8571873e9566eb51b5634d u128=d01cd8ac88b6c2a65ae55e154d8822a6c59da1678fc13b39d7b11e91134650cd"
+echo "  FRI descriptor pins: add=ad5dcba0fd97a759cc142b86e3f001622660179fce24db592801ff0004603742 mul_add=7fff79cad6c75a75c7d5cc17429a215a62d4308e9904f38929e6622ccae63efe u128=cd3a0658899e58607805701800128000c5a3ef23258853d51cf0d30e34ae715a"
 echo "  FRI interop profile=plonk-bn254-migration-fri directions=2 cases_per_direction=9 fresh_proofs_per_direction=3"
 echo "  FRI verify-only Native: $(echo "$vo_fri_native_inventory" | sed 's/^test inventory: //') deterministic_runs=2 bytes=$fri_native_vo_bytes sha256=$fri_native_vo_sha"
 echo "  FRI verify-only WASI: profile=plonky3-app-verify-only cases=9 deterministic_runs=2 wasmer_exit=0 random_get=absent bytes=$fri_wasi_vo_bytes sha256=$fri_wasi_vo_sha"

@@ -535,7 +535,7 @@ multi instance fixture の論理関係を Goldilocks / Hiding FRI の applicatio
   `(10,1)` rev1 は未登録で unknown/revision 拒否。`rustcrypto_plonky3_app_max_proof_len`
   は全 8 登録 descriptor の最大値から導出し、新 C ABI は追加しない。
 - descriptor manifest `RCP3AIR2`（334 B）の SHA-256
-  `614a7cb760bfb3b5c5f579ed7057bf8ddea1864ab8945aaa38c8aadbc0d06eed` を consumer pin と
+  `35ef189838515e8df3e99c7116bec10ebcd82ed6fe2cd579d1c6bb9c15ad003d` を consumer pin と
   して独立保持し、`AirDescriptor` の source / layout / dependency / context digest、
   profile / AIR identity / schema 順序 / shape / limits を verify 前に検査する。proof や
   public の自己申告 digest を承認根拠にしない。historical rev1 source は

@@ -1,7 +1,16 @@
+## Standalone BN254 `Fr` canonical codec tests.
+##
+## Compiled with `-d:rustcryptoBn254` on both Native and WASI. The raw FFI
+## module is imported directly with the same define so length/null/status
+## contracts are checked in addition to the high-level marker API. Every raw
+## call uses a valid buffer or the explicit null-with-data contract; no test
+## relies on undefined behavior.
+
 import unittest
 import std/strutils
-import ./utils
 import ../../src/rustcrypto/algorithm/bn254_field
+import ../../src/rustcrypto/algorithm/ffi/bn254_field
+import ../../src/rustcrypto/algorithm/ffi/types
 
 const
   FrModulusHex =
@@ -14,16 +23,52 @@ const
 proc fr(value: string): Bn254Fr =
   fromHexFr(value)
 
-suite "bn254 field-only":
-  test "accepts zero, one and p-1":
-    check Bn254Field.isCanonicalFr(fr("00".repeat(32)))
-    check Bn254Field.isCanonicalFr(fr("00".repeat(31) & "01"))
-    check Bn254Field.isCanonicalFr(fr(FrModulusMinusOneHex))
+proc rawStatus(value: Bn254Fr): cint =
+  bn254FieldFrValidateRaw(
+    cast[ptr uint8](unsafeAddr value[0]), csize_t(value.len)
+  )
 
-  test "rejects p, p+1 and all-ff":
-    check not Bn254Field.isCanonicalFr(fr(FrModulusHex))
-    check not Bn254Field.isCanonicalFr(fr(FrModulusPlusOneHex))
-    check not Bn254Field.isCanonicalFr(fr("ff".repeat(32)))
+suite "bn254 field codec":
+  test "accepts canonical zero, one and p-1":
+    let zero = fr("00".repeat(32))
+    let one = fr("00".repeat(31) & "01")
+    let minusOne = fr(FrModulusMinusOneHex)
+    check Bn254Field.isCanonicalFr(zero)
+    check Bn254Field.isCanonicalFr(one)
+    check Bn254Field.isCanonicalFr(minusOne)
+    check rawStatus(zero) == RustCryptoOk
+    check rawStatus(one) == RustCryptoOk
+    check rawStatus(minusOne) == RustCryptoOk
+
+  test "rejects modulus, modulus plus one and all-ff":
+    let modulus = fr(FrModulusHex)
+    let plusOne = fr(FrModulusPlusOneHex)
+    let allFf = fr("ff".repeat(32))
+    check not Bn254Field.isCanonicalFr(modulus)
+    check not Bn254Field.isCanonicalFr(plusOne)
+    check not Bn254Field.isCanonicalFr(allFf)
+    check rawStatus(modulus) == RustCryptoErrInvalidFieldElement
+    check rawStatus(plusOne) == RustCryptoErrInvalidFieldElement
+    check rawStatus(allFf) == RustCryptoErrInvalidFieldElement
+
+  test "raw FFI rejects wrong lengths":
+    var buffer = newSeq[byte](33)
+    for length in [0, 31, 33]:
+      let status = bn254FieldFrValidateRaw(
+        cast[ptr uint8](addr buffer[0]), csize_t(length)
+      )
+      check status == RustCryptoErrInvalidLength
+
+  test "raw FFI rejects null pointer with data":
+    check bn254FieldFrValidateRaw(
+      cast[ptr uint8](nil), csize_t(Bn254FrLen)
+    ) == RustCryptoErrNullInputWithData
+    check bn254FieldFrValidateRaw(
+      cast[ptr uint8](nil), 0.csize_t
+    ) == RustCryptoErrInvalidLength
+    check bn254FieldFrValidateRaw(
+      cast[ptr uint8](nil), 31.csize_t
+    ) == RustCryptoErrInvalidLength
 
   test "encoding is fixed at 32 bytes":
     check Bn254FrLen == 32
@@ -31,7 +76,7 @@ suite "bn254 field-only":
     check value.len == 32
     check sizeof(Bn254Fr) == 32
 
-  test "hex round trip":
+  test "hex round trip preserves canonical bytes":
     const Hex =
       "0000000000000000000000000000000000000000000000000000000000000009"
     let value = fromHexFr(Hex)
@@ -41,7 +86,13 @@ suite "bn254 field-only":
       "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
     check fromHexFr(Other).frToHex == Other
 
-  test "field-only namespace accepts canonical values":
+  test "field profile id and codec version are stable":
+    check fieldProfileId() == 1'u32
+    check codecVersion() == 1'u32
+    check bn254FieldProfileIdRaw() == 1'u32
+    check bn254FieldCodecVersionRaw() == 1'u32
+
+  test "Bn254Field namespace validates canonical boundaries":
     check Bn254Field.isCanonicalFr(fr("00".repeat(32)))
     check Bn254Field.isCanonicalFr(fr(FrModulusMinusOneHex))
     check not Bn254Field.isCanonicalFr(fr(FrModulusHex))
@@ -49,7 +100,3 @@ suite "bn254 field-only":
 
     let value = fr("00".repeat(31) & "07")
     check Bn254Field.isCanonicalFr(value)
-
-  test "field profile metadata":
-    check fieldProfileId() == 1'u32
-    check codecVersion() == 1'u32

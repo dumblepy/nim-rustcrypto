@@ -32,6 +32,7 @@ REMOVED_JOB_IDS = {
     "zkp-bulletproofs",
     "zkp-groth16-bls12381",
     "zkp-halo2-axiom-lint",
+    "zkp-benchmarks",
 }
 # Old standalone gate scripts that must be reached only through the
 # consolidated S1 profile runner / contract helper (or an explicit retained
@@ -41,7 +42,8 @@ RETIRED_DIRECT_SCRIPTS = (
     "ci/test_field_profiles.sh",
     "ci/test_field_profiles_c_header.sh",
     "ci/test_feature_contract.sh",
-    "ci/test_bn254_legacy_optin.sh",
+    "ci/test_bn254_standalone.sh",
+    "ci/test_retired_bn254_rejection.sh",
     "ci/test_release_consumer.sh",
     "ci/test_lean.sh",
     "ci/test_zakura.sh",
@@ -51,11 +53,6 @@ RETIRED_DIRECT_SCRIPTS = (
     "ci/test_zakura_consumer.sh",
     "ci/test_zakura_release_tarball.sh",
     "ci/test_zakura_wasm_archive.sh",
-    "ci/test_halo2_wasm.sh",
-    "ci/test_halo2_ipa_wasm.sh",
-    "ci/test_poseidon1_wasm.sh",
-    "ci/test_poseidon2_wasm.sh",
-    "ci/test_poseidon2_halo2_wasm.sh",
     "ci/test_plonky3.sh",
     "ci/test_plonky3_application.sh",
     "ci/test_plonky3_framework_boundary.sh",
@@ -65,7 +62,6 @@ RETIRED_DIRECT_SCRIPTS = (
     "ci/test_bulletproofs_r1cs.sh",
     "ci/test_groth16_bls12381.sh",
     "ci/test_migration_priority.sh",
-    "ci/check_halo2_axiom_warnings.sh",
 )
 
 
@@ -108,12 +104,9 @@ class ConsolidationContract(unittest.TestCase):
 
     def test_pr_normal_job_set_is_six_logical_jobs(self):
         keys = set(self.pr)
-        self.assertIn("zkp-benchmarks", keys)
-        self.assertEqual(keys - {"zkp-benchmarks"}, NORMAL_PR_JOBS)
-        bench = self.pr["zkp-benchmarks"]
-        self.assertIn(
-            "if: ${{ github.event_name == 'workflow_dispatch' }}", bench["text"]
-        )
+        self.assertEqual(keys, NORMAL_PR_JOBS)
+        # The legacy backends (and their benchmark-only job) were removed in
+        # 0.4.0 Stage D; retained benchmarks are explicit opt-in Nimble tasks.
         for removed in REMOVED_JOB_IDS:
             self.assertNotIn(removed, keys)
             self.assertNotIn(f"\n  {removed}:\n", self.pr_text)
@@ -169,8 +162,7 @@ class ConsolidationContract(unittest.TestCase):
         for marker in (
             "set -euo pipefail",
             "RUSTCRYPTO_TEST_PROFILE=release",
-            "RUSTCRYPTO_TEST_PROFILE=field-only",
-            "RUSTCRYPTO_TEST_PROFILE=legacy",
+            "RUSTCRYPTO_TEST_PROFILE=bn254",
             "bash ci/test_native.sh",
             "core) run_core",
             "zkp-a) run_zkp_a",
@@ -182,11 +174,6 @@ class ConsolidationContract(unittest.TestCase):
             "ci/test_zakura_c_header.sh",
             "ci/test_zakura_consumer.sh",
             "ci/test_zakura_release_tarball.sh",
-            "ci/test_halo2_wasm.sh --native-only",
-            "ci/test_halo2_ipa_wasm.sh --native-only",
-            "ci/test_poseidon2_wasm.sh --native-only",
-            "ci/test_poseidon1_wasm.sh --native-only",
-            "ci/test_poseidon2_halo2_wasm.sh --native-only",
             "PLONKY3_RUN_BENCHMARKS=0",
             "ci/test_plonky3.sh",
             "PLONKY3_EXTERNAL_GIT_SHA",
@@ -206,19 +193,15 @@ class ConsolidationContract(unittest.TestCase):
             self.assertIn(marker, source, f"missing marker in native profile runner: {marker}")
         self.assertNotIn("examples/zakura-external-circuit", source)
         self.assertNotIn("--contract-only", source)
-        # The standalone Halo2/Poseidon scripts must keep default full behavior
-        # and skip wasm build-only work only behind --native-only.
-        for script in (
+        # Retired BN254/Halo2/Poseidon native scripts must not return.
+        for retired in (
             "ci/test_halo2_wasm.sh",
             "ci/test_halo2_ipa_wasm.sh",
             "ci/test_poseidon1_wasm.sh",
             "ci/test_poseidon2_wasm.sh",
             "ci/test_poseidon2_halo2_wasm.sh",
         ):
-            text = self.read_text(script)
-            self.assertIn("--native-only", text)
-            self.assertIn("native_only=0", text)
-            self.assertIn("S2/S3", text)
+            self.assertFalse((ROOT / retired).exists(), f"retired script still present: {retired}")
         zakura = self.read_text("ci/test_zakura.sh")
         self.assertIn("examples/zakura-external-circuit/Cargo.toml", zakura)
         app = self.read_text("ci/test_plonky3_application.sh")
@@ -355,8 +338,8 @@ class ConsolidationContract(unittest.TestCase):
             "test_field_profiles.sh",
             "test_field_profiles_c_header.sh",
             "test_feature_contract.sh",
-            "test_bn254_legacy_optin.sh",
-            "check_halo2_axiom_warnings.sh",
+            "test_bn254_standalone.sh",
+            "test_retired_bn254_rejection.sh",
             "test_plonky3_framework_boundary_compat.sh",
             "test_release_consumer.sh",
             "test_release_archive_staging.sh",
@@ -365,7 +348,7 @@ class ConsolidationContract(unittest.TestCase):
             "RUSTCRYPTO_STAGE_POLICY",
         ):
             self.assertIn(marker, source, f"missing marker in test_contract.sh: {marker}")
-        self.assertNotIn("--contract-only", source)
+        self.assertIn('test_bn254_standalone.sh" --contract-only', source)
 
         job = self.pr["contract"]
         commands = joined_runs(job)
@@ -483,17 +466,19 @@ class ConsolidationContract(unittest.TestCase):
             "rustcrypto-ffi-zakura-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz",
             "rustcrypto-ffi-zakura-v${{ steps.version.outputs.version }}-wasm32-unknown-unknown.tar.gz",
             "rustcrypto-ffi-zakura-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz",
-            "rustcrypto-ffi-bn254-legacy-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz",
-            "rustcrypto-ffi-bn254-legacy-v${{ steps.version.outputs.version }}-wasm32-unknown-unknown.tar.gz",
-            "rustcrypto-ffi-bn254-legacy-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz",
-            "rustcrypto-ffi-bn254-field-only-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz",
-            "rustcrypto-ffi-bn254-field-only-v${{ steps.version.outputs.version }}-wasm32-unknown-unknown.tar.gz",
-            "rustcrypto-ffi-bn254-field-only-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz",
+            "rustcrypto-ffi-bn254-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz",
+            "rustcrypto-ffi-bn254-v${{ steps.version.outputs.version }}-wasm32-unknown-unknown.tar.gz",
+            "rustcrypto-ffi-bn254-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz",
         ):
             self.assertIn(asset, raw)
             self.assertIn(asset + ".sha256", raw)
+        for retired_asset in (
+            "rustcrypto-ffi-bn254-legacy-",
+            "rustcrypto-ffi-bn254-field-only-",
+        ):
+            self.assertNotIn(retired_asset, raw)
         self.assertIn(
-            "rustcrypto-ffi-bn254-legacy-v${{ steps.version.outputs.version }}-macos-arm64.tar.gz",
+            "rustcrypto-ffi-bn254-v${{ steps.version.outputs.version }}-macos-arm64.tar.gz",
             raw,
         )
         # macOS release job preserves S1/Bash 3.2/staging/consumer/BN254/upload.
@@ -505,8 +490,8 @@ class ConsolidationContract(unittest.TestCase):
             "ci/test_plonky3_removed_nim_api.sh",
             "bash ci/test_release_archive_staging.sh",
             "nimble install -y",
-            "full,bn254-legacy",
-            "full,bn254-field-only",
+            "minimal,bn254",
+            "--profile-label bn254",
             "Stage macOS arm64 release archive",
         ):
             self.assertIn(marker, macos_runs + "\n" + macos["text"])
@@ -543,8 +528,7 @@ class ConsolidationContract(unittest.TestCase):
         for marker in (
             "--suite algorithm",
             "--suite roots --no-prepare-archives",
-            "bn254_field_suite.nim",
-            "bn254_legacy_suite.nim",
+            "bn254_suite.nim",
             "groth16_bls12381_suite.nim",
             "groth16_bls12381_prover_suite.nim",
             "zakura_suite.nim",
@@ -563,13 +547,12 @@ class ConsolidationContract(unittest.TestCase):
             "plonky3-app",
             "plonky3-app-verify-only",
             "bulletproofs_r1cs",
-            "legacy",
-            "field-only",
+            "bn254",
             "bls-verifier",
             "zakura",
         ):
             self.assertIn("--profile " + profile, source)
-        self.assertEqual(source.count("python3 ci/wasm/verify_report.py"), 8)
+        self.assertEqual(source.count("python3 ci/wasm/verify_report.py"), 7)
         self.assertIn("bash ci/test_bare_archive_coverage.sh", source)
         self.assertIn("set -euo pipefail", source)
 
@@ -609,8 +592,6 @@ class ConsolidationContract(unittest.TestCase):
             }
         }
         for job_id, job in self.pr.items():
-            if job_id == "zkp-benchmarks":
-                continue
             text = joined_runs(job)
             for script in RETIRED_DIRECT_SCRIPTS:
                 if script in pr_exceptions.get(job_id, set()):
@@ -653,7 +634,8 @@ class ConsolidationContract(unittest.TestCase):
             "ci/test_contract.sh",
         )
         for driver in formal_drivers:
-            self.assertNotIn("--contract-only", self.read_text(driver))
+            if driver != "ci/test_contract.sh":
+                self.assertNotIn("--contract-only", self.read_text(driver))
         for workflow in (self.pr_text, self.release_text):
             self.assertNotIn("--contract-only", workflow)
         js_runtime = re.compile(

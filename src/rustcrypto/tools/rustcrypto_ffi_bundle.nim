@@ -194,6 +194,299 @@ proc collectLegacyArchives(dir: string; depth: int; acc: var seq[string]) =
 proc legacyArchives*(dir: string): seq[string] =
   collectLegacyArchives(dir, 3, result)
 
+proc collectRejectedBundleFiles(
+    dir: string;
+    depth: int;
+    oldAssets: var seq[string];
+    retiredArchives: var seq[string];
+) =
+  if depth < 0 or not dirExists(dir):
+    return
+  for kind, path in walkDir(dir):
+    case kind
+    of pcFile:
+      let base = path.extractFilename
+      if isOldBn254AssetName(base):
+        oldAssets.add path
+      if base.startsWith("librust_crypto_ffi_") and base.endsWith(".a"):
+        let id = base["librust_crypto_ffi_".len ..< base.len - 2]
+        if isRetiredArchiveId(id):
+          retiredArchives.add path
+    of pcDir:
+      collectRejectedBundleFiles(path, depth - 1, oldAssets, retiredArchives)
+    else:
+      discard
+
+proc collectArchiveFiles(dir: string; depth: int; acc: var seq[string]) =
+  if depth < 0 or not dirExists(dir):
+    return
+  for kind, path in walkDir(dir):
+    case kind
+    of pcFile:
+      if path.extractFilename.endsWith(".a"):
+        acc.add path
+    of pcDir:
+      collectArchiveFiles(path, depth - 1, acc)
+    else:
+      discard
+
+proc rejectRetiredBundleFiles(
+    bundleDir: string; depth = 2,
+) =
+  var oldAssets: seq[string]
+  var retiredArchives: seq[string]
+  collectRejectedBundleFiles(bundleDir, depth, oldAssets, retiredArchives)
+  if oldAssets.len > 0:
+    raise newException(
+      BundleError,
+      "removed BN254 legacy/field-only release asset name found in bundle: " &
+        oldAssets[0],
+    )
+  if retiredArchives.len > 0:
+    raise newException(
+      BundleError,
+      "retired 0.4.0 BN254 archive found in bundle: " & retiredArchives[0],
+    )
+
+proc manifestSymbolNames(manifest: JsonNode): seq[string] =
+  let symbolOwners = manifest{"symbolOwners"}
+  if symbolOwners != nil and symbolOwners.kind == JObject:
+    for symbol, _ in symbolOwners:
+      result.add symbol
+  let archives = manifest{"archives"}
+  if archives != nil and archives.kind == JObject:
+    for _, entry in archives:
+      if entry.kind != JObject:
+        continue
+      let symbols = entry{"symbols"}
+      if symbols != nil and symbols.kind == JArray:
+        for symbol in symbols:
+          if symbol.kind == JString:
+            result.add symbol.getStr("")
+
+proc profileFromManifest(manifest: JsonNode; manifestPath: string): string =
+  let profileNode = manifest{"profile"}
+  if profileNode == nil or profileNode.kind != JString:
+    raise newException(
+      BundleError,
+      "manifest at " & manifestPath & " has no profile entry",
+    )
+  let profile = profileNode.getStr("").strip
+  if profile.len == 0:
+    raise newException(
+      BundleError,
+      "manifest at " & manifestPath & " has an empty profile entry",
+    )
+  if isRetiredProfileName(profile):
+    raise newException(
+      BundleError,
+      "manifest at " & manifestPath & " uses removed profile '" & profile &
+        "'; the standalone BN254 profile is 'bn254' (`nimble fetchRustFfiBn254`)",
+    )
+  result = profile
+
+proc validateManifestPolicy*(
+    manifest: JsonNode;
+    manifestPath: string;
+    bundleDir: string;
+    expectedProfile = "",
+): string =
+  ## Enforce the 0.4.0 profile/archive/root boundary for every bundle or
+  ## manifest consumed by the Nim tools.  Returns the validated manifest
+  ## profile label.
+  if manifest.kind != JObject:
+    raise newException(BundleError, "manifest at " & manifestPath & " is not an object")
+  if isRetiredProfileName(bundleDir.lastPathPart):
+    raise newException(
+      BundleError,
+      "bundle directory uses removed profile '" & bundleDir.lastPathPart &
+        "' at " & bundleDir & "; use the standalone 'bn254' profile instead",
+    )
+  let manifestProfile = profileFromManifest(manifest, manifestPath)
+  let expected = expectedProfile.strip
+  if expected.len > 0:
+    if isRetiredProfileName(expected):
+      raise newException(
+        BundleError,
+        "profile '" & expected & "' is removed in rustcrypto 0.4.0; use " &
+          "profile 'bn254' (`nimble fetchRustFfiBn254`) for standalone BN254",
+      )
+    if manifestProfile != expected:
+      raise newException(
+        BundleError,
+        "manifest profile mismatch at " & manifestPath & ": expected '" &
+          expected & "', found '" & manifestProfile & "'",
+      )
+  let effectiveProfile =
+    if expected.len > 0: expected else: manifestProfile
+
+  let algorithmsNode = manifest{"algorithms"}
+  if algorithmsNode == nil or algorithmsNode.kind != JArray:
+    raise newException(
+      BundleError, "manifest at " & manifestPath & " has no algorithms array",
+    )
+  let archivesNode = manifest{"archives"}
+  if archivesNode == nil or archivesNode.kind != JObject:
+    raise newException(
+      BundleError, "manifest at " & manifestPath & " has no archives object",
+    )
+
+  var algorithmIds: seq[string]
+  for item in algorithmsNode:
+    if item.kind != JString:
+      raise newException(
+        BundleError, "manifest at " & manifestPath & " has a non-string algorithm id",
+      )
+    let id = item.getStr("")
+    if id.len == 0:
+      raise newException(
+        BundleError, "manifest at " & manifestPath & " has an empty algorithm id",
+      )
+    if isRetiredArchiveId(id):
+      raise newException(
+        BundleError,
+        "manifest at " & manifestPath & " contains retired 0.4.0 archive id '" &
+          id & "'",
+      )
+    algorithmIds.add id
+
+  var archiveIds: seq[string]
+  for id, _ in archivesNode:
+    if isRetiredArchiveId(id):
+      raise newException(
+        BundleError,
+        "manifest at " & manifestPath & " contains retired 0.4.0 archive id '" &
+          id & "'",
+      )
+    archiveIds.add id
+
+  for symbol in manifestSymbolNames(manifest):
+    if isRetiredRootSymbol(symbol):
+      raise newException(
+        BundleError,
+        "manifest at " & manifestPath & " contains retired 0.4.0 root symbol '" &
+          symbol & "'",
+      )
+
+  let symbolOwners = manifest{"symbolOwners"}
+  if symbolOwners != nil and symbolOwners.kind == JObject:
+    for symbol, owner in symbolOwners:
+      if isRetiredRootSymbol(symbol):
+        raise newException(
+          BundleError,
+          "manifest at " & manifestPath & " contains retired 0.4.0 root symbol '" &
+            symbol & "'",
+        )
+      if owner.kind == JString and isRetiredArchiveId(owner.getStr("")):
+        raise newException(
+          BundleError,
+          "manifest at " & manifestPath & " maps root '" & symbol &
+            "' to retired 0.4.0 archive '" & owner.getStr("") & "'",
+        )
+
+  rejectRetiredBundleFiles(bundleDir)
+
+  if effectiveProfile == RustCryptoBn254Profile:
+    if archivesNode.len != Bn254StandaloneArchiveIds.len:
+      raise newException(
+        BundleError,
+        "bn254 bundle manifest at " & manifestPath & " must contain exactly " &
+          Bn254StandaloneArchiveIds.join(", ") & "; found " &
+          archiveIds.join(", "),
+      )
+    for id in Bn254StandaloneArchiveIds:
+      if not archivesNode.hasKey(id):
+        raise newException(
+          BundleError,
+          "bn254 bundle manifest at " & manifestPath &
+            " is missing required archive '" & id & "'",
+        )
+    for id in archiveIds:
+      if not isBn254StandaloneArchiveId(id):
+        raise newException(
+          BundleError,
+          "bn254 bundle manifest at " & manifestPath &
+            " contains unexpected archive '" & id & "'",
+        )
+
+    var seenAlgorithms: seq[string]
+    for id in algorithmIds:
+      if id notin Bn254StandaloneAlgorithmIds:
+        raise newException(
+          BundleError,
+          "bn254 bundle manifest at " & manifestPath &
+            " contains unexpected algorithm '" & id & "'",
+        )
+      if id in seenAlgorithms:
+        raise newException(
+          BundleError,
+          "bn254 bundle manifest at " & manifestPath &
+            " lists duplicate algorithm '" & id & "'",
+        )
+      seenAlgorithms.add id
+    if seenAlgorithms.len != Bn254StandaloneAlgorithmIds.len:
+      raise newException(
+        BundleError,
+        "bn254 bundle manifest at " & manifestPath & " must list algorithms " &
+          Bn254StandaloneAlgorithmIds.join(", ") & "; found " &
+          algorithmIds.join(", "),
+      )
+
+    let commonId = manifest{"commonArchive"}.getStr("common")
+    if commonId != "common":
+      raise newException(
+        BundleError,
+        "bn254 bundle manifest at " & manifestPath &
+          " must use common archive 'common', found '" & commonId & "'",
+      )
+
+    var declaredFiles: seq[string]
+    for id in Bn254StandaloneArchiveIds:
+      let entry = archivesNode[id]
+      if entry.kind != JObject:
+        continue
+      let file = entry{"file"}.getStr("")
+      if file.len > 0:
+        declaredFiles.add file.extractFilename
+    var archiveFiles: seq[string]
+    collectArchiveFiles(bundleDir, 3, archiveFiles)
+    for path in archiveFiles:
+      if path.extractFilename notin declaredFiles:
+        raise newException(
+          BundleError,
+          "bn254 bundle at " & bundleDir &
+            " contains unexpected archive file " & path.extractFilename,
+        )
+  else:
+    for id in ["bn254", "bn254_field"]:
+      if id in algorithmIds or archivesNode.hasKey(id):
+        raise newException(
+          BundleError,
+          "non-BN254 profile '" & effectiveProfile &
+            "' manifest at " & manifestPath &
+            " must not contain standalone BN254 archive '" & id & "'",
+        )
+    for symbol in manifestSymbolNames(manifest):
+      if symbol.startsWith("rustcrypto_bn254_"):
+        raise newException(
+          BundleError,
+          "non-BN254 profile '" & effectiveProfile &
+            "' manifest at " & manifestPath &
+            " must not contain BN254 root symbol '" & symbol & "'",
+        )
+    var archiveFiles: seq[string]
+    collectArchiveFiles(bundleDir, 3, archiveFiles)
+    for path in archiveFiles:
+      let base = path.extractFilename
+      if base in ["librust_crypto_ffi_bn254.a", "librust_crypto_ffi_bn254_field.a"]:
+        raise newException(
+          BundleError,
+          "non-BN254 profile '" & effectiveProfile &
+            "' bundle at " & bundleDir & " must not contain " & base,
+        )
+
+  result = manifestProfile
+
 proc collectManifests(dir: string; depth: int; acc: var seq[string]) =
   if depth < 0 or not dirExists(dir):
     return
@@ -214,11 +507,24 @@ proc findExtractedBundleDir*(extractRoot, targetId, profile: string): string =
   ## leading `rustcrypto-ffi/` component is tolerated).  We accept a manifest
   ## directly at the extraction root as well, but never guess when several
   ## manifests are present.
+  if isRetiredProfileName(profile):
+    raise newException(
+      BundleError,
+      "profile '" & profile & "' is removed in rustcrypto 0.4.0; use profile " &
+        "'bn254' (`nimble fetchRustFfiBn254`) for standalone BN254",
+    )
+  rejectRetiredBundleFiles(extractRoot, 4)
   var manifests: seq[string]
   collectManifests(extractRoot, 4, manifests)
 
   for manifestPath in manifests:
     let bundleDir = manifestPath.parentDir
+    if isRetiredProfileName(bundleDir.lastPathPart):
+      raise newException(
+        BundleError,
+        "release bundle contains removed profile directory '" &
+          bundleDir.lastPathPart & "' at " & manifestPath,
+      )
     if bundleDir.lastPathPart == profile and
         bundleDir.parentDir.lastPathPart == targetId:
       return bundleDir
@@ -265,6 +571,12 @@ proc validateBundleDir*(
 ): JsonNode =
   ## Validate schema, package name, version, target, profile, archive
   ## presence/size and every per-archive SHA-256.  Returns the parsed manifest.
+  if expectedProfile.len > 0 and isRetiredProfileName(expectedProfile):
+    raise newException(
+      BundleError,
+      "profile '" & expectedProfile & "' is removed in rustcrypto 0.4.0; use " &
+        "profile 'bn254' (`nimble fetchRustFfiBn254`) for standalone BN254",
+    )
   let manifestPath = bundleDir / RustCryptoManifestFile
   if not fileExists(manifestPath):
     let legacy = legacyArchives(bundleDir)
@@ -315,14 +627,9 @@ proc validateBundleDir*(
         expectedTarget & "', found '" & target & "'",
     )
 
-  if expectedProfile.len > 0:
-    let profile = manifest{"profile"}.getStr("")
-    if profile.len > 0 and profile != expectedProfile:
-      raise newException(
-        BundleError,
-        "manifest profile mismatch at " & manifestPath & ": expected '" &
-          expectedProfile & "', found '" & profile & "'",
-      )
+  discard validateManifestPolicy(
+    manifest, manifestPath, bundleDir, expectedProfile,
+  )
 
   let algorithms = requireObject(manifest, "algorithms", manifestPath)
   if algorithms.kind != JArray or algorithms.len == 0:

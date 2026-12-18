@@ -7,8 +7,8 @@ Nim の C 出力は freestanding の入口だけをリンクし、実行時は R
 
 この canister example の Rust/Nim source は外部 consumer 向け参考として保持するが、
 ICP/PocketIC 実行テストは ADR-0126 で本リポジトリの必須保証から外した。
-旧手順の `ci/test_plonky3_application_ic.sh` と `web/groth16-prover` の JS 依存は
-削除済みである。
+旧 JS テスト経路・旧 CI 手順は削除済みであり、現行の S1/S2/S3 検証入口からは
+参照しない。
 
 既に生成した外部 AIR fixture を使用する場合は、そのディレクトリを
 `PLONKY3_IC_FIXTURES` に指定する。必要なファイルは `deposit.proof`、

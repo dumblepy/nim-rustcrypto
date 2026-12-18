@@ -13,8 +13,8 @@
 #   --profile-label LABEL  manifest/vendor profile label (default: PROFILE).
 #                          Opt-in feature builds must use a distinct label so
 #                          they cannot overwrite the standard release bundle.
-#   --policy POLICY        any (default), standard, legacy, or field-only
-#                          validator policy (default: standard)
+#   --policy POLICY        any (default), standard, or bn254 validator policy
+#                          (default: standard)
 #   --allow-missing-roots  pass --allow-missing-roots to build_archives.py
 #   --extra-config FILE    pass an extra trusted archives config (repeatable)
 #   --no-sync              stop after validation without installing to vendor
@@ -49,7 +49,7 @@ usage() {
   cat >&2 <<'USAGE'
 usage: bash ci/build_test_archives.sh [--target TARGET] [--profile release|debug]
        [--features LIST] [--no-default-features] [--profile-label LABEL]
-       [--policy any|standard|legacy|field-only] [--allow-missing-roots]
+       [--policy any|standard|bn254] [--allow-missing-roots]
        [--extra-config FILE]... [--no-sync]
 USAGE
 }
@@ -101,7 +101,7 @@ case "$profile" in
   *) usage; die "unsupported profile: $profile (expected release or debug)" ;;
 esac
 case "$policy" in
-  any|standard|legacy|field-only) ;;
+  any|standard|bn254) ;;
   *) usage; die "invalid policy: $policy" ;;
 esac
 
@@ -283,8 +283,38 @@ for extra in ${extra_configs[@]+"${extra_configs[@]}"}; do
   build_archives_args+=(--extra-config "$extra")
 done
 
+split_tool="$repo_root/rustcrypto-ffi/tools/build_archives.py"
+if [[ "$profile_label" == "bn254" ]]; then
+  # `--no-default-features --features minimal,bn254` compiles the standalone
+  # BN254 modules plus the unconditional shared field_profile codec.  Split
+  # against a pruned private config so no unrelated standard archive or root
+  # can enter the standalone bundle and the exact {bn254, bn254_field,
+  # field_profile, common} contract holds.
+  pruned_crate="$work_root/pruned-bn254-crate"
+  mkdir -p "$pruned_crate/tools"
+  cp "$repo_root/rustcrypto-ffi/tools/build_archives.py" "$pruned_crate/tools/build_archives.py"
+  cp "$repo_root/rustcrypto-ffi/Cargo.toml" "$pruned_crate/Cargo.toml"
+  ln -s "$repo_root/rustcrypto-ffi/src" "$pruned_crate/src"
+  python3 - "$repo_root/rustcrypto-ffi/tools/archives.json" "$pruned_crate/tools/archives.json" <<'PY'
+import json
+import sys
+
+source, destination = sys.argv[1], sys.argv[2]
+with open(source, encoding="utf-8") as handle:
+    config = json.load(handle)
+keep = {"bn254", "bn254_field", "field_profile"}
+config["algorithms"] = [
+    entry for entry in config["algorithms"] if entry.get("id") in keep
+]
+with open(destination, "w", encoding="utf-8") as handle:
+    json.dump(config, handle, indent=2)
+    handle.write("\n")
+PY
+  split_tool="$pruned_crate/tools/build_archives.py"
+fi
+
 echo "==> splitting staging archive with rustcrypto-ffi/tools/build_archives.py"
-if ! python3 "$repo_root/rustcrypto-ffi/tools/build_archives.py" "${build_archives_args[@]}"; then
+if ! python3 "$split_tool" "${build_archives_args[@]}"; then
   die "build_archives.py failed for target=$target profile-label=$profile_label"
 fi
 
@@ -292,7 +322,7 @@ echo "==> validating manifest and archive checksums"
 bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
   "$tmp_output" "$target" "$cargo_version" "$profile_label" "$policy"
 
-if ! python3 "$repo_root/rustcrypto-ffi/tools/build_archives.py" \
+if ! python3 "$split_tool" \
     --target "$target" \
     --profile "$profile" \
     --profile-label "$profile_label" \
@@ -311,17 +341,7 @@ fi
 tmp_output=""
 
 if [[ "$sync_bundle" -eq 1 ]]; then
-  if [[ "$target" == "linux-x86_64" || "$target" == "macos-arm64" ]]; then
-    echo "==> syncing bundle via src/rustcrypto/tools/sync_local_rustcrypto_ffi.nim"
-    (cd "$repo_root" && nim r --hints:off --warnings:off \
-      src/rustcrypto/tools/sync_local_rustcrypto_ffi.nim \
-      --profile="$profile_label")
-  else
-    # sync_local_rustcrypto_ffi.nim has no target selector and always requires
-    # the host target bundle.  On a clean WASI-only workspace that would try to
-    # rebuild the host target or fail before installing the requested target.
-    # Use the same shared bundle validation/install module for a target-scoped
-    # atomic install instead.
+  # Install only the validated target; other target bundles are prepared independently.
     echo "==> syncing $target/$profile_label via shared bundle install helpers"
     sync_helper="$work_root/sync_target.nim"
     if [[ "$repo_root" == *'"'* ]]; then
@@ -360,7 +380,6 @@ NIM
         "$sync_helper" "$repo_root" "$target" "$profile_label" "$final_output"); then
       die "target-scoped bundle sync failed for $target/$profile_label"
     fi
-  fi
 fi
 
 # Record the prepared-bundle identity only after the bundle has been fully

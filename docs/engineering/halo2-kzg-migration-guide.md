@@ -1,5 +1,16 @@
 # Halo2 KZG/BN254 SHPLONK 外部 producer / consumer 移行ガイド（#121）
 
+> **0.4.0 breaking cutover（#129、2026-12-18）追補:** Halo2 KZG/BN254 SHPLONK、
+> `halo2_kzg` archive、C ABI `rustcrypto_halo2_kzg_bn254_*`、旧 feature
+> `bn254-legacy` / define `rustcryptoBn254Legacy` / 旧 fetch task / asset / fixtures、
+> `snark-verifier` / `halo2-axiom` 依存は **完全削除（REMOVED）** された。§10 の
+> `test_bn254_legacy_optin.sh`、`full,bn254-legacy`、`bn254_legacy_suite.nim` 等の
+> 旧 legacy 回帰手順は **Historical / superseded** であり現行手順ではない。現行の
+> 検証対象は Pasta / Zakura IPA と Goldilocks / Plonky3 FRI の移行例、および退役 API/
+> feature/define/archive/ID の拒否である。実行結果は
+> [bn254-stage-d-evidence.md](bn254-stage-d-evidence.md) と本ガイドの移行例 evidence を
+> 参照する。旧 proof / VK / params / instances / SRS の再利用・変換・cast は禁止する。
+
 > **experimental / 未監査 / production-blocked。** 本書が案内する Pasta / Zakura IPA と
 > Goldilocks / Plonky3 Hiding FRI は未監査の experimental profile であり、独立監査・
 > 本番承認・第三者 KAT は完了していない。実資産・mainnet 用途に使用しない。
@@ -56,7 +67,7 @@
 | 経路 | wire / identity |
 |---|---|
 | Pasta / Zakura IPA | proof `RCZKURPF`、instances `RCZKURIN`、params artifact `RCZKURPS`、`rustcrypto_zakura_*`、profile 1（Vesta / Pasta `Fp`）。example 固有 C ABI は `zakura_halo2_kzg_{single,multi}_*` |
-| Goldilocks / Plonky3 AIR | application profile `0x5033_0003` / revision 1、AIR `(10, 2)` revision 2（trace 256 rows、committed_degree_bits 9、width 21）、proof `RCP3PRF2`、public `RCP3PUB2`、descriptor manifest `RCP3AIR2`（334 B、独立 pin `614a7cb7...`）、Goldilocks / Hiding FRI。historical `(10, 1)` rev1 は未登録 |
+| Goldilocks / Plonky3 AIR | application profile `0x5033_0003` / revision 1、AIR `(10, 2)` revision 2（trace 256 rows、committed_degree_bits 9、width 21）、proof `RCP3PRF2`、public `RCP3PUB2`、descriptor manifest `RCP3AIR2`（334 B、独立 pin `35ef1898...`）、Goldilocks / Hiding FRI。historical `(10, 1)` rev1 は未登録 |
 
 旧 `RCH2*` と新 `RCZKUR*` / `RCP3*` の間に変換関数・互換 alias・fallback・
 自動切替は存在しない。未知 magic / profile / circuit / revision / `k` は fail closed
@@ -86,7 +97,7 @@ provenance の安全設計）が必要であり、本 Issue の範囲外であ�
 旧 KZG が外部 VK を受理できたことは、旧 VK を新 profile で受け付ける根拠にならない。
 FRI 移行例は `AirDescriptor` の canonical descriptor manifest（334 B、magic `RCP3AIR2`）
 の SHA-256 を独立した build-time/caller pin
-`614a7cb760bfb3b5c5f579ed7057bf8ddea1864ab8945aaa38c8aadbc0d06eed` で照合し、
+`35ef189838515e8df3e99c7116bec10ebcd82ed6fe2cd579d1c6bb9c15ad003d` で照合し、
 profile `0x5033_0003` / revision 1、AIR `(10, 2)` / revision 2、schema 順序・limits を
 verify 前に検査する。proof や public envelope 内の自己申告値は承認根拠にしない。
 Zakura の VK digest は upstream 4.0.0 の `Debug(vk.pinned())` に依存する framed binding
@@ -298,7 +309,7 @@ Nim API `examples/plonky3-external-air/nim/halo2_kzg_migration_fri.nim`。
 - trusted descriptor / pin: canonical descriptor manifest（magic `RCP3AIR2`、334 B）を
   `AirDescriptor` の source/layout/dependency/context digest とともに固定し、
   SHA-256 pin
-  `614a7cb760bfb3b5c5f579ed7057bf8ddea1864ab8945aaa38c8aadbc0d06eed` を独立に保持する。
+  `35ef189838515e8df3e99c7116bec10ebcd82ed6fe2cd579d1c6bb9c15ad003d` を独立に保持する。
   verify 前に linked descriptor manifest を再ハッシュし、profile/AIR identity、
   schema 名・順序、shape/limits を検査する。proof や public に自己申告された
   descriptor/digest を承認根拠にしない。
@@ -306,7 +317,7 @@ Nim API `examples/plonky3-external-air/nim/halo2_kzg_migration_fri.nim`。
   `halo2-kzg-migration-fri-fixtures-v1`、`current_air_revision = 2`）と
   `fri/v2/{fixture.proof,fixture.public,fixture.descriptor,fixture.descriptor.sha256}`（現行 public-only。
   proof 168,755 B、public 94 B、descriptor 334 B、descriptor digest hex
-  `614a7cb7...`、witness/PK/legacy BN254 bytes なし）、historical `fri/v1/*`
+  `35ef1898...`、witness/PK/legacy BN254 bytes なし）、historical `fri/v1/*`
   （rev1 proof 147,179 B、descriptor 330 B、digest `26fa3058...`、現行 profile は
   再受理しない）。Nim では `nim/halo2_kzg_migration_fri_fixture.nim` が `staticRead` で
   同じ bytes を Native/WASI に埋め込む。
@@ -392,7 +403,7 @@ doAssert Halo2KzgMigrationFri.verifyPinned(
   `RCZKURPS` の strict validate + pinned `params_digest` でロードする。digest の実値を
   永続 artifact の代わりにした誤用（TOFU）を禁止する。Plonky3 FRI は descriptor manifest
   （334 B、`RCP3AIR2`）の SHA-256
-  `614a7cb760bfb3b5c5f579ed7057bf8ddea1864ab8945aaa38c8aadbc0d06eed` を独立 pin し、
+  `35ef189838515e8df3e99c7116bec10ebcd82ed6fe2cd579d1c6bb9c15ad003d` を独立 pin し、
   `AirDescriptor` の source/layout/dependency/context digest と schema/limits を
   verify 前に照合する。fixture・manifest・log・provenance に witness/PK/secret を
   含めない（`tests/fixtures/halo2_kzg_migration/` は public-only）。

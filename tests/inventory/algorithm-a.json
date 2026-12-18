@@ -634,8 +634,7 @@
       "profiles": [
         "release",
         "debug",
-        "field-only",
-        "legacy"
+        "bn254"
       ],
       "cases": [
         {

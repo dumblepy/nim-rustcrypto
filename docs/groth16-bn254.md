@@ -1,143 +1,46 @@
-> **DEPRECATED — legacy opt-in only（0.4.0 Stage C で標準 bundle / `full` から除外済み）。**
-> この Groth16/BN254 verifier は新規資産の発行・支出認可に使用しない。標準 default
-> bundle に `groth16` archive は含まれない。0.4.0 以降は明示 opt-in が必要:
-> Cargo `full,bn254-legacy` / `minimal,bn254-legacy`、Nim
-> `-d:rustcryptoBn254Legacy` + `nimble fetchRustFfiBn254Legacy`、または
-> `rustcrypto-ffi-bn254-legacy-v<version>-<target>.tar.gz`（+ `.sha256`）。
-> define なしの直接 import は compile-time fail closed、archive 欠落は link fail closed
-> で silent fallback しない。opt-in 時の既存 API / wire の意味は不変。
-> 旧 proof / root / PK / VK / SRS の再利用・変換・cast は禁止し、旧 proof の検証成功は
-> 履歴互換のみで新規認可の根拠にしない。移行先は **Goldilocks / Plonky3**、次に
-> **Pasta / Zakura**。**Groth16/BLS12-381** は experimental / opt-in fallback
-> （v2-only、監査・production 未承認、AI-safe / PQ-safe ではない）であり、BN254 からの
-> 暗黙移行はない。詳細は [v0.4.0 release notes](releases/v0.4.0.md)、
-> [migration guide](migration-bn254-field-profiles.md)、
-> [Groth16 / BLS12-381](groth16-bls12381.md)、
-> [ADR-0110](adr/ADR-0110-groth16-bls12381.md)、
-> [ADR-0114](adr/ADR-0114-migration-priority.md) を参照する。
+# Groth16 / BN254 verifier（0.4.0 で削除）
 
-# Groth16 / BN254 verification
+> **REMOVED in 0.4.0（breaking cutover, Branch 129 / #129）。** Groth16/BN254
+> verifier（module `rustcrypto/algorithm/groth16`、marker `Groth16Bn254`）、
+> `groth16` archive、C ABI `rustcrypto_groth16_bn254_*`、旧 fixture
+> `tests/fixtures/groth16_bn254_v1.hex` は **完全削除** された。旧 feature
+> `bn254-legacy`、Nim define `rustcryptoBn254Legacy`、旧 fetch task / asset も削除され、
+> 動作する legacy shim・silent fallback は存在しない。
 
-Module: `rustcrypto/algorithm/groth16` (marker type `Groth16Bn254`)
+## 0.4.0 の挙動
 
-Verifies **Groth16 proofs over BN254** with `ark-groth16` 0.5.0 and `ark-bn254` 0.5.0.
-This module is a **verifier only**; it does not generate proofs, circuits, or trusted
-setup parameters.
+- `import rustcrypto/algorithm/groth16` は removed 診断で compile に失敗する。
+- 旧 define は warning + 明示 compile-time error、旧 C ABI root の link は失敗する。
+- 退役 archive ID `groth16` は `archives.json` から削除され、標準 bundle・独立 BN254
+  bundle のどちらにも proof verifier は含まれない。
+- 旧 proof / VK / PK / public input / wire magic `RCG16V1` は受理されない。旧 ID/wire を
+  別方式へ再割当しない。
 
-Circuit construction and proof generation are available separately through
-[`Groth16Bn254Prover`](groth16-prover.md). The verifier wire format remains unchanged.
+## 移行先
 
-## API
+旧 proof / VK / PK / SRS / params / public input を新方式へ cast・reduce・truncate・
+再解釈・再帰ラップしてはならない。statement を再記述し、新しい circuit / setup / VK /
+PK / proof / domain separation を独立に生成・pin する。
 
-0.4.0 以降、直接 import には `-d:rustcryptoBn254Legacy` と legacy asset
-（`nimble fetchRustFfiBn254Legacy`）が必要である。
+| 要件 | 移行先 | 制約 |
+|---|---|---|
+| 新規 statement の第一候補 | Goldilocks / Plonky3 Hiding FRI external AIR（`Plonky3Backend[P]`、HP-4） | statement / target / security / bounds を個別評価。FRI は自動的に PQ-safe ではない |
+| Groth16 の pairing / R1CS が不可欠な場合 | `Groth16Bls12381` verifier / `Groth16Bls12381Prover` v2（`RCCIRB2` / `RCG16B2K` / `RCG16B2P` / `RCG16B2V`） | experimental / opt-in / 未監査。prepared key lifecycle と v2 profile を維持。BN254 からの暗黙移行なし |
+| transparent / IPA が適合する場合 | Pasta / Zakura IPA（HP-3、`Zakura` `ApprovedCircuit` + pinned VK/params） | 古典的暗号仮定依存。BN254 proof との互換なし |
 
-```nim
-# 例: nim c -d:rustcryptoBn254Legacy ...
-import rustcrypto/algorithm/bn254
-import rustcrypto/algorithm/groth16
+- 関連: [groth16-bls12381.md](groth16-bls12381.md) /
+  [groth16-bls12381-prover.md](groth16-bls12381-prover.md)、
+  [plonky3.md](plonky3.md)、[zakura.md](zakura.md)、
+  [migration-bn254-field-profiles.md](migration-bn254-field-profiles.md)、
+  [ADR-0114](adr/ADR-0114-migration-priority.md)。
+- 移行例: `examples/plonky3-external-air`、`examples/zakura-external-circuit`、
+  `examples/groth16-bls12381-ic-verifier`。
+- 旧設計の記録は [ADR-0070](adr/0070-groth16-prover.md) 等に historical として残るが、
+  現行 API ではない。
 
-let vk: seq[byte] = ...       # v1 verifying key
-let proof: seq[byte] = ...    # v1 proof (256 bytes)
-let publicInputs = @[fromHexFr("...")]  # ordered circuit public inputs
+## Security
 
-if Groth16Bn254.verify(vk, proof, publicInputs):
-  echo "valid for this verifying key"
-```
-
-Additional helpers:
-
-- `Groth16Bn254.validateVerifyingKey(vk)` → `bool`
-- `Groth16Bn254.validateProof(proof)` → `bool`
-
-`verify` returns `false` only for a structurally valid proof that does not verify.
-Malformed keys/proofs, non-canonical field elements, and public-input count mismatches
-raise `ValueError`.
-
-## Wire format v1
-
-All integers are big-endian. Point encoding is defined in [bn254.md](bn254.md).
-
-### Proof (exactly 256 bytes)
-
-| Offset | Size | Field |
-|---|---:|---|
-| 0 | 64 | `A` (G1) |
-| 64 | 128 | `B` (G2) |
-| 192 | 64 | `C` (G1) |
-
-### Verifying key
-
-| Offset | Size | Field |
-|---|---:|---|
-| 0 | 8 | magic `"RCG16V1\0"` |
-| 8 | 64 | `alpha_g1` (G1) |
-| 72 | 128 | `beta_g2` (G2) |
-| 200 | 128 | `gamma_g2` (G2) |
-| 328 | 128 | `delta_g2` (G2) |
-| 456 | 4 | `ic_count` (`u32`) |
-| 460 | `64 * ic_count` | `ic[0..ic_count]` (G1 each) |
-
-Total length is exactly `460 + 64 * ic_count`. `ic_count` must be `1..=4096`;
-trailing bytes are rejected. The number of public inputs must be exactly
-`ic_count - 1`, in the circuit's order.
-
-### Public inputs
-
-Each input is a 32-byte canonical big-endian `Fr`. The array length must equal
-`ic_count - 1`; an empty array is allowed only when `ic_count == 1`.
-
-## Validation and error behavior
-
-- Proof and VK points must be canonical, on-curve, and in the prime-order subgroup.
-- The point at infinity is accepted in proof points (mathematically valid) and
-  **rejected** in verifying-key points.
-- Non-canonical field coordinates and non-canonical public inputs are rejected.
-- Length/format errors are distinguished from a mathematical verification failure:
-
-| Status | Meaning |
-|---|---|
-| `RustCryptoOk` | Proof verified |
-| `RustCryptoErrVerificationFailed` | Well-formed proof did not verify |
-| `RustCryptoErrInvalidProofFormat` (22) | Wrong proof structure/length |
-| `RustCryptoErrInvalidVerifyingKey` (23) | Wrong VK structure/header/length |
-| `RustCryptoErrInvalidPublicInputCount` (24) | Input count ≠ `ic_count - 1` |
-| `RustCryptoErrInvalidFieldElement` (20) | Non-canonical field element |
-| `RustCryptoErrInvalidCurvePoint` (21) | Off-curve or wrong-subgroup point |
-
-## Interoperability with Circom / snarkjs
-
-`ark-serialize` is used internally only as an implementation detail; the wire format
-above is the public contract. snarkjs JSON proofs/keys are **not** byte-compatible.
-
-To convert a snarkjs artifact:
-
-1. Decode decimal/hex field elements to 32-byte big-endian canonical `Fr`/`Fq`.
-2. Encode G1 as `x || y`, G2 as `x.c0 || x.c1 || y.c0 || y.c1`.
-3. Order the `IC` points exactly as in the snarkjs VK (`IC[0]` first).
-4. Order public inputs exactly as the circuit's public signals (typically signal 1..n).
-5. Reject any artifact with extra bytes.
-
-The repository fixture is generated by an independent arkworks prover
-(`rustcrypto-ffi/examples/groth16_fixture.rs`) with a deterministic seed, and committed
-at `tests/fixtures/groth16_bn254_v1.hex`. Rust and Nim tests verify it and cover wrong
-public inputs, tampered points, wrong magic, trailing bytes, and non-canonical values.
-
-## Target support
-
-Native Linux x86_64 / macOS arm64 and both wasm targets supported by this package
-(`wasm32-unknown-unknown`, `wasm32-wasip1`) build the Groth16 verifier in the legacy
-opt-in configuration. Verification is pure Rust and needs no OS randomness. Since
-0.4.0 the archive is not part of the standard bundle; obtain it via the legacy opt-in
-asset/define/fetch task or a local `full,bn254-legacy` build.
-
-## Security notes
-
-- A successful verification means the proof is valid **for the supplied verifying key**.
-  It does **not** mean the circuit or the key is approved. Pin trusted VKs and their
-  circuit versions in the application.
-- Verifying keys and proofs from untrusted sources are bounded and validated
-  (`ic_count <= 4096`, input count follows the key) to avoid unbounded allocations.
-- `arkworks` is not audited by this project and the BN254 profile is deprecated for
-  new assets due to the BN254 security warning. The verifier is not a substitute for a
-  protocol-level security review, not production-approved, and not AI-proof / PQ-safe.
+- どの正規移行先も production 承認・独立監査済みではない。BLS12-381 hash gadget は
+  experimental であり、pairing / DLP 依存で PQ-safe ではない。Goldilocks FRI も
+  hash / Fiat-Shamir / parameter / 量子攻撃を個別評価する必要がある。
+- 旧 BN254 proof の検証成功を新規発行・支出認可・note/root 生成の根拠にしない。

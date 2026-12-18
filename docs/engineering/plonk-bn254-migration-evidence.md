@@ -1,5 +1,12 @@
 # PLONK/BN254（genshi KZG）廃止・Pasta IPA / Goldilocks FRI 移行 evidence（#120）
 
+> **0.4.0 breaking cutover（#129、2026-12-18）追記 — Historical evidence:** PLONK/BN254
+> （genshi KZG / `RCPLK1`）、`plonk_bn254` archive / C ABI / fixture と旧
+> `bn254-legacy` / `rustcryptoBn254Legacy` 経路は **完全削除（REMOVED）** された。
+> 本文の旧 legacy fixture / legacy opt-in / `test_plonk_bn254_legacy.sh` 記録は
+> historical であり現行手順ではない。現行の移行例 gate 結果・退役拒否結果は
+> [bn254-stage-d-evidence.md](bn254-stage-d-evidence.md) を参照する。
+
 - 対象 branch rule:
   `.agent/rules/branch/120-security-設計実装-plonkbn254-genshi-kzg-の廃止と-plonkish-ipafri-への移行.mdc`
 - 関連: [ADR-0131](../adr/ADR-0131-plonk-bn254-genshi-kzg-abolition-pasta-fri-migration.md) /
@@ -452,3 +459,13 @@ Plonky3 example `340acda92684921067aa055efe634c78a3e3c83a6883fa4c22c140f5f7354ff
   T09–T14 完了により再判定 PASS、上位 P2 も充足。**experimental / 未監査 /
   production-blocked** と **BLS12-381 KZG NOT ADOPTED** を維持。外部環境・独立監査・
   本番承認・公開 release は対象外・未実施・PASS ではない。
+
+
+> **0.4.0 Stage D 追記（2026-12-18、#129）:** 退役依存・feature の削除により
+> `rustcrypto-ffi/Cargo.toml` / `Cargo.lock` が変化し、`examples/plonky3-external-air`
+> の `DEPENDENCY_DIGEST` が更新された。これに伴い現行 FRI fixture / pin を
+> exporter で再生成した（manifest sha256 `4de8ccbf...`、descriptor pins add
+> `ad5dcba0...` / mul_add `7fff79ca...` / u128 `cd3a0658...`）。本文中の旧 pin・
+> 旧 proof bytes・旧 benchmark JSONL は 2026-12-17 時点の historical 記録であり、
+> 現行 fixture を表さない。現行値は `plonk_bn254_migration_fri_pin.nim` と
+> `tests/fixtures/plonk_bn254_migration/fri/manifest.json` を参照する。

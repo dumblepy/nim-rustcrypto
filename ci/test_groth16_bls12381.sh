@@ -16,9 +16,8 @@
 # * The default `full` build (without the new features) is split into a
 #   temporary output: since Stage C it must contain neither the experimental
 #   BLS archives nor any of the 9 BN254 legacy/field-only archives/roots.
-# * The BN254/BLS12-381 cross-reject unit test runs with the explicit opt-in
-#   `full,bn254-legacy,groth16-bls12381-prover` feature set; the published
-#   prover bundle stays `full,groth16-bls12381-prover` (no BN254).
+# * The BLS12-381 profile stays independent of BN254: the full+prover closure
+#   below must not pull ark-bn254 or any retired BN254 backend archive/root.
 #
 # Notes
 # -----
@@ -449,10 +448,10 @@ run_test_in_crate cargo-test-verifier-prover.log --no-default-features \
   --features groth16-bls12381-prover --lib groth16_bls12381
 pass "Rust verifier/prover tests (no-default-features + groth16-bls12381-prover)"
 
-run_test_in_crate cargo-test-full-cross-reject.log \
-  --no-default-features --features full,bn254-legacy,groth16-bls12381-prover \
+run_test_in_crate cargo-test-full-prover.log \
+  --no-default-features --features full,groth16-bls12381-prover \
   --lib groth16_bls12381
-pass "Rust full+bn254-legacy+prover tests (includes BN254/BLS12-381 cross-reject)"
+pass "Rust full+prover tests (BN254-free Groth16/BLS12-381)"
 
 run_test_in_crate cargo-test-hash.log --no-default-features \
   --features groth16-bls12381-prover --test groth16_bls12381_hash

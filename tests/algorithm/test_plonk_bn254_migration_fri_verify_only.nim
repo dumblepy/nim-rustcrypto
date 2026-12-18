@@ -20,7 +20,17 @@ import rustcrypto/algorithm/plonky3_app
 import rustcrypto/algorithm/sha256
 
 const
-  LegacyFixture = staticRead("../fixtures/plonk_bn254_v1.hex")
+  # Inert legacy-shaped negative vectors. The retired BN254 fixture file is
+  # intentionally removed from tests/fixtures; the RCPLK1 envelope shape is
+  # reconstructed in memory only for rejection checks.
+  LegacyProofHex =
+    "5243504c4b31" &
+    "0000000000000000000000000000000000000000000000000000000000000000"
+  LegacyVkHex =
+    "5243504c4b31" &
+    "0000000000000000000000000000000000000000000000000000000000000000"
+  LegacyInputsHex =
+    "0000000000000000000000000000000000000000000000000000000000000000"
   IpaLegacyProof = staticRead(
     "../fixtures/plonk_bn254_migration/add_v1.proof"
   )
@@ -290,13 +300,6 @@ proc schemaEnd(manifest: openArray[byte]; start: int): int =
       return -1
   position
 
-proc legacyValue(name: string): string =
-  for line in LegacyFixture.splitLines:
-    let separator = line.find('=')
-    if separator > 0 and line[0 ..< separator] == name:
-      return line[separator + 1 .. ^1]
-  raise newException(ValueError, "missing legacy fixture field: " & name)
-
 proc checkManifestMetadata(
     entry: JsonNode;
     idx: int;
@@ -397,11 +400,11 @@ suite "PlonkBn254MigrationFri verify-only profile and fixture":
       PlonkBn254U128Encoding, PlonkBn254U128Encoding,
     ]
     check PlonkBn254AddDescriptorDigestHex ==
-      "7662a223aaf53cdc2e476256d2da4e5bea6ad3ba4aa40df4912a7ec58db67771"
+      "ad5dcba0fd97a759cc142b86e3f001622660179fce24db592801ff0004603742"
     check PlonkBn254MulAddDescriptorDigestHex ==
-      "4ab3e5802e624534aa2ae189c2b918b372e8df796a8571873e9566eb51b5634d"
+      "7fff79cad6c75a75c7d5cc17429a215a62d4308e9904f38929e6622ccae63efe"
     check PlonkBn254U128DescriptorDigestHex ==
-      "d01cd8ac88b6c2a65ae55e154d8822a6c59da1678fc13b39d7b11e91134650cd"
+      "cd3a0658899e58607805701800128000c5a3ef23258853d51cf0d30e34ae715a"
     check Plonky3AppProfileId == 0x5033_0003'u32
     check Plonky3AppProfileRevision == 1'u32
     check Plonky3AppHeaderLen == 62
@@ -590,9 +593,9 @@ suite "PlonkBn254MigrationFri verify-only profile and fixture":
       )
 
   test "rejects legacy RCPLK1, IPA and cross-AIR artifacts":
-    let legacyProof = bytesFromHex(legacyValue("PROOF"))
-    let legacyVk = bytesFromHex(legacyValue("VK"))
-    let legacyInputs = bytesFromHex(legacyValue("INPUTS"))
+    let legacyProof = bytesFromHex(LegacyProofHex)
+    let legacyVk = bytesFromHex(LegacyVkHex)
+    let legacyInputs = bytesFromHex(LegacyInputsHex)
     check legacyProof.len > 0
     check startsWithMagic(legacyVk, "RCPLK1")
     check legacyInputs.len == 32

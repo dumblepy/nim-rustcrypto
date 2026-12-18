@@ -6,7 +6,10 @@
 ## and wasm32-wasip1 without target-specific assertions.
 
 import std/[strutils, unittest]
-import rustcrypto/algorithm/sha256
+when defined(rustcryptoBn254):
+  import rustcrypto/algorithm/field_profile
+else:
+  import rustcrypto/algorithm/sha256
 import ./inventory
 
 var checksExecuted = 0
@@ -63,10 +66,9 @@ suite "shared test inventory":
     expectCheck statusFor(findRow(CapabilityRows, "lean-pq"), targetWasi).status == capUnsupported
     expectCheck statusFor(findRow(CapabilityRows, "groth16-bls12381-prover"), targetWasi).status == capSupported
     expectCheck statusFor(findRow(CapabilityRows, "groth16-bls12381-prover"), targetBare).status == capUnsupported
-    expectCheck statusFor(findRow(CapabilityRows, "bn254-legacy"), targetWasi).status == capSupported
-    expectCheck statusFor(findRow(CapabilityRows, "bn254-legacy"), targetBare).status == capBuildOnly
-    expectCheck statusFor(findRow(CapabilityRows, "bn254-field-only"), targetWasi).status == capSupported
-    expectCheck statusFor(findRow(CapabilityRows, "bn254-field-only"), targetBare).status == capBuildOnly
+    expectCheck statusFor(findRow(CapabilityRows, "bn254"), targetNative).status == capSupported
+    expectCheck statusFor(findRow(CapabilityRows, "bn254"), targetWasi).status == capSupported
+    expectCheck statusFor(findRow(CapabilityRows, "bn254"), targetBare).status == capBuildOnly
     expectCheck statusFor(findRow(CapabilityRows, "groth16-bls12381-verifier"), targetWasi).status == capSupported
     expectCheck statusFor(findRow(CapabilityRows, "groth16-bls12381-verifier"), targetBare).status == capBuildOnly
     expectCheck statusFor(findRow(CapabilityRows, "zakura"), targetWasi).status == capSupported
@@ -94,9 +96,14 @@ suite "shared test inventory":
     else:
       expectCheck statusFor(findRow(CapabilityRows, "default-core"), targetNative).status == capSupported
 
-  test "sha256 shared smoke KAT links FFI on both targets":
-    expectCheck sha256Hex("abc") ==
-      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+  test "shared FFI smoke contract links on both targets":
+    when defined(rustcryptoBn254):
+      var zero: array[32, byte]
+      expectCheck FieldProfile.validate(fpBn254FrLegacy, zero)
+      expectCheck not FieldProfile.validate(fpBn254FrLegacy, [0xff'u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1])
+    else:
+      expectCheck sha256Hex("abc") ==
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 
 when isMainModule and defined(rustcryptoWasi):
   # Machine-readable summary consumed by ci/test_wasi.sh --source.

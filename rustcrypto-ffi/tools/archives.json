@@ -11,22 +11,28 @@
       ],
       "optional": false,
       "forbiddenSymbolPrefixes": [
-        "rustcrypto_sha3_",
-        "rustcrypto_keccak_",
+        "rustcrypto_bls12_",
+        "rustcrypto_bn254_",
+        "rustcrypto_ed25519_",
+        "rustcrypto_groth16_",
+        "rustcrypto_groth16_bn254_",
+        "rustcrypto_halo2_",
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_halo2_kzg_bn254_",
         "rustcrypto_hmac_",
-        "rustcrypto_rsa_",
-        "rustcrypto_secp256k1_",
+        "rustcrypto_keccak_",
         "rustcrypto_p256_",
         "rustcrypto_p384_",
-        "rustcrypto_ed25519_",
-        "rustcrypto_bls12_",
-        "rustcrypto_halo2_",
-        "rustcrypto_groth16_",
         "rustcrypto_plonk_",
+        "rustcrypto_plonk_bn254_",
         "rustcrypto_plonky2_",
         "rustcrypto_plonky3_",
         "rustcrypto_poseidon",
-        "rustcrypto_bn254_"
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_",
+        "rustcrypto_rsa_",
+        "rustcrypto_secp256k1_",
+        "rustcrypto_sha3_"
       ],
       "systemLinkFlags": []
     },
@@ -38,10 +44,17 @@
       ],
       "optional": false,
       "forbiddenSymbolPrefixes": [
-        "rustcrypto_sha256",
+        "rustcrypto_bn254_",
+        "rustcrypto_groth16_bn254_",
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_halo2_kzg_bn254_",
         "rustcrypto_hmac_",
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_",
         "rustcrypto_rsa_",
-        "rustcrypto_secp256k1_"
+        "rustcrypto_secp256k1_",
+        "rustcrypto_sha256"
       ],
       "systemLinkFlags": []
     },
@@ -53,10 +66,17 @@
       ],
       "optional": false,
       "forbiddenSymbolPrefixes": [
-        "rustcrypto_sha256",
-        "rustcrypto_sha3_",
+        "rustcrypto_bn254_",
+        "rustcrypto_groth16_bn254_",
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_halo2_kzg_bn254_",
         "rustcrypto_keccak_",
-        "rustcrypto_rsa_"
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_",
+        "rustcrypto_rsa_",
+        "rustcrypto_sha256",
+        "rustcrypto_sha3_"
       ],
       "systemLinkFlags": []
     },
@@ -68,9 +88,16 @@
       ],
       "optional": false,
       "forbiddenSymbolPrefixes": [
+        "rustcrypto_bn254_",
+        "rustcrypto_groth16_bn254_",
+        "rustcrypto_halo2_",
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_halo2_kzg_bn254_",
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_",
         "rustcrypto_rsa_",
-        "rustcrypto_secp256k1_",
-        "rustcrypto_halo2_"
+        "rustcrypto_secp256k1_"
       ],
       "systemLinkFlags": []
     },
@@ -82,9 +109,16 @@
       ],
       "optional": false,
       "forbiddenSymbolPrefixes": [
+        "rustcrypto_bn254_",
+        "rustcrypto_groth16_bn254_",
+        "rustcrypto_halo2_",
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_halo2_kzg_bn254_",
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_",
         "rustcrypto_rsa_",
-        "rustcrypto_secp256k1_",
-        "rustcrypto_halo2_"
+        "rustcrypto_secp256k1_"
       ],
       "systemLinkFlags": []
     },
@@ -96,9 +130,16 @@
       ],
       "optional": false,
       "forbiddenSymbolPrefixes": [
+        "rustcrypto_bn254_",
+        "rustcrypto_groth16_bn254_",
+        "rustcrypto_halo2_",
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_halo2_kzg_bn254_",
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_",
         "rustcrypto_rsa_",
-        "rustcrypto_secp256k1_",
-        "rustcrypto_halo2_"
+        "rustcrypto_secp256k1_"
       ],
       "systemLinkFlags": []
     },
@@ -110,9 +151,16 @@
       ],
       "optional": false,
       "forbiddenSymbolPrefixes": [
+        "rustcrypto_bn254_",
+        "rustcrypto_groth16_bn254_",
+        "rustcrypto_halo2_",
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_halo2_kzg_bn254_",
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_",
         "rustcrypto_rsa_",
-        "rustcrypto_secp256k1_",
-        "rustcrypto_halo2_"
+        "rustcrypto_secp256k1_"
       ],
       "systemLinkFlags": []
     },
@@ -125,9 +173,16 @@
       ],
       "optional": false,
       "forbiddenSymbolPrefixes": [
+        "rustcrypto_bn254_",
+        "rustcrypto_groth16_bn254_",
+        "rustcrypto_halo2_",
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_halo2_kzg_bn254_",
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_",
         "rustcrypto_rsa_",
-        "rustcrypto_secp256k1_",
-        "rustcrypto_halo2_"
+        "rustcrypto_secp256k1_"
       ],
       "systemLinkFlags": []
     },
@@ -139,9 +194,16 @@
       ],
       "optional": false,
       "forbiddenSymbolPrefixes": [
+        "rustcrypto_bn254_",
+        "rustcrypto_groth16_bn254_",
+        "rustcrypto_halo2_",
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_halo2_kzg_bn254_",
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_",
         "rustcrypto_rsa_",
-        "rustcrypto_secp256k1_",
-        "rustcrypto_halo2_"
+        "rustcrypto_secp256k1_"
       ],
       "systemLinkFlags": []
     },
@@ -154,9 +216,16 @@
       ],
       "optional": false,
       "forbiddenSymbolPrefixes": [
+        "rustcrypto_bn254_",
+        "rustcrypto_groth16_bn254_",
+        "rustcrypto_halo2_",
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_halo2_kzg_bn254_",
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_",
         "rustcrypto_rsa_",
-        "rustcrypto_secp256k1_",
-        "rustcrypto_halo2_"
+        "rustcrypto_secp256k1_"
       ],
       "systemLinkFlags": []
     },
@@ -168,9 +237,16 @@
       ],
       "optional": false,
       "forbiddenSymbolPrefixes": [
+        "rustcrypto_bn254_",
+        "rustcrypto_groth16_bn254_",
+        "rustcrypto_halo2_",
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_halo2_kzg_bn254_",
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_",
         "rustcrypto_rsa_",
-        "rustcrypto_secp256k1_",
-        "rustcrypto_halo2_"
+        "rustcrypto_secp256k1_"
       ],
       "systemLinkFlags": []
     },
@@ -182,9 +258,16 @@
       ],
       "optional": false,
       "forbiddenSymbolPrefixes": [
+        "rustcrypto_bn254_",
+        "rustcrypto_groth16_bn254_",
+        "rustcrypto_halo2_",
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_halo2_kzg_bn254_",
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_",
         "rustcrypto_rsa_",
-        "rustcrypto_secp256k1_",
-        "rustcrypto_halo2_"
+        "rustcrypto_secp256k1_"
       ],
       "systemLinkFlags": []
     },
@@ -196,9 +279,16 @@
       ],
       "optional": false,
       "forbiddenSymbolPrefixes": [
+        "rustcrypto_bn254_",
+        "rustcrypto_groth16_bn254_",
+        "rustcrypto_halo2_",
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_halo2_kzg_bn254_",
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_",
         "rustcrypto_rsa_",
-        "rustcrypto_secp256k1_",
-        "rustcrypto_halo2_"
+        "rustcrypto_secp256k1_"
       ],
       "systemLinkFlags": []
     },
@@ -210,10 +300,17 @@
       ],
       "optional": false,
       "forbiddenSymbolPrefixes": [
-        "rustcrypto_rsa_",
         "rustcrypto_bls12_",
+        "rustcrypto_bn254_",
+        "rustcrypto_groth16_",
+        "rustcrypto_groth16_bn254_",
         "rustcrypto_halo2_",
-        "rustcrypto_groth16_"
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_halo2_kzg_bn254_",
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_",
+        "rustcrypto_rsa_"
       ],
       "systemLinkFlags": []
     },
@@ -225,10 +322,17 @@
       ],
       "optional": false,
       "forbiddenSymbolPrefixes": [
-        "rustcrypto_rsa_",
         "rustcrypto_bls12_",
+        "rustcrypto_bn254_",
+        "rustcrypto_groth16_",
+        "rustcrypto_groth16_bn254_",
         "rustcrypto_halo2_",
-        "rustcrypto_groth16_"
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_halo2_kzg_bn254_",
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_",
+        "rustcrypto_rsa_"
       ],
       "systemLinkFlags": []
     },
@@ -240,9 +344,16 @@
       ],
       "optional": false,
       "forbiddenSymbolPrefixes": [
-        "rustcrypto_rsa_",
         "rustcrypto_bls12_",
+        "rustcrypto_bn254_",
+        "rustcrypto_groth16_bn254_",
         "rustcrypto_halo2_",
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_halo2_kzg_bn254_",
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_",
+        "rustcrypto_rsa_",
         "rustcrypto_secp256k1_"
       ],
       "systemLinkFlags": []
@@ -255,9 +366,16 @@
       ],
       "optional": false,
       "forbiddenSymbolPrefixes": [
-        "rustcrypto_rsa_",
         "rustcrypto_bls12_",
+        "rustcrypto_bn254_",
+        "rustcrypto_groth16_bn254_",
         "rustcrypto_halo2_",
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_halo2_kzg_bn254_",
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_",
+        "rustcrypto_rsa_",
         "rustcrypto_secp256k1_"
       ],
       "systemLinkFlags": []
@@ -272,9 +390,16 @@
       ],
       "optional": false,
       "forbiddenSymbolPrefixes": [
-        "rustcrypto_rsa_",
         "rustcrypto_bls12_",
+        "rustcrypto_bn254_",
+        "rustcrypto_groth16_bn254_",
         "rustcrypto_halo2_",
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_halo2_kzg_bn254_",
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_",
+        "rustcrypto_rsa_",
         "rustcrypto_secp256k1_"
       ],
       "systemLinkFlags": []
@@ -288,8 +413,15 @@
       "optional": false,
       "forbiddenSymbolPrefixes": [
         "rustcrypto_bls12_",
-        "rustcrypto_halo2_",
+        "rustcrypto_bn254_",
         "rustcrypto_groth16_",
+        "rustcrypto_groth16_bn254_",
+        "rustcrypto_halo2_",
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_halo2_kzg_bn254_",
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_",
         "rustcrypto_secp256k1_"
       ],
       "systemLinkFlags": []
@@ -302,9 +434,16 @@
       ],
       "optional": false,
       "forbiddenSymbolPrefixes": [
-        "rustcrypto_rsa_",
         "rustcrypto_bls12_",
+        "rustcrypto_bn254_",
+        "rustcrypto_groth16_bn254_",
         "rustcrypto_halo2_",
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_halo2_kzg_bn254_",
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_",
+        "rustcrypto_rsa_",
         "rustcrypto_secp256k1_"
       ],
       "systemLinkFlags": []
@@ -318,8 +457,15 @@
       "optional": false,
       "forbiddenSymbolPrefixes": [
         "rustcrypto_bls12_",
+        "rustcrypto_bn254_",
+        "rustcrypto_groth16_",
+        "rustcrypto_groth16_bn254_",
         "rustcrypto_halo2_",
-        "rustcrypto_groth16_"
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_halo2_kzg_bn254_",
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_"
       ],
       "systemLinkFlags": []
     },
@@ -331,9 +477,16 @@
       ],
       "optional": false,
       "forbiddenSymbolPrefixes": [
-        "rustcrypto_rsa_",
-        "rustcrypto_halo2_",
+        "rustcrypto_bn254_",
         "rustcrypto_groth16_",
+        "rustcrypto_groth16_bn254_",
+        "rustcrypto_halo2_",
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_halo2_kzg_bn254_",
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_",
+        "rustcrypto_rsa_",
         "rustcrypto_secp256k1_"
       ],
       "systemLinkFlags": []
@@ -346,11 +499,18 @@
       ],
       "optional": true,
       "forbiddenSymbolPrefixes": [
-        "rustcrypto_halo2_ipa_",
-        "rustcrypto_groth16_",
-        "rustcrypto_plonk_",
         "rustcrypto_bls12_",
-        "rustcrypto_bn254_field_"
+        "rustcrypto_bn254_field_",
+        "rustcrypto_groth16_",
+        "rustcrypto_groth16_bn254_",
+        "rustcrypto_halo2_kzg_bn254_",
+        "rustcrypto_plonk_",
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_plonky2_",
+        "rustcrypto_plonky3_",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_",
+        "rustcrypto_zakura_"
       ],
       "systemLinkFlags": []
     },
@@ -362,12 +522,21 @@
       ],
       "optional": true,
       "forbiddenSymbolPrefixes": [
+        "rustcrypto_bls12_",
+        "rustcrypto_bn254_fr_",
         "rustcrypto_bn254_g1_",
         "rustcrypto_bn254_g2_",
-        "rustcrypto_halo2_",
         "rustcrypto_groth16_",
+        "rustcrypto_groth16_bn254_",
+        "rustcrypto_halo2_",
+        "rustcrypto_halo2_kzg_bn254_",
         "rustcrypto_plonk_",
-        "rustcrypto_bls12_"
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_plonky2_",
+        "rustcrypto_plonky3_",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_",
+        "rustcrypto_zakura_"
       ],
       "systemLinkFlags": []
     },
@@ -379,74 +548,22 @@
       ],
       "optional": false,
       "forbiddenSymbolPrefixes": [
-        "rustcrypto_poseidon",
         "rustcrypto_bn254_",
-        "rustcrypto_halo2_",
-        "rustcrypto_groth16_"
-      ],
-      "systemLinkFlags": []
-    },
-    {
-      "id": "poseidon",
-      "title": "Poseidon (BN254)",
-      "files": [
-        "src/poseidon.rs"
-      ],
-      "optional": true,
-      "forbiddenSymbolPrefixes": [
-        "rustcrypto_halo2_",
         "rustcrypto_groth16_",
-        "rustcrypto_plonk_",
-        "rustcrypto_bn254_g1_",
-        "rustcrypto_bn254_g2_"
-      ],
-      "systemLinkFlags": []
-    },
-    {
-      "id": "poseidon2",
-      "title": "Poseidon2 (BN254)",
-      "files": [
-        "src/poseidon2.rs"
-      ],
-      "optional": true,
-      "forbiddenSymbolPrefixes": [
+        "rustcrypto_groth16_bn254_",
         "rustcrypto_halo2_",
-        "rustcrypto_groth16_",
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_halo2_kzg_bn254_",
         "rustcrypto_plonk_",
-        "rustcrypto_bn254_g1_",
-        "rustcrypto_bn254_g2_"
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_plonky2_",
+        "rustcrypto_plonky3_",
+        "rustcrypto_poseidon",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_",
+        "rustcrypto_zakura_"
       ],
       "systemLinkFlags": []
-    },
-    {
-      "id": "groth16",
-      "title": "Groth16 BN254 verifier",
-      "files": [
-        "src/groth16.rs"
-      ],
-      "optional": true,
-      "forbiddenSymbolPrefixes": [
-        "rustcrypto_groth16_bn254_prove",
-        "rustcrypto_groth16_bn254_setup",
-        "rustcrypto_halo2_ipa_"
-      ],
-      "systemLinkFlags": [
-        "-lm"
-      ]
-    },
-    {
-      "id": "groth16_prover",
-      "title": "Groth16 BN254 circuit-bound prover",
-      "files": [
-        "src/groth16_prover_ffi.rs"
-      ],
-      "optional": true,
-      "forbiddenSymbolPrefixes": [
-        "rustcrypto_halo2_ipa_"
-      ],
-      "systemLinkFlags": [
-        "-lm"
-      ]
     },
     {
       "id": "groth16_bls12381",
@@ -457,16 +574,21 @@
       ],
       "optional": true,
       "forbiddenSymbolPrefixes": [
-        "rustcrypto_groth16_bn254_",
-        "rustcrypto_groth16_bls12381_setup",
-        "rustcrypto_groth16_bls12381_prove",
-        "rustcrypto_groth16_bls12381_prove_prepared",
+        "rustcrypto_bn254_",
+        "rustcrypto_groth16_bls12381_key_",
         "rustcrypto_groth16_bls12381_prepare",
         "rustcrypto_groth16_bls12381_prepared_",
-        "rustcrypto_groth16_bls12381_key_",
+        "rustcrypto_groth16_bls12381_prove",
+        "rustcrypto_groth16_bls12381_prove_prepared",
+        "rustcrypto_groth16_bls12381_setup",
         "rustcrypto_groth16_bls12381_v2_",
+        "rustcrypto_groth16_bn254_",
         "rustcrypto_halo2_",
-        "rustcrypto_bn254_"
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_halo2_kzg_bn254_",
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_"
       ],
       "systemLinkFlags": [
         "-lm"
@@ -493,33 +615,14 @@
         "rustcrypto_groth16_bls12381_prepared_clear"
       ],
       "forbiddenSymbolPrefixes": [
+        "rustcrypto_bn254_",
         "rustcrypto_groth16_bn254_",
         "rustcrypto_halo2_",
-        "rustcrypto_bn254_"
-      ],
-      "systemLinkFlags": [
-        "-lm"
-      ]
-    },
-    {
-      "id": "plonk_bn254",
-      "title": "PLONK BN254 verifier",
-      "files": [
-        "src/plonk_bn254.rs"
-      ],
-      "optional": true,
-      "rootSymbols": [
-        "rustcrypto_plonk_bn254_verify",
-        "rustcrypto_plonk_bn254_vk_validate",
-        "rustcrypto_plonk_bn254_proof_validate"
-      ],
-      "forbiddenSymbolPrefixes": [
-        "rustcrypto_groth16_bn254_prove",
         "rustcrypto_halo2_ipa_",
-        "rustcrypto_zakura_",
-        "rustcrypto_plonky3_",
-        "rustcrypto_plonky2_",
-        "rustcrypto_bn254_"
+        "rustcrypto_halo2_kzg_bn254_",
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_"
       ],
       "systemLinkFlags": [
         "-lm"
@@ -533,38 +636,14 @@
       ],
       "optional": false,
       "forbiddenSymbolPrefixes": [
+        "rustcrypto_bn254_",
+        "rustcrypto_groth16_bn254_",
         "rustcrypto_groth16_bn254_prove",
-        "rustcrypto_halo2_ipa_"
-      ],
-      "systemLinkFlags": [
-        "-lm"
-      ]
-    },
-    {
-      "id": "halo2_kzg",
-      "title": "Halo2 KZG BN254 verifier",
-      "files": [
-        "src/halo2.rs"
-      ],
-      "optional": true,
-      "forbiddenSymbolPrefixes": [
         "rustcrypto_halo2_ipa_",
-        "rustcrypto_groth16_bn254_prove"
-      ],
-      "systemLinkFlags": [
-        "-lm"
-      ]
-    },
-    {
-      "id": "halo2_ipa",
-      "title": "Halo2 IPA BN254 verifier/prover",
-      "files": [
-        "src/halo2_ipa.rs"
-      ],
-      "optional": true,
-      "forbiddenSymbolPrefixes": [
-        "rustcrypto_groth16_bn254_prove",
-        "rustcrypto_zakura_"
+        "rustcrypto_halo2_kzg_bn254_",
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_"
       ],
       "systemLinkFlags": [
         "-lm"
@@ -578,8 +657,14 @@
       ],
       "optional": true,
       "forbiddenSymbolPrefixes": [
+        "rustcrypto_bn254_",
+        "rustcrypto_groth16_bn254_",
         "rustcrypto_groth16_bn254_prove",
-        "rustcrypto_halo2_ipa_"
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_halo2_kzg_bn254_",
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_"
       ],
       "systemLinkFlags": [
         "-lm"
@@ -593,8 +678,15 @@
       ],
       "optional": true,
       "forbiddenSymbolPrefixes": [
+        "rustcrypto_bn254_",
+        "rustcrypto_groth16_bn254_",
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_halo2_kzg_bn254_",
+        "rustcrypto_lean_vm_",
         "rustcrypto_lean_xmss_",
-        "rustcrypto_lean_vm_"
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_"
       ],
       "systemLinkFlags": [
         "-lpthread"
@@ -608,8 +700,15 @@
       ],
       "optional": true,
       "forbiddenSymbolPrefixes": [
+        "rustcrypto_bn254_",
+        "rustcrypto_groth16_bn254_",
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_halo2_kzg_bn254_",
         "rustcrypto_lean_sphincs_",
-        "rustcrypto_lean_vm_"
+        "rustcrypto_lean_vm_",
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_"
       ],
       "systemLinkFlags": [
         "-lpthread"
@@ -623,8 +722,15 @@
       ],
       "optional": true,
       "forbiddenSymbolPrefixes": [
+        "rustcrypto_bn254_",
+        "rustcrypto_groth16_bn254_",
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_halo2_kzg_bn254_",
         "rustcrypto_lean_sphincs_",
-        "rustcrypto_lean_xmss_"
+        "rustcrypto_lean_xmss_",
+        "rustcrypto_plonk_bn254_",
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_"
       ],
       "systemLinkFlags": [
         "-lpthread"
@@ -645,15 +751,21 @@
       ],
       "optional": true,
       "forbiddenSymbolPrefixes": [
-        "rustcrypto_halo2_",
+        "rustcrypto_bn254_",
+        "rustcrypto_bulletproofs_",
         "rustcrypto_groth16_",
+        "rustcrypto_groth16_bn254_",
+        "rustcrypto_halo2_",
+        "rustcrypto_halo2_ipa_",
+        "rustcrypto_halo2_kzg_bn254_",
+        "rustcrypto_lean_",
         "rustcrypto_plonk_",
+        "rustcrypto_plonk_bn254_",
         "rustcrypto_plonky2_",
         "rustcrypto_plonky3_",
-        "rustcrypto_bn254_",
         "rustcrypto_poseidon",
-        "rustcrypto_bulletproofs_",
-        "rustcrypto_lean_"
+        "rustcrypto_poseidon2_bn254_",
+        "rustcrypto_poseidon_bn254_"
       ],
       "systemLinkFlags": [
         "-lm",

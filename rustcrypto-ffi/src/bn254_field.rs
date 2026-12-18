@@ -1,17 +1,16 @@
-//! BN254 `Fr` field-only canonical codec (C ABI).
+//! BN254 `Fr` canonical codec (C ABI).
 //!
-//! This module owns the field-only surface: the canonical 32-byte big-endian
-//! `Fr` encoding plus its validation helpers. It deliberately depends only on
-//! the scalar field (`ark_bn254::Fr` / `ark_ff`) so builds that only need
-//! field arithmetic and hashing do not pull in the BN254 G1/G2 curve or any
-//! proof backend.
+//! This module owns the standalone field surface: the canonical 32-byte
+//! big-endian `Fr` encoding plus its validation helpers. It depends only on
+//! the scalar field (`ark_bn254::Fr` / `ark_ff`), not on any proof or hash
+//! backend.
 //!
 //! # Wire format
 //!
 //! `Fr` values are exactly 32 bytes big-endian and must be canonical: values
 //! greater than or equal to the modulus are rejected and never reduced.
 //!
-//! The legacy root [`rustcrypto_bn254_fr_validate`](crate::bn254) keeps its
+//! The curve root [`rustcrypto_bn254_fr_validate`](crate::bn254) keeps its
 //! original meaning and status codes. The roots defined here are the
 //! field-only equivalents and are safe to link without the curve archive.
 
@@ -63,6 +62,7 @@ pub(crate) fn fr_from_be(bytes: &[u8]) -> Result<Fr, c_int> {
 }
 
 /// Encodes an `Fr` element as its 32-byte big-endian canonical value.
+#[allow(dead_code)]
 pub(crate) fn fr_to_be(value: &Fr) -> [u8; BN254_FR_LEN] {
     canonical_bytes(value, BN254_FR_LEN)
 }

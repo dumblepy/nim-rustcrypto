@@ -1,5 +1,19 @@
 # テスト移行表（T01 coverage mapping）
 
+> **0.4.0 breaking cutover（#129、2026-12-18）追補 — 現行テスト profile:**
+> BN254 の独立 opt-in は Cargo `bn254` / `minimal,bn254`、Nim `-d:rustcryptoBn254`、
+> archive `bn254` / `bn254_field`、独立 bundle、Nimble `fetchRustFfiBn254` /
+> `buildRustFfiBn254` / `testBn254` に統一された。**旧 profile `bn254-legacy` /
+> `bn254-field-only`、旧 define `rustcryptoBn254Legacy` / `rustcryptoBn254FieldOnly`、
+> 旧 modules / archives / 旧 fixture / 旧 gate（`test_bn254_legacy_optin.sh`,
+> `bn254_legacy_suite.nim`, `bn254_field_suite.nim` 等）は削除済み**であり、本文中の
+> 該当する移行表・件数・PASS 記録は **Historical / superseded** である。現行テストは
+> 標準非 BN254 profile + 独立 BN254 standalone、および Plonky3/Zakura/BLS v2/その他
+> の既存 opt-in を対象とする。実行結果は
+> [bn254-stage-d-evidence.md](bn254-stage-d-evidence.md) と
+> [wasi-capability-table.md](wasi-capability-table.md) を参照する（未実行を PASS と
+> 書かない）。Browser / JS / Node / PocketIC 実行は現在のテスト経路・保証ではない。
+
 - 対象ブランチ: #128 Nim 中心のテスト基盤再設計（Native + Wasmer/WASI + Bare Wasm build）
 - 根拠方針: `.agent/rules/project.mdc` 6 章、`docs/adr/ADR-0126-nim-centered-test-platform.md`
 - 生の棚卸し: `docs/engineering/test-execution-inventory.md`
@@ -12,16 +26,23 @@
   4 tests 等）は履歴であり、現行 v2/rev2 の PASS 証跡に流用しない。
 - #120 追記（2026-12-18 再監査 T09–T14 完了）: PLONK/BN254（genshi KZG / RCPLK1）廃止と
   Pasta IPA / Plonky3 AIR 移行例の gate は §6 の `ci/test_plonk_bn254_*` 行を参照する。
-  `ci/test_plonk_bn254_legacy.sh`（legacy 2+8 tests / Nim 9 cases / 標準 25 archives・129 roots）と
+  当時の `ci/test_plonk_bn254_legacy.sh`（legacy 2+8 tests / Nim 9 cases / 標準 25 archives・129 roots）は
+  **0.4.0 #129 で削除済みの Historical 記録**であり現行手順ではない。現行の
   `ci/test_plonk_bn254_migration.sh`（Zakura Rust 13+5、Plonky3 Rust 10+4、Native/WASI consumer
   265/275 checks・verify-only 268/268、共通 suite 各4、FRI interop 9×両方向、FRI verify-only
   Native/WASI 9 cases 決定性、IPA Bare 1,388,045 B / FRI Bare 2,492,749 B link-only、
   共有 resolver 39 + report 15 + #120 negative 32）は **PASS（2026-12-18 ローカル実行）**。
   `ci/bench_plonk_bn254_migration.sh` は v2 12 records（IPA 6 + FRI 6、validator PASS、
-  旧 v1 不変）。inventory は 72 modules / 567 cases / 31 entries。実測は
+  旧 v1 不変）。inventory の 72 modules / 567 cases / 31 entries は当時の履歴値で、現行は
+  §14 の 58 modules / 484 cases / 28 entries。実測は
   [`plonk-bn254-migration-evidence.md`](plonk-bn254-migration-evidence.md) §7–§10 と branch rule を参照
   （[ADR-0131](../adr/ADR-0131-plonk-bn254-genshi-kzg-abolition-pasta-fri-migration.md)）。
 - 実装後ステータス追記（2026-12-15、T02〜T09 実装後）:
+  > #129 追補: 本節および §6 に残る BN254 field-only / legacy の delta suite・旧 gate
+  > （`ci/test_bn254_legacy_optin.sh`、`ci/test_halo2_kzg_migration_legacy.sh`、
+  > `ci/test_plonk_bn254_legacy.sh`、`tests/wasi/bn254_legacy_suite.nim`、
+  > `tests/wasi/bn254_field_suite.nim` 等）および旧件数の記録は **Historical / superseded（削除済み）**。
+  > 現行の独立 BN254 は `bn254` standalone（Native/WASI 各35 cases、Bare link-only）のみ。
   - S1 Native: `ci/test_native.sh` で release 240 tests、field-only delta 40 tests、
     legacy delta 114 tests PASS。
   - S2 WASI: `nimble testWasi` で共有 suite `algorithm` 220 tests / 28 suites PASS、
@@ -191,7 +212,7 @@ T01時点の未定義・未整備: `nimble testWasi` と `nimble buildWasm` は 
 | `.github/workflows/test.yml` `lean-pq` | `ci/test_lean.sh`: lean archive build、Rust lib test、Nim lean統合とumbrella | leanSPHINCS/XMSS/VM | Rust native + Nim native | Nim native（Native-only capability明示）、Rust内部 | inlineベクタ、生成状態 | Rust/Nim test成功、WASI非対応をcapability tableに明記 | なし（Native-only維持） | 既存で同等以上（Native既存、WASI非対応明記はT04） |
 | `.github/workflows/test.yml` `zakura` | `ci/test_zakura.sh` 経由でRust unit、codec props、application、external circuit、Nim統合、P2 runtime matrix、archive isolation/verify-only/consumer/tarball/wasm build | Zakura/Pasta、external circuit | Rust/Nim native + Node/Chromium + Node WASI + PocketIC | Nim native/WASI、Rust内部、build-time gate | inline KAT、`tests/fixtures/halo2_ipa_external_chain.hex`、外部回路fixture生成 | Native/WASI同一assertion、改ざん拒否、archive/verify-only閉包、旧JS/ICP撤去後も同等以上 | Node WASI/Chromium Worker/wasm-bindgen/PocketIC実行環境固有 | 追記: Native/WASI（11 tests）PASS、Bare は Build-only PASS（75,210 bytes、imports 0、必須 7 symbols）。旧 JS/ICP gate は T07 で撤去 |
 | `.github/workflows/test.yml` `ci-strict-gate-contract` | strict gateのPASS判定ブロック、stub cargo失敗/timeout伝播、parser回帰、feature static契約 | CI fail-closed契約 | Shell + Node heredoc + stub | build-time/CI contract test（T05/T06/T08の新gate向け） | 合成report/log、stub | 正常系実Wasmer KAT、故意failure/trap/timeout/missingが非0 | Node/旧JS gate report形式依存 | T07/T08 で `ci/test_fail_closed_contract.sh` に置換済み（R01〜R07・proof interop・hygiene 負例を含む 35 項目 PASS、2026-12-16 実測） |
-| `.github/workflows/test.yml` `zkp-halo2` | `test_halo2_wasm.sh`, `test_halo2_ipa_wasm.sh`: archive分割/symbol、native/WASI(wasm32-wasip1)/unknown-unknown実行smoke | Halo2 KZG/BN254、Halo2 IPA/BN254 | Rust native + Node WASI + JS WebAssembly | Nim native/WASI（既存Nim検証を共有）、Rust内部、Bare build gate | `tests/fixtures/halo2_kzg_bn254_v1.hex`, `halo2_kzg_bn254_multi_v1.hex`, `halo2_ipa_bn254.hex`, `halo2_ipa_poseidon2*.hex` | 同一fixture検証と改ざん拒否がNative/WASIでPASS、Bareはfinal link/検証のみ | Node WASI/JS WebAssembly実行基盤固有、unknown-unknown実行保証は非目標 | 追記: WASI BN254 legacy/field-only PASS、Bare は legacy/field-only とも Build-only PASS（imports 0）。Halo2 KZG は #121 / ADR-0130 で新規用途廃止、K5 移行・legacy 回帰は `ci/test_halo2_kzg_migration_legacy.sh` で実行済み、evidence は [`halo2-kzg-migration-evidence.md`](halo2-kzg-migration-evidence.md) |
+| `.github/workflows/test.yml` `zkp-halo2` | `test_halo2_wasm.sh`, `test_halo2_ipa_wasm.sh`: archive分割/symbol、native/WASI(wasm32-wasip1)/unknown-unknown実行smoke | Halo2 KZG/BN254、Halo2 IPA/BN254 | Rust native + Node WASI + JS WebAssembly | Nim native/WASI（既存Nim検証を共有）、Rust内部、Bare build gate | `tests/fixtures/halo2_kzg_bn254_v1.hex`, `halo2_kzg_bn254_multi_v1.hex`, `halo2_ipa_bn254.hex`, `halo2_ipa_poseidon2*.hex` | 同一fixture検証と改ざん拒否がNative/WASIでPASS、Bareはfinal link/検証のみ | Node WASI/JS WebAssembly実行基盤固有、unknown-unknown実行保証は非目標 | 追記: WASI BN254 legacy/field-only PASS、Bare は legacy/field-only とも Build-only PASS（imports 0）。Halo2 KZG は #121 / ADR-0130 で新規用途廃止、K5 移行は `ci/test_halo2_kzg_migration.sh` で実行、旧 `ci/test_halo2_kzg_migration_legacy.sh` は 0.4.0 #129 で削除済み（Historical）、evidence は [`halo2-kzg-migration-evidence.md`](halo2-kzg-migration-evidence.md) |
 | `.github/workflows/test.yml` `zkp-poseidon2` | `test_poseidon2_wasm.sh`, `test_poseidon1_wasm.sh`, `test_poseidon2_halo2_wasm.sh`: KAT、symbol、native/Node WASI/WebAssembly、Halo2 gate prove/verify負例 | Poseidon1/2 BN254、Poseidon2 Halo2 gate | Rust native + Node WASI + JS WebAssembly | Nim native/WASI、Rust内部、build gate | inline KAT、固定digest | 同一KAT/負例をNative/WASIでPASS、gateはprove/verify/負例維持 | Node WASI/JS WebAssembly実行基盤固有 | 追記: WASI BN254 legacy/field-only で Poseidon/Poseidon2 PASS、Bare は legacy/field-only とも Build-only PASS（imports 0） |
 | `.github/workflows/test.yml` `zkp-plonky3` | boundary audit/compat、removed API、external Git consumer、`test_plonky3.sh`（Rust legacy tests、native/wasm archive、Node WASI、Node wasm-bindgen smoke、Nim legacy wrapper）、manual bench | Plonky3 fixed v1 legacy package、AIR framework境界 | Rust/Nim native + Node WASI + wasm-bindgen Node | Nim native/WASI、Rust内部、build-time boundary gate、Bare build | `tests/fixtures/plonky3_v1.hex`、legacy package生成fixture | Native/WASI同一Nim検証、boundary/verify-only閉包、JS smoke非依存 | Node WASI/wasm-bindgen/Node adapter実行環境固有 | 既存で同等以上（Nim/Rust/boundary一部既存、JS/WASI未移行） |
 | `.github/workflows/test.yml` `zkp-plonky3-application` | `test_plonky3_application.sh`: Rust PRF/KAT、external AIR tests、prover/verify-only bundle、Nim wrapper/typed/P1 smoke/provider/verify-only/coexistence、removed API、Worker/Chromium + Node/WASI、minimal deps、PocketIC、fresh consumer、tamper、fresh AIR WASM | Plonky3 application AIR 3/4/6/8/9、fresh AIR、PRF | Rust/Nim native + Node/Chromium + Node WASI + PocketIC | Nim native/WASI、Rust内部、build-time gate | tests fixture + `examples/plonky3-external-air`/`fresh-consumer` 生成fixture | 全AIRの検証と改ざん/不正入力拒否がNative/WASIで維持、tamper/consumer契約維持、必須runtime skipなし | Chromium/Node/PocketIC/wasm-bindgen実行環境固有 | 追記: WASI は `bash ci/test_plonky3_app_wasi.sh` で 26/13/9/3/2/3 tests PASS（fixtures 生成 + prover/verify-only bundle）。Bare は prover/verify-only final link PASS（imports 0、symbol closure）。旧 Web/ICP gate は T07 で撤去 |
@@ -202,7 +223,7 @@ T01時点の未定義・未整備: `nimble testWasi` と `nimble buildWasm` は 
 | `.github/workflows/test.yml` `zkp-groth16-bls12381-web` | `test_groth16_bls12381_web.sh`, `test_groth16_bls12381_prf_web.sh`: Node WASM prover、WASI verifier、Chromium Worker、PocketIC、T01 KAT、改ざん/不正入力拒否、3x3 cross-runtime matrix | Groth16/BLS12-381 browser/WASI/ICP、H3 PRF/T10 | Node/Chromium + Node WASI + PocketIC | Nim native/WASI（Native↔WASI相互検証）、Rust内部、build gate | BLS fixtures + T10/PRF生成fixture | Native/WASI相互検証、改ざん/不正公開入力/KAT拒否、deterministic codec同一期待値 | Chromium/Node/PocketIC実行環境固有 | 追記: WASI verifier 15 / prover 21 tests PASS（既存 BLS fixture/negative suite）。Browser/ICP matrix は T07 で撤去し、Native↔WASI 専用 cross-runtime matrix は未追加 |
 | `.github/workflows/test.yml` `zkp-halo2-ipa-web` | `test_halo2_ipa_web.sh`: cubic/Poseidon2 circuitをbrowser module Workerでprepare/prove/verify、負例 | Halo2 IPA/BN254 browser prover | Node/Chromium + wasm-bindgen | Nim native/WASI（`test_halo2_ipa.nim`拡張）、Rust内部 | `halo2_ipa_bn254.hex`, `halo2_ipa_poseidon2.hex` | prepare/prove/verify/負例/改ざん拒否をNative/WASIでPASS | Chromium Worker/wasm-bindgen実行環境固有、Worker計測は保証外 | 既存で同等以上（Nim native既存、WASI未移行） |
 | `.github/workflows/test.yml` `zkp-halo2-axiom-lint` | `check_halo2_axiom_warnings.sh`: native/wasm32-unknown-unknown/wasm32-wasip1で`-D warnings` | vendored halo2-axiom | Rust build-time | build-time gate（維持） | なし | 全targetでwarningゼロ、非0失敗 | なし（維持） | 既存で同等以上（build-time gate） |
-| `.github/workflows/test.yml` `zkp-benchmarks` | workflow_dispatch限定で`benchmarks_branch85.sh`: Poseidon1/2、Halo2 IPA native bench、RSS | ベンチ対象API | Rust native | Native bench（手動、非日常gate） | 生成JSON | 手動実行のみ、PR gateにしない | なし（非日常bench維持） | 既存で同等以上（手動維持） |
+| `.github/workflows/test.yml` `zkp-benchmarks`（0.4.0 #129 で REMOVED） | workflow_dispatch限定で`benchmarks_branch85.sh`: Poseidon1/2、Halo2 IPA native bench、RSS | ベンチ対象API | Rust native | Native bench（手動、非日常gate） | 生成JSON | 手動実行のみ、PR gateにしない | なし（非日常bench維持） | 既存で同等以上（手動維持） |
 | `.github/workflows/test.yml` `linux-x86_64-docker-compose` | Docker内`test.sh`（Rust test、native/wasm archive、vendor同期、`nimble test -y`、exec smoke）とstaging | Linux x86_64標準bundle、Nimテスト | Docker + Rust/Nim native + build（WASI実行なし） | S1/S2/S3共通helperへ再構成（T03/T05/T08） | 生成archive、bundle | Rust/Nimテスト成功、staging契約成功、Wasmer WASIを追加検証 | なし（基盤移行） | 既存で同等以上（既存範囲、WASI未搭載） |
 | `.github/workflows/test.yml` `macos-arm64-smoke` | `test.sh`（macOS native）、system Bash 3.2 boundary compat、macos-arm64 staging | macOS arm64 native、release境界 | Rust/Nim native + Bash | 維持（Native macOS + build gate） | 生成archive、staging | macOS native test/staging成功、Bash 3.2互換維持 | なし（維持） | 既存で同等以上（macOS wasmは対象外） |
 | `.github/workflows/release.yml` `build-release-asset-linux` | Rust test、boundary/removed API/external Git、fresh AIR Chromium、legacy Plonky3、3 target archive build、opt-in banners、validate/stage、archive split、vendor同期、`nimble test`、隔離Nimble consumer、release upload | release bundle全契約、consumer | Rust/Nim native + Node/Chromium + Node WASI + wasm-bindgen（JS gateを含む） | build/test helper（T03/T05/T06/T08）へ統合。release契約は維持 | 配布tarball/manifest/checksum、consumer生成 | S1/S2/S3とパッケージ契約成功後にrelease、JS実行なし、consumerがpassLなしでlink | Node/Playwright/wasm-bindgen/Node WASI実行基部固有 | T07/T08 で JS gate 撤去・helper 統合済み（S1/S2/S3/interop/coverage/contract 配線、YAML parse/check_toolchain PASS）。GitHub Actions 実実行のみ R09 blocker |
@@ -214,8 +235,7 @@ T01時点の未定義・未整備: `nimble testWasi` と `nimble buildWasm` は 
 |---|---|---|---|---|---|---|---|---|
 | `fetchRustFfi` | GitHub Releaseから標準bundle取得 | 配布bundle | network/install | build/install helper（維持、T03でsource buildと区別） | release asset | 正しいtarget/manifestを取得 | なし（維持） | 既存で同等以上（install経路） |
 | `fetchRustFfiZakura` | opt-in Zakura bundle取得 | Zakura opt-in | network/install | build/install helper（維持） | release asset | checksum/manifest一致 | なし（維持） | 既存で同等以上 |
-| `fetchRustFfiBn254Legacy` | opt-in BN254 legacy bundle取得 | BN254 legacy | network/install | build/install helper（維持） | release asset | checksum/manifest一致 | なし（維持） | 既存で同等以上 |
-| `fetchRustFfiBn254FieldOnly` | opt-in BN254 field-only bundle取得 | BN254 field-only | network/install | build/install helper（維持） | release asset | checksum/manifest一致 | なし（維持） | 既存で同等以上 |
+| `fetchRustFfiBn254`（0.4.0 #129。旧 `fetchRustFfiBn254Legacy` / `fetchRustFfiBn254FieldOnly` は **REMOVED**） | 独立 BN254 standalone bundle取得（asset `rustcrypto-ffi-bn254-v<version>-<target>.tar.gz` + `.sha256`、profile label `bn254`） | 独立 BN254 standalone（Fr codec + G1/G2 validation） | network/install | release asset / bundle validator | `bn254`, `bn254_field`, `field_profile`, `common` manifest/checksum | checksum/manifest一致、退役 archive 不在 | なし（維持） | 実行結果は [bn254-stage-d-evidence.md](bn254-stage-d-evidence.md) を参照 |
 | `buildRustFfiArchives` | 構築済みstaticlibを方式別archiveへ分割 | archive split | build | build-time helper（T03） | Cargo staging staticlib | manifest/root/checksum検証 | なし（維持） | 既存で同等以上 |
 | `buildRustFfiLocal` | 3 target Rust build、split、vendor同期 | 標準bundle build | build | build helper（T03、T08でCIと共有） | source lockfile | 3 target生成・同期成功 | なし（維持） | 既存で同等以上 |
 | `buildPlonky3ExampleBundle` | example/consumer Plonky3 bundle build | Plonky3 example | build | build helper（維持、T06/T08で参照） | example source | verify-only/prover bundle生成、root所有検証 | なし（維持） | 既存で同等以上 |
@@ -354,7 +374,7 @@ T01時点の未定義・未整備: `nimble testWasi` と `nimble buildWasm` は 
 | 旧ファイル・ケースID / job・task名 | 検証内容 | 対象API/feature | 現行runtime | 移行先 | fixture | 受入条件 | 廃止理由（環境固有のみ） | 証跡/status |
 |---|---|---|---|---|---|---|---|---|
 | `ci/test_archive_split.sh` | 3 Nim consumerのlinkとnmで未使用symbol不在、manifest検証 | 標準archive分離 | Rust/Nim native | build-time gate（維持） | 生成archive | 未使用root不在、重複/未解決なし | なし | 既存で同等以上 |
-| `ci/test_bn254_legacy_optin.sh` | legacy/field-only opt-in bundle、policy、Nim consumer、legacy KAT | BN254 opt-in | Rust/Nim native + build | build-time gate + Nim native（維持） | `tests/fixtures/groth16_bn254_v1.hex`等 | opt-in定義でのみlink/KAT成功、標準隔離 | なし | 既存で同等以上 |
+| ~~`ci/test_bn254_legacy_optin.sh`~~（**REMOVED #129 / Historical**） | 旧 legacy/field-only opt-in bundle、policy、Nim consumer、legacy KAT（現行 tree に script・fixture・backend なし） | 旧 BN254 opt-in | — | 退役拒否は `ci/test_retired_bn254_rejection.sh`、現行 standalone は `ci/test_bn254_standalone.sh` | 旧 `tests/fixtures/groth16_bn254_v1.hex` 等は削除済み | 現行ゲートでは旧 feature/define/module/archive/root/asset を fail-closed 拒否 | なし（Historical） | **REMOVED (#129) / Historical**。旧 PASS 記録は現行 coverage に数えない |
 | `ci/test_bulletproofs_r1cs.sh` | Rust test、WASI/Node/Worker smoke、Nim FFI、archive | Bulletproofs R1CS | Rust/Nim native + Node WASI/Chromium | Nim native/WASI + Rust + build gate | 生成fixture | Native/WASI同一proof/負例PASS | Node WASI/Chromium/wasm-bindgen固有 | 追記: WASI は `bash ci/test_bulletproofs_wasi.sh` で 12 tests PASS、Bare は `ci/build_wasm.sh` final link PASS（imports 0、`rustcrypto_bulletproofs_r1cs_validate`）。旧 JS 部分は T07 で削除 |
 | `ci/test_feature_contract.sh` | required-features/feature closureの静的+`cargo check` | Cargo feature | Rust build-time | build-time gate（維持） | Cargo metadata/Toml | 全check期待どおり | なし | 既存で同等以上 |
 | `ci/test_field_profiles.sh` | field-only bundle/manifest、symbol分離、Nim test、consumer | field profile/BN254 field | Rust/Nim native + build | build-time gate + Nim native（維持） | 生成bundle | 禁止archive/root不在、field-only test成功 | なし | 既存で同等以上 |
@@ -371,12 +391,12 @@ T01時点の未定義・未整備: `nimble testWasi` と `nimble buildWasm` は 
 | `ci/test_halo2_ipa_wasm.sh` | archive/symbol、native/Node WASI/WebAssembly fixture smoke | Halo2 IPA/BN254 | Rust native + Node WASI/JS | Nim native/WASI + Bare build | halo2_ipa fixtures | 同一fixture/負例PASS、Bare link検証 | Node WASI/JS実行基盤固有 | 未移行 |
 | `ci/test_halo2_ipa_web.sh` | 2 circuit Worker prove/verify、負例 | Halo2 IPA browser | Node/Chromium/wasm-bindgen（未接続gate） | Nim native/WASI | halo2_ipa fixtures | prepare/prove/verify/負例PASS | Chromium/wasm-bindgen固有 | 未移行 |
 | `ci/test_halo2_lookup_probe.sh` | lookup argument native/Node WASI、positive/negative report、import検査 | Halo2 lookup probe | Rust native + Node WASI | Rust内部（native）またはNim WASI検証、Bare build | 生成/固定probe | 正負結果一致、想定外importなし | Node WASI実行基盤固有 | 未移行 |
-| `ci/test_halo2_wasm.sh` | archive/symbol、native fixture smoke + K5 legacy Rust gate | Halo2 KZG/BN254 legacy v1 | Rust native + Node WASI/JS | Nim native/WASI（legacy delta wrapper）+ Bare build + 新 profile gate | `halo2_kzg_bn254_v1.hex`, `halo2_kzg_bn254_multi_v1.hex` 等 | 同一legacy fixture正負はNative/WASI（R10.5 legacy delta 114/110）とBare build-only（961,304 bytes / imports 0、Halo2 KZG 4 symbols 追加後）で維持済み。新規用途廃止・Pasta IPA/Plonky3 AIR移行と混用拒否は `ci/test_halo2_kzg_migration.sh` / `ci/test_halo2_kzg_migration_legacy.sh` で検証済み | Node WASI/JS実行基盤固有（K5: ADR-0130） | 旧 Node/JS smoke は historical。K5 実行結果は [`halo2-kzg-migration-evidence.md`](halo2-kzg-migration-evidence.md) §7 |
+| `ci/test_halo2_wasm.sh` | archive/symbol、native fixture smoke + K5 legacy Rust gate | Halo2 KZG/BN254 legacy v1 | Rust native + Node WASI/JS | Nim native/WASI（legacy delta wrapper）+ Bare build + 新 profile gate | `halo2_kzg_bn254_v1.hex`, `halo2_kzg_bn254_multi_v1.hex` 等 | 同一legacy fixture正負はNative/WASI（R10.5 legacy delta 114/110）とBare build-only（961,304 bytes / imports 0、Halo2 KZG 4 symbols 追加後）で維持済み。新規用途廃止・Pasta IPA/Plonky3 AIR移行と混用拒否は現行 `ci/test_halo2_kzg_migration.sh` で検証済み（旧 `ci/test_halo2_kzg_migration_legacy.sh` は 0.4.0 #129 で削除済み） | Node WASI/JS実行基盤固有（K5: ADR-0130） | 旧 Node/JS smoke は historical。K5 実行結果は [`halo2-kzg-migration-evidence.md`](halo2-kzg-migration-evidence.md) §7 |
 | `ci/test_halo2_kzg_migration.sh`（新規・2026-12-17 v2 更新） | Pasta IPA external example（`0x2_1001` single v1 / `0x2_1002` multi v2、256 rows）の正負、copy/gate/transition/16-bit range boolean+recomposition 制約レベル負例、instance 列数/交換/長さ、wrong k/VK/params/public/proof、malformed/non-canonical/subgroup/trailing/oversize、historical multi v1 拒否、旧KZG⇔新profile相互拒否、Native/WASI/Bare | Halo2 KZG legacy → Pasta IPA（Plonky3 FRI AIR は別 gate） | Rust example 20 tests / verify-only 14 tests + Native/WASI Nim consumer（emit 356 / cross 354 checks）+ verify-only consumer（pinned 360 / fresh 372 checks）+ Bare link-only | Native/WASI 共通 consumer + Rust内部 + Bare build/link（実行しない） | `tests/fixtures/halo2_kzg_migration/*`（revision `...-v2`、single v1 / multi v2 + historical 4 files、witness/PK なし） | 全 positive/negative が fail-closed、独立 pin と独立 public inputs、verify-only 3 target 10 roots/2 stubs、Bare Nim 1,301,833 B / `61abc6be...` imports 0 exports 2 roots 9 は link のみ | なし（新規 gate） | **PASS**（2026-12-17 再監査）。旧 2026-12-16 v1 の Rust 11 tests、333/331 checks、Bare 1,265,863 B は履歴。詳細は §13 と evidence §7 |
-| `ci/test_halo2_kzg_migration_fri.sh`（新規・実行済み） | Plonky3 external AIR `(10,2)` rev2 migration の prover 正負・constraint-level 負例、descriptor pin/schema/limit、historical v1 / 旧 KZG / IPA wire 拒否、Native/WASI prover suite + fresh proof interop、verify-only Native/WASI 9 cases + prove compile-negative + feature/manifest/archive/symbol closure、Bare verify-only final link/負例 | Plonky3 application `plonky3-app` / `plonky3-app-verify-only` 上の Halo2 FRI migration AIR | Rust example 14 / verify-only 6、FFI 8 / verify-only 5、prover Nim 各 11 cases、interop 3×両方向、verify-only Nim 各 9 cases + Bare link-only | Native/WASI 共通 Nim suite + Rust内部 + build/link closure + Bare build/link（実行しない） | `tests/fixtures/halo2_kzg_migration/fri/{v1,v2,manifest.json}`（public-only、witness/PK なし、rev2 manifest 334 B pin `614a7cb7...`） | 全 positive/negative fail-closed、manifest 負例 39 / report 負例 15、Bare 1,921,876 B / `7b54fcaf...` imports 0 exports 2 roots 10、実行しない | なし（新規 gate） | **PASS**（2026-12-17）。inventory 69 modules / 537 cases。詳細は §13 と evidence §7 |
-| `ci/test_halo2_kzg_migration_legacy.sh`（新規・実行済み） | 旧 legacy v1 互換の維持と、新 IPA/FRI proof を旧 legacy verifier が拒否すること、旧 KZG blob を新 profile が拒否すること | Halo2 KZG legacy v1 + 新 profile 分離 | Rust legacy tests（`full,bn254-legacy`） | Native Nim/WASI legacy delta + Bare build/link（実行しない） | legacy fixtures + 新 profile proof/instances | legacy 履歴検証互換と cross-profile 拒否、BN254 rollback 禁止 | なし（新規 gate） | **PASS**（直近記録: 2026-12-16）。`lib_halo2` 117 / `halo2_multi_fixture` 1 / `halo2_robustness` 12 / `halo2_kzg_migration` 3 tests。詳細は evidence §7 |
-| `ci/test_plonk_bn254_legacy.sh`（新規・実行済み） | PLONK/BN254 legacy v1（genshi / KZG / RCPLK1）の明示 opt-in 回帰、標準 build の genshi/KZG/plonk symbol 不在、旧 fixture 不変、Nim define fail-closed | PLONK/BN254 legacy opt-in | Rust/Nim legacy opt-in（Native/WASI） + build-time symbol closure | Native/WASI 回帰 + dependency/archive/manifest/final-link closure | `tests/fixtures/plonk_bn254_v1.hex`（不変） | 標準 default に legacy symbol 不在、legacy opt-in 正負と旧 API/wire 意味不変、fixture 正例/不正形式/非canonical/public count/panic 不在 | なし（新規 gate） | **PASS**（2026-12-17）。fixture pin、`archives.json` root/forbidden、standard vs legacy closure、Rust lib 2 / integration 8、`plonk_fixture` 一致、Nim 9 cases + define fail-closed、fresh/existing standard bundle 25 archives/129 roots（genshi/KZG/plonk 不在）。詳細は evidence §6 |
-| `ci/test_plonk_bn254_migration.sh`（新規・実行済み） | Pasta/IPA 移行例 `0x2_2001`–`0x2_2003` と Plonky3 Hiding FRI AIR `(11,1)`–`(13,1)` の正負、constraint-level 負例、旧 RCPLK1 相互拒否、独立 pin / expected public、FRI public-only fixtures/exporter、Native/WASI 共通 suite（prover 4 + verify-only 9 + interop 9×両方向）、fresh consumer、IPA/FRI Bare final link（link-only）、verify-only closure | PLONK/BN254 legacy → Pasta IPA / Plonky3 FRI（#120） | Rust example tests + Native/WASI 共通 Nim suite + build-time closure + Bare build/link（実行しない） | Native/WASI 共通 suite + Rust 内部 + Bare build/link | IPA public-only fixtures + `tests/fixtures/plonk_bn254_migration/fri/*`（manifest sha256 `a3d119e5...`、AIR pins `7662a223...`/`4ab3e580...`/`d01cd8ac...`） | 全 positive/negative fail-closed、verify-only に prover roots 不在、FRI interop 9×両方向、FRI verify-only Native/WASI 9 cases 決定性 runs=2、Bare link-only は IPA 1,388,045 B / FRI 2,492,749 B、negative 32/39/15 | なし（新規 gate） | **PASS**（2026-12-18 T09–T14）。Zakura Rust 13+5、Plonky3 Rust 10+4、Native/WASI consumer 265/275 checks、IPA verify-only 268/268、FRI verify-only Native 8,534,448 B / WASI 5,411,880 B、FRI Bare 2,492,749 B sha256 `7f808d79...` imports 0 exports 2 roots 10、inventory 72/567。詳細は evidence §7–§10 / guide / branch rule |
+| `ci/test_halo2_kzg_migration_fri.sh`（新規・実行済み） | Plonky3 external AIR `(10,2)` rev2 migration の prover 正負・constraint-level 負例、descriptor pin/schema/limit、historical v1 / 旧 KZG / IPA wire 拒否、Native/WASI prover suite + fresh proof interop、verify-only Native/WASI 9 cases + prove compile-negative + feature/manifest/archive/symbol closure、Bare verify-only final link/負例 | Plonky3 application `plonky3-app` / `plonky3-app-verify-only` 上の Halo2 FRI migration AIR | Rust example 14 / verify-only 6、FFI 8 / verify-only 5、prover Nim 各 11 cases、interop 3×両方向、verify-only Nim 各 9 cases + Bare link-only | Native/WASI 共通 Nim suite + Rust内部 + build/link closure + Bare build/link（実行しない） | `tests/fixtures/halo2_kzg_migration/fri/{v1,v2,manifest.json}`（public-only、witness/PK なし、rev2 manifest 334 B pin `35ef1898...`） | 全 positive/negative fail-closed、manifest 負例 39 / report 負例 15、Bare 1,921,876 B / `7b54fcaf...` imports 0 exports 2 roots 10、実行しない | なし（新規 gate） | **PASS**（2026-12-17）。inventory 69 modules / 537 cases。詳細は §13 と evidence §7 |
+| ~~`ci/test_halo2_kzg_migration_legacy.sh`~~（**REMOVED #129 / Historical**） | 旧 legacy v1 互換・旧 KZG wire の履行記録（現行 tree に script・旧 fixture・`full,bn254-legacy` feature なし） | 旧 Halo2 KZG legacy v1 + 新 profile 分離 | — | 現行 IPA 移行 gate は `ci/test_halo2_kzg_migration.sh`、退役拒否は `ci/test_retired_bn254_rejection.sh` | 旧 fixture は削除済み | 現行ゲートでは旧 feature/define/module/archive/root/asset を fail-closed 拒否 | なし（Historical） | **REMOVED (#129) / Historical**（旧 PASS 記録 2026-12-16: `lib_halo2` 117 / `halo2_multi_fixture` 1 / `halo2_robustness` 12 / `halo2_kzg_migration` 3 tests）。現行 evidence へ流用しない |
+| ~~`ci/test_plonk_bn254_legacy.sh`~~（**REMOVED #129 / Historical**） | 旧 PLONK/BN254 legacy v1（genshi / KZG / RCPLK1）opt-in 回帰の履行記録（現行 tree に script・旧 fixture・legacy feature なし） | 旧 PLONK/BN254 legacy opt-in | — | 現行 PLONK 移行 gate は `ci/test_plonk_bn254_migration.sh`、退役拒否は `ci/test_retired_bn254_rejection.sh` | 旧 `tests/fixtures/plonk_bn254_v1.hex` 等は削除済み | 現行ゲートでは旧 feature/define/module/archive/root/asset を fail-closed 拒否し標準 profile に退役 symbol なし | なし（Historical） | **REMOVED (#129) / Historical**（旧 PASS 記録 2026-12-17）。現行 evidence へ流用しない |
+| `ci/test_plonk_bn254_migration.sh`（新規・実行済み） | Pasta/IPA 移行例 `0x2_2001`–`0x2_2003` と Plonky3 Hiding FRI AIR `(11,1)`–`(13,1)` の正負、constraint-level 負例、旧 RCPLK1 相互拒否、独立 pin / expected public、FRI public-only fixtures/exporter、Native/WASI 共通 suite（prover 4 + verify-only 9 + interop 9×両方向）、fresh consumer、IPA/FRI Bare final link（link-only）、verify-only closure | PLONK/BN254 legacy → Pasta IPA / Plonky3 FRI（#120） | Rust example tests + Native/WASI 共通 Nim suite + build-time closure + Bare build/link（実行しない） | Native/WASI 共通 suite + Rust 内部 + Bare build/link | IPA public-only fixtures + `tests/fixtures/plonk_bn254_migration/fri/*`（manifest sha256 `4de8ccbf...`、AIR pins `ad5dcba0...`/`7fff79ca...`/`cd3a0658...`） | 全 positive/negative fail-closed、verify-only に prover roots 不在、FRI interop 9×両方向、FRI verify-only Native/WASI 9 cases 決定性 runs=2、Bare link-only は IPA 1,388,045 B / FRI 2,492,749 B、negative 32/39/15 | なし（新規 gate） | **PASS**（2026-12-18 T09–T14）。Zakura Rust 13+5、Plonky3 Rust 10+4、Native/WASI consumer 265/275 checks、IPA verify-only 268/268、FRI verify-only Native 8,534,448 B / WASI 5,411,880 B、FRI Bare 2,492,749 B sha256 `7f808d79...` imports 0 exports 2 roots 10、inventory 72/567。詳細は evidence §7–§10 / guide / branch rule |
 | `ci/test_hpke_web.sh` | HPKE interop vectorをNim/Chromium(Node)で検証 | HPKE RFC9180 | Rust/Nim native + Node/Chromium（未接続gate） | Nim native/WASI、Rust内部 | `tests/fixtures/hpke/base.json` | vector/負例をNim/WASIでPASS | Browser/Node interop環境固有 | 未移行 |
 | `ci/test_ic_branch85.sh` | branch85 canisterをPocketICで検証 | Halo2 IPA/composite canister | PocketIC/Node（未接続gate） | Native/WASI検証 + 必要ならcanister link gate | 抽出fixture | 検証/負例/改ざん拒否 | PocketIC/ICP host固有 | 未移行 |
 | `ci/test_ic_branch88_composite.sh` | composite canisterをPocketICで検証 | composite circuits canister | PocketIC/Node（未接続gate） | Native/WASI検証 + 必要ならcanister link gate | 生成fixture | 全circuit検証/負例/改ざん拒否 | PocketIC/ICP host固有 | 未移行 |
@@ -729,14 +749,43 @@ copy / gate / transition / 16-bit range（boolean + recomposition）/ public bin
 
 **entrypoint / profile / inventory（2026-12-17 時点）:**
 
-- `nimble testHalo2KzgMigration` は `ci/test_halo2_kzg_migration.sh` と
-  `ci/test_halo2_kzg_migration_legacy.sh`、`nimble testHalo2KzgMigrationFri` は
+- `nimble testHalo2KzgMigration` は `ci/test_halo2_kzg_migration.sh`、
+  `nimble testHalo2KzgMigrationFri` は
   `ci/test_halo2_kzg_migration_fri.sh`、`nimble benchHalo2KzgMigration` は
-  `ci/bench_halo2_kzg_migration.sh` を呼ぶ。いずれも opt-in で、標準 `nimble test` /
+  `ci/bench_halo2_kzg_migration.sh` を呼ぶ（旧 `ci/test_halo2_kzg_migration_legacy.sh` は
+  0.4.0 #129 で削除済み）。いずれも opt-in で、標準 `nimble test` /
   `testWasi` / `buildWasm` の既定動作・test inventory を変更しない。
-- `RUSTCRYPTO_TEST_PROFILE` は `release` / `default` / `field-only` / `legacy` のみ、
+- （0.4.0 #129 追補: 現行 `RUSTCRYPTO_TEST_PROFILE` は `release` / `default` / `bn254` のみ。旧 `field-only` / `legacy` は削除済み）旧記録: `RUSTCRYPTO_TEST_PROFILE` は `release` / `default` / `field-only` / `legacy` のみ、
   `BUILD_WASM_PROFILE` は標準 `ci/build_wasm.sh` の label 用であり、IPA/FRI 移行 gate の
   profile 切替には使わない（専用 script の固定 profile / manifest 経路を使用）。
-- 共有 inventory は 69 modules / 537 cases（`python3 ci/test_validate_test_cases.py`
-  10 tests OK、`cd ci/wasm && python3 -m unittest` 78 tests OK）。Bare は final link /
-  静的検証のみで実行 PASS ではない（experimental / 未監査 / production-blocked を維持）。
+- 共有 inventory は 2026-12-17 時点の履歴値 69 modules / 537 cases。**#129 現行は
+  58 modules / 484 cases / 28 entries**（`python3 ci/audit_test_entrypoints.py`、
+  `python3 ci/test_validate_test_cases.py`、`cd ci/wasm && python3 -m unittest` で再検証）。
+  Bare は final link / 静的検証のみで実行 PASS ではない
+  （experimental / 未監査 / production-blocked を維持）。
+
+## 14. #129 0.4.0 coverage mapping（BN254 独立化・退役 backend 削除）
+
+- 現行 BN254 テスト profile は **bn254 standalone** のみ: Cargo `bn254` / `minimal,bn254`、
+  Nim `-d:rustcryptoBn254`、archives `bn254` + `bn254_field` + shared `field_profile` /
+  `common`、独立 bundle `rustcrypto-ffi-bn254-v<version>-<target>.tar.gz`、Nimble
+  `fetchRustFfiBn254` / `buildRustFfiBn254` / `testBn254`。Native/WASI は既存 Fr/G1/G2
+  codec/validation の同一 Nim suite、Bare は `nimble buildWasm` による final link /
+  static validation のみ（実行 PASS ではない）。
+- 退役テスト・gate・fixture は現行 tree から削除: `tests/wasi/bn254_legacy_suite.nim`,
+  `tests/wasi/bn254_field_suite.nim`, `ci/test_bn254_legacy_optin.sh` 等の旧 legacy /
+  field-only gate、`test_groth16.nim` / `test_groth16_prover.nim` / `test_plonk.nim` /
+  `test_halo2*.nim` / `test_halo2_ipa*.nim` / `test_poseidon*.nim`、旧 BN254 fixtures。
+  本文の旧行・旧件数は Historical / superseded であり現行 coverage に数えない。
+- 新規/保持テスト: 独立 BN254 standalone positive/negative（Fr canonical/noncanonical、
+  G1/G2 encoding・infinity・on-curve/subgroup・長さ/NULL/error）、退役
+  feature/define/module/C ABI/archive/asset の拒否（実際の compile/link/unknown feature
+  診断）、標準・独立 bundle の manifest/ownership/symbol closure、新 API（Plonky3 HP-4 /
+  Zakura HP-3 / BLS v2）の KAT・negative・interop。実行コマンド・件数・結果は
+  [bn254-stage-d-evidence.md](bn254-stage-d-evidence.md) と
+  [wasi-capability-table.md](wasi-capability-table.md) を参照する（本改訂では未実行の
+  結果を主張しない）。Browser / JS / Node / PocketIC 実行は現在の保証ではない。
+
+## BN254 実行責務
+
+Contract の `ci/test_bn254_standalone.sh --contract-only` は Native suite、4 archive と ABI、tarball、direct/umbrella consumer を検証する。引数なしの standalone は加えて WASI 実行と Bare final link を検証する。正規 S2 は `ci/test_wasi_profiles.sh` の BN254 suite、S3 は `ci/build_bare_wasm_profiles.sh` の BN254 probe と report 検証であり、Contract から runtime を実行しない。`ci/test_native_profiles.sh` は `core`（release/bn254）/ `zkp-a`（lean/Zakura 系）/ `zkp-b`（Plonky3 application、Bulletproofs、migration priority と BLS/Groth16）を提供し、既定成果物先は repo 外の `${TMPDIR:-/tmp}/opencode/ci-native-profiles`（path-based fresh consumer 用）。`RUSTCRYPTO_BN254_SKIP_WASI` は拒否する。実行結果は [bn254-stage-d-evidence.md](bn254-stage-d-evidence.md) を参照。

@@ -24,12 +24,21 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$repo_root/ci/lib/shared_archive_lock.sh"
 cd "$repo_root"
 
 fail() {
   printf 'test_contract: ERROR: %s\n' "$*" >&2
   exit 1
 }
+
+cleanup() {
+  local status=$?
+  shared_archive_lock_release || status=1
+  exit "$status"
+}
+trap cleanup EXIT
+shared_archive_lock_acquire "$repo_root" || fail "failed to acquire shared archive lock"
 
 artifact_dir="${CONTRACT_ARTIFACT_DIR:-$repo_root/build/ci-contract}"
 mkdir -p "$artifact_dir" || fail "cannot create CONTRACT_ARTIFACT_DIR: $artifact_dir"
@@ -58,8 +67,8 @@ for script in \
   ci/test_field_profiles.sh \
   ci/test_field_profiles_c_header.sh \
   ci/test_feature_contract.sh \
-  ci/test_bn254_legacy_optin.sh \
-  ci/check_halo2_axiom_warnings.sh \
+  ci/test_bn254_standalone.sh \
+  ci/test_retired_bn254_rejection.sh \
   ci/test_plonky3_framework_boundary_compat.sh \
   ci/test_release_consumer.sh \
   ci/test_release_archive_staging.sh; do
@@ -101,7 +110,16 @@ phase() {
 }
 
 phase "1/9 archive split"
-bash "$repo_root/ci/test_archive_split.sh"
+if [[ "$reuse_standard" == "1" ]]; then
+  # Release reuse mode validates the same-workspace standard bundles prepared
+  # by the S1/S2/S3 jobs; do not rebuild or invalidate their identities.
+  bash "$repo_root/ci/test_archive_split.sh"
+else
+  # Source-build mode runs after opt-in S1 gates that intentionally write
+  # full+feature profiles to dist/<target>/release. Rebuild the canonical
+  # standard bundle instead of validating an unrelated leftover profile.
+  RUSTCRYPTO_ARCHIVE_SPLIT_REBUILD=1 bash "$repo_root/ci/test_archive_split.sh"
+fi
 
 phase "2/9 field profiles"
 bash "$repo_root/ci/test_field_profiles.sh"
@@ -112,12 +130,11 @@ bash "$repo_root/ci/test_field_profiles_c_header.sh"
 phase "4/9 feature contract"
 bash "$repo_root/ci/test_feature_contract.sh"
 
-phase "5/9 BN254 legacy opt-in (reuse validated field-only bundle)"
-RUSTCRYPTO_BN254_OPTIN_REUSE_FIELD_ONLY=1 \
-  bash "$repo_root/ci/test_bn254_legacy_optin.sh"
+phase "5/9 standalone BN254 positive (contract-only)"
+bash "$repo_root/ci/test_bn254_standalone.sh" --contract-only
 
-phase "6/9 halo2-axiom warnings"
-bash "$repo_root/ci/check_halo2_axiom_warnings.sh"
+phase "6/9 retired BN254 feature/define/module/archive rejection"
+bash "$repo_root/ci/test_retired_bn254_rejection.sh"
 
 phase "7/9 Plonky3 framework boundary compatibility"
 bash_path="$(command -v bash)"

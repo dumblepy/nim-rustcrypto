@@ -1,4 +1,5 @@
-//! Single-instance migration of `tests/fixtures/halo2_kzg_bn254_v1.hex`.
+//! Single-instance migration of the retired Halo2 KZG/BN254 single fixture
+//! (preserved only as an inert rejection vector under `tests/inert_negative/`).
 //!
 //! Legacy statement (over BN254 `Fr`): one advice cell assigned the witness
 //! value `x` with equality enabled and constrained to instance column 0 value

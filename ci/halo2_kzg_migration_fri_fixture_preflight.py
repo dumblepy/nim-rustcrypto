@@ -56,7 +56,7 @@ MANIFEST_FILE = "manifest.json"
 MANIFEST_SCHEMA_VERSION = 1
 MANIFEST_REVISION = "halo2-kzg-migration-fri-fixtures-v1"
 CURRENT_AIR_REVISION = 2
-MANIFEST_SHA256 = "904fda45438770859002391a40f120f6846d8171b7fbaf43112661dfdbab8759"
+MANIFEST_SHA256 = "a9848fa63c1b9e4643503e3c79e04b8c2b416f7f006838311703fa5294bc48da"
 
 EXPECTED_ROOT_KEYS = frozenset(
     {
@@ -154,7 +154,7 @@ EXPECTED_SIZES: dict[str, int] = {
     "v1/fixture.public": 94,
     "v1/fixture.descriptor": 330,
     "v1/fixture.descriptor.sha256": 65,
-    "v2/fixture.proof": 168755,
+    "v2/fixture.proof": 167315,
     "v2/fixture.public": 94,
     "v2/fixture.descriptor": 334,
     "v2/fixture.descriptor.sha256": 65,
@@ -167,7 +167,7 @@ PINNED_V1_SHA256: dict[str, str] = {
 }
 PINNED_DESCRIPTOR_DIGEST: dict[str, str] = {
     "v1": "26fa3058d7c7bf4d20ca158547736628ea8c0e190cd2a67e9fe591445ca180dc",
-    "v2": "614a7cb760bfb3b5c5f579ed7057bf8ddea1864ab8945aaa38c8aadbc0d06eed",
+    "v2": "35ef189838515e8df3e99c7116bec10ebcd82ed6fe2cd579d1c6bb9c15ad003d",
 }
 PINNED_DESCRIPTOR_SHA256: dict[str, str] = {
     "v1": PINNED_DESCRIPTOR_DIGEST["v1"],

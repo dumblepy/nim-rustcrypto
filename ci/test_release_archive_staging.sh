@@ -23,7 +23,8 @@
 #   RUSTCRYPTO_STAGE_REQUIRE_REAL  set to 1 to fail when a requested bundle is
 #                                  absent
 #   RUSTCRYPTO_STAGE_POLICY        policy for real-bundle smoke (default any;
-#                                  CI standard bundle uses standard)
+#                                  CI standard bundle uses standard; the
+#                                  independent BN254 bundle uses bn254)
 #   RUSTCRYPTO_STAGE_SKIP_SYNTHETIC
 #                                  set to 1 to skip the synthetic regression
 #                                  cases and run only real-bundle staging.
@@ -41,12 +42,43 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 stage_policy="${RUSTCRYPTO_STAGE_POLICY:-any}"
 case "$stage_policy" in
-  any|standard|legacy|field-only) ;;
+  any|standard|bn254) ;;
+  legacy|field-only)
+    echo "release archive staging tests: retired RUSTCRYPTO_STAGE_POLICY is not supported: $stage_policy (use bn254)" >&2
+    exit 1
+    ;;
   *)
     echo "release archive staging tests: invalid RUSTCRYPTO_STAGE_POLICY: $stage_policy" >&2
     exit 1
     ;;
 esac
+
+real_profile="${RUSTCRYPTO_STAGE_REAL_PROFILE:-}"
+if [[ -z "$real_profile" ]]; then
+  if [[ "$stage_policy" == "bn254" ]]; then
+    real_profile="bn254"
+  else
+    real_profile="release"
+  fi
+fi
+case "$real_profile" in
+  legacy|field-only|bn254-legacy|bn254-field-only)
+    echo "release archive staging tests: retired RUSTCRYPTO_STAGE_REAL_PROFILE is not supported: $real_profile" >&2
+    exit 1
+    ;;
+esac
+if ! [[ "$real_profile" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+  echo "release archive staging tests: invalid RUSTCRYPTO_STAGE_REAL_PROFILE: $real_profile" >&2
+  exit 1
+fi
+if [[ "$stage_policy" == "bn254" && "$real_profile" != "bn254" ]]; then
+  echo "release archive staging tests: bn254 policy requires profile bn254 (got: $real_profile)" >&2
+  exit 1
+fi
+if [[ "$stage_policy" == "standard" && "$real_profile" != "release" ]]; then
+  echo "release archive staging tests: standard policy requires profile release (got: $real_profile)" >&2
+  exit 1
+fi
 
 skip_synthetic="${RUSTCRYPTO_STAGE_SKIP_SYNTHETIC:-0}"
 case "$skip_synthetic" in
@@ -156,13 +188,29 @@ import sys
 import tarfile
 
 
-def make_bundle(out, target, version, count, id_len, explicit_ids=None):
+def make_bundle(out, target, version, count, id_len, explicit_ids=None, profile="release"):
     os.makedirs(out, exist_ok=True)
     if explicit_ids is not None:
         algorithm_ids = list(explicit_ids)
     else:
         algorithm_ids = ["alg_%04d_%s" % (index, "x" * id_len) for index in range(count)]
     all_ids = ["common"] + algorithm_ids
+    bn254_required_roots = {
+        "bn254": [
+            "rustcrypto_bn254_fr_validate",
+            "rustcrypto_bn254_g1_validate",
+            "rustcrypto_bn254_g2_validate",
+        ],
+        "bn254_field": [
+            "rustcrypto_bn254_field_fr_validate",
+            "rustcrypto_bn254_field_profile_id",
+            "rustcrypto_bn254_field_codec_version",
+        ],
+        "field_profile": [
+            "rustcrypto_field_profile_canonical_len",
+            "rustcrypto_field_profile_validate",
+        ],
+    }
     archives = {}
     owners = {}
     for index, archive_id in enumerate(all_ids):
@@ -170,21 +218,25 @@ def make_bundle(out, target, version, count, id_len, explicit_ids=None):
         data = ("rustcrypto-fixture-archive:%s:%d\n" % (archive_id, index)).encode("utf-8")
         with open(os.path.join(out, file_name), "wb") as handle:
             handle.write(data)
-        symbol = "rustcrypto_%s_root" % archive_id
+        if profile == "bn254" and archive_id in bn254_required_roots:
+            symbols = list(bn254_required_roots[archive_id])
+        else:
+            symbols = ["rustcrypto_%s_root" % archive_id]
         archives[archive_id] = {
             "file": file_name,
             "sha256": hashlib.sha256(data).hexdigest(),
             "size": len(data),
             "objectCount": 1,
-            "symbols": [symbol],
+            "symbols": symbols,
         }
-        owners[symbol] = archive_id
+        for symbol in symbols:
+            owners[symbol] = archive_id
     manifest = {
         "schemaVersion": 1,
         "package": "rustcrypto-ffi",
         "packageVersion": version,
         "target": target,
-        "profile": "release",
+        "profile": profile,
         "commonArchive": "common",
         "algorithms": algorithm_ids,
         "archives": archives,
@@ -204,15 +256,15 @@ def add_bytes(tar, name, data):
     tar.addfile(info, io.BytesIO(data))
 
 
-def pack(mode, dist, out, target, argument):
-    release = os.path.join(dist, target, "release")
-    entries = sorted(os.listdir(release))
+def pack(mode, dist, out, target, argument, profile="release"):
+    bundle = os.path.join(dist, target, profile)
+    entries = sorted(os.listdir(bundle))
     archives = [entry for entry in entries if entry.endswith(".a")]
     manifest_name = "manifest.json" if "manifest.json" in entries else None
-    prefix = target + "/release/"
+    prefix = target + "/" + profile + "/"
 
     def add_file(relative_name):
-        with open(os.path.join(release, relative_name), "rb") as handle:
+        with open(os.path.join(bundle, relative_name), "rb") as handle:
             add_bytes(tar, prefix + relative_name, handle.read())
 
     with tarfile.open(out, "w:gz", format=tarfile.USTAR_FORMAT) as tar:
@@ -228,7 +280,7 @@ def pack(mode, dist, out, target, argument):
             for archive in archives:
                 add_file(archive)
         elif mode == "manifestx-only":
-            with open(os.path.join(release, "manifest.json"), "rb") as handle:
+            with open(os.path.join(bundle, "manifest.json"), "rb") as handle:
                 add_bytes(tar, prefix + "manifestXjson", handle.read())
         elif mode == "old-first":
             add_bytes(tar, prefix + "librust_crypto_ffi.a", b"legacy aggregate archive\n")
@@ -288,13 +340,15 @@ def main():
         make_bundle(sys.argv[2], sys.argv[3], sys.argv[4], int(sys.argv[5]), id_len)
     elif command == "make-policy-bundle":
         explicit_ids = [item for item in sys.argv[5].split(",") if item]
+        profile = sys.argv[6] if len(sys.argv) > 6 else "release"
         make_bundle(
             sys.argv[2], sys.argv[3], sys.argv[4], len(explicit_ids), 0,
-            explicit_ids=explicit_ids,
+            explicit_ids=explicit_ids, profile=profile,
         )
     elif command == "pack":
         argument = sys.argv[6] if len(sys.argv) > 6 else ""
-        pack(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], argument)
+        profile = sys.argv[7] if len(sys.argv) > 7 else "release"
+        pack(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], argument, profile)
     elif command == "tamper":
         tamper(sys.argv[2])
     else:
@@ -314,8 +368,9 @@ new_small_bundle() {
 }
 
 pack_tar() {
-  # <dist-dir> <tarball> <target>: plain GNU/BSD tar, no entry ordering control.
-  tar -C "$1" -czf "$2" "$3/release"
+  # <dist-dir> <tarball> <target> [profile]: plain GNU/BSD tar.
+  local profile="${4:-release}"
+  tar -C "$1" -czf "$2" "$3/$profile"
 }
 
 pass_case() {
@@ -364,12 +419,20 @@ assert_cmd_fails() {
 }
 
 verify_staged_artifact() {
-  # <case-name> <dist-dir> <target> <version>
+  # <case-name> <dist-dir> <target> <version> [profile] [asset-kind] [policy]
   local case_name="$1"
   local dist="$2"
   local target="$3"
   local version="$4"
-  local basename="rustcrypto-ffi-v$version-$target.tar.gz"
+  local profile="${5:-release}"
+  local asset_kind="${6:-}"
+  local policy="${7:-any}"
+  local basename
+  if [[ -n "$asset_kind" ]]; then
+    basename="rustcrypto-ffi-${asset_kind}-v$version-$target.tar.gz"
+  else
+    basename="rustcrypto-ffi-v$version-$target.tar.gz"
+  fi
   local tarball="$dist/$basename"
 
   if [[ ! -f "$tarball" ]]; then
@@ -389,8 +452,8 @@ verify_staged_artifact() {
     fail_case "$case_name" "failed to extract $basename"
   fi
   local stderr_file="$work_root/$case_name-validator.stderr"
-  if ! bash "$validator" "$extract/$target/release" "$target" "$version" release \
-    "$stage_policy" >/dev/null 2>"$stderr_file"; then
+  if ! bash "$validator" "$extract/$target/$profile" "$target" "$version" "$profile" \
+    "$policy" >/dev/null 2>"$stderr_file"; then
     echo "FAIL: $case_name: validator rejected the extracted bundle" >&2
     cat "$stderr_file" >&2
     exit 1
@@ -807,16 +870,16 @@ case_real_bundle_smoke() {
   if [[ -n "$requested_targets" ]]; then
     targets="$requested_targets"
     for target in $targets; do
-      if [[ ! -f "$dist_root/$target/release/manifest.json" ]]; then
+      if [[ ! -f "$dist_root/$target/$real_profile/manifest.json" ]]; then
         if [[ "$require_real" == "1" ]]; then
-          fail_case "$case_name" "required real bundle is missing: $target"
+          fail_case "$case_name" "required real bundle is missing: $target/$real_profile"
         fi
-        echo "real bundle smoke: skipping $target (no release manifest)" >&2
+        echo "real bundle smoke: skipping $target (no $real_profile manifest)" >&2
       fi
     done
   else
     for target in linux-x86_64 wasm32-unknown-unknown wasm32-wasip1 macos-arm64; do
-      if [[ -f "$dist_root/$target/release/manifest.json" ]]; then
+      if [[ -f "$dist_root/$target/$real_profile/manifest.json" ]]; then
         targets="$targets $target"
       fi
     done
@@ -831,14 +894,18 @@ case_real_bundle_smoke() {
 
   local ran=0
   local staged_targets=""
+  local real_asset_kind=""
+  if [[ "$stage_policy" == "bn254" || "$real_profile" == "bn254" ]]; then
+    real_asset_kind="bn254"
+  fi
   for target in $targets; do
-    if [[ ! -f "$dist_root/$target/release/manifest.json" ]]; then
+    if [[ ! -f "$dist_root/$target/$real_profile/manifest.json" ]]; then
       continue
     fi
     local tdist="$work_root/$case_name-$target/dist"
     mkdir -p "$tdist/$target"
-    if ! cp -R "$dist_root/$target/release" "$tdist/$target/release"; then
-      fail_case "$case_name" "could not copy real bundle for $target"
+    if ! cp -R "$dist_root/$target/$real_profile" "$tdist/$target/$real_profile"; then
+      fail_case "$case_name" "could not copy real bundle for $target/$real_profile"
     fi
 
     local stderr_file="$work_root/$case_name-$target.stderr"
@@ -848,10 +915,11 @@ case_real_bundle_smoke() {
       cat "$stderr_file" >&2
       exit 1
     fi
-    verify_staged_artifact "$case_name-$target" "$tdist" "$target" "$release_version"
+    verify_staged_artifact "$case_name-$target" "$tdist" "$target" \
+      "$release_version" "$real_profile" "$real_asset_kind" "$stage_policy"
     ran=$((ran + 1))
     staged_targets="$staged_targets $target"
-    echo "staging real: target=$target version=$release_version policy=$stage_policy result=staged"
+    echo "staging real: target=$target profile=$real_profile version=$release_version policy=$stage_policy result=staged"
   done
 
   if [[ "$require_real" == "1" && "$ran" -eq 0 ]]; then
@@ -867,7 +935,7 @@ case_real_bundle_smoke() {
 }
 
 # ---------------------------------------------------------------------------
-# Case 15b: distribution policy checks (ADR-0114 Stage C).
+# Case 15b: distribution policy checks (standard + independent bn254).
 # ---------------------------------------------------------------------------
 case_policy_staging() {
   local case_name="policy-staging"
@@ -888,35 +956,86 @@ case_policy_staging() {
     cat "$standard_stderr" >&2
     exit 1
   fi
+  verify_staged_artifact "$case_name-standard" "$standard_dist" \
+    "$fixture_target" "$fixture_version" release "" standard
 
-  local legacy_dist="$work_root/$case_name-legacy/dist"
+  local bn254_dist="$work_root/$case_name-bn254/dist"
   python3 "$fixture_tool" make-policy-bundle \
-    "$legacy_dist/$fixture_target/release" "$fixture_target" "$fixture_version" \
+    "$bn254_dist/$fixture_target/bn254" "$fixture_target" "$fixture_version" \
+    "bn254,bn254_field,field_profile" bn254
+  local bn254_tar="$work_root/$case_name-bn254.tar.gz"
+  pack_tar "$bn254_dist" "$bn254_tar" "$fixture_target" bn254
+  assert_helper_succeeds "$case_name-bn254" \
+    "$bn254_tar" "$fixture_target" "$bn254_dist/$fixture_target/bn254" \
+    "$fixture_version" bn254 bn254
+  local bn254_stderr="$work_root/$case_name-bn254-stage.stderr"
+  if ! bash "$stager" "$bn254_dist" "$fixture_target" "$fixture_version" bn254 \
+    >/dev/null 2>"$bn254_stderr"; then
+    echo "FAIL: $case_name: bn254 staging unexpectedly failed" >&2
+    cat "$bn254_stderr" >&2
+    exit 1
+  fi
+  verify_staged_artifact "$case_name-bn254" "$bn254_dist" \
+    "$fixture_target" "$fixture_version" bn254 bn254 bn254
+
+  # A standard-layout bundle carrying BN254/retired archives must be rejected.
+  local polluted_dist="$work_root/$case_name-polluted/dist"
+  python3 "$fixture_tool" make-policy-bundle \
+    "$polluted_dist/$fixture_target/release" "$fixture_target" "$fixture_version" \
     "bn254,bn254_field,poseidon,poseidon2,groth16,groth16_prover,plonk_bn254,halo2_kzg,halo2_ipa"
-  local legacy_tar="$work_root/$case_name-legacy.tar.gz"
-  pack_tar "$legacy_dist" "$legacy_tar" "$fixture_target"
-  assert_helper_succeeds "$case_name-legacy" \
-    "$legacy_tar" "$fixture_target" "$legacy_dist/$fixture_target/release" \
-    "$fixture_version" release legacy
+  local polluted_tar="$work_root/$case_name-polluted.tar.gz"
+  pack_tar "$polluted_dist" "$polluted_tar" "$fixture_target"
   assert_helper_fails "$case_name-standard-rejects-bn254" "standard policy" \
-    "$legacy_tar" "$fixture_target" "$legacy_dist/$fixture_target/release" \
+    "$polluted_tar" "$fixture_target" "$polluted_dist/$fixture_target/release" \
     "$fixture_version" release standard
 
-  local field_dist="$work_root/$case_name-field/dist"
+  # bn254 policy requires exactly the four archive IDs.
+  local missing_dist="$work_root/$case_name-bn254-missing/dist"
   python3 "$fixture_tool" make-policy-bundle \
-    "$field_dist/$fixture_target/release" "$fixture_target" "$fixture_version" \
-    "field_profile,bn254_field,poseidon,poseidon2"
-  local field_tar="$work_root/$case_name-field.tar.gz"
-  pack_tar "$field_dist" "$field_tar" "$fixture_target"
-  assert_helper_succeeds "$case_name-field-only" \
-    "$field_tar" "$fixture_target" "$field_dist/$fixture_target/release" \
-    "$fixture_version" release field-only
-  assert_helper_fails "$case_name-field-only-rejects-curve" "field-only policy" \
-    "$legacy_tar" "$fixture_target" "$legacy_dist/$fixture_target/release" \
-    "$fixture_version" release field-only
-  assert_helper_fails "$case_name-legacy-requires-all" "legacy policy" \
-    "$field_tar" "$fixture_target" "$field_dist/$fixture_target/release" \
-    "$fixture_version" release legacy
+    "$missing_dist/$fixture_target/bn254" "$fixture_target" "$fixture_version" \
+    "bn254,bn254_field" bn254
+  local missing_tar="$work_root/$case_name-bn254-missing.tar.gz"
+  pack_tar "$missing_dist" "$missing_tar" "$fixture_target" bn254
+  assert_helper_fails "$case_name-bn254-missing-field-profile" \
+    "bn254 policy requires" \
+    "$missing_tar" "$fixture_target" "$missing_dist/$fixture_target/bn254" \
+    "$fixture_version" bn254 bn254
+
+  local extra_dist="$work_root/$case_name-bn254-extra/dist"
+  python3 "$fixture_tool" make-policy-bundle \
+    "$extra_dist/$fixture_target/bn254" "$fixture_target" "$fixture_version" \
+    "bn254,bn254_field,field_profile,poseidon" bn254
+  local extra_tar="$work_root/$case_name-bn254-extra.tar.gz"
+  pack_tar "$extra_dist" "$extra_tar" "$fixture_target" bn254
+  assert_helper_fails "$case_name-bn254-extra-retired" "bn254 policy forbids" \
+    "$extra_tar" "$fixture_target" "$extra_dist/$fixture_target/bn254" \
+    "$fixture_version" bn254 bn254
+  assert_helper_fails "$case_name-bn254-rejects-standard-layout" \
+    "missing|bn254 policy" \
+    "$standard_tar" "$fixture_target" "$standard_dist/$fixture_target/release" \
+    "$fixture_version" release bn254
+  assert_helper_fails "$case_name-standard-rejects-bn254-layout" \
+    "missing|bn254 policy|standard policy" \
+    "$bn254_tar" "$fixture_target" "$bn254_dist/$fixture_target/bn254" \
+    "$fixture_version" bn254 standard
+
+  # Retired policy names and asset/profile labels are rejected.
+  assert_cmd_fails "$case_name-retired-policy-legacy" \
+    bash "$stager" "$bn254_dist" "$fixture_target" "$fixture_version" legacy
+  assert_cmd_fails "$case_name-retired-policy-field-only" \
+    bash "$stager" "$bn254_dist" "$fixture_target" "$fixture_version" field-only
+  assert_cmd_fails "$case_name-retired-policy-helper-legacy" \
+    bash "$helper" "$bn254_tar" "$fixture_target" \
+    "$bn254_dist/$fixture_target/bn254" "$fixture_version" bn254 legacy
+  assert_cmd_fails "$case_name-retired-profile-legacy" \
+    env RUSTCRYPTO_RELEASE_PROFILE=legacy \
+    bash "$stager" "$standard_dist" "$fixture_target" "$fixture_version" standard
+  assert_cmd_fails "$case_name-retired-asset-kind" \
+    env RUSTCRYPTO_RELEASE_ASSET_KIND=bn254-legacy \
+    bash "$stager" "$bn254_dist" "$fixture_target" "$fixture_version" bn254
+  assert_cmd_fails "$case_name-retired-bn254-asset-kind" \
+    env RUSTCRYPTO_RELEASE_ASSET_KIND=bn254-field-only \
+    bash "$stager" "$bn254_dist" "$fixture_target" "$fixture_version" bn254
   pass_case "$case_name"
 }
 
@@ -944,10 +1063,10 @@ case_invalid_arguments() {
 
 if [[ "$skip_synthetic" == "1" ]]; then
   synthetic_state="skipped"
-  echo "staging regression: synthetic=skipped reason=RUSTCRYPTO_STAGE_SKIP_SYNTHETIC=1 real_targets=${RUSTCRYPTO_STAGE_REAL_TARGETS}"
+  echo "staging regression: synthetic=skipped reason=RUSTCRYPTO_STAGE_SKIP_SYNTHETIC=1 real_targets=${RUSTCRYPTO_STAGE_REAL_TARGETS} real_profile=$real_profile"
 else
   synthetic_state="executed"
-  echo "staging regression: synthetic=executed target=$fixture_target real_targets=${RUSTCRYPTO_STAGE_REAL_TARGETS:-auto}"
+  echo "staging regression: synthetic=executed target=$fixture_target real_targets=${RUSTCRYPTO_STAGE_REAL_TARGETS:-auto} real_profile=$real_profile"
   prepare_big_fixture
   case_manifest_first_many_entries
   case_manifest_last

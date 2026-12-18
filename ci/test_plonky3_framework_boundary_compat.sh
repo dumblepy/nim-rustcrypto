@@ -169,6 +169,9 @@ start_case() {
   case_seq=$((case_seq + 1))
   current_case_dir="$cases_root/$(printf '%03d' "$case_seq")-$current_case"
   current_audit_dir="$current_case_dir/run"
+  # A reused output directory must not leak prior fixtures/symlinks into the
+  # same numbered case (e.g. T12's isolated repo symlinks). Start clean.
+  rm -rf -- "$current_case_dir" || fatal "cannot clean $current_case_dir"
   mkdir -p "$current_audit_dir" || fatal "cannot create $current_audit_dir"
   case_assert_failures=0
   log "==> CASE $current_case"

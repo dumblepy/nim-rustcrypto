@@ -467,7 +467,7 @@ unique_work_pids=()
 for spec in \
   "wasm32-wasip1|release|algorithm|tests/wasi/shared_suite.nim|run-explicit-same|arc1" \
   "wasm32-wasip1|release|algorithm|tests/wasi/other_suite.nim|run-explicit-same|arc2" \
-  "linux-x86_64|field-only|native-root|tests/test_algorithm.nim||arc3" \
+  "linux-x86_64|bn254|native-root|tests/test_algorithm.nim||arc3" \
   "wasm32-unknown-unknown|zakura|bare-probe|ci/wasm/zakura_probe.nim||arc4" \
   "wasm32-wasip1|bls-prover|interop|tests/interop/groth16_bls12381_interop.nim||arc5" \
   "wasm32-wasip1|release|algorithm|tests/wasi/shared_suite.nim||arc6"; do
@@ -499,7 +499,7 @@ explicit_same_count=0
 while IFS= read -r dir; do
   [[ -n "$dir" ]] || continue
   assert_eq "$(summary_value "$dir/summary.txt" target)" \
-    "$(case "$dir" in *field-only*) printf 'linux-x86_64' ;; *zakura*) printf 'wasm32-unknown-unknown' ;; *interop*) printf 'wasm32-wasip1' ;; *bls-prover*) printf 'wasm32-wasip1' ;; *) printf 'wasm32-wasip1' ;; esac)" \
+    "$(case "$dir" in *bn254*) printf 'linux-x86_64' ;; *zakura*) printf 'wasm32-unknown-unknown' ;; *interop*) printf 'wasm32-wasip1' ;; *bls-prover*) printf 'wasm32-wasip1' ;; *) printf 'wasm32-wasip1' ;; esac)" \
     "concurrent target metadata matches directory"
   if grep -q '^run_id=run-explicit-same$' "$dir/summary.txt"; then
     explicit_same_count=$((explicit_same_count + 1))

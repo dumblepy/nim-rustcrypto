@@ -31,20 +31,11 @@ import ./ffi/sha256
 import ./ffi/sha3
 import ./ffi/x509
 
-# BN254 raw declarations are opt-in only; the standard bundle has no BN254
-# archives. Field/hash raw modules need either opt-in define, while curve/proof
-# raw modules require the legacy define.
-when defined(rustcryptoBn254Legacy):
+# Independent BN254 raw declarations are opt-in only; the standard bundle has
+# no BN254 archives.
+when defined(rustcryptoBn254):
   import ./ffi/bn254
-  import ./ffi/groth16
-  import ./ffi/groth16_prover
-  import ./ffi/halo2_ipa
-  import ./ffi/halo2_kzg
-  import ./ffi/plonk_bn254
-when defined(rustcryptoBn254Legacy) or defined(rustcryptoBn254FieldOnly):
   import ./ffi/bn254_field
-  import ./ffi/poseidon
-  import ./ffi/poseidon2
 
 when defined(rustcryptoLean):
   import ./ffi/lean_sphincs
@@ -81,17 +72,9 @@ export sha256
 export sha3
 export x509
 
-when defined(rustcryptoBn254Legacy):
+when defined(rustcryptoBn254):
   export bn254
-  export groth16
-  export groth16_prover
-  export halo2_ipa
-  export halo2_kzg
-  export plonk_bn254
-when defined(rustcryptoBn254Legacy) or defined(rustcryptoBn254FieldOnly):
   export bn254_field
-  export poseidon
-  export poseidon2
 
 when defined(rustcryptoLean):
   export lean_sphincs

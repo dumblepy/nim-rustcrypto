@@ -2,8 +2,8 @@
 
 Minimal verify-only adapter for the experimental canonical Groth16/BLS12-381
 profile (`RCCIRB2` circuit, `RCG16B2P` proof envelope, `RCG16B2V` verifying
-key). It is modeled on `examples/groth16-ic-verifier`, but **does not replace or
-modify the legacy Groth16/BN254 adapter**.
+key). It uses only the BLS12-381 v2 profile; the retired Groth16/BN254 example
+and API are not available in 0.4.0.
 
 > Status: experimental. Not a production approval. There is no ceremony,
 > audited setup, or key-provenance claim here. BLS12-381 is a conditional

@@ -155,6 +155,7 @@ else:
     createDir(outputDir)
     let command = "python3 " & quoteShell(script) &
       " --target " & quoteShell(targetId) &
+      " --profile release --profile-label release" &
       " --output " & quoteShell(outputDir)
     if not runCommand(command, sourceRoot).success:
       stderr.writeLine("rustcrypto FFI: build_archives.py failed for " & targetId)
@@ -230,6 +231,12 @@ else:
     let version = versionFromNimble(resolvedPackageRoot)
     let repositorySlugValue = repositorySlug(resolvedPackageRoot)
     let profile = RustCryptoProfile
+    if isRetiredProfileName(profile):
+      stderr.writeLine(
+        "rustcrypto FFI profile '" & profile & "' is removed in 0.4.0; use " &
+          "profile 'bn254' (`nimble fetchRustFfiBn254`) for standalone BN254",
+      )
+      return QuitFailure
     let targets = hostTargets()
     let firstTarget = targets[0]
     let allowedInstalled = allowedInstalledVersions(resolvedPackageRoot)

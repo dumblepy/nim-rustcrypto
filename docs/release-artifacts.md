@@ -5,11 +5,14 @@
 実際にビルド・リンク・実行できるかを確認する手順をまとめたものである。
 リリース公開・監査を完了したという意味ではない。現時点の成果物は未公開・
 未コミットであり、個別の SHA-256 で固定して初めて再現可能な配布物として
-扱える。0.4.0（Stage C）は **breaking release** で、標準 bundle から BN254 の
-curve / field / proof archive を除外し、legacy BN254 を 0.4.x の migration window
-に限り明示 opt-in とする。詳細は [v0.4.0 release notes](releases/v0.4.0.md) と
-[migration guide](migration-bn254-field-profiles.md) を参照する。BN254 は deprecated
-legacy であり、production 承認・独立監査完了・Stage D 完了ではない。
+扱える。0.4.0 は **breaking release** であり、BN254 の standalone 機能（Fr canonical
+codec と G1/G2 validation）だけを独立 opt-in として残し、BN254 依存の proof/hash
+backend と退役 archive/asset をすべて削除した。標準 bundle は **24 algorithm archive
++ `common` = 25 archive** で BN254 archive を含まない。独立 BN254 bundle は
+`bn254`, `bn254_field`, `field_profile`, `common` の 4 archive である。詳細は
+[v0.4.0 release notes](releases/v0.4.0.md) と
+[migration guide](migration-bn254-field-profiles.md) を参照する。どの profile も
+production 承認・独立監査完了ではない。
 
 設計と実測の背景は
 [ADR 0097](adr/ADR-0097-per-algorithm-ffi-archives.md) を参照する。
@@ -54,7 +57,7 @@ rustcrypto-ffi/dist/<target>/<profile>/
   ... （0.4.0 標準 24 方式）
 ```
 
-0.4.0 標準 bundle の方式 ID は次の 24 個である（BN254 9 archive は含まない）。
+0.4.0 標準 bundle の方式 ID は次の 24 個である（`bn254` / `bn254_field` および退役 7 archive ID は含まない）。
 
 ```text
 sha256 sha3 blake2
@@ -70,152 +73,82 @@ bls field_profile plonky2
 提供するが proof / curve backend ではなく、BN254 archive を必要としない。
 `plonky3` と `bulletproofs_r1cs` は optional であり、標準 bundle には含めない。
 それぞれ別の Cargo feature / 別 bundle としてビルドし、consumer が明示した場合だけ
-リンクする。Halo2 IPA の verify-only も full とは別 profile の bundle とし、
-同一リンクに混在させない（0.4.0 では legacy opt-in 構成が前提）。
+リンクする。退役した Halo2 IPA / Halo2 KZG / PLONK/BN254 / Groth16/BN254 /
+Poseidon/Poseidon2 の archive は 0.4.0 で削除され、標準 bundle・独立 BN254 bundle の
+いずれにも含めない。
 
-### BN254 legacy / field-only（deprecated, opt-in, 0.4.0 Stage C）
+### 独立 BN254 standalone（opt-in、0.4.0）
 
-以下の 9 archive は `archives.json` で `optional: true` であり、標準 bundle に
-含めない:
+標準 bundle の 25 archive は引き続き **24 algorithm archive + `common`** であり、
+`bn254` / `bn254_field` を含まない。独立 BN254 opt-in は次の 4 archive だけで構成する:
 
 ```text
-bn254 bn254_field poseidon poseidon2 groth16 groth16_prover plonk_bn254 halo2_kzg halo2_ipa
+bn254 bn254_field field_profile common
 ```
 
-| 用途 | Cargo feature | Nim define | 別 asset | Nimble fetch task |
-|---|---|---|---|---|
-| legacy curve/proof + field/hash | `full,bn254-legacy` または `minimal,bn254-legacy` | `-d:rustcryptoBn254Legacy` | `rustcrypto-ffi-bn254-legacy-v<version>-<target>.tar.gz`（+ `.sha256`） | `nimble fetchRustFfiBn254Legacy` |
-| field/hash-only（curve/proof なし） | `bn254-field-only` または `full,bn254-field-only` | `-d:rustcryptoBn254FieldOnly` | `rustcrypto-ffi-bn254-field-only-v<version>-<target>.tar.gz`（+ `.sha256`） | `nimble fetchRustFfiBn254FieldOnly` |
+- 退役 7 archive ID（`poseidon`, `poseidon2`, `groth16`, `groth16_prover`,
+  `plonk_bn254`, `halo2_kzg`, `halo2_ipa`）は `archives.json` と配布物から削除された。
+  混入・参照は fail closed で拒否する。退役 asset
+  `rustcrypto-ffi-bn254-legacy-*` / `rustcrypto-ffi-bn254-field-only-*` も存在しない。
+- 独立 bundle の asset は
+  `rustcrypto-ffi-bn254-v<version>-<target>.tar.gz`（+ `.sha256`）、profile label は
+  `bn254`、Nimble task は `fetchRustFfiBn254` / `buildRustFfiBn254` / `testBn254`。
+- Cargo は `--no-default-features --features minimal,bn254`、Nim は
+  `-d:rustcryptoBn254`。`default` / `full` は `bn254` を含まない。
+- archive は `bn254`（G1/G2 + Fr validation）と `bn254_field`（Fr canonical codec）。
+  共有 `field_profile` は ID=1 を pure codec として検証できるが BN254 backend を
+  import/link しない。`bn254_field` が依存してよいのは共有 helper のみで、他方式
+  archive を含めない。
+- 旧 Cargo feature `bn254-legacy` / `bn254-field-only` / `halo2-ipa-*` と Nim define
+  `rustcryptoBn254Legacy` / `rustcryptoBn254FieldOnly` は削除済み。旧 define は
+  warning + 明示 compile-time error、旧 feature は unknown feature として失敗する。
+- 独立 BN254 bundle にも退役 proof/hash backend を含めない。既存の
+  Fr/G1/G2 encoding・point-at-infinity・on-curve/subgroup・error contract は不変。
 
-- 別 asset は標準 bundle と別に公開し、標準 tarball には混ぜない。
-- 既定 `import rustcrypto` は BN254 module を公開せず、BN254 archive を要求しない。
-  `bn254` / `groth16` / `plonk` / `halo2` / `halo2_ipa` の直接 import は
-  `-d:rustcryptoBn254Legacy` なしで compile-time fail closed する。field-only
-  module（`bn254_field` / `poseidon` / `poseidon2`）はどちらかの define を要求する。
-- define 付きでも標準 bundle のみでは link resolver が fail closed する。
-  silent fallback / 旧集約 archive fallback はない。
-- opt-in 時の既存 API / wire の意味は不変。legacy は履歴検証のみに使い、旧 proof /
-  root / PK / VK / SRS の再利用・変換・cast を禁止する。`plonk_bn254` も #120 / ADR-0131
-  により新規用途廃止（legacy opt-in の履歴検証のみ）であり、標準 default build に
-  genshi / KZG / plonk symbol を含めない。Stage D（完全削除）は未完了。
-
-opt-in bundle のローカル生成例:
+独立 bundle のローカル生成例:
 
 ```sh
 cd /application/rustcrypto-ffi
-cargo build --locked --release --lib --no-default-features \
-  --features full,bn254-legacy
-cargo build --locked --release --lib --no-default-features \
-  --features full,bn254-field-only
+cargo build --locked --release --lib --no-default-features --features minimal,bn254
 ```
 
 生成した bundle は標準 bundle とは別の dist 名 / asset 名で staging し、
 `ci/validate_rustcrypto_ffi_bundle.sh` と
-`ci/check_release_archive_listing.sh` で検証する。標準 bundle に BN254 archive が
-ないこと、opt-in asset に対象 archive があることを確認する。
+`ci/check_release_archive_listing.sh` で検証する。標準 bundle に BN254 archive がない
+こと、独立 `bn254` asset に上記 4 archive だけが含まれることを確認する。実行結果は
+[BN254 Stage D evidence](engineering/bn254-stage-d-evidence.md) を参照する。
 
-### Halo2 KZG legacy profile と移行 example（#121 / ADR-0130）
+### Halo2 KZG / PLONK BN254 移行 example（#120 / #121 / ADR-0130 / ADR-0131、retired backend は削除済み）
 
-- `halo2_kzg` archive は既に `optional: true` で標準 bundle / `full` から除外済み。
-  layout / 分離の事実は変更しない: 標準 bundle は **25 archives / 129 roots**（24 方式 +
-  `common`）で BN254 archive を含まない。legacy opt-in 時の既存 API / wire の意味は
-  変更しない。新規用途では廃止（abolished for new use）であり、0.4.x migration window の
-  履歴検証互換のみを維持する（Stage D の完全削除判断は #115）。
+- 0.4.0 で `halo2_kzg` / `plonk_bn254` / `halo2_ipa` / `groth16` /
+  `groth16_prover` / `poseidon` / `poseidon2` の archive・C ABI・fixture・feature・
+  define・asset は削除された。旧 API / wire / proof は受理せず、`bn254-legacy` 等の
+  opt-in 経路や Stage D 未完了を前提とする記述は historical である。
+- 標準 bundle は **25 archives / 129 roots**（24 方式 + `common`）で BN254 archive を
+  含まない。独立 BN254 bundle は `bn254`, `bn254_field`, `field_profile`, `common` の
+  4 archive のみ。
 - 現行の consumer-owned 移行例は標準 bundle や library 固定 registry の一部ではない:
-  - `examples/halo2-kzg-migration`: Pasta/Vesta IPA 外部回路例。現行は single `0x2_1001`
-    v1 と multi `0x2_1002` **version 2**（256 rows、copy、`b=2a` gate、`a[r+1]=a[r]+1`
-    r=0..254、16-bit boolean+recomposition range、`s in 0..=65280`）。fixture revision は
-    `halo2-kzg-migration-pasta-ipa-fixtures-v2`（現行 2 circuits `single_v1` / `multi_v2`
-    + historical `history/multi_v1`、public-only、witness/PK/旧 `RCH2*` なし）。`multi_v2`
-    proof 3,008 B / instances 168 B、`vk_digest 1f55b797...` / `params_digest a7615f17...`、
-    circuit digest `9972b56b...`。
-  - `examples/plonky3-external-air`: Plonky3 Hiding FRI AIR `(10,2)` **revision 2**
-    （256 rows、committed_degree_bits 9、width 21、witness 16 B の `s` と冗長 `b_start=2s`、
-    descriptor manifest `RCP3AIR2` 334 B / 独立 pin `614a7cb7...`）。historical `(10,1)` rev1
-    は未登録・拒否、fixture は `fri/{v1,v2,manifest.json}` public-only（proof 168,755 B 等）。
-    `examples/plonky3-external-air/src/ffi.rs` に `(10,2)` を登録し、既存 AIR registry は
-    維持、標準配布には含めない。
-  - `examples/halo2-kzg-migration` は `crate-type = ["rlib", "staticlib"]` を持ち、
-    `rustcrypto-ffi` の `zakura` feature と `zakura-halo2-proofs` 4.0.0 を使って consumer
-    側でビルドする。standard bundle への `zakura` / migration example archive の混入、
-    手動 `--passL`、旧集約 `.a` への fallback は認めない。
-- **example-local manifest（生成 schemaVersion 2）**: Bare 向けは標準 `manifest.json`
-  ではなく example-local の生成 manifest を使う。IPA は
-  `nim/generate_halo2_kzg_migration_manifest.py` が archive を `llvm-nm` で監査し、
-  実測 size / SHA-256 / target / profile / ownership（10 consumer roots / prove stubs 2）を
-  schemaVersion 2 として生成し、`nim/resolve_halo2_kzg_migration_manifest.py` が
-  fail-closed に検証する（negative 20 cases：schemaVersion 1 Bare 拒否、wrong
-  target/profile、missing/empty archive、size/checksum mismatch、forbidden flags、旧集約
-  archive、wrong prover archive/features、missing root 等）。FRI は
-  `nim/generate_halo2_kzg_migration_fri_manifest.py` / `resolve_halo2_kzg_migration_fri_manifest.py`
-  が `plonky3_app` + `common`、linkOrder、roots 12 等を検証する（manifest negative 39 /
-  report negative 15 cases）。いずれも core `rustcrypto-ffi` の manifest / `archives.json`
-  や vendor tree を変更しない。
-- **ローカル Bare link-only（実行 PASS としない）**: IPA verify-only Nim final link は
-  **1,301,833 B / SHA-256 `61abc6be668ac34346947c10ffd5064328450a34d2223e87816f6adda1c6e287`**、
-  imports 0 / exports 2、required roots 9、final prove stubs 0、forbidden symbol 不在、
-  report re-verify PASS（archive 17,451,644 B `c1a2bc66...` は 10 roots/2 stubs）。
-  補助 Rust Bare probe 1,276,884 B は link-only の補助証跡。FRI verify-only Bare final link
-  は **1,921,876 B / SHA-256
-  `7b54fcaf81c411bac454891d459bcb08d66cc611117bb26516e536efe6741061`**、imports 0 /
-  exports 2、required roots 10、defined 531 / undefined 0 / sections 13、forbidden 不在。
-  prover-enabled Bare は公開 build 契約上必須でなく未構築・PASS 主張なし。Bare は全件
-  **link-only で実行しない**（Browser/JS/ICP 実行保証ではない）。
-- legacy 回帰: `ci/test_halo2_kzg_migration_legacy.sh`（`lib_halo2` 117 /
-  `halo2_multi_fixture` 1 / `halo2_robustness` 12 / `halo2_kzg_migration` 3 tests）、
-  legacy opt-in Native 114 / WASI 110 cases、legacy Bare 961,304 B（link-only）、
-  `ci/test_bn254_legacy_optin.sh` と `ci/test_migration_priority.sh` は PASS。標準 bundle の
-  25 archives / 129 roots と BN254 除外は不変。`Cargo.toml` / `Cargo.lock` 差分なし
-  （`rustcrypto-ffi/Cargo.lock` SHA-256 `ce5294...` 不変）、新規依存・ライセンスなし。
-- 外部 legacy BLS12-381 KZG は本 Issue では **NOT ADOPTED / unsupported** であり、
-  新規 KZG archive / asset / 曲線 crate を追加しない。BN254 への rollback は禁止する。
-- 再現入口: `ci/test_halo2_kzg_migration.sh`、`ci/test_halo2_kzg_migration_fri.sh`、
-  `ci/test_halo2_kzg_migration_legacy.sh`、opt-in Nimble task
-  `testHalo2KzgMigration` / `testHalo2KzgMigrationFri` / `benchHalo2KzgMigration`。
-  詳細は [ADR-0130](adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md)、
-  [migration guide](engineering/halo2-kzg-migration-guide.md)、
-  [evidence](engineering/halo2-kzg-migration-evidence.md) §7（現行 v2/rev2。§6 は旧
-  v1/rev1 の履歴）を参照する。experimental / 未監査 / production-blocked を維持する。
-
-### PLONK/BN254 legacy profile と移行 example（#120 / ADR-0131）
-
-- `plonk_bn254` archive（genshi-core / genshi-math 0.3.0、KZG SRS、Keccak transcript、
-  `RCPLK1` v1、verifier-only）は `optional: true` で標準 bundle / `full` から除外済み。
-  新規用途では廃止（abolished for new use）であり、0.4.x migration window の明示 legacy
-  opt-in（Cargo `full,bn254-legacy`、Nim `-d:rustcryptoBn254Legacy` +
-  `nimble fetchRustFfiBn254Legacy`）における履歴検証互換のみを維持する。標準 bundle は
-  **25 archives / 129 roots** で BN254 archive を含まない。新規の推奨 default build に
-  genshi / KZG / plonk symbol が含まれないことを symbol closure / manifest / final link で
-  確認する。旧 fixture `tests/fixtures/plonk_bn254_v1.hex` と opt-in 時の既存 API / wire
-  の意味は不変。Stage D（完全削除）の判断は #115。
-- consumer-owned 移行例は標準 bundle や library 固定 registry の一部ではない:
-  - `examples/plonk-bn254-migration`: Pasta/Vesta IPA の compile-time `ApprovedCircuit`
-    外部回路例。`0x2_2001` v1 addition + copy（`a=3,b=5,c=8`）、`0x2_2002` v1 mul-add +
-    copy（`a=3,b=5,c=18`）、`0x2_2003` v1 u128 range / 2-in/2-out value conservation
-    （8×16-bit limb、boolean carry / overflow reject、total equality、fixture `[18,18]`）。
-    独立 `vk_digest` / `params_digest` pin、`from_witness` の非 canonical / trailing /
-    wrong length 拒否、`prepare -> prove -> verifyPinned`、verify-only prover root 不在。
-  - `examples/plonky3-external-air/src/plonk_bn254_migration.rs`: Goldilocks Hiding FRI
-    external AIR 例。AIR `(11,1)` `PlonkBn254Add`（`3,5,8`）、`(12,1)`
-    `PlonkBn254MulAdd`（`3,5,18`）、`(13,1)` `PlonkBn254U128`（`[18,18]`）。descriptor の
-    source / layout / dependency digest を consumer が pin し、expected public を proof
-    外部から供給する。proof / key / descriptor を Pasta IPA や legacy `RCPLK1` と共有
-    しない。既存 AIR registry を維持し、標準配布には含めない。public-only fixtures は
-    `tests/fixtures/plonk_bn254_migration/fri/`（manifest sha256 `a3d119e5...`）、
-    descriptor pin は add `7662a223...` / mul_add `4ab3e580...` / u128 `d01cd8ac...`。
-    Native↔WASI fresh proof exchange（両方向 9 cases）、verify-only Native/WASI 9 cases、
-    verify-only Bare final link 2,492,749 B（link-only、imports 0 / roots 10）を検証済み。
-  - 両 example とも標準 `archives.json` / 標準 manifest / vendor tree へ混入させず、
-    手動 `--passL` や旧集約 `.a` への fallback を認めない。ローカル検証コマンド・
-    Native/WASI/Bare 結果・benchmark v2（12 records、IPA 6 + FRI 6）は
-    [evidence](engineering/plonk-bn254-migration-evidence.md) §7–§10 と branch rule に記録済み
-    （未実行の外部環境は PASS としない）。
-- 外部 legacy BLS12-381 KZG は本 Issue では **NOT ADOPTED / unsupported** であり、新規
-  KZG archive / asset / 曲線 crate を追加しない。BN254 への rollback は禁止する。
-- 詳細は [ADR-0131](adr/ADR-0131-plonk-bn254-genshi-kzg-abolition-pasta-fri-migration.md)、
-  [migration guide](engineering/plonk-bn254-migration-guide.md)、
-  [evidence](engineering/plonk-bn254-migration-evidence.md) を参照する。experimental /
-  未監査 / production-blocked を維持する。
+  - `examples/halo2-kzg-migration`: Pasta/Vesta IPA 外部回路例（current は single
+    `0x2_1001` v1 と multi `0x2_1002` version 2、historical `history/multi_v1`）。
+  - `examples/plonk-bn254-migration`: Pasta/Vesta IPA の compile-time
+    `ApprovedCircuit` 外部回路例（`0x2_2001`–`0x2_2003`）。
+  - `examples/plonky3-external-air`: Goldilocks Hiding FRI external AIR 例
+    （Halo2 KZG migration の AIR `(10,2)` rev2、PLONK migration の AIR
+    `(11,1)`–`(13,1)`、descriptor / expected public の独立 pin）。
+- 移行例は experimental / 未監査 / production-blocked。Native/WASI 実行と Bare
+  build/link-only が対象で、Browser / JS / Node / ICP / PocketIC 実行は現在の保証では
+  ない。実測・negative test・benchmark の詳細は
+  [Halo2 KZG migration evidence](engineering/halo2-kzg-migration-evidence.md) §7 と
+  [PLONK/BN254 migration evidence](engineering/plonk-bn254-migration-evidence.md) §7–§10
+  を参照する（旧 legacy 回帰の記録は historical であり、現行の retired API 証跡には
+  流用しない）。旧世代の `test_halo2_kzg_migration_legacy.sh` /
+  `test_bn254_legacy_optin.sh` 等に依存する手順は現行手順ではない。
+- 外部 legacy BLS12-381 KZG は **NOT ADOPTED / unsupported** であり、新規 KZG
+  archive / asset / 曲線 crate を追加しない。BN254 への rollback は禁止する。
+- 詳細は [ADR-0130](adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md)、
+  [ADR-0131](adr/ADR-0131-plonk-bn254-genshi-kzg-abolition-pasta-fri-migration.md)、
+  [Halo2 KZG migration guide](engineering/halo2-kzg-migration-guide.md)、
+  [PLONK/BN254 migration guide](engineering/plonk-bn254-migration-guide.md) を参照する。
 
 ### Groth16/BLS12-381（experimental, optional）
 
@@ -369,8 +302,8 @@ link し、section GC が未使用 section を落とす。
 ### Branch 123 で追加された field-only archive（履歴: 2026-12-10、Linux x86_64、release）
 
 Branch 123 の field-only 分離で追加された archive の実測サイズ（Stage C 前の記録）。
-0.4.0 では `bn254_field` / `bn254` / `poseidon` / `poseidon2` / `halo2_ipa` は
-標準 bundle 外（opt-in）であり、標準に残るのは `field_profile` のみである。
+0.4.0 では `bn254_field` / `bn254` は独立 BN254 bundle のみ、`poseidon` /
+`poseidon2` / `halo2_ipa` は削除済みであり、標準に残るのは `field_profile` のみである。
 数値は archive サイズであり、最終バイナリサイズではない。
 
 | archive | size (bytes) | MiB | 用途 |
@@ -594,9 +527,10 @@ cache へ置く場合は、`rustcrypto.nimble` の version を使って
 
 ### 3.3 隔離 Nimble での consumer install
 
-0.4.0 の標準 bundle / 標準 install では BN254 archive（`halo2`、`poseidon`、
-`poseidon2`、`groth16`、`bn254` 等）は利用できない。BN254 を使う consumer は
-§1 の opt-in asset / fetch task / define と Cargo feature を明示する必要がある。
+0.4.0 の標準 bundle / 標準 install では BN254 archive（`bn254` / `bn254_field`）は
+利用できない。退役した `halo2` / `poseidon` / `poseidon2` / `groth16` 等は完全削除
+済みで利用経路自体が存在しない。独立 BN254 を使う consumer は §1 の独立 bundle
+（`nimble fetchRustFfiBn254` / `bn254` profile、`-d:rustcryptoBn254`）を明示する。
 以下の標準 consumer 手順は BN254 非依存の example を対象とする。
 
 ```sh
@@ -697,57 +631,34 @@ symbol が標準 release manifest に現れた場合、gate は fail-closed で�
 実行結果、対象 SHA、SKIP 理由は [ADR-0109](adr/ADR-0109-plonky3-air-framework-ownership.md)
 に記録する。
 
-## 4. Halo2 IPA の canonical envelope（legacy opt-in）
+## 4. Halo2 IPA / Poseidon2 の canonical envelope（REMOVED in 0.4.0）
 
-> **Halo2 KZG/BN254 の新規用途廃止（#121 / ADR-0130）:** Halo2 KZG v1（`RCH2P1` /
-> `RCH2V1` / `RCH2I1` / raw Blake2b SHPLONK）は legacy opt-in の履歴検証のみであり、
-> 新規資産・新規 circuit の移行先ではない。新 profile は Pasta/Vesta IPA
-> （`RCZKUR*`、`examples/halo2-kzg-migration`）または Goldilocks/Plonky3 FRI
-> （`RCP3*`）を使い、旧 wire と相互変換しない。詳細は
-> [ADR-0130](adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md)。
+> **REMOVED:** Halo2 IPA/BN254、Poseidon2 Halo2 gate/chip/circuit、Halo2 KZG/BN254
+> SHPLONK、Halo2 IPA の verify-only / params artifact features、`halo2_ipa` /
+> `halo2_kzg` / `poseidon` / `poseidon2` archives は 0.4.0 で完全削除された。
+> 旧 envelope（VK `RCH2IPVK` / PK `RCH2IPPK` / proof `RCH2IPPF` / instances
+> `RCH2IPIN`）と旧 fixtures（`halo2_ipa_bn254.hex`、`halo2_ipa_poseidon2*.hex`、
+> `halo2_ipa_external_chain.hex` 等）は現行 tree / 配布物に存在せず受理されない。
+> 旧 wire を別方式へ再割当しない。
 
-> **0.4.0 Stage C:** `halo2_ipa` archive は deprecated legacy / opt-in であり、
-> 標準 bundle には含まれない。利用には Cargo `full,bn254-legacy` /
-> `minimal,bn254-legacy`、Nim `-d:rustcryptoBn254Legacy` +
-> `nimble fetchRustFfiBn254Legacy`（または legacy asset）が必要である。
-> verify-only bundle も `bn254-legacy` + `halo2-ipa-verify-only` の明示 opt-in で
-> 生成する。旧 proof / VK / PK / params の再利用・変換・cast は禁止し、BN254 は
-> 新規資産の安全性前提にしない。Stage D は未完了。
-
-Halo2 IPA の VK/PK/proof/instances は、cubic・Poseidon2・外部回路で共通の
-canonical envelope を使う。現在の Poseidon2 artifact もこの形式で生成する。
-
-| 種別 | magic | 備考 |
-|---|---|---|
-| VK | `RCH2IPVK` | circuit id / k / payload 長を含む 20-byte header |
-| PK | `RCH2IPPK` | circuit id / k / payload 長を含む 20-byte header |
-| proof | `RCH2IPPF` | 12-byte header + transcript |
-| instances | `RCH2IPIN` | 12-byte header + 各列の canonical Fr |
-
-正規 magic は artifact ごとに 1 つだけであり、回路 ID による magic の切替は
-ない。非正規 magic は受理しない。committed fixture
-（`halo2_ipa_bn254.hex`、`halo2_ipa_poseidon2.hex`、
-`halo2_ipa_poseidon2_arity12.hex`、`halo2_ipa_external_chain.hex`）も
-canonical envelope で生成・再生成する。
-
-consumer が参照する bundle 内の `librust_crypto_ffi_halo2_ipa.a` も、この形式を
-含むビルドでなければならない。checksum 検証は archive の同一性を確認するが、
-archive 内部の magic を個別に再検査するものではない。canonical magic の受理と
-非正規 magic の拒否は Rust/Nim のテストで確認する。
-
-verify-only の Halo2 IPA は `bn254-legacy` と `halo2-ipa-verify-only` feature を
-併用してビルドした別 bundle であり、`prepare` / `prove` を含まない。full と
-verify-only を同じリンクに混在させない。0.4.0 では `halo2_ipa` 自体が opt-in で、
-標準 bundle には含まれない。
+現行の替代は Pasta/Zakura IPA（`Zakura` の型付き proof / instances / params /
+`ApprovedCircuit`）または Goldilocks/Plonky3 external AIR である。詳細は
+[Halo2 IPA / BN254（REMOVED）](halo2-ipa.md)、
+[Halo2 KZG / BN254（REMOVED）](halo2-kzg.md)、
+[ADR-0130](adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md)、
+[ADR-0127](adr/ADR-0127-zakura-pasta-migration.md) を参照する。
 
 ## 5. 制約・未完了事項
 
-- 0.4.0 の標準 bundle は BN254 の curve / field / proof archive を含まない。
-  BN254 legacy / field-only は 0.4.x の migration window に限る明示 opt-in であり、
-  標準 bundle に混ぜない。Stage D（完全削除）は未完了（earliest 0.5.0）。
-- BN254 は deprecated legacy であり、production 承認・独立監査完了ではなく、
-  AI-proof / PQ-safe ではない。旧 proof / root / PK / VK / SRS の再利用・変換・cast は
-  禁止する。
+- 0.4.0 の標準 bundle は BN254 archive を含まない。独立 BN254 bundle は
+  `bn254`, `bn254_field`, `field_profile`, `common` のみで、退役 proof/hash
+  backend を含まない。旧 legacy / field-only bundle と asset は削除済み。
+- どの profile も production 承認・独立監査完了ではなく、AI-proof / PQ-safe /
+  128-bit security を無条件に主張しない。FRI は自動的に PQ-safe ではなく、単一 field
+  element digest の generic collision は約 127.5-bit。旧 proof / root / PK / VK / SRS /
+  params の再利用・変換・cast は禁止する。
+- 実行した検証・checksum・未実行範囲は
+  [BN254 Stage D evidence](engineering/bn254-stage-d-evidence.md) を参照する。
 - この検証は **mainnet への配備、release asset の公開、package registry への
   公開を行っていない**。ローカルの隔離 Nimble 環境での consumer install のみを
   確認した。
@@ -950,11 +861,11 @@ cd /application
 bash ci/stage_rustcrypto_ffi_release.sh rustcrypto-ffi/dist macos-arm64 0.4.0
 ```
 
-opt-in asset（legacy / field-only）は標準 dist とは別に staging し、上記の標準
-tarball listing に BN254 archive が無いこと、opt-in tarball に対象 archive が
-あることをそれぞれ検証する。asset 名は
-`rustcrypto-ffi-bn254-legacy-v<version>-<target>.tar.gz` と
-`rustcrypto-ffi-bn254-field-only-v<version>-<target>.tar.gz`（各 `.sha256` 付き）。
+独立 BN254 bundle は標準 dist とは別に staging し、上記の標準 tarball listing に
+BN254 archive が無いこと、独立 tarball に `bn254`, `bn254_field`, `field_profile`,
+`common` だけが含まれることを検証する。asset 名は
+`rustcrypto-ffi-bn254-v<version>-<target>.tar.gz`（+ `.sha256`、profile label
+`bn254`）。旧 `rustcrypto-ffi-bn254-legacy-*` / `-field-only-*` asset は削除された。
 
 `.github/workflows/release.yml` の Linux Stage release archives と macOS
 Stage macOS arm64 release archive は、本ブランチでこの共通スクリプトを呼ぶ

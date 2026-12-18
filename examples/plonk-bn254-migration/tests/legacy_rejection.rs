@@ -4,7 +4,9 @@
 //! The legacy fixture contains `VK` (1148-byte `RCPLK1` genshi v1 key),
 //! `PROOF` (1220-byte genshi proof) and `INPUTS` (32-byte `Fr` public input).
 //! It has no PK blob. None of the legacy bytes are converted, reduced, or
-//! reinterpreted as new profile artifacts.
+//! reinterpreted as new profile artifacts. The test reads an example-owned
+//! inert negative vector under `tests/inert_negative/`; it requires no retired
+//! module, feature, archive, or script.
 #![cfg(not(feature = "verify-only"))]
 
 use std::path::PathBuf;
@@ -53,7 +55,7 @@ fn decode_hex(text: &str) -> Vec<u8> {
 
 fn read_legacy_fixture() -> LegacyFixture {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/fixtures/plonk_bn254_v1.hex");
+        .join("tests/inert_negative/plonk_bn254_v1.hex");
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("read legacy fixture {}: {error}", path.display()));
     let mut vk = None;

@@ -1,5 +1,16 @@
 # Migration priority evidence（#124 / ADR-0114）
 
+> **0.4.0 breaking cutover 追記（#129、2026-12-18）:** 本書は Stage A/B/C 時点の
+> 歴史的 evidence である。**Stage D は 0.4.0 breaking cutover（#129）で実装済み**:
+> BN254 proof/hash backend と旧 features `bn254-legacy` / `bn254-field-only`・旧
+> defines・旧 modules / C ABI / 7 archive IDs / 旧 assets は完全削除され、独立
+> BN254 standalone（Cargo `bn254` / Nim `-d:rustcryptoBn254` / `bn254` + `bn254_field`
+> archives / `rustcrypto-ffi-bn254-v<version>-<target>.tar.gz` / `fetchRustFfiBn254` /
+> `buildRustFfiBn254` / `testBn254`）のみが残る。本文中の旧 opt-in 手順・旧 feature /
+> define / asset・Stage D 未完了の記述は **Historical / superseded** であり現行手順
+> ではない。現行契約は [bn254-stage-d-inventory.md](bn254-stage-d-inventory.md)、
+> 実行結果は [bn254-stage-d-evidence.md](bn254-stage-d-evidence.md) を参照する。
+
 対象: BN254 廃止を最優先とし、Goldilocks（Plonky3）→ Pasta（Zakura）→
 BLS12-381 fallback の順で移行先を評価する方針の実装証跡。
 
@@ -7,14 +18,14 @@ BLS12-381 fallback の順で移行先を評価する方針の実装証跡。
   現行 0.4.0 の状態ではない。
 - Stage C（2026-12-15、0.4.0）: §4h。`full` / 標準 bundle から BN254 を除外し、
   明示 opt-in（別 asset / define / fetch task）へ移行した実装と契約。
-- Stage D（未完了）: earliest 0.5.0、consumer 移行 evidence 後。§6 を参照。
+- Stage D: 初版計画では earliest 0.5.0 / 未完了だったが、#129 の 0.4.0 breaking cutover で実装済み。現行は [bn254-stage-d-evidence.md](bn254-stage-d-evidence.md) を参照（本章の旧記述は歴史）。
 
 設計判断は [ADR-0114](../adr/ADR-0114-migration-priority.md)、実行計画は
 [BN254 Stage C–D migration plan](bn254-stage-c-d-plan.md)、consumer 向けは
 [v0.4.0 release notes](../releases/v0.4.0.md) と
 [BN254 field/hash migration guide](../migration-bn254-field-profiles.md) を参照する。
 本ファイルは production 承認・独立監査・性能保証の記録ではない。BN254 の安全性警告、
-AI-proof / PQ-safe でないこと、Stage D 未完了は維持する。
+AI-proof / PQ-safe でないこと、未監査・production 未承認は維持する（Stage D は #129 で実装済み）。
 
 ## 1. 固定した基準
 

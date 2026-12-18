@@ -13,8 +13,8 @@
 //!   Any other all-zero coordinate pair is rejected as an invalid curve point.
 //! - Non-infinity points must be on the curve and in the prime-order subgroup.
 //!
-//! This module deliberately exposes only validation. Higher-level APIs (Poseidon, Groth16)
-//! build on these primitives.
+//! This module deliberately exposes only standalone validation; proof and hash
+//! backends are independent of BN254.
 
 use crate::{
     RUSTCRYPTO_ERR_INVALID_CURVE_POINT, RUSTCRYPTO_ERR_INVALID_FIELD_ELEMENT,
@@ -27,12 +27,12 @@ use core::ffi::c_int;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 // The field-only codec and its helpers live in `bn254_field`. Re-exporting
-// them keeps the existing internal `crate::bn254::{fr_from_be, fr_to_be, ...}`
-// paths working while the curve archive depends on the field archive (never
-// the other way around).
+// them keeps the existing internal `crate::bn254::{fr_from_be, ...}` paths
+// working while the curve archive depends on the field archive (never the
+// other way around).
 #[allow(unused_imports)]
 pub use crate::bn254_field::BN254_FR_LEN;
-pub(crate) use crate::bn254_field::{canonical_bytes, fr_from_be, fr_to_be, is_canonical};
+pub(crate) use crate::bn254_field::{canonical_bytes, fr_from_be, is_canonical};
 
 pub const BN254_G1_LEN: usize = 64;
 pub const BN254_G2_LEN: usize = 128;
@@ -48,6 +48,7 @@ pub(crate) fn fq_from_be(bytes: &[u8]) -> Result<Fq, c_int> {
     Ok(value)
 }
 
+#[allow(dead_code)]
 fn fq_to_be(value: &Fq) -> [u8; 32] {
     canonical_bytes(value, 32)
 }
@@ -96,6 +97,7 @@ pub(crate) fn g2_from_bytes(bytes: &[u8], allow_infinity: bool) -> Result<G2Affi
     Ok(point)
 }
 
+#[allow(dead_code)]
 pub(crate) fn g1_to_bytes(point: &G1Affine) -> [u8; BN254_G1_LEN] {
     let mut out = [0u8; BN254_G1_LEN];
     if let Some((x, y)) = point.xy() {
@@ -105,6 +107,7 @@ pub(crate) fn g1_to_bytes(point: &G1Affine) -> [u8; BN254_G1_LEN] {
     out
 }
 
+#[allow(dead_code)]
 pub(crate) fn g2_to_bytes(point: &G2Affine) -> [u8; BN254_G2_LEN] {
     let mut out = [0u8; BN254_G2_LEN];
     if let Some((x, y)) = point.xy() {

@@ -1,0 +1,10 @@
+# Forbidden C ABI roots for the standard (non-BN254) Bare Wasm consumer.
+# The standard profile and bundle must not link BN254 or retired 0.4.0 roots.
+^rustcrypto_bn254_
+^rustcrypto_poseidon_
+^rustcrypto_poseidon2_
+^rustcrypto_groth16_bn254_
+^rustcrypto_plonk_bn254_
+^rustcrypto_halo2_kzg_
+^rustcrypto_halo2_ipa_
+^rustcrypto_halo2_

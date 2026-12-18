@@ -1,10 +1,10 @@
-#![cfg(any(feature = "bn254-legacy", feature = "bn254-field-only"))]
-//! Adversarial boundary tests for the field-only / field-profile C ABI.
+//! Adversarial boundary tests for the standalone BN254 / field-profile C ABI.
 //!
 //! These tests live outside the crate so they exercise the same exported
 //! symbols a C/Nim consumer links against. No external crate is used: all
-//! "random" inputs come from a deterministic LCG so failures reproduce in both
-//! the default (`full`) and `bn254-field-only` builds.
+//! "random" inputs come from a deterministic LCG so failures reproduce in the
+//! default (`full` / `minimal`) and `bn254` builds. The pure field_profile
+//! checks always compile; the BN254 field roots require the `bn254` feature.
 
 use core::ffi::c_int;
 
@@ -19,8 +19,9 @@ use rust_crypto_ffi::{
     RUSTCRYPTO_OK,
 };
 
-// The field-only BN254 roots are defined in a private module, so the
+// The standalone BN254 field roots are defined in a private module, so the
 // integration test declares the C symbols a consumer actually links against.
+#[cfg(feature = "bn254")]
 unsafe extern "C" {
     fn rustcrypto_bn254_field_fr_validate(input: *const u8, input_len: usize) -> c_int;
     fn rustcrypto_bn254_field_profile_id() -> u32;
@@ -140,6 +141,7 @@ fn field_validate_ptr(profile_id: u32, input: *const u8, input_len: usize) -> c_
     rustcrypto_field_profile_validate(profile_id, input, input_len)
 }
 
+#[cfg(feature = "bn254")]
 fn bn254_validate(input: &[u8]) -> c_int {
     // SAFETY: `input` is a live slice for the duration of the call and
     // `input.len()` is its exact length. The callee only borrows the bytes and
@@ -147,6 +149,7 @@ fn bn254_validate(input: &[u8]) -> c_int {
     unsafe { rustcrypto_bn254_field_fr_validate(input.as_ptr(), input.len()) }
 }
 
+#[cfg(feature = "bn254")]
 fn bn254_validate_ptr(input: *const u8, input_len: usize) -> c_int {
     // SAFETY: `input` is either a live slice pointer or NULL. The callee checks
     // `input_len` before constructing a slice, and a NULL pointer with the
@@ -341,6 +344,7 @@ fn random_bytes_match_independent_canonical_check() {
     }
 }
 
+#[cfg(feature = "bn254")]
 #[test]
 fn bn254_field_root_agrees_with_profile_one() {
     let mut one = [0u8; 32];
@@ -427,6 +431,7 @@ fn bn254_field_root_agrees_with_profile_one() {
     );
 }
 
+#[cfg(feature = "bn254")]
 #[test]
 fn bn254_field_profile_and_codec_ids_are_stable() {
     // SAFETY: both roots take no pointers and only return compile-time
@@ -470,6 +475,33 @@ fn extreme_null_lengths_do_not_panic() {
             );
         }
     }
+
+    for &length in &extreme_lengths {
+        let status = field_validate_ptr(
+            FIELD_PROFILE_BN254_FR_LEGACY,
+            core::ptr::null(),
+            length,
+        );
+        assert_ne!(
+            status, RUSTCRYPTO_ERR_PANIC,
+            "profile {} NULL length {length} leaked a panic",
+            FIELD_PROFILE_BN254_FR_LEGACY
+        );
+        assert!(
+            matches!(
+                status,
+                RUSTCRYPTO_ERR_INVALID_LENGTH | RUSTCRYPTO_ERR_NULL_INPUT_WITH_DATA
+            ),
+            "profile {} NULL length {length} must be INVALID_LENGTH or NULL_INPUT_WITH_DATA, got {status}",
+            FIELD_PROFILE_BN254_FR_LEGACY
+        );
+    }
+}
+
+#[cfg(feature = "bn254")]
+#[test]
+fn bn254_extreme_null_lengths_do_not_panic() {
+    let extreme_lengths = [usize::MAX, isize::MAX as usize];
 
     for &length in &extreme_lengths {
         let status = bn254_validate_ptr(core::ptr::null(), length);

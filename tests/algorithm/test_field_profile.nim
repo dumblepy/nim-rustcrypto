@@ -1,8 +1,15 @@
 import unittest
 import std/strutils
-import ./utils
 import ../../src/rustcrypto/algorithm/ffi/field_profile
 import ../../src/rustcrypto/algorithm/field_profile
+
+proc bytesFromHex(hex: string): seq[byte] =
+  ## Local decoder so this shared profile contract never imports the aggregate
+  ## `tests/utils` module (which links every standard archive).
+  doAssert hex.len mod 2 == 0
+  result = newSeq[byte](hex.len div 2)
+  for i in 0 ..< result.len:
+    result[i] = byte(parseHexInt(hex[2 * i ..< 2 * i + 2]))
 
 const
   Bn254FrModulusHex =

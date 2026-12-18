@@ -593,3 +593,10 @@ HALO2_KZG_BENCH_WARMUP=2 \
   古典 128-bit target の透明 Pasta IPA（耐量子ではない）。
 - Browser、browser Worker、Node/JS、`wasm32-unknown-unknown` 実行、ICP/canister、
   mobile、MT/JIT の実行・性能は主張しない。Bare Wasm は別 gate の build-only 検証。
+
+
+> **0.4.0 Stage D 追記（2026-12-18、#129）:** 退役依存削除に伴う `DEPENDENCY_DIGEST`
+> 更新で現行 FRI rev2 descriptor digest は `35ef1898...`、fixture manifest sha256 は
+> `a9848fa6...` になった。本文の旧 digest / manifest hash / JSONL 測定記録は当時の
+> historical benchmark 証跡であり、現行 fixture を表さない。現行 gate は更新済み pin で
+> 検証する。

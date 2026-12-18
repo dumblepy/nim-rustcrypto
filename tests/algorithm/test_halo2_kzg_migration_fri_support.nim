@@ -14,8 +14,19 @@ import rustcrypto/algorithm/plonky3_app
 import rustcrypto/algorithm/sha256
 
 const
-  LegacyKzgV1Hex* = staticRead("../fixtures/halo2_kzg_bn254_v1.hex")
-  LegacyKzgMultiHex* = staticRead("../fixtures/halo2_kzg_bn254_multi_v1.hex")
+  # Inert legacy-shaped negative vectors. The retired BN254 fixture files are
+  # intentionally removed from tests/fixtures; only the legacy envelope magic
+  # markers are needed to prove the new FRI profile rejects them.
+  LegacyKzgV1Hex* =
+    "PARAMS=52434832503100\n" &
+    "VK=52434832563100\n" &
+    "PROOF=52434832463100\n" &
+    "INSTANCES=52434832493100\n"
+  LegacyKzgMultiHex* =
+    "PARAMS=52434832503101\n" &
+    "VK=52434832563101\n" &
+    "PROOF=52434832463101\n" &
+    "INSTANCES=52434832493101\n"
   IpaMultiProofText* =
     staticRead("../fixtures/halo2_kzg_migration/multi_v2.proof")
   IpaMultiInstancesText* =
@@ -26,7 +37,7 @@ const
     staticRead("../fixtures/halo2_kzg_migration/single_v1.instances")
 
   FixtureManifestSha256* =
-    "904fda45438770859002391a40f120f6846d8171b7fbaf43112661dfdbab8759"
+    "a9848fa63c1b9e4643503e3c79e04b8c2b416f7f006838311703fa5294bc48da"
   FixtureV1ProofSha256* =
     "0876a9ac3a224de32da85cc4154a3160bd12dd374026748f69b7640101fd04c7"
   FixtureV1PublicSha256* =
@@ -38,13 +49,13 @@ const
   FixtureV1DigestFileSha256* =
     "2ba7be47a7bd697a84f6e54cd534fa6b5f517349750094c470c3d77974d7e31e"
   FixtureV2ProofSha256* =
-    "9649f467728177216c666586a5e56c309c5fbb942a62d4403580df071b0b6272"
+    "dc19de99368d7c5b082ae729532247440a943d555cf3d16883c7f469e5d4fb43"
   FixtureV2PublicSha256* =
-    "1df4d038fddf70781ec525ed80ee830d29aca93818ce9b3cc8f038ff359332e0"
+    "c761ee36976c425b62280fc1bdfa40e1538949404b6014d8a648631aee75e053"
   FixtureV2DescriptorSha256* =
-    "614a7cb760bfb3b5c5f579ed7057bf8ddea1864ab8945aaa38c8aadbc0d06eed"
+    "35ef189838515e8df3e99c7116bec10ebcd82ed6fe2cd579d1c6bb9c15ad003d"
   FixtureV2DigestFileSha256* =
-    "ddc20449c946a82d5ba8cb09bc2ee95f44255450c5c1d1be71dad976004bc960"
+    "dcee324b09dbf1acd999b184ec16c540ec490a286886e8fda7667d47ea1d9378"
   GoldilocksModulus* = 0xFFFF_FFFF_0000_0001'u64
 
 type

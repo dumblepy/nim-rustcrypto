@@ -13,8 +13,24 @@ when defined(rustCryptoPlonky3Archive):
 when defined(rustCryptoBulletproofsArchive):
   {.error: "-d:rustCryptoBulletproofsArchive is removed. Build the bulletproofs_r1cs archive bundle and import rustcrypto/algorithm/bulletproofs_r1cs normally.".}
 
+# Retired BN254 opt-in defines.  Always emit a deprecated/removed diagnostic
+# naming the replacement and then fail compilation, even when the new
+# `rustcryptoBn254` define is also present.
+when defined(rustcryptoBn254Legacy):
+  {.warning: "-d:rustcryptoBn254Legacy is removed in rustcrypto 0.4.0. Use -d:rustcryptoBn254 with `nimble fetchRustFfiBn254` and the standalone Cargo feature `minimal,bn254` instead.".}
+  {.error: "-d:rustcryptoBn254Legacy is removed in rustcrypto 0.4.0. Use -d:rustcryptoBn254 with `nimble fetchRustFfiBn254` and the standalone Cargo feature `minimal,bn254` instead.".}
+when defined(rustcryptoBn254FieldOnly):
+  {.warning: "-d:rustcryptoBn254FieldOnly is removed in rustcrypto 0.4.0. Use -d:rustcryptoBn254 with `nimble fetchRustFfiBn254` and the standalone Cargo feature `minimal,bn254` instead.".}
+  {.error: "-d:rustcryptoBn254FieldOnly is removed in rustcrypto 0.4.0. Use -d:rustcryptoBn254 with `nimble fetchRustFfiBn254` and the standalone Cargo feature `minimal,bn254` instead.".}
+
 const
-  rustCryptoProfile {.strdefine.} = "release"
+  retiredBn254DefineActive =
+    defined(rustcryptoBn254Legacy) or defined(rustcryptoBn254FieldOnly)
+  rustCryptoProfile {.strdefine.} =
+    when defined(rustcryptoBn254):
+      "bn254"
+    else:
+      "release"
   rustCryptoResolverScript =
     currentSourcePath.parentDir / ".." / ".." / "tools" / "resolve_rustcrypto_ffi.nim"
 
@@ -32,10 +48,14 @@ const
     else:
       {.error: "rustcrypto FFI static archives currently support only Linux x86_64, macOS arm64, wasm32-unknown-unknown, and wasm32-wasip1.".}
 
-  rustCryptoLinkTableText = staticExec(
-    "nim r --hints:off --warnings:off " & quoteShell(rustCryptoResolverScript) &
-      " --link-table --profile=" & rustCryptoProfile & " " & rustCryptoTargetArg
-  )
+  rustCryptoLinkTableText =
+    when retiredBn254DefineActive:
+      ""
+    else:
+      staticExec(
+        "nim r --hints:off --warnings:off " & quoteShell(rustCryptoResolverScript) &
+          " --link-table --profile=" & rustCryptoProfile & " " & rustCryptoTargetArg
+      )
 
   rustCryptoLinkTable = block:
     var table: seq[(string, string)]
@@ -71,7 +91,10 @@ template linkRustCryptoArchive*(id: static[string]) =
   ## Register the manifest dependency closure for one algorithm archive.
   ## Duplicate registrations are idempotent: the linker extracts an archive
   ## member at most once.
-  {.passL: rustCryptoLinkArgsFor(id).}
+  when retiredBn254DefineActive:
+    discard
+  else:
+    {.passL: rustCryptoLinkArgsFor(id).}
 
 when not defined(wasm32):
   # Rust objects are function-sectioned; make the C side match so --gc-sections

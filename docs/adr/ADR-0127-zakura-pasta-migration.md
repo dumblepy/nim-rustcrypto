@@ -1,7 +1,7 @@
 # ADR-0127: Halo2 IPA/BN254 から Zakura/Pasta IPA への移行（#122）
 
-- Status: **Accepted（#122 のローカル Gate A–D scope。experimental / 未監査。production / 実資産用途は blocked）**
-- Date: 2026-12-16
+- Status: **Accepted（#122 のローカル Gate A–D scope。experimental / 未監査。production / 実資産用途は blocked）**。**0.4.0（#129）追補:** Halo2 IPA/BN254 は完全削除され、Zakura/Pasta IPA は正規移行先（HP-3）として現行契約に組み込まれた。旧 BN254 legacy opt-in / `full,bn254-legacy` / `-d:rustcryptoBn254Legacy` は削除済みで現行手順ではない。
+- Date: 2026-12-16（更新: 2026-12-18）
 - Related:
   - Branch rule
     `.agent/rules/branch/122-security-設計実装-halo2-ipabn254-を-zakura-pasta-ipa-に移行し外部回路nativewasi-性能wasm-build-を整備.mdc`
@@ -19,11 +19,11 @@
 
 [ADR-0114](ADR-0114-migration-priority.md) は BN254 を新規資産の安全性前提にせず、
 P0 で BN254 legacy を標準構成から外し、P2 の Pasta / Zakura Halo2 IPA を Goldilocks /
-Plonky3 FRI に次ぐ移行先候補として位置づけた。#115 Stage C 以降、BN254 Halo2 IPA
-（`halo2-axiom` 0.5.3、BN254 G1/Fr、IPA-BGH19）は deprecated な legacy opt-in
-（`full,bn254-legacy` / `-d:rustcryptoBn254Legacy`）に限定され、標準 bundle には
-含まれない。履歴 proof の検証以外の用途、および新しい資産・circuit・proof の
-BN254 移行は禁止されている。
+Plonky3 FRI に次ぐ移行先候補として位置づけた。初版 0.4.0 の Stage C では BN254 Halo2 IPA
+（`halo2-axiom` 0.5.3、BN254 G1/Fr、IPA-BGH19）を legacy opt-in として残したが、
+**0.4.0 breaking cutover（#129、2026-12-18）で BN254 Halo2 IPA は完全削除された**
+（archive / C ABI / module / feature / define / asset / fixture なし。旧 opt-in 手順は
+歴史）。新しい資産・circuit・proof を BN254 へ移行することは禁止されている。
 
 既存の Zakura namespace（[ADR-0105](ADR-0105-zakura.md)）は #105 で Vesta/IPA、
 Pasta `Fp`、Poseidon `P128Pow5T3`、組み込み 11 回路、compile-time 外部回路
@@ -227,7 +227,7 @@ pk_digest     = SHA-256("RCZKURPK" || header20 || vk_digest)
 | upstream の VK/PK Debug 表現を永続 artifact にする | 不採用 | 安定 wire ではなく canonical identity でもない。相互運用・監査不能 |
 | VK/PK artifact ができるまで params も整備しない | 不採用 | 公開 params は trusted SRS ではなく content digest で独立に検証できる |
 | 性能のため `k` 上限・range・制約・VK pin を緩和する | 不採用 | 安全性・制約を性能のために弱めない |
-| BN254 legacy へ rollback する | 不採用（履歴検証のみ） | 新規資産を deprecated legacy へ戻さない |
+| BN254 proof/hash backend へ rollback する | 不採用（0.4.0 #129 で REMOVED。履歴参照は過去固定版 artifact の隔離使用のみ） | 新規資産を削除済み BN254 へ戻さない |
 
 ## Consequences
 
@@ -242,8 +242,10 @@ pk_digest     = SHA-256("RCZKURPK" || header20 || vk_digest)
   固定 `k`）を実行する必要がある。
 - verify-only の archive 閉包はローカル CI の policy / symbol 検査で確認するが、
   独立監査や外部 runtime の証明ではない。
-- 既存の BN254 legacy API / wire は opt-in 時に維持され、Stage D（削除）の判断を
-  本 ADR は完了させない。
+- 0.4.0（#129）で旧 BN254 Halo2 IPA API / wire / archive は削除済みである。
+  本 ADR の Zakura/Pasta 移行先・evidence は現行の正規移行経路として維持される
+  （ただし experimental / 未監査 / production-blocked）。旧 BN254 wire / proof / VK /
+  params は受理されず、再利用・変換・cast は禁止する。
 
 ## References
 

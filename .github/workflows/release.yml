@@ -125,9 +125,9 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-build-release-asset-linux-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-field-only-legacy-lean-zakura-halo2-poseidon-plonky3-bulletproofs-bls-features-standard-bn254-field-only-bn254-legacy-lean-sphincs-lean-xmss-lean-vm-zakura-groth16-bls12381-groth16-bls12381-prover-plonky3-app-bulletproofs-r1cs-poc-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
+          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-build-release-asset-linux-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-bn254-lean-zakura-plonky3-bulletproofs-bls-features-standard-bn254-lean-sphincs-lean-xmss-lean-vm-zakura-groth16-bls12381-groth16-bls12381-prover-plonky3-app-bulletproofs-r1cs-poc-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
           restore-keys: |
-            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-build-release-asset-linux-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-field-only-legacy-lean-zakura-halo2-poseidon-plonky3-bulletproofs-bls-features-standard-bn254-field-only-bn254-legacy-lean-sphincs-lean-xmss-lean-vm-zakura-groth16-bls12381-groth16-bls12381-prover-plonky3-app-bulletproofs-r1cs-poc-lock-
+            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-build-release-asset-linux-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-bn254-lean-zakura-plonky3-bulletproofs-bls-features-standard-bn254-lean-sphincs-lean-xmss-lean-vm-zakura-groth16-bls12381-groth16-bls12381-prover-plonky3-app-bulletproofs-r1cs-poc-lock-
 
       # まず Rust 側のユニットテストを回して、リリース前提の健全性を確認する。
       - name: Run Rust tests
@@ -138,16 +138,16 @@ jobs:
       # Opt-in S1 native profiles run before the final standard S1/S2/S3
       # builds because they overwrite dist/linux-x86_64/release and the vendor
       # tree with their own profile bundles.
-      - name: "Run S1 native opt-in profiles (zkp-a: lean/zakura/halo2/poseidon)"
+      - name: "Run S1 native opt-in profiles (zkp-a: lean/zakura)"
         run: bash ci/test_native_profiles.sh zkp-a
 
       - name: "Run S1 native opt-in profiles (zkp-b: plonky3/bulletproofs/bls)"
         run: bash ci/test_native_profiles.sh zkp-b
 
-      # S1 Native functional: standard release + field-only/legacy delta
+      # S1 Native functional: standard release + independent bn254
       # profiles. The standard release dist/vendor bundle is built last here
       # (after all opt-in scripts have finished overwriting dist/vendor).
-      - name: "Run S1 Native profiles (core: release, field-only, legacy)"
+      - name: "Run S1 Native profiles (core: release, bn254)"
         run: bash ci/test_native_profiles.sh core
 
       # S2 WASI functional: same shared Nim tests on wasm32-wasip1 + Wasmer.
@@ -164,8 +164,10 @@ jobs:
         run: bash ci/test_fail_closed_contract.sh
 
       # Consolidated contract gate (archive split, field profiles, C header,
-      # feature contract, BN254 opt-in, halo2-axiom warnings, Plonky3 boundary
-      # compat, isolated release consumer, and real staging for all 3 targets).
+      # feature contract, independent BN254 standalone and retired BN254
+      # rejection gates (ci/test_bn254_standalone.sh in contract scope,
+      # ci/test_retired_bn254_rejection.sh), Plonky3 boundary compat, isolated
+      # release consumer, and real staging for all 3 targets).
       # Reuse the standard Linux bundles just built by S1/S2/S3.
       - name: Run consolidated contract gate (reuse standard bundles)
         run: RUSTCRYPTO_CONTRACT_REUSE_STANDARD=1 bash ci/test_contract.sh
@@ -263,60 +265,28 @@ jobs:
               "rustcrypto-ffi/dist/$target/release" "$target" "$VERSION" release standard
           done
 
-      # BN254 legacy / field-only は明示 opt-in の別 bundle として公開する。
-      - name: Build opt-in BN254 legacy/field-only archives (native + wasm)
+      # 独立 BN254 は明示 opt-in の別 bundle として公開する（標準 bundle には含めない）。
+      - name: Build independent BN254 archives (native + wasm)
         shell: bash
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          cd rustcrypto-ffi
           export NM="$LLVM_BINDIR/llvm-nm"
           export AR="$LLVM_BINDIR/llvm-ar"
-          for kind in bn254-legacy bn254-field-only; do
-            case "$kind" in
-              bn254-legacy)
-                features="full,bn254-legacy"
-                policy="legacy"
-                ;;
-              bn254-field-only)
-                features="full,bn254-field-only"
-                policy="field-only"
-                ;;
-              *)
-                echo "unexpected opt-in kind: $kind" >&2
-                exit 1
-                ;;
-            esac
-            for target in linux-x86_64 wasm32-unknown-unknown wasm32-wasip1; do
-              target_dir="target/${kind}-${target}"
-              if [ "$target" = "linux-x86_64" ]; then
-                CARGO_TARGET_DIR="$target_dir" cargo build --locked --release --lib \
-                  --features "$features"
-                staging="$target_dir/release/librust_crypto_ffi.a"
-              else
-                CARGO_TARGET_DIR="$target_dir" cargo build --locked --release --lib \
-                  --target "$target" --features "$features"
-                staging="$target_dir/$target/release/librust_crypto_ffi.a"
-              fi
-              test -s "$staging"
-              rm -rf "dist/$kind/$target/release"
-              mkdir -p "dist/$kind/$target"
-              python3 tools/build_archives.py \
-                --target "$target" \
-                --profile release \
-                --staging "$staging" \
-                --output "dist/$kind/$target/release"
-              bash ../ci/validate_rustcrypto_ffi_bundle.sh \
-                "dist/$kind/$target/release" \
-                "$target" "$VERSION" release "$policy"
-              RUSTCRYPTO_RELEASE_ASSET_KIND="$kind" \
-                bash ../ci/stage_rustcrypto_ffi_release.sh \
-                  "dist/$kind" "$target" "$VERSION" "$policy"
-              tarball="rustcrypto-ffi-${kind}-v${VERSION}-${target}.tar.gz"
-              mv "dist/$kind/$tarball" "dist/$tarball"
-              mv "dist/$kind/$tarball.sha256" "dist/$tarball.sha256"
-            done
+          for target in linux-x86_64 wasm32-unknown-unknown wasm32-wasip1; do
+            bash ci/build_test_archives.sh \
+              --target "$target" \
+              --profile release \
+              --no-default-features --features minimal,bn254 \
+              --profile-label bn254 \
+              --policy bn254 \
+              --no-sync
+            bash ci/validate_rustcrypto_ffi_bundle.sh \
+              "rustcrypto-ffi/dist/$target/bn254" \
+              "$target" "$VERSION" bn254 bn254
+            bash ci/stage_rustcrypto_ffi_release.sh \
+              rustcrypto-ffi/dist "$target" "$VERSION" bn254
           done
 
       # 生成物を Nim パッケージの vendor 配置へ同期し、同封物としても利用できることを確認する。
@@ -360,6 +330,7 @@ jobs:
         run: |
           set -euo pipefail
           bash ci/verify_release_dist_identity.sh --dist rustcrypto-ffi/dist --version "${{ steps.version.outputs.version }}" --targets "linux-x86_64 wasm32-unknown-unknown wasm32-wasip1"
+          bash ci/verify_release_dist_identity.sh --dist rustcrypto-ffi/dist --version "${{ steps.version.outputs.version }}" --targets "linux-x86_64 wasm32-unknown-unknown wasm32-wasip1" --policy bn254
 
       # 生成した tar.gz と sha256 を GitHub Release asset として公開する。
       - name: Upload GitHub Release asset
@@ -383,18 +354,12 @@ jobs:
             rustcrypto-ffi/dist/rustcrypto-ffi-zakura-v${{ steps.version.outputs.version }}-wasm32-unknown-unknown.tar.gz.sha256
             rustcrypto-ffi/dist/rustcrypto-ffi-zakura-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz
             rustcrypto-ffi/dist/rustcrypto-ffi-zakura-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz.sha256
-            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-legacy-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz
-            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-legacy-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz.sha256
-            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-legacy-v${{ steps.version.outputs.version }}-wasm32-unknown-unknown.tar.gz
-            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-legacy-v${{ steps.version.outputs.version }}-wasm32-unknown-unknown.tar.gz.sha256
-            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-legacy-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz
-            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-legacy-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz.sha256
-            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-field-only-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz
-            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-field-only-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz.sha256
-            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-field-only-v${{ steps.version.outputs.version }}-wasm32-unknown-unknown.tar.gz
-            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-field-only-v${{ steps.version.outputs.version }}-wasm32-unknown-unknown.tar.gz.sha256
-            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-field-only-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz
-            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-field-only-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz.sha256
+            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz
+            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz.sha256
+            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-v${{ steps.version.outputs.version }}-wasm32-unknown-unknown.tar.gz
+            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-v${{ steps.version.outputs.version }}-wasm32-unknown-unknown.tar.gz.sha256
+            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz
+            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz.sha256
           generate_release_notes: true
 
       - name: Upload WASI artifacts (release)
@@ -646,7 +611,7 @@ jobs:
           }
           bad = sorted(forbidden & (archives | algorithms))
           if bad:
-              raise SystemExit(f"installed standard manifest contains BN254 archives: {bad}")
+              raise SystemExit(f"installed standard manifest contains forbidden BN254/retired archives: {bad}")
           missing = sorted({"sha256", "field_profile", "common"} - archives)
           if missing:
               raise SystemExit(f"installed standard manifest is missing archives: {missing}")
@@ -659,53 +624,27 @@ jobs:
           cd rustcrypto-ffi
           cargo rustc --release --lib -- --print native-static-libs | tee native-static-libs.txt
 
-      # BN254 legacy / field-only opt-in bundles (macos-arm64). Separate
-      # CARGO_TARGET_DIRs and dist/<kind>/macos-arm64/release outputs; the
-      # standard dist/macos-arm64/release bundle and vendor tree are untouched.
-      - name: Build opt-in BN254 legacy/field-only archives (macos-arm64)
+      # Independent BN254 opt-in bundle (macos-arm64). A separate
+      # CARGO_TARGET_DIR and dist/macos-arm64/bn254 output keep the standard
+      # dist/macos-arm64/release bundle and vendor tree untouched.
+      - name: Build independent BN254 archives (macos-arm64)
         shell: bash
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          cd rustcrypto-ffi
-          for kind in bn254-legacy bn254-field-only; do
-            case "$kind" in
-              bn254-legacy)
-                features="full,bn254-legacy"
-                policy="legacy"
-                ;;
-              bn254-field-only)
-                features="full,bn254-field-only"
-                policy="field-only"
-                ;;
-              *)
-                echo "unexpected opt-in kind: $kind" >&2
-                exit 1
-                ;;
-            esac
-            target_dir="target/${kind}-macos-arm64"
-            CARGO_TARGET_DIR="$target_dir" cargo build --locked --release --lib \
-              --features "$features"
-            staging="$target_dir/release/librust_crypto_ffi.a"
-            test -s "$staging"
-            rm -rf "dist/$kind/macos-arm64/release"
-            mkdir -p "dist/$kind/macos-arm64"
-            python3 tools/build_archives.py \
-              --target macos-arm64 \
-              --profile release \
-              --staging "$staging" \
-              --output "dist/$kind/macos-arm64/release"
-            bash ../ci/validate_rustcrypto_ffi_bundle.sh \
-              "dist/$kind/macos-arm64/release" \
-              macos-arm64 "$VERSION" release "$policy"
-            RUSTCRYPTO_RELEASE_ASSET_KIND="$kind" \
-              bash ../ci/stage_rustcrypto_ffi_release.sh \
-                "dist/$kind" macos-arm64 "$VERSION" "$policy"
-            tarball="rustcrypto-ffi-${kind}-v${VERSION}-macos-arm64.tar.gz"
-            mv "dist/$kind/$tarball" "dist/$tarball"
-            mv "dist/$kind/$tarball.sha256" "dist/$tarball.sha256"
-          done
+          bash ci/build_test_archives.sh \
+            --target macos-arm64 \
+            --profile release \
+            --no-default-features --features minimal,bn254 \
+            --profile-label bn254 \
+            --policy bn254 \
+            --no-sync
+          bash ci/validate_rustcrypto_ffi_bundle.sh \
+            "rustcrypto-ffi/dist/macos-arm64/bn254" \
+            macos-arm64 "$VERSION" bn254 bn254
+          bash ci/stage_rustcrypto_ffi_release.sh \
+            rustcrypto-ffi/dist macos-arm64 "$VERSION" bn254
 
       - name: Stage macOS arm64 release archive
         shell: bash
@@ -722,6 +661,7 @@ jobs:
         run: |
           set -euo pipefail
           bash ci/verify_release_dist_identity.sh --dist rustcrypto-ffi/dist --version "${{ steps.version.outputs.version }}" --targets "macos-arm64"
+          bash ci/verify_release_dist_identity.sh --dist rustcrypto-ffi/dist --version "${{ steps.version.outputs.version }}" --targets "macos-arm64" --policy bn254
 
       - name: Upload GitHub Release asset (macOS arm64)
         uses: softprops/action-gh-release@v2
@@ -732,10 +672,8 @@ jobs:
           files: |
             rustcrypto-ffi/dist/rustcrypto-ffi-v${{ steps.version.outputs.version }}-macos-arm64.tar.gz
             rustcrypto-ffi/dist/rustcrypto-ffi-v${{ steps.version.outputs.version }}-macos-arm64.tar.gz.sha256
-            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-legacy-v${{ steps.version.outputs.version }}-macos-arm64.tar.gz
-            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-legacy-v${{ steps.version.outputs.version }}-macos-arm64.tar.gz.sha256
-            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-field-only-v${{ steps.version.outputs.version }}-macos-arm64.tar.gz
-            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-field-only-v${{ steps.version.outputs.version }}-macos-arm64.tar.gz.sha256
+            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-v${{ steps.version.outputs.version }}-macos-arm64.tar.gz
+            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-v${{ steps.version.outputs.version }}-macos-arm64.tar.gz.sha256
           generate_release_notes: false
 
       # 失敗時にも macOS release boundary audit のレポート/ログを取得できるようにする。

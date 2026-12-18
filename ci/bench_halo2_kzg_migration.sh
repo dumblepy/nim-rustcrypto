@@ -237,7 +237,7 @@ if v2.get("air_id") != 10 or v2.get("air_revision") != 2:
 if v2.get("public_values") != 4 or v2.get("witness_bytes") != 16:
     raise SystemExit("FRI fixture manifest v2 schema sizes mismatch")
 
-expected_digest = "614a7cb760bfb3b5c5f579ed7057bf8ddea1864ab8945aaa38c8aadbc0d06eed"
+expected_digest = "35ef189838515e8df3e99c7116bec10ebcd82ed6fe2cd579d1c6bb9c15ad003d"
 for key, expected_bytes in (("descriptor", 334), ("descriptor_digest", 65),
                             ("public", 94), ("proof", None)):
     meta = v2.get(key)
@@ -686,7 +686,7 @@ T10_REVISION = "t10-single-call-prove-v1"
 FRI_PROVIDER_MAX_PROOF_LEN = 1 << 20
 IPA_IMPL = "halo2-kzg-migration-pasta-ipa"
 FRI_IMPL = "plonky3-external-air-fri"
-FRI_DESCRIPTOR_DIGEST = "614a7cb760bfb3b5c5f579ed7057bf8ddea1864ab8945aaa38c8aadbc0d06eed"
+FRI_DESCRIPTOR_DIGEST = "35ef189838515e8df3e99c7116bec10ebcd82ed6fe2cd579d1c6bb9c15ad003d"
 
 
 def fail(message):

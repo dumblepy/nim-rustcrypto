@@ -324,6 +324,8 @@ hygiene_scripts=(
   "$repo_root/ci/test_native_profiles.sh"
   "$repo_root/ci/test_wasi_profiles.sh"
   "$repo_root/ci/build_bare_wasm_profiles.sh"
+  "$repo_root/ci/test_bn254_standalone.sh"
+  "$repo_root/ci/test_retired_bn254_rejection.sh"
   "$repo_root/ci/test_contract.sh"
 )
 hygiene_status=0

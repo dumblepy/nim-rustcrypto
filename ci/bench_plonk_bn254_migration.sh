@@ -221,7 +221,7 @@ import sys
 
 root = os.path.dirname(sys.argv[1])
 path = sys.argv[1]
-expected_manifest_sha = "a3d119e5ee0deff033546eaf7930848a0e99725710ddf1a3dfdb4e112392e89b"
+expected_manifest_sha = "4de8ccbf742dbe9d0c73ba7df9cd519f982c6283045eb336976f0bc0d431b8ea"
 expected_entries = {
     "add": {
         "air_id": 11,
@@ -229,7 +229,7 @@ expected_entries = {
         "public_values": 1,
         "witness_bytes": 16,
         "descriptor_bytes": 261,
-        "descriptor_sha256": "7662a223aaf53cdc2e476256d2da4e5bea6ad3ba4aa40df4912a7ec58db67771",
+        "descriptor_sha256": "ad5dcba0fd97a759cc142b86e3f001622660179fce24db592801ff0004603742",
         "public_bytes": 70,
     },
     "mul_add": {
@@ -238,7 +238,7 @@ expected_entries = {
         "public_values": 1,
         "witness_bytes": 16,
         "descriptor_bytes": 257,
-        "descriptor_sha256": "4ab3e5802e624534aa2ae189c2b918b372e8df796a8571873e9566eb51b5634d",
+        "descriptor_sha256": "7fff79cad6c75a75c7d5cc17429a215a62d4308e9904f38929e6622ccae63efe",
         "public_bytes": 70,
     },
     "u128": {
@@ -247,7 +247,7 @@ expected_entries = {
         "public_values": 16,
         "witness_bytes": 64,
         "descriptor_bytes": 1102,
-        "descriptor_sha256": "d01cd8ac88b6c2a65ae55e154d8822a6c59da1678fc13b39d7b11e91134650cd",
+        "descriptor_sha256": "cd3a0658899e58607805701800128000c5a3ef23258853d51cf0d30e34ae715a",
         "public_bytes": 190,
     },
 }

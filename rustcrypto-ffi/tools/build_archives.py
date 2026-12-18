@@ -569,7 +569,7 @@ def main() -> int:
     parser.add_argument(
         "--allow-missing-roots",
         action="store_true",
-        help="profile build (for example halo2-ipa-verify-only) omits some C ABI roots",
+        help="profile build (for example a verifier-only profile) omits some C ABI roots",
     )
     parser.add_argument(
         "--extra-config",

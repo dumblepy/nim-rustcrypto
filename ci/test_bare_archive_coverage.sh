@@ -8,8 +8,7 @@ cd "$repo_root"
 
 profiles=(
   release
-  legacy
-  field-only
+  bn254
   bls-verifier
   bulletproofs_r1cs
   plonky3-app

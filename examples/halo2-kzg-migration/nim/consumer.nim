@@ -38,10 +38,12 @@ const
   MultiParamsText = staticRead(FixtureDir / "multi_v2.params_digest")
   HistoryMultiV1ProofText = staticRead(FixtureDir / "history/multi_v1.proof")
   HistoryMultiV1InstancesText = staticRead(FixtureDir / "history/multi_v1.instances")
+  # Inert negative vectors: example-owned copies of the retired BN254 fixture
+  # bytes, used only to assert rejection by the new Pasta/IPA profiles.
   LegacySingleHex = staticRead(
-    currentSourcePath.parentDir / "../../../tests/fixtures/halo2_kzg_bn254_v1.hex")
+    currentSourcePath.parentDir / "../tests/inert_negative/halo2_kzg_bn254_v1.hex")
   LegacyMultiHex = staticRead(
-    currentSourcePath.parentDir / "../../../tests/fixtures/halo2_kzg_bn254_multi_v1.hex")
+    currentSourcePath.parentDir / "../tests/inert_negative/halo2_kzg_bn254_multi_v1.hex")
 
   FieldLen = 32
   CodecVersionOffset = 8
@@ -910,7 +912,7 @@ proc runSingle(
         discard Halo2KzgSingle.prove(prepared, noncanonicalWitness,
           fixture.instances))
 
-  # Legacy KZG/BN254 bytes are never converted or reinterpreted.
+  # Inert legacy KZG/BN254 negative vectors are never converted or reinterpreted.
   let legacySingle = parseLegacyFixture(LegacySingleHex, "legacy-single")
   let legacyMulti = parseLegacyFixture(LegacyMultiHex, "legacy-multi")
   checkLegacyRejects("single consumer legacy-single", legacySingle, prepared, fixture)

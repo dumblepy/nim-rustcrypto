@@ -34,7 +34,17 @@ const
   CodecLabel = "RCP3PRF2/RCP3PUB2/profile-0x50330003-rev1/air11-12-13"
   AirNames = ["add", "mul_add", "u128"]
   GoldilocksModulus = 0xFFFF_FFFF_0000_0001'u64
-  LegacyFixture = staticRead("../fixtures/plonk_bn254_v1.hex")
+  # Inert legacy-shaped negative vectors. The retired BN254 fixture file is
+  # intentionally removed from tests/fixtures; the RCPLK1 envelope shape is
+  # reconstructed in memory only for rejection checks.
+  LegacyProofHex =
+    "5243504c4b31" &
+    "0000000000000000000000000000000000000000000000000000000000000000"
+  LegacyVkHex =
+    "5243504c4b31" &
+    "0000000000000000000000000000000000000000000000000000000000000000"
+  LegacyInputsHex =
+    "0000000000000000000000000000000000000000000000000000000000000000"
   IpaLegacyProof = staticRead(
     "../fixtures/plonk_bn254_migration/add_v1.proof"
   )
@@ -333,13 +343,6 @@ proc validateMetadata(
       sha256Hex(asString(publics[index])), label
     )
 
-proc legacyValue(name: string): string =
-  for line in LegacyFixture.splitLines:
-    let separator = line.find('=')
-    if separator > 0 and line[0 ..< separator] == name:
-      return line[separator + 1 .. ^1]
-  raise newException(ValueError, "missing legacy fixture field: " & name)
-
 disableParamFiltering()
 doAssert EventTarget.len > 0
 if paramCount() != 1:
@@ -515,9 +518,9 @@ suite "PlonkBn254MigrationFri proof exchange":
       )
 
   test "rejects cross-AIR, legacy RCPLK1 and IPA artifacts":
-    let legacyProof = bytesFromHex(legacyValue("PROOF"))
-    let legacyVk = bytesFromHex(legacyValue("VK"))
-    let legacyInputs = bytesFromHex(legacyValue("INPUTS"))
+    let legacyProof = bytesFromHex(LegacyProofHex)
+    let legacyVk = bytesFromHex(LegacyVkHex)
+    let legacyInputs = bytesFromHex(LegacyInputsHex)
     check startsWithMagic(legacyVk, "RCPLK1")
     check legacyInputs.len == 32
     let ipaProof = textBytes(IpaLegacyProof)

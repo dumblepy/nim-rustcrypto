@@ -8,9 +8,12 @@
 
 
 > **履歴記録（Branch 123、Stage C 前）:** 本文の 34 archives / default full 327 passed は
-> 当時の値。0.4.0 では BN254 archive は標準 bundle 外の opt-in であり、標準 bundle は
-> 24 algorithm + `common`（25 archive）。現行は
-> [migration-priority-evidence.md](migration-priority-evidence.md) §4h を参照する。
+> 当時の値。0.4.0 breaking cutover（#129）では BN254 proof/hash backend（`poseidon` /
+> `poseidon2` 等）と旧 `bn254-field-only` / `bn254-legacy` 経路は**完全削除**され、
+> 独立 BN254 standalone（Fr codec + G1/G2 validation のみ）が opt-in で残る。標準
+> bundle は 24 algorithm + `common`（25 archive）。現行契約は
+> [bn254-stage-d-inventory.md](bn254-stage-d-inventory.md)、実行結果は
+> [bn254-stage-d-evidence.md](bn254-stage-d-evidence.md) を参照する。
 
 Branch 123 の実装・検証 evidence。基準 commit は
 `d44f2c348607f07e69f1f94812bd60fc3f49278e`（`d44f2c3`）で、本作業ツリーは未 commit。

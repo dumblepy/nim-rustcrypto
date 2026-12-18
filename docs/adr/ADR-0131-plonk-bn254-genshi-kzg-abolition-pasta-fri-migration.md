@@ -1,7 +1,7 @@
 # ADR-0131: PLONK/BN254（genshi KZG / RCPLK1）の新規用途廃止と Pasta IPA / Goldilocks FRI 移行（#120）
 
-- Status: **Accepted（2026-12-18 再監査 T09–T14 完了・ローカル最終受入 PASS: FRI interop 9×両方向、verify-only Native/WASI 9 cases、Bare final link 2,492,749 B link-only、Native/WASI benchmark v2 12 records/validator PASS、正規 gate・既存 regression PASS。ローカル受入のみで experimental / 未監査 / production-blocked。外部監査・本番承認・公開 release・Browser/JS/ICP/macOS/GitHub Actions は対象外で未実施・PASS ではない）**
-- Date: 2026-12-17
+- Status: **Accepted（2026-12-18 再監査 T09–T14 完了・ローカル最終受入 PASS: FRI interop 9×両方向、verify-only Native/WASI 9 cases、Bare final link 2,492,749 B link-only、Native/WASI benchmark v2 12 records/validator PASS、正規 gate・既存 regression PASS。ローカル受入のみで experimental / 未監査 / production-blocked。外部監査・本番承認・公開 release・Browser/JS/ICP/macOS/GitHub Actions は対象外で未実施・PASS ではない）**。**0.4.0（#129、2026-12-18）追補:** PLONK/BN254（genshi KZG / `RCPLK1`）は完全削除された（module / archive `plonk_bn254` / C ABI / feature `bn254-legacy` / define `rustcryptoBn254Legacy` / asset / fixture / `genshi-*` 依存なし）。本文中の legacy opt-in 維持・旧 fixture 不変維持・Stage D 未完了の記述は歴史であり、現行では削除済み。移行例と正規 API は維持される。
+- Date: 2026-12-17（更新: 2026-12-18）
 - Related:
   - Branch rule
     `.agent/rules/branch/120-security-設計実装-plonkbn254-genshi-kzg-の廃止と-plonkish-ipafri-への移行.mdc`
@@ -21,10 +21,11 @@
 
 [ADR-0114](ADR-0114-migration-priority.md) は BN254 を新規資産の安全性前提にせず、P0 で
 BN254 legacy を標準構成から外し、P1 の Goldilocks / Plonky3 FRI と P2 の Pasta / Zakura IPA
-を移行先候補として位置づけた。#115 Stage C（0.4.0）以降、fixed PLONKish/KZG/BN254
+を移行先候補として位置づけた。初版 0.4.0 の Stage C では fixed PLONKish/KZG/BN254
 verifier（`genshi-core` / `genshi-math` 0.3.0、KZG universal SRS、Keccak transcript、
-`RCPLK1` v1）は deprecated legacy opt-in であり、標準 bundle / `full` から `plonk_bn254`
-archive は除外済みである。明示 opt-in 時の既存 API / wire の意味は変更していない。
+`RCPLK1` v1）を legacy opt-in として残したが、**0.4.0 breaking cutover（#129、
+2026-12-18）で完全削除された**（module / archive / C ABI / feature / define / asset /
+fixture / `genshi-*` 依存なし。旧 opt-in / legacy 維持の記述は歴史）。
 
 一方で、旧 PLONK/BN254 profile には未整理・未文書化の項目が残っていた。
 
@@ -66,18 +67,19 @@ archive は除外済みである。明示 opt-in 時の既存 API / wire の意�
 - `PlonkBn254` / `rustcrypto-ffi/src/plonk_bn254.rs` / Nim wrapper の既存 API / wire の意味は
   変更しない。旧 fixture `tests/fixtures/plonk_bn254_v1.hex` は legacy regression 用に
   不変で維持する。
-- 0.4.0 Stage C の legacy opt-in を維持する。標準 default / `full` / 標準 bundle に
-  `plonk_bn254` archive は含めない。利用には Cargo `full,bn254-legacy`、Nim
-  `-d:rustcryptoBn254Legacy` + `nimble fetchRustFfiBn254Legacy`（または legacy asset）が
-  必要であり、define なしの直接 import は compile-time fail closed、archive 欠落は link
-  fail closed とする。
-- 新規の推奨 default build に genshi / KZG / plonk 関連 symbol（crate 名だけでなく
-  到達可能な codec / verifier root を含む）が含まれないことを、dependency closure・
-  archive manifest / symbol ownership・最終 link / closure gate で確認する
-  （実行済み: `ci/test_plonk_bn254_legacy.sh`、標準 25 archives / 129 roots で symbol 不在を確認。結果は evidence §6 と branch rule）。
-- 旧 proof の検証成功は歴史的な互換性の確認に限る。新規資産の発行・支出認可・残高・
-  root / nullifier の根拠にしない。旧 proof / VK / SRS / public inputs を新 profile の
-  proof / key / public 値として再利用・変換・cast しない。BN254 への rollback も禁止する。
+- **歴史（superseded by #129）:** 初版 0.4.0 Stage C では `plonk_bn254` を明示 legacy
+  opt-in として維持した。現行 0.4.0 breaking cutover では `plonk_bn254` archive、
+  module、C ABI、fixture、`genshi-*` 依存、feature `bn254-legacy`、define
+  `rustcryptoBn254Legacy`、旧 asset / fetch task をすべて削除した。旧 opt-in 経路は
+  存在せず、旧 module import は removed 診断、旧 define は compile-time error、旧 C ABI
+  root の link は失敗する。
+- 新規の推奨 default build に genshi / KZG / plonk 関連 symbol が含まれないことは
+  dependency closure・archive manifest / symbol ownership・最終 link / closure gate で
+  確認する。実行結果は [Stage D evidence](../engineering/bn254-stage-d-evidence.md) を
+  参照する。旧 `ci/test_plonk_bn254_legacy.sh` 等の legacy 回帰記録は歴史である。
+- 旧 proof / VK / SRS / public inputs は現行 tree で受理されず、再利用・変換・cast・
+  再解釈できない。旧 proof 検証成功を新規発行・支出認可・残高・root / nullifier の
+  根拠にしない。BN254 への rollback も禁止する。
 
 ### P1. Pasta / Zakura IPA 移行例（consumer-owned ApprovedCircuit）
 
@@ -194,8 +196,8 @@ T06–T08 を再判定した。詳細・全コマンド・実測値・requiremen
   truncation/trailing/oversize、旧 RCPLK1/IPA 混用拒否。`PASS ... cases=9
   native->wasi=9 wasi->native=9 fresh_proofs_per_direction=3`。
 - **T10 PASS:** `tests/fixtures/plonk_bn254_migration/fri/` public-only fixtures
-  （manifest sha256 `a3d119e5...`、descriptor pins add `7662a223...` / mul_add `4ab3e580...`
-  / u128 `d01cd8ac...`）、typed pin API、verify-only suite 9 cases を Native/WASI/Wasmer で
+  （manifest sha256 `4de8ccbf...`、descriptor pins add `ad5dcba0...` / mul_add `7fff79ca...`
+  / u128 `cd3a0658...`）、typed pin API、verify-only suite 9 cases を Native/WASI/Wasmer で
   実行、structured validator PASS、2 回反復一致、prove compile-negative、closure audit PASS。
 - **T11 PASS:** FRI verify-only Bare Nim final link（link-only、未実行）。wasm 2,492,749 B
   sha256 `7f808d791aeca66955a9dee86bfa58340002b065032eef7c451eb46a446fcebf`、imports 0、

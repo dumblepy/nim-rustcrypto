@@ -19,6 +19,3 @@ lto = true
 
 [features]
 test-fixtures = []
-
-[patch.crates-io]
-halo2-axiom = { path = "../../rustcrypto-ffi/third_party/halo2-axiom-0.5.3" }

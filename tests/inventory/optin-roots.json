@@ -1293,58 +1293,6 @@
       ]
     },
     {
-      "suite_id": "tests.interop.groth16_bn254_interop",
-      "source": "tests/interop/groth16_bn254_interop.nim",
-      "group": "groth16_bn254_interop",
-      "targets": [
-        "native",
-        "wasi"
-      ],
-      "profiles": [
-        "legacy"
-      ],
-      "cases": [
-        {
-          "case_id": "groth16_bn254_interop.001",
-          "suite": "Groth16 BN254 proof exchange",
-          "test": "square",
-          "required": true
-        },
-        {
-          "case_id": "groth16_bn254_interop.002",
-          "suite": "Groth16 BN254 proof exchange",
-          "test": "poseidon",
-          "required": true
-        }
-      ]
-    },
-    {
-      "suite_id": "tests.interop.halo2_ipa_interop",
-      "source": "tests/interop/halo2_ipa_interop.nim",
-      "group": "halo2_ipa_interop",
-      "targets": [
-        "native",
-        "wasi"
-      ],
-      "profiles": [
-        "legacy"
-      ],
-      "cases": [
-        {
-          "case_id": "halo2_ipa_interop.001",
-          "suite": "Halo2 IPA BN254 proof exchange",
-          "test": "cubic",
-          "required": true
-        },
-        {
-          "case_id": "halo2_ipa_interop.002",
-          "suite": "Halo2 IPA BN254 proof exchange",
-          "test": "poseidon2",
-          "required": true
-        }
-      ]
-    },
-    {
       "suite_id": "tests.algorithm.test_lean_sphincs",
       "source": "tests/algorithm/test_lean_sphincs.nim",
       "group": "lean_sphincs",

@@ -34,11 +34,11 @@ src/rustcrypto/algorithm/
   `linkRustCryptoArchive("<id>")`.
 - `ffi.nim` imports and re-exports standard raw modules (including `field_profile`),
   so importing it registers standard archives. Since 0.4.0 it does not register or
-  re-export BN254 legacy/field-only modules unless the corresponding opt-in define
-  is set. New code should import `ffi/types` plus only the raw modules it calls, so
-  the link closure and the resulting symbol set stay explicit.
-- Optional algorithms (`plonky3`, `bulletproofs_r1cs`, lean PQ, BN254 legacy /
-  field-only) are separate bundles / opt-in paths; see
+  re-export BN254 modules unless `-d:rustcryptoBn254` is set, and never exposes the
+  retired BN254 proof/hash modules. New code should import `ffi/types` plus only the
+  raw modules it calls, so the link closure and the resulting symbol set stay explicit.
+- Optional algorithms (`plonky3`, `bulletproofs_r1cs`, lean PQ, independent BN254
+  standalone `bn254` / `bn254_field`) are separate bundles / opt-in paths; see
   [Optional profiles](#optional-profiles).
 
 ### lean PQ raw modules
@@ -109,20 +109,24 @@ reach the final binary. Direct imports are still preferred because they make the
 intended closure visible and avoid relying on GC for unrelated algorithms.
 
 The 0.4.0 standard bundle has **24 algorithm archives + `common` (25 archives)**.
-The 9 BN254 archives (`bn254`, `bn254_field`, `poseidon`, `poseidon2`, `groth16`,
-`groth16_prover`, `plonk_bn254`, `halo2_kzg`, `halo2_ipa`) are `optional: true`
-and not in the standard bundle. `field_profile` remains standard as a pure codec
-(BN254 legacy profile ID 1 validation only; not a proof/curve backend).
+It contains no BN254 archive. The retired archive IDs (`poseidon`, `poseidon2`,
+`groth16`, `groth16_prover`, `plonk_bn254`, `halo2_kzg`, `halo2_ipa`) are removed
+from `archives.json` and distributions. The independent BN254 opt-in bundle contains
+only `bn254`, `bn254_field`, `field_profile`, and `common` (profile label `bn254`,
+asset `rustcrypto-ffi-bn254-v<version>-<target>.tar.gz` + `.sha256`). `field_profile`
+remains standard as a pure codec (BN254 profile ID 1 validation only; not a
+proof/curve/hash backend and does not link BN254).
 
 A missing manifest, a missing archive file, an empty archive, a schema
 mismatch, or a target mismatch is a compile-time error. With an opt-in define but
 only a standard bundle (no matching opt-in archive), the resolver fails closed;
-it does not silently ignore the define or fall back to another archive. Direct
-import of BN254 legacy modules without `-d:rustcryptoBn254Legacy` fails closed at
-compile time; field-only modules (`bn254_field`, `poseidon`, `poseidon2`) require
-`-d:rustcryptoBn254Legacy` or `-d:rustcryptoBn254FieldOnly`. The legacy aggregate
-`librust_crypto_ffi.a` / `librust_crypto_ffi-<target>.a` is rejected with a
-migration error; it is not a fallback.
+it does not silently ignore the define or fall back to another archive. BN254
+modules require `-d:rustcryptoBn254` (Cargo `bn254` / `minimal,bn254`); retired
+modules (`groth16`, `groth16_prover`, `plonk`, `halo2`, `halo2_ipa`, `poseidon`,
+`poseidon2`) emit a removed diagnostic and fail compilation. Retired defines
+(`rustcryptoBn254Legacy`, `rustcryptoBn254FieldOnly`) warn and fail compilation.
+The legacy aggregate `librust_crypto_ffi.a` / `librust_crypto_ffi-<target>.a` is
+rejected with a migration error; it is not a fallback.
 
 The resolver can be inspected directly:
 
@@ -198,25 +202,20 @@ symbol prefix appears in the physical archive.
 Optional algorithms are not part of the 0.4.0 standard bundle (24 algorithm
 archives + `common`).
 
-- **BN254 legacy (deprecated, opt-in, 0.4.x migration window):** 9 archives
-  (`bn254`, `bn254_field`, `poseidon`, `poseidon2`, `groth16`, `groth16_prover`,
-  `plonk_bn254`, `halo2_kzg`, `halo2_ipa`) are not in the standard bundle. Cargo
-  opt-in: `full,bn254-legacy` / `minimal,bn254-legacy` (legacy curve/proof +
-  field/hash). Nim opt-in: `-d:rustcryptoBn254Legacy` and
-  `nimble fetchRustFfiBn254Legacy`, or release asset
-  `rustcrypto-ffi-bn254-legacy-v<version>-<target>.tar.gz` (+ `.sha256`).
-  Direct import of `bn254` / `groth16` / `plonk` / `halo2` / `halo2_ipa` without
-  the define fails closed at compile time; a standard bundle with the define
-  fails closed at link time. Legacy verify only; old proof / root / PK / VK / SRS
-  reuse, conversion, and cast are forbidden.
-- **BN254 field-only (deprecated hash surface, opt-in):** `bn254_field`,
-  `poseidon`, `poseidon2` only. Cargo opt-in: `bn254-field-only` /
-  `full,bn254-field-only` (no curve/proof). Nim opt-in:
-  `-d:rustcryptoBn254FieldOnly` (or `-d:rustcryptoBn254Legacy`), with
-  `nimble fetchRustFfiBn254FieldOnly` or asset
-  `rustcrypto-ffi-bn254-field-only-v<version>-<target>.tar.gz` (+ `.sha256`).
-  Legacy hash compatibility is preserved only when opted in. Standard
-  `field_profile` remains a pure codec (BN254 profile ID 1 validation only).
+- **Independent BN254 standalone (opt-in):** archives `bn254` (G1/G2 + Fr
+  validation) and `bn254_field` (Fr canonical codec) with shared `field_profile`
+  and `common` only. Cargo: `--no-default-features --features minimal,bn254`.
+  Nim: `-d:rustcryptoBn254` and `nimble fetchRustFfiBn254` /
+  `buildRustFfiBn254` / `testBn254`, asset
+  `rustcrypto-ffi-bn254-v<version>-<target>.tar.gz` (+ `.sha256`, profile label
+  `bn254`). Existing Fr 32B BE codec, G1/G2 encoding, point-at-infinity,
+  on-curve/subgroup, and error contracts are unchanged; no new arithmetic,
+  pairing, signature, proof, or hash API is added. The old features
+  `bn254-legacy` / `bn254-field-only`, defines `rustcryptoBn254Legacy` /
+  `rustcryptoBn254FieldOnly`, modules `groth16` / `plonk` / `halo2` / `halo2_ipa` /
+  `poseidon` / `poseidon2`, archive IDs (7 retired), and old assets are removed.
+  Old proof/hash IDs, wires, and statuses are not reassigned. See
+  [bn254.md](bn254.md) and [migration-bn254-field-profiles.md](migration-bn254-field-profiles.md).
 - **Plonky3:** build with the `plonky3` Cargo feature (or
   `plonky3-verify-only`) as a separate bundle. The raw module registers its
   archive only under `-d:rustcryptoPlonky3`. The old
@@ -226,11 +225,10 @@ archives + `common`).
   The umbrella imports `ffi/bulletproofs_r1cs` only under
   `-d:rustcryptoBulletproofsR1csPoc`. The old
   `-d:rustCryptoBulletproofsArchive=<path>` flag is a compile-time error.
-- **Halo2 IPA verify-only:** the archive ID remains `halo2_ipa`; the
-  `halo2-ipa-verify-only` Cargo feature produces a separate bundle/profile
-  without `prepare` / `prove`. In 0.4.0 it is also opt-in (needs
-  `bn254-legacy` with `halo2-ipa-verify-only` and the legacy asset/define). Do
-  not link a full IPA archive and a verify-only archive in the same program.
+- **Zakura / Pasta:** separate `zakura` bundle under `-d:rustcryptoZakura`
+  (`nimble fetchRustFfiZakura`), not part of the standard bundle.
+- **Groth16/BLS12-381 v2:** separate optional bundles (`groth16_bls12381`,
+  `groth16_bls12381_prover`), not part of the standard bundle.
 
 For all optional cases, a missing opt-in asset fails closed when the module is
 imported/linked (no silent fallback or aggregate archive fallback). Feature-set
@@ -261,35 +259,29 @@ These symbols are owned by `librust_crypto_ffi_bls.a`. Prefer the high-level
 
 ## Zero-knowledge proof verifier families
 
-**0.4.0 Stage C:** the following BN254 families are deprecated legacy and are
-**not in the standard bundle** (`rustcrypto_bn254_*`,
-`rustcrypto_bn254_field_*`, `rustcrypto_poseidon_bn254_*`,
-`rustcrypto_poseidon2_bn254_*`, `rustcrypto_groth16_bn254_*`, legacy
-`rustcrypto_groth16_*`, `rustcrypto_plonk_*`, `rustcrypto_halo2_kzg_*`,
-`rustcrypto_halo2_ipa_*`). They require explicit opt-in
-(`-d:rustcryptoBn254Legacy` for curve/proof families, including Halo2 IPA;
-`-d:rustcryptoBn254FieldOnly` or legacy for field/hash) plus the matching opt-in
-asset. Old proof / root / PK / VK / SRS must not be reused, converted, or cast.
+**0.4.0 breaking cutover:** the former BN254 proof/hash families (`groth16`,
+`groth16_prover`, `plonk_bn254`, `halo2_kzg`, `halo2_ipa`, `poseidon`,
+`poseidon2`) and their C ABI roots are **REMOVED** from the current tree and
+distributions. Old C ABI roots fail to link; old modules emit a removed
+diagnostic; old defines fail compilation. Old proof / hash IDs, wire formats,
+and statuses are not reassigned. The remaining BN254 standalone roots are
+`rustcrypto_bn254_fr_validate` / `_g1_validate` / `_g2_validate` (archive
+`bn254`) and `rustcrypto_bn254_field_fr_validate` / `_profile_id` /
+`_codec_version` (archive `bn254_field`), available only with the independent
+BN254 bundle.
 
-- **BN254 / Poseidon / Groth16 (legacy opt-in only):** `rustcrypto_bn254_*`,
-  `rustcrypto_poseidon_bn254_*`, `rustcrypto_groth16_bn254_*` (and legacy
-  `rustcrypto_groth16_*`). Verification helpers include
-  `rustcrypto_groth16_bn254_verify`, `_vk_validate`, and `_proof_validate`.
-- **PLONK (genshi-core profile, legacy opt-in only):**
-  `rustcrypto_plonk_bn254_verify`, `_vk_validate`, `_proof_validate`.
 - **Plonky2 (standard bundle):** `rustcrypto_plonky2_verify`,
   `rustcrypto_plonky2_verifier_validate`, `rustcrypto_plonky2_common_validate`.
-- **Halo2 (PSE/Axiom KZG/BN254, SHPLONK, Blake2b; legacy opt-in only):**
-  `rustcrypto_halo2_kzg_bn254_verify`, `_params_validate`, `_vk_validate`, and
-  `_instances_validate`. When built with `full,bn254-legacy`, available on the
-  native and both wasm targets; the wasm verifier runs sequentially. See
-  [halo2-kzg.md](halo2-kzg.md) for the executed wasm hosts.
 - **Field profile codec (standard bundle):** `rustcrypto_field_profile_canonical_len`,
-  `rustcrypto_field_profile_validate`. Pure codec; BN254 legacy profile ID 1
-  validation only, not a proof/curve backend.
+  `rustcrypto_field_profile_validate`. Pure codec; BN254 profile ID 1 validation
+  only, not a proof/curve/hash backend and no BN254 dependency.
 - **Groth16/BLS12-381 (experimental opt-in, not standard):**
   `rustcrypto_groth16_bls12381_*` (v2-only). See
   [groth16-bls12381.md](groth16-bls12381.md).
+- **Zakura / Pasta (opt-in, not standard):** `rustcrypto_zakura_*`. See
+  [zakura.md](zakura.md).
+- **Plonky3 (opt-in, not standard):** generic AIR / application roots are
+  separate from the standard bundle. See [plonky3.md](plonky3.md).
 
 All verifier entry points return `RustCryptoOk` on success,
 `RustCryptoErrVerificationFailed` for a well-formed but invalid proof, and a

@@ -5,10 +5,6 @@
 ## value derived from the representative FFI root, so section GC cannot drop
 ## the root or produce an empty module.  Inputs need not be valid: these
 ## exports are validated statically and MUST NOT be executed.
-##
-## BN254 legacy `groth16_prover` is the one intentional raw-ABI build-only
-## probe: the high-level prover is Native-only at the WASI/Bare surface and
-## this probe only proves that the legacy archive links.
 
 when defined(coverage_profile_bls_verifier):
   ## The bls-verifier Bare policy requires the verifier root in every final
@@ -183,56 +179,6 @@ when defined(coverage_bn254_field):
   proc nim_probe_archive_bn254_field*(n: cint): cint {.exportc, cdecl.} =
     var x: Bn254Fr
     result = cint(ord(Bn254Field.isCanonicalFr(x))) + coverageProfileExtra()
-
-when defined(coverage_poseidon):
-  import rustcrypto/algorithm/poseidon
-  import rustcrypto/algorithm/bn254_field
-  proc nim_probe_archive_poseidon*(n: cint): cint {.exportc, cdecl.} =
-    var x: Bn254Fr
-    result = cint(PoseidonBn254.hash([x, x])[0]) + coverageProfileExtra()
-
-when defined(coverage_poseidon2):
-  import rustcrypto/algorithm/poseidon2
-  import rustcrypto/algorithm/bn254_field
-  proc nim_probe_archive_poseidon2*(n: cint): cint {.exportc, cdecl.} =
-    var x: Bn254Fr
-    result = cint(Poseidon2Bn254.hash([x, x])[0]) + coverageProfileExtra()
-
-when defined(coverage_groth16):
-  import rustcrypto/algorithm/groth16
-  import rustcrypto/algorithm/bn254_field
-  proc nim_probe_archive_groth16*(n: cint): cint {.exportc, cdecl.} =
-    let blob = newSeq[byte](int(n))
-    var input: array[1, Bn254Fr]
-    result = cint(ord(Groth16Bn254.verify(blob, blob, input))) + coverageProfileExtra()
-
-when defined(coverage_plonk_bn254):
-  import rustcrypto/algorithm/plonk
-  import rustcrypto/algorithm/bn254_field
-  proc nim_probe_archive_plonk_bn254*(n: cint): cint {.exportc, cdecl.} =
-    let blob = newSeq[byte](int(n))
-    var input: array[1, Bn254Fr]
-    result = cint(ord(PlonkBn254.verify(blob, blob, input))) + coverageProfileExtra()
-
-when defined(coverage_halo2_kzg):
-  import rustcrypto/algorithm/halo2
-  proc nim_probe_archive_halo2_kzg*(n: cint): cint {.exportc, cdecl.} =
-    let blob = newSeq[byte](int(n))
-    result = cint(ord(Halo2KzgBn254.verify(blob, blob, blob, blob))) + coverageProfileExtra()
-
-when defined(coverage_halo2_ipa):
-  import rustcrypto/algorithm/halo2_ipa
-  proc nim_probe_archive_halo2_ipa*(n: cint): cint {.exportc, cdecl.} =
-    let blob = newSeq[byte](int(n))
-    result = cint(ord(Halo2IpaBn254.verify(blob, blob, blob))) + coverageProfileExtra()
-
-when defined(coverage_groth16_prover):
-  import rustcrypto/algorithm/ffi/groth16_prover
-  proc nim_probe_archive_groth16_prover*(n: cint): cint {.exportc, cdecl.} =
-    var keyLen, vkLen: csize_t
-    result = groth16Bn254SetupRaw(
-      nil, 0, nil, nil, 0, addr keyLen, nil, 0, addr vkLen
-    ) + coverageProfileExtra()
 
 when defined(coverage_groth16_bls12381):
   import rustcrypto/algorithm/groth16_bls12381

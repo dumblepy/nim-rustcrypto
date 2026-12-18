@@ -56,10 +56,6 @@ OPTIN = {
     "bulletproofs_r1cs_interop": (
         {"native", "wasi"}, {"bulletproofs_r1cs"},
         "bulletproofs_r1cs_interop"),
-    "groth16_bn254_interop": (
-        {"native", "wasi"}, {"legacy"}, "groth16_bn254_interop"),
-    "halo2_ipa_interop": (
-        {"native", "wasi"}, {"legacy"}, "halo2_ipa_interop"),
     "zakura_suite": ({"native", "wasi"}, {"zakura"}, "zakura"),
     "zakura_verifyonly_suite": (
         {"native", "wasi"}, {"zakura-verify-only"}, "zakura_verifyonly"),
@@ -98,8 +94,7 @@ ENTRY_SPECS = {
     "native-root": ({"native"}, {"release", "debug"}),
     "shared_suite": ({"wasi"}, {"release", "debug"}),
     "root_suite": ({"wasi"}, {"release", "debug"}),
-    "bn254_field_suite": ({"native", "wasi"}, {"field-only"}),
-    "bn254_legacy_suite": ({"native", "wasi"}, {"legacy"}),
+    "bn254_suite": ({"native", "wasi"}, {"bn254"}),
     "test_lean_sphincs": ({"native"}, {"lean"}),
     "test_lean_xmss": ({"native"}, {"lean"}),
     "test_lean_vm": ({"native"}, {"lean"}),
@@ -131,13 +126,8 @@ def groups_for(target, profile, entry):
         return {"algorithm", "field-profile", "inventory"}
     if entry == "root_suite":
         return {"roots"}
-    if entry == "bn254_field_suite":
-        return {"field", "field-profile", "inventory"}
-    if entry == "bn254_legacy_suite":
-        groups = {"field", "legacy", "field-profile", "inventory"}
-        if target == "native":
-            groups.add("legacy-native")
-        return groups
+    if entry == "bn254_suite":
+        return {"bn254", "field-profile", "inventory"}
     if entry in ("test_lean_sphincs", "test_lean_xmss", "test_lean_vm"):
         return {entry.removeprefix("test_")}
     if entry in OPTIN:

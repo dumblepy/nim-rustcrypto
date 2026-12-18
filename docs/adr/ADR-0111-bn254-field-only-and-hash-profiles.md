@@ -2,18 +2,49 @@
 
 > **2026-12-11 追補:** #123 の HP-5 unsupported は現行 runtime の状態であり開発禁止ではない。[ADR-0115](ADR-0115-bls12381-hash-profile-review.md) が #124 の experimental 選定・実装を許可する。既存 field/profile ID・codec・legacy 安全性境界は不変。
 >
-> **2026-12-15 追補（ADR-0114 Stage C / 0.4.0）:** BN254 の `bn254_field` / `poseidon` /
-> `poseidon2` archive は標準 bundle から除外され、明示 opt-in となった。標準に残る
-> `field_profile` は pure codec として BN254 legacy profile ID 1 の validation を
-> 提供するが proof / curve / hash backend ではない。本文中の `full` / 327 passed 等の
-> 記述は 2026-12-10 時点の履歴である。現行は
-> [ADR-0114](ADR-0114-migration-priority.md) と
-> [migration-priority-evidence.md](../engineering/migration-priority-evidence.md) §4h を参照。
+> **2026-12-15 追補（Stage C / 0.4.0、歴史）:** 初版 0.4.0 では `bn254_field` /
+> `poseidon` / `poseidon2` を標準 bundle 外の opt-in とし、`field_profile` は pure
+> codec として ID=1 validation を提供するとした。この opt-in 構成は下記追補により
+> superseded である。
+>
+> **2026-12-18 追補（Stage D 完了 / 0.4.0 breaking cutover、#129）:** Branch 129 は
+> BN254 の独立 opt-in と BN254 依存 backend の完全削除を実装した。現行契約は次のとおり:
+> - **field-only legacy は REMOVED:** Cargo feature `bn254-field-only` / `bn254-legacy`、
+>   Nim define `rustcryptoBn254FieldOnly` / `rustcryptoBn254Legacy`、modules
+>   `poseidon` / `poseidon2`、archives `poseidon` / `poseidon2` と退役 C ABI / R1CS /
+>   Halo2 gadget / fixture / asset は削除済み。旧 define は warning + 明示 compile-time
+>   error、旧 module は removed 診断、旧 feature は unknown feature、旧 C ABI root の
+>   link は失敗する。動作する legacy shim / silent fallback はない。
+> - **ID=1 pure codec は標準に保持:** `field_profile` archive / C ABI は ECDLP 非依存の
+>   純粋な canonical codec として標準 bundle に残り、BN254 Fr 32B BE の profile ID=1
+>   validation を提供する。`field_profile.rs` は BN254 backend / `ark-bn254` /
+>   `bn254` / `bn254_field` archive を import・link・呼び出しず、hash / curve / proof
+>   backend ではない。ID=1 validation は退役 proof/hash profile の受理を意味しない。
+> - **HP-1 / HP-2 は REMOVED:** Poseidon/BN254 と Poseidon2/BN254 は削除され、現行の
+>   hash 選択肢ではない。新規 hash/Merkle/PRF/circuit は **HP-4 Goldilocks/Plonky3
+>   `Plonky3Backend[P]`** を第一候補、**HP-3 Pasta/Zakura**（`Zakura.poseidonPreimageDigest`
+>   等）を第二候補とする。HP-5 BLS12-381 hash は experimental / provisional で未検証
+>   項目がある。旧 BN254 digest を新 profile へ cast / reduce / truncate / 反転 /
+>   再解釈してはならない。
+> - **独立 BN254 基本機能のみ保持:** Cargo `bn254`（`minimal,bn254` 最小）、Nim
+>   `-d:rustcryptoBn254`、modules `bn254` / `bn254_field`、archives `bn254` /
+>   `bn254_field`（独立 minimal は共有 `field_profile` + `common` の計 4 archive）、
+>   asset `rustcrypto-ffi-bn254-v<version>-<target>.tar.gz` + `.sha256`、Nimble
+>   `fetchRustFfiBn254` / `buildRustFfiBn254` / `testBn254`。既存 Fr/G1/G2 canonical
+>   契約は不変、新規 arithmetic / pairing / 署名 / proof API は追加しない。
+> - 正規移行先は Plonky3 HP-4、Zakura HP-3、BLS12-381 v2（experimental fallback）。
+>   詳細は [v0.4.0 release notes](../releases/v0.4.0.md)、
+>   [migration guide](../migration-bn254-field-profiles.md)、
+>   [Stage D inventory](../engineering/bn254-stage-d-inventory.md)、
+>   [Stage D evidence](../engineering/bn254-stage-d-evidence.md)、
+>   [hash-profiles.md](../hash-profiles.md)、[field-profiles.md](../field-profiles.md)。
+> - 本文中の `bn254-field-only` feature、`poseidon` / `poseidon2` archive、327 passed、
+>   full 構成等は 2026-12-10 時点の **歴史的設計記録** であり現行仕様ではない。
 
 
-状態: **Experimental（実装済み。production / 実資産用途は未承認、Gate D 未了、独立監査なし）**
+状態: **Historical design（Branch 123、2026-12-10） + 2026-12-18 追補で 0.4.0 Stage D 削除契約へ更新。production / 実資産用途は未承認、独立監査なし）**
 
-日付: 2026-12-10
+日付: 2026-12-10（更新: 2026-12-18）
 
 関連:
 
@@ -83,9 +114,9 @@ closure を引き受ける。本 ADR は、この closure を**契約として�
   実行した検証は [engineering/hash-profile-kat.md](../engineering/hash-profile-kat.md)
   に記録する。未実行の target・fuzz・独立監査を PASS として扱わない。
 
-## Decision
+## Decision（Branch 123 設計記録 — 2026-12-18 追補で現行仕様は上記のとおり）
 
-### 1. feature / ABI / archive の境界
+### 1. feature / ABI / archive の境界（歴史: `bn254-field-only` は削除済み）
 
 1. 新 Cargo feature `bn254-field-only` を追加する。field-only ビルドの正規コマンドは
    次とする。

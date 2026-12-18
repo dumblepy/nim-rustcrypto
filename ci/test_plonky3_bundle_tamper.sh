@@ -4,11 +4,12 @@
 # Usage: ci/test_plonky3_bundle_tamper.sh [output-dir]
 #
 # The script builds the linux-x86_64 prover application bundle, copies it to a
-# throwaway profile directory (`plonky3-tamper`), flips one byte inside an
-# archive while leaving manifest.json untouched, and compiles a minimal Nim
-# consumer that only imports `rustcrypto/algorithm/ffi/link` and links
-# `plonky3_app`.  That compile MUST fail with a checksum-related message.
-# Restoring the original archive MUST make the same compile succeed.
+# throwaway profile directory (`plonky3-tamper`) with only the copied manifest's
+# profile label relabeled, then flips one byte inside an archive while leaving
+# that throwaway manifest untouched.  It compiles a minimal Nim consumer that
+# only imports `rustcrypto/algorithm/ffi/link` and links `plonky3_app`.  That
+# compile MUST fail with a checksum-related message.  Restoring the original
+# archive MUST make the same compile succeed.
 #
 # The throwaway profile is always removed by the EXIT trap; a corrupted bundle
 # is never left under a real profile such as `plonky3-app`.
@@ -95,6 +96,18 @@ echo "==> bundle: $bundle"
 echo "==> Copy bundle to throwaway profile: $tamper_bundle"
 cp -a "$bundle" "$tamper_bundle"
 [[ -s "$tampered_archive" ]] || fail "tampered archive is missing: $tampered_archive"
+# Relabel only the throwaway manifest copy so the resolver reaches the archive
+# checksum check instead of rejecting the requested throwaway profile by name.
+python3 - "$tamper_bundle/manifest.json" "$profile" <<'PY'
+import json
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+manifest = json.loads(path.read_text(encoding="utf-8"))
+manifest["profile"] = sys.argv[2]
+path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+PY
 cp "$tampered_archive" "$backup_archive"
 manifest_before="$(sha256sum "$tamper_bundle/manifest.json" | awk '{print $1}')"
 

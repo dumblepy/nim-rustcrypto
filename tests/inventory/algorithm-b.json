@@ -811,8 +811,7 @@
       "profiles": [
         "release",
         "debug",
-        "field-only",
-        "legacy"
+        "bn254"
       ],
       "cases": [
         {
@@ -848,7 +847,7 @@
         {
           "case_id": "inventory.006",
           "suite": "shared test inventory",
-          "test": "sha256 shared smoke KAT links FFI on both targets",
+          "test": "shared FFI smoke contract links on both targets",
           "required": true
         }
       ]

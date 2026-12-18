@@ -42,11 +42,8 @@ task fetchRustFfi, "Download the per-algorithm Rust FFI bundle from GitHub Relea
 task fetchRustFfiZakura, "Download the opt-in Zakura Rust FFI bundle from GitHub Release":
   exec "nim r --hints:off --warnings:off src/rustcrypto/tools/fetch_zakura_ffi.nim"
 
-task fetchRustFfiBn254Legacy, "Download the opt-in legacy BN254 Rust FFI bundle from GitHub Release":
-  exec "nim r --hints:off --warnings:off src/rustcrypto/tools/fetch_bn254_ffi.nim legacy"
-
-task fetchRustFfiBn254FieldOnly, "Download the opt-in BN254 field/hash-only Rust FFI bundle from GitHub Release":
-  exec "nim r --hints:off --warnings:off src/rustcrypto/tools/fetch_bn254_ffi.nim field-only"
+task fetchRustFfiBn254, "Download the independent BN254 Rust FFI bundle from GitHub Release":
+  exec "nim r --hints:off --warnings:off src/rustcrypto/tools/fetch_bn254_ffi.nim"
 
 when (defined(linux) and defined(amd64)) or (defined(macosx) and defined(arm64)):
   before install:
@@ -73,6 +70,20 @@ task buildRustFfiLocal, "Build per-algorithm Rust FFI archives locally and sync 
   for target in localArchiveTargets():
     exec buildArchivesCommand(target)
   exec syncLocalRustFfiCommand()
+
+task buildRustFfiBn254, "Build the independent BN254 Rust FFI archives locally and sync them":
+  exec "rustup target add wasm32-unknown-unknown wasm32-wasip1"
+  when defined(macosx) and defined(arm64):
+    # Xcode's nm/ar may be older than rustc's LLVM and cannot read the staging
+    # Mach-O objects; install the matching LLVM tools used by build_archives.py.
+    exec "rustup component add llvm-tools-preview"
+  for target in localArchiveTargets():
+    exec "bash ci/build_test_archives.sh --target " & target &
+      " --profile release --no-default-features --features minimal,bn254" &
+      " --profile-label bn254 --policy bn254"
+
+task testBn254, "Run the independent BN254 standalone Native/WASI/Bare verification gate":
+  exec "bash ci/test_bn254_standalone.sh"
 
 task buildPlonky3ExampleBundle, "Build the example/consumer Plonky3 bundle via the explicit example wrapper":
   exec "bash ci/build_plonky3_example_bundle.sh wasm32-unknown-unknown verify-only"
@@ -172,9 +183,6 @@ task benchGroth16Bls12381NimHash, "Run the Nim BLS PRF and native Poseidon/Merkl
 task testMigrationPriority, "Run the ADR-0114 BN254 boundary / preferred-profile gate":
   exec "bash ci/test_migration_priority.sh"
 
-task testPlonkBn254Legacy, "Run the fail-closed PlonkBn254/genshi KZG legacy isolation and hardening gate":
-  exec "bash ci/test_plonk_bn254_legacy.sh"
-
 task testPlonkBn254Migration, "Run the opt-in PLONK/BN254 -> Pasta IPA / Plonky3 FRI migration example gate":
   exec "bash ci/test_plonk_bn254_migration.sh"
 
@@ -199,11 +207,10 @@ task testProofInterop, "Generate and verify fresh proofs across Native and WASI 
 task testBareArchiveCoverage, "Link representative roots in every distributed Bare Wasm archive":
   exec "bash ci/test_bare_archive_coverage.sh"
 
-# Opt-in Halo2 KZG/BN254 -> Pasta IPA migration example and legacy regression.
+# Opt-in Halo2 KZG/BN254 -> Pasta IPA migration example.
 # Uses example-local archives and never changes the standard bundle or test inventory.
-task testHalo2KzgMigration, "Run the opt-in Halo2 KZG migration IPA example and legacy regression gates":
+task testHalo2KzgMigration, "Run the opt-in Halo2 KZG migration IPA example gate":
   exec "bash ci/test_halo2_kzg_migration.sh"
-  exec "bash ci/test_halo2_kzg_migration_legacy.sh"
 
 # Opt-in Plonky3 FRI AIR (10,2) rev2 migration example gate (S1/S2/S3 link-only).
 task testHalo2KzgMigrationFri, "Run the opt-in Halo2 KZG migration FRI AIR S1/S2/S3 gate":

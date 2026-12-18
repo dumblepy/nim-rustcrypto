@@ -110,7 +110,7 @@ IPA_STATEMENT_SPECS = {
 IPA_FIXTURE_MANIFEST_PATH = "tests/fixtures/plonk_bn254_migration/manifest.json"
 FRI_FIXTURE_MANIFEST_PATH = "tests/fixtures/plonk_bn254_migration/fri/manifest.json"
 FRI_FIXTURE_MANIFEST_SHA256 = (
-    "a3d119e5ee0deff033546eaf7930848a0e99725710ddf1a3dfdb4e112392e89b"
+    "4de8ccbf742dbe9d0c73ba7df9cd519f982c6283045eb336976f0bc0d431b8ea"
 )
 FRI_FIXTURE_REVISION = "plonk-bn254-migration-fri-fixtures-v1"
 FRI_STATEMENT_SPECS = {
@@ -120,7 +120,7 @@ FRI_STATEMENT_SPECS = {
         "air_revision": 1,
         "circuit_or_air_id": "(11,1)",
         "descriptor_digest": (
-            "7662a223aaf53cdc2e476256d2da4e5bea6ad3ba4aa40df4912a7ec58db67771"
+            "ad5dcba0fd97a759cc142b86e3f001622660179fce24db592801ff0004603742"
         ),
         "descriptor_bytes": 261,
         "rows": 128,
@@ -142,7 +142,7 @@ FRI_STATEMENT_SPECS = {
         "air_revision": 1,
         "circuit_or_air_id": "(12,1)",
         "descriptor_digest": (
-            "4ab3e5802e624534aa2ae189c2b918b372e8df796a8571873e9566eb51b5634d"
+            "7fff79cad6c75a75c7d5cc17429a215a62d4308e9904f38929e6622ccae63efe"
         ),
         "descriptor_bytes": 257,
         "rows": 128,
@@ -164,7 +164,7 @@ FRI_STATEMENT_SPECS = {
         "air_revision": 1,
         "circuit_or_air_id": "(13,1)",
         "descriptor_digest": (
-            "d01cd8ac88b6c2a65ae55e154d8822a6c59da1678fc13b39d7b11e91134650cd"
+            "cd3a0658899e58607805701800128000c5a3ef23258853d51cf0d30e34ae715a"
         ),
         "descriptor_bytes": 1102,
         "rows": 128,

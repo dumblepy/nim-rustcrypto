@@ -675,14 +675,13 @@ class VerifyReportContract(unittest.TestCase):
             "plonky3-app-verify-only",
             {
                 "plonky3_app": needed,
-                "halo2_ipa": [
-                    "rustcrypto_halo2_ipa_bn254_verify",
-                    "rustcrypto_halo2_ipa_bn254_prepare",
-                    "rustcrypto_halo2_ipa_bn254_prove",
+                "zakura": [
+                    "rustcrypto_zakura_verify",
+                    "rustcrypto_zakura_prepare",
+                    "rustcrypto_zakura_prove",
                 ],
-                "groth16_prover": [
-                    "rustcrypto_groth16_bn254_setup",
-                    "rustcrypto_groth16_bn254_prove",
+                "groth16_bls12381_prover": [
+                    "rustcrypto_groth16_bls12381_prove",
                 ],
                 "common": [],
             },

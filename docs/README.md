@@ -1,25 +1,30 @@
 # Documentation index
 
-> **Release 0.4.0 breaking change — BN254 Stage C:** BN254 proof/curve profiles
-> （Groth16/BN254、PLONK/BN254、Halo2 KZG/BN254、Halo2 IPA/BN254、Poseidon/Poseidon2
-> BN254）は **deprecated legacy opt-in** であり、0.4.0 以降の標準 default bundle /
-> `full` に含まれない。0.4.x の migration window に限り、Cargo feature、Nim define、
-> 別 asset、fetch task で明示 opt-in する。Stage D（完全削除）は**未完了**
-> （earliest 0.5.0、consumer 移行 evidence が少なくとも 90 日 / 1 release cycle 後）。
-> すべての profile は未監査・production 未承認であり、BN254 security warning は
-> 維持される。AI-proof / PQ-safe を主張しない。詳細は
+> **Release 0.4.0 breaking change — independent BN254 opt-in / full backend removal（#129）:**
+> BN254 の standalone 基本機能（Fr canonical codec と G1/G2 validation）だけを独立
+> opt-in（Cargo `bn254` / `minimal,bn254`、Nim `-d:rustcryptoBn254`、archives
+> `bn254` + `bn254_field`、asset `rustcrypto-ffi-bn254-v<version>-<target>.tar.gz`、
+> Nimble `fetchRustFfiBn254` / `buildRustFfiBn254` / `testBn254`）として保持する。
+> Groth16/BN254、PLONK/BN254、Halo2 KZG/BN254、Halo2 IPA/BN254、Poseidon/Poseidon2
+> BN254 と関連 circuit/gadget/Merkle/PRF、旧 Cargo features / Nim defines / modules /
+> C ABI / archive IDs / assets は **完全削除** された（legacy shim / fallback なし）。
+> 標準 bundle は 25 archives（24 algorithms + `common`）で BN254 archive を含まない。
+> `field_profile` ID=1 は standard pure canonical codec（BN254 backend 非依存）として残る。
+> 正規移行先は Plonky3 HP-4 `Plonky3Backend[P]`、Zakura HP-3、experimental BLS12-381
+> v2。すべての profile は未監査・production 未承認で、FRI は自動的に PQ-safe ではなく、
+> 単一 field digest の generic collision は約 127.5-bit。詳細は
 > [v0.4.0 release notes](releases/v0.4.0.md)、
 > [migration guide](migration-bn254-field-profiles.md)、
 > [ADR-0114](adr/ADR-0114-migration-priority.md)、
 > [Stage C–D plan](engineering/bn254-stage-c-d-plan.md)、
-> [migration priority evidence](engineering/migration-priority-evidence.md) を参照する。
+> [Stage D inventory](engineering/bn254-stage-d-inventory.md)、
+> [Stage D evidence](engineering/bn254-stage-d-evidence.md)。
 
 `docs/` は暗号プリミティブ／プロトコルごとに 1 ファイルを基本とする。
-Halo2 は単一の証明形式ではないため、**KZG/SHPLONK プロファイル**と
-**transparent IPA プロファイル**を別ファイルにしている。両者は proof / VK /
-trusted setup の有無が異なり、相互互換ではない。Halo2 IPA の正規仕様
-（回路 ID、wire format、鍵生成、証明生成・検証、VK pinning、params）は
-[`halo2-ipa.md`](halo2-ipa.md) を single source of truth とする。
+BN254 の Halo2 KZG / Halo2 IPA / Groth16 / PLONK / Poseidon / Poseidon2 は 0.4.0 で
+削除済みであり、各ドキュメントは REMOVED / 移行先の案内として残る。現行の正規 ZKP
+ドキュメントは Plonky3（HP-4）、Zakura（HP-3）、Groth16/BLS12-381 v2（experimental）、
+Plonky2 である。
 
 ## テスト基盤 / 開発
 
@@ -41,17 +46,18 @@ PocketIC の実行保証ではない（ADR-0126）。既存の experimental / NO
 
 ## リリース / 移行
 
-- [v0.4.0 release notes（breaking: BN254 legacy opt-in）](releases/v0.4.0.md)
-- [BN254 field/hash profile 移行ガイド](migration-bn254-field-profiles.md)
+- [v0.4.0 release notes（breaking: independent BN254 opt-in / backend removal）](releases/v0.4.0.md)
+- [BN254 移行ガイド（REMOVED API・field/hash profile・consumer checklist）](migration-bn254-field-profiles.md)
 - [ADR-0114: 移行優先順位（BN254 廃止 → Goldilocks / Pasta → BLS fallback）](adr/ADR-0114-migration-priority.md)
-- [ADR-0130: Halo2 KZG/BN254 SHPLONK の新規用途廃止と Pasta IPA / Goldilocks FRI 移行](adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md)（2026-12-17 ローカル T01–T08 / Gate A–D 完了、experimental / production-blocked）
-- [Halo2 KZG/BN254 外部 producer 移行ガイド](engineering/halo2-kzg-migration-guide.md)（現行 IPA multi v2 / FRI AIR `(10,2)` rev2、opt-in gate / Nimble task）
-- [Halo2 KZG/BN254 移行 evidence（設計調査 + 2026-12-16 旧 revision 履歴 §6 + 2026-12-17 最終検証 §7）](engineering/halo2-kzg-migration-evidence.md)
-- [ADR-0131: PLONK/BN254（genshi KZG / RCPLK1）の新規用途廃止と Pasta IPA / Goldilocks FRI 移行](adr/ADR-0131-plonk-bn254-genshi-kzg-abolition-pasta-fri-migration.md)（#120。legacy opt-in 隔離、新 BLS12-381 KZG は NOT ADOPTED / unsupported、experimental / production-blocked）
-- [PLONK/BN254 移行ガイド（Pasta IPA `0x2_2001`–`0x2_2003` / Plonky3 AIR `(11,1)`–`(13,1)`）](engineering/plonk-bn254-migration-guide.md)（consumer-owned example、検証結果は evidence / branch rule）
-- [PLONK/BN254 移行 evidence（P0 固定仕様 + P2 KZG 判断 + 2026-12-18 T09–T14 最終検証 §7–§10）](engineering/plonk-bn254-migration-evidence.md)（ローカル最終受入 PASS・experimental / production-blocked）
-- [BN254 Stage C–D migration plan（Stage C implemented / Stage D pending）](engineering/bn254-stage-c-d-plan.md)
-- [Migration priority evidence（Stage A/B/C、Stage D 未完了）](engineering/migration-priority-evidence.md)
+- [ADR-0130: Halo2 KZG/BN254 SHPLONK の廃止と Pasta IPA / Goldilocks FRI 移行](adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md)（backend は 0.4.0 で削除済み、experimental / production-blocked）
+- [Halo2 KZG/BN254 外部 producer 移行ガイド](engineering/halo2-kzg-migration-guide.md)（移行例 IPA multi v2 / FRI AIR `(10,2)` rev2。旧 legacy 手順は historical）
+- [Halo2 KZG/BN254 移行 evidence（設計調査 + 履歴 + 最終検証）](engineering/halo2-kzg-migration-evidence.md)
+- [ADR-0131: PLONK/BN254（genshi KZG / RCPLK1）の廃止と Pasta IPA / Goldilocks FRI 移行](adr/ADR-0131-plonk-bn254-genshi-kzg-abolition-pasta-fri-migration.md)（backend は 0.4.0 で削除済み、新 BLS12-381 KZG は NOT ADOPTED / unsupported、experimental / production-blocked）
+- [PLONK/BN254 移行ガイド（Pasta IPA `0x2_2001`–`0x2_2003` / Plonky3 AIR `(11,1)`–`(13,1)`）](engineering/plonk-bn254-migration-guide.md)（consumer-owned example、旧 legacy 手順は historical）
+- [PLONK/BN254 移行 evidence（P0 固定仕様 + P2 KZG 判断 + 最終検証 §7–§10）](engineering/plonk-bn254-migration-evidence.md)（experimental / production-blocked）
+- [BN254 Stage C–D migration plan（Stage D implemented in 0.4.0 per #129）](engineering/bn254-stage-c-d-plan.md)
+- [BN254 Stage D inventory（0.4.0 契約）](engineering/bn254-stage-d-inventory.md) / [Stage D evidence](engineering/bn254-stage-d-evidence.md)
+- [Migration priority evidence（Stage A/B/C、historical）](engineering/migration-priority-evidence.md)（Stage D は #129 / Stage D evidence を参照）
 
 ## ハッシュ / MAC
 
@@ -59,8 +65,8 @@ PocketIC の実行保証ではない（ADR-0126）。既存の experimental / NO
 - [SHA3-256 / Keccak-256](sha3-keccak.md)
 - [BLAKE2b-512 / BLAKE2s-256](blake2.md)
 - [HMAC-SHA256](hmac.md)
-- [Poseidon / BN254](poseidon-bn254.md)（deprecated legacy opt-in、field-only。標準 bundle 外）
-- [Poseidon2 / BN254](poseidon2-bn254.md)（deprecated legacy opt-in、field-only。標準 bundle 外）
+- [Poseidon / BN254](poseidon-bn254.md)（REMOVED in 0.4.0）
+- [Poseidon2 / BN254](poseidon2-bn254.md)（REMOVED in 0.4.0）
 
 ## 鍵導出 / パスワード
 
@@ -103,11 +109,11 @@ PocketIC の実行保証ではない（ADR-0126）。既存の experimental / NO
 
 ## ゼロ知識証明
 
-- [BN254 fields and curve encodings](bn254.md)（deprecated legacy opt-in。標準 bundle 外）
+- [BN254 standalone module (independent opt-in)](bn254.md)（Fr codec + G1/G2 validation のみ。REMOVED proof/hash への移行リンクあり）
 - [Field profiles（canonical codec / profile ID）](field-profiles.md)（`field_profile` は標準の pure codec。BN254 profile ID 1 は validation のみ）
-- [Hash profiles（Poseidon / Poseidon2 / Pasta / Goldilocks）](hash-profiles.md)（HP-1/HP-2 は legacy opt-in）
-- [BN254 field/hash profile 移行ガイド（0.4.0 opt-in 手順を含む）](migration-bn254-field-profiles.md)
-- [ADR-0111: BN254 field-only と hash profile registry](adr/ADR-0111-bn254-field-only-and-hash-profiles.md)
+- [Hash profiles（HP-3 Pasta / HP-4 Goldilocks canonical、HP-1/HP-2 REMOVED）](hash-profiles.md)
+- [BN254 field/hash profile 移行ガイド（0.4.0 REMOVED API と移行先）](migration-bn254-field-profiles.md)
+- [ADR-0111: BN254 field-only（REMOVED）と hash profile registry（ID=1 pure codec は保持）](adr/ADR-0111-bn254-field-only-and-hash-profiles.md)
 - [ADR-0112: FRI external hash separation PoC（research BLOCKED）](adr/ADR-0112-fri-external-hash-separation.md)
 - [ADR-0113: BLS12-381 hash gadget 旧 blocked 判断（ADR-0115 で置換）](adr/ADR-0113-bls12381-hash-gadget-blocked.md)
 - [ADR-0114: 移行優先順位（BN254 廃止 → Goldilocks / Pasta → BLS fallback）](adr/ADR-0114-migration-priority.md)
@@ -122,14 +128,14 @@ PocketIC の実行保証ではない（ADR-0126）。既存の experimental / NO
 - [ADR-0123: Groth16/BLS12-381 prepared-key memory budget（estimated reservation）](adr/ADR-0123-groth16-prepared-key-memory-budget.md)
 - [ADR-0124: Goldilocks PRF full-digest multi-context profile（revision 3 / AIR 8）](adr/ADR-0124-goldilocks-full-digest-prf-context.md)
 - [ADR-0125: P2 ICP verify-only の代表経路（`0x2_0004`）と `0x2_0003` の後続分離](adr/ADR-0125-p2-icp-verify-only-scope.md)
-- [Groth16 / BN254 verifier](groth16-bn254.md)（deprecated legacy opt-in。標準 bundle 外）
-- [Groth16 / BN254 prover](groth16-prover.md)（deprecated legacy opt-in。標準 bundle 外）
+- [Groth16 / BN254 verifier](groth16-bn254.md)（REMOVED in 0.4.0）
+- [Groth16 / BN254 prover](groth16-prover.md)（REMOVED in 0.4.0）
 - [Groth16 / BLS12-381 verifier (experimental, opt-in)](groth16-bls12381.md) — [ADR-0110](adr/ADR-0110-groth16-bls12381.md), [ADR-0118](adr/ADR-0118-groth16-bls12381-v2-cutover.md), [C header](groth16-bls12381.h)
 - [Groth16 / BLS12-381 prover / circuit IR RCCIRB2 (experimental, opt-in, v2-only)](groth16-bls12381-prover.md) — 旧 revision 1 は廃止: [ADR-0118](adr/ADR-0118-groth16-bls12381-v2-cutover.md), [v2 cutover guide](engineering/v2-cutover.md)
-- [PLONK / BN254 verifier (genshi-core profile)](plonk-bn254.md)（deprecated legacy opt-in / abolished for new use。標準 bundle 外、[ADR-0131](adr/ADR-0131-plonk-bn254-genshi-kzg-abolition-pasta-fri-migration.md)。移行先は [PLONK/BN254 migration guide](engineering/plonk-bn254-migration-guide.md) の Pasta IPA / Plonky3 AIR 例。新 KZG は NOT ADOPTED、experimental / production-blocked）
+- [PLONK / BN254](plonk-bn254.md)（REMOVED in 0.4.0。[ADR-0131](adr/ADR-0131-plonk-bn254-genshi-kzg-abolition-pasta-fri-migration.md)、移行先は [PLONK/BN254 migration guide](engineering/plonk-bn254-migration-guide.md) の Pasta IPA / Plonky3 AIR 例。新 KZG は NOT ADOPTED、experimental / production-blocked）
 - [Plonky2 / Goldilocks / FRI verifier](plonky2.md)
-- [Halo2 KZG / BN254 verifier (PSE/Axiom SHPLONK)](halo2-kzg.md)（deprecated legacy opt-in / abolished for new use。標準 bundle 外、[ADR-0130](adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md)。現行移行先は Pasta IPA v2 / Plonky3 FRI AIR `(10,2)` rev2、移行例は experimental / production-blocked）
-- [Halo2 IPA / BN254 (transparent, no trusted setup)](halo2-ipa.md)（deprecated legacy opt-in。標準 bundle 外）
+- [Halo2 KZG / BN254](halo2-kzg.md)（REMOVED in 0.4.0。[ADR-0130](adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md)。移行先は Pasta IPA v2 / Plonky3 FRI AIR `(10,2)` rev2、移行例は experimental / production-blocked）
+- [Halo2 IPA / BN254](halo2-ipa.md)（REMOVED in 0.4.0）
 - [Zakura / Pasta transparent namespace (opt-in; Vesta IPA)](zakura.md) — [ADR-0105](adr/ADR-0105-zakura.md), [ADR-0127 migration](adr/ADR-0127-zakura-pasta-migration.md), [ADR-0128 hardening/u128](adr/ADR-0128-zakura-hardening-and-u128-conservation.md), [ADR-0129 high-load opt-in](adr/ADR-0129-zakura-highload-optin-profile.md), [C header](zakura.h)
 - [Bulletproofs R1CS / Ristretto255](bulletproofs-r1cs.md)
 - [Spartan+WHIR / BN254 Phase 0 調査](spartan-whir.md)
@@ -182,9 +188,9 @@ PocketIC の実行保証ではない（ADR-0126）。既存の experimental / NO
 - [Halo2 KZG/BN254 → Pasta IPA / Plonky3 AIR 移行ガイド](engineering/halo2-kzg-migration-guide.md) / [evidence](engineering/halo2-kzg-migration-evidence.md) / [Pasta IPA example](../examples/halo2-kzg-migration)
 - [PLONK/BN254（genshi KZG）→ Pasta IPA / Plonky3 AIR 移行ガイド](engineering/plonk-bn254-migration-guide.md) / [evidence](engineering/plonk-bn254-migration-evidence.md) / [ADR-0131](adr/ADR-0131-plonk-bn254-genshi-kzg-abolition-pasta-fri-migration.md) / [migration example](../examples/plonk-bn254-migration) / [benchmark v2](engineering/plonk-bn254-migration-benchmark-v2.jsonl)（experimental / production-blocked）
 - [R1CS→Plonky3 移行の性能比較](engineering/groth16-to-plonky3-performance.md)
-- [BN254 field/hash inventory（H0 棚卸し）](engineering/bn254-field-hash-inventory.md)
+- [BN254 field/hash inventory（Historical / superseded H0 棚卸し）](engineering/bn254-field-hash-inventory.md)
 - [Hash profile KAT schema / 実行状態](engineering/hash-profile-kat.md)
-- [BN254 field-only / hash profile evidence](engineering/bn254-field-only-evidence.md)
+- [BN254 field-only / hash profile evidence（Historical / superseded、HP-1/2 は REMOVED）](engineering/bn254-field-only-evidence.md)
 - [BLS12-381 hash gadget evidence（#124 blocked）](engineering/bls12381-hash-gadget-evidence.md)
 - [H0a: Goldilocks / Pasta hash-bearing statement 評価](engineering/h0a-goldilocks-pasta-evaluation.md)
 - [H0b: BLS12-381 scalar hash 候補比較](engineering/h0b-bls-hash-candidates.md)
@@ -226,8 +232,8 @@ PocketIC の実行保証ではない（ADR-0126）。既存の experimental / NO
 - [H6: Groth16/BLS12-381 v2 の T01–T14 evidence](engineering/h6-t01-t14-evidence.md)
 - [S09b: BLS PRF 7 vector / Poseidon / Merkle32 cross-runtime KAT](engineering/s09b-bls-kat.md)
 - [S09b: P1 AIR 9 / P2 0x2_0004 cross-runtime KAT](engineering/s09b-p1-p2-kat.md)
-- [BN254 Stage C/D migration plan（#115、Stage C 0.4.0 実装済み / Stage D 未完了）](engineering/bn254-stage-c-d-plan.md)
-- [Migration priority evidence（Stage A/B/C evidence、Stage D 未完了）](engineering/migration-priority-evidence.md)
+- [BN254 Stage C/D migration plan（#115、Stage A/B/C は歴史 / Stage D は 0.4.0 #129 で実装済み）](engineering/bn254-stage-c-d-plan.md)
+- [Migration priority evidence（Stage A/B/C の歴史記録）](engineering/migration-priority-evidence.md)
 - [P1 / P2 composite native benchmark](engineering/p1-p2-composite-benchmark.md)
 - [R11 performance matrix（BLS/P1/P2/Browser/WASI/ICP）](engineering/r11-performance-matrix.md)
 - [S06: BLS12-381 性能収束（PK decode 内訳 / prepared 推奨）](engineering/s06-performance-convergence.md)

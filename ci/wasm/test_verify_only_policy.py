@@ -156,7 +156,6 @@ class PolicySelectionContract(unittest.TestCase):
             "plonky3-app-verify-only",
             "plonky3-fresh-consumer-verify-only",
             "zakura-verify-only",
-            "halo2-ipa-verify-only",
         ):
             with self.subTest(profile=name):
                 self.assertIn(name, profiles)
@@ -207,7 +206,7 @@ class PolicySelectionContract(unittest.TestCase):
                 self.assertEqual(hits(spec, [forbidden]), [forbidden])
         # Other schemes' prover roots must not be caught by the BLS policy.
         self.assertEqual(hits(spec, ["rustcrypto_groth16_bn254_prove"]), [])
-        self.assertEqual(hits(spec, ["rustcrypto_halo2_ipa_bn254_prove"]), [])
+        self.assertEqual(hits(spec, ["rustcrypto_zakura_prove"]), [])
         self.assertEqual(hits(spec, ["rustcrypto_plonky3_app_prove"]), [])
 
     def test_other_scheme_policies_are_scoped(self):
@@ -215,7 +214,7 @@ class PolicySelectionContract(unittest.TestCase):
         self.assertEqual(hits(app, ["rustcrypto_plonky3_app_prove"]),
                          ["rustcrypto_plonky3_app_prove"])
         self.assertEqual(hits(app, ["rustcrypto_plonky3_app_verify"]), [])
-        self.assertEqual(hits(app, ["rustcrypto_halo2_ipa_bn254_prove"]), [])
+        self.assertEqual(hits(app, ["rustcrypto_zakura_prove"]), [])
         fresh = policy("plonky3-fresh-consumer-verify-only")
         self.assertEqual(hits(fresh, ["rustcrypto_fresh_air_prove"]),
                          ["rustcrypto_fresh_air_prove"])
@@ -240,27 +239,6 @@ class PolicySelectionContract(unittest.TestCase):
             with self.subTest(symbol=internal):
                 self.assertTrue(hits(spec, [internal]), internal)
 
-    def test_halo2_policy(self):
-        spec = policy("halo2-ipa-verify-only")
-        for allowed in (
-            "rustcrypto_halo2_ipa_bn254_verify",
-            "rustcrypto_halo2_ipa_bn254_verify_pinned",
-            "rustcrypto_halo2_ipa_bn254_proof_validate",
-            "rustcrypto_halo2_ipa_bn254_instances_validate",
-            "rustcrypto_halo2_ipa_bn254_vk_validate",
-            "rustcrypto_halo2_ipa_bn254_vk_validate_pinned",
-        ):
-            self.assertEqual(hits(spec, [allowed]), [], allowed)
-        for forbidden in (
-            "rustcrypto_halo2_ipa_bn254_prepare",
-            "rustcrypto_halo2_ipa_bn254_prove",
-            "rustcrypto_halo2_ipa_bn254_pk_validate",
-            "rustcrypto_halo2_ipa_bn254_prove_v2",
-            "rustcrypto_halo2_ipa_bn254_keygen",
-        ):
-            with self.subTest(symbol=forbidden):
-                self.assertEqual(hits(spec, [forbidden]), [forbidden])
-        self.assertEqual(hits(spec, ["rustcrypto_groth16_bn254_prove"]), [])
 
 
 class ManifestContract(unittest.TestCase):
@@ -373,23 +351,23 @@ class ManifestContract(unittest.TestCase):
 
     def test_scheme_scope_unrelated_legal_prover_is_not_flagged(self):
         manifest = copy.deepcopy(self.manifest)
-        manifest["archives"]["halo2_ipa"] = {
+        manifest["archives"]["zakura"] = {
             "symbols": [
-                "rustcrypto_halo2_ipa_bn254_verify",
-                "rustcrypto_halo2_ipa_bn254_prepare",
-                "rustcrypto_halo2_ipa_bn254_prove",
+                "rustcrypto_zakura_verify",
+                "rustcrypto_zakura_prepare",
+                "rustcrypto_zakura_prove",
             ],
             "dependencies": ["common"],
-            "linkOrder": ["halo2_ipa", "common"],
+            "linkOrder": ["zakura", "common"],
         }
-        for symbol in manifest["archives"]["halo2_ipa"]["symbols"]:
-            manifest["symbolOwners"][symbol] = "halo2_ipa"
-        manifest["archives"]["groth16_prover"] = {
-            "symbols": ["rustcrypto_groth16_bn254_setup"],
+        for symbol in manifest["archives"]["zakura"]["symbols"]:
+            manifest["symbolOwners"][symbol] = "zakura"
+        manifest["archives"]["plonky3_app"] = {
+            "symbols": ["rustcrypto_plonky3_app_verify"],
             "dependencies": ["common"],
-            "linkOrder": ["groth16_prover", "common"],
+            "linkOrder": ["plonky3_app", "common"],
         }
-        manifest["symbolOwners"]["rustcrypto_groth16_bn254_setup"] = "groth16_prover"
+        manifest["symbolOwners"]["rustcrypto_plonky3_app_verify"] = "plonky3_app"
         validate_manifest(self.spec, manifest)
 
     def test_plonky3_app_verify_only_manifest(self):
@@ -416,16 +394,16 @@ class ManifestContract(unittest.TestCase):
             validate_manifest(spec, bad)
         # A legal unrelated BN254 prover archive in the same full bundle is ok.
         legal = copy.deepcopy(manifest)
-        legal["archives"]["groth16_prover"] = {
-            "symbols": ["rustcrypto_groth16_bn254_setup", "rustcrypto_groth16_bn254_prove"],
+        legal["archives"]["zakura"] = {
+            "symbols": ["rustcrypto_zakura_verify", "rustcrypto_zakura_prove"],
             "dependencies": ["common"],
-            "linkOrder": ["groth16_prover", "common"],
+            "linkOrder": ["zakura", "common"],
         }
-        for symbol in legal["archives"]["groth16_prover"]["symbols"]:
-            legal["symbolOwners"][symbol] = "groth16_prover"
+        for symbol in legal["archives"]["zakura"]["symbols"]:
+            legal["symbolOwners"][symbol] = "zakura"
         validate_manifest(spec, legal)
 
-    def test_fresh_consumer_and_zakura_and_halo2_manifest(self):
+    def test_fresh_consumer_and_zakura_manifest(self):
         fresh = policy("plonky3-fresh-consumer-verify-only")
         manifest = {
             "archives": {
@@ -472,24 +450,6 @@ class ManifestContract(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_manifest(zakura, zbad)
 
-        halo2 = policy("halo2-ipa-verify-only")
-        hmanifest = {
-            "archives": {
-                "halo2_ipa": {
-                    "symbols": ["rustcrypto_halo2_ipa_bn254_verify"],
-                    "dependencies": ["common"],
-                    "linkOrder": ["halo2_ipa", "common"],
-                },
-                "common": {"symbols": [], "dependencies": [], "linkOrder": []},
-            },
-            "symbolOwners": {"rustcrypto_halo2_ipa_bn254_verify": "halo2_ipa"},
-        }
-        validate_manifest(halo2, hmanifest)
-        hbad = copy.deepcopy(hmanifest)
-        hbad["archives"]["halo2_ipa"]["symbols"].append("rustcrypto_halo2_ipa_bn254_prove")
-        hbad["symbolOwners"]["rustcrypto_halo2_ipa_bn254_prove"] = "halo2_ipa"
-        with self.assertRaises(ValueError):
-            validate_manifest(halo2, hbad)
 
 
 class CargoGraphContract(unittest.TestCase):
@@ -601,17 +561,12 @@ plonky3-fresh-consumer v0.1.0 (/application/examples/plonky3-fresh-consumer) [de
         with self.assertRaises(ValueError):
             validate_cargo_graph(fresh, fresh_valid.replace(",verify-only", ""), "default")
 
-    def test_zakura_and_halo2_required_features(self):
+    def test_zakura_required_features(self):
         zakura = policy("zakura-verify-only")
         valid = "rustcrypto-ffi v0.4.0 [default,full,zakura,zakura-verify-only]\n"
         validate_cargo_graph(zakura, valid, "default")
         with self.assertRaises(ValueError):
             validate_cargo_graph(zakura, "rustcrypto-ffi v0.4.0 [default,full,zakura]\n", "default")
-        halo2 = policy("halo2-ipa-verify-only")
-        valid_h = "rustcrypto-ffi v0.4.0 [default,full,bn254-legacy,halo2-ipa-verify-only]\n"
-        validate_cargo_graph(halo2, valid_h, "default")
-        with self.assertRaises(ValueError):
-            validate_cargo_graph(halo2, "rustcrypto-ffi v0.4.0 [default,full,bn254-legacy]\n", "default")
 
 
 class ArchiveAndWasmContract(unittest.TestCase):
@@ -718,12 +673,12 @@ class ArchiveAndWasmContract(unittest.TestCase):
 
     def test_unrelated_legal_prover_archive_in_full_bundle_passes(self):
         bundle, spec = self._bls_bundle(extra_archives={
-            "halo2_ipa": [
-                "rustcrypto_halo2_ipa_bn254_verify",
-                "rustcrypto_halo2_ipa_bn254_prepare",
-                "rustcrypto_halo2_ipa_bn254_prove",
+            "zakura": [
+                "rustcrypto_zakura_verify",
+                "rustcrypto_zakura_prepare",
+                "rustcrypto_zakura_prove",
             ],
-            "groth16_prover": ["rustcrypto_groth16_bn254_setup"],
+            "plonky3_app": ["rustcrypto_plonky3_app_verify"],
         })
         self.assertEqual(check_bundle(spec, bundle.manifest_path, bundle.tool), fingerprint(spec))
 

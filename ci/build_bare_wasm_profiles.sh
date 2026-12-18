@@ -108,57 +108,37 @@ python3 ci/wasm/verify_report.py \
   --export nim_probe_bulletproofs \
   --require-symbol rustcrypto_bulletproofs_r1cs_validate
 
-echo '==> Build BN254 legacy wasm32-unknown-unknown bundle'
+echo '==> Build standalone BN254 wasm32-unknown-unknown bundle'
 bash ci/build_test_archives.sh --target wasm32-unknown-unknown \
-  --features full,bn254-legacy --profile-label legacy --policy legacy
+  --no-default-features --features minimal,bn254 \
+  --profile-label bn254 --policy bn254
 
-echo '==> Run S3 BN254 legacy link gate'
-bash ci/build_wasm.sh --profile legacy \
-  --out-dir build/wasm/wasm32-unknown-unknown/legacy \
-  --probe ci/wasm/bn254_legacy_probe.nim \
-  --nim-define rustcryptoBn254Legacy \
-  --export nim_probe_bn254_legacy \
+echo '==> Run S3 standalone BN254 link gate'
+bash ci/build_wasm.sh --profile bn254 --policy bn254 \
+  --out-dir build/wasm/wasm32-unknown-unknown/bn254 \
+  --probe ci/wasm/bn254_probe.nim \
+  --nim-define rustcryptoBn254 \
+  --export nim_probe_bn254 \
   --require-archive-id bn254 --require-archive-id bn254_field \
-  --require-archive-id halo2_kzg --require-archive-id common \
+  --require-archive-id field_profile --require-archive-id common \
   --require-symbol rustcrypto_bn254_g1_validate \
-  --require-symbol rustcrypto_halo2_kzg_bn254_verify \
-  --require-symbol rustcrypto_halo2_kzg_bn254_params_validate \
-  --require-symbol rustcrypto_halo2_kzg_bn254_vk_validate \
-  --require-symbol rustcrypto_halo2_kzg_bn254_instances_validate
+  --require-symbol rustcrypto_bn254_g2_validate \
+  --require-symbol rustcrypto_bn254_fr_validate \
+  --require-symbol rustcrypto_bn254_field_fr_validate \
+  --require-symbol rustcrypto_bn254_field_codec_version \
+  --require-symbol rustcrypto_field_profile_validate
 
-echo '==> Verify BN254 legacy S3 report'
+echo '==> Verify standalone BN254 S3 report'
 python3 ci/wasm/verify_report.py \
-  build/wasm/wasm32-unknown-unknown/legacy/report.json \
-  --target wasm32-unknown-unknown --profile legacy \
-  --export nim_probe_bn254_legacy \
+  build/wasm/wasm32-unknown-unknown/bn254/report.json \
+  --target wasm32-unknown-unknown --profile bn254 \
+  --export nim_probe_bn254 \
   --require-symbol rustcrypto_bn254_g1_validate \
-  --require-symbol rustcrypto_halo2_kzg_bn254_verify \
-  --require-symbol rustcrypto_halo2_kzg_bn254_params_validate \
-  --require-symbol rustcrypto_halo2_kzg_bn254_vk_validate \
-  --require-symbol rustcrypto_halo2_kzg_bn254_instances_validate
-
-echo '==> Build BN254 field-only wasm32-unknown-unknown bundle'
-bash ci/build_test_archives.sh --target wasm32-unknown-unknown \
-  --features full,bn254-field-only --profile-label field-only \
-  --policy field-only
-
-echo '==> Run S3 BN254 field-only link gate'
-bash ci/build_wasm.sh --profile field-only \
-  --out-dir build/wasm/wasm32-unknown-unknown/bn254-field-only \
-  --probe ci/wasm/bn254_field_probe.nim \
-  --nim-define rustcryptoBn254FieldOnly \
-  --export nim_probe_bn254_field \
-  --require-archive-id bn254_field --require-archive-id common \
+  --require-symbol rustcrypto_bn254_g2_validate \
+  --require-symbol rustcrypto_bn254_fr_validate \
   --require-symbol rustcrypto_bn254_field_fr_validate \
-  --require-symbol rustcrypto_bn254_field_codec_version
-
-echo '==> Verify BN254 field-only S3 report'
-python3 ci/wasm/verify_report.py \
-  build/wasm/wasm32-unknown-unknown/bn254-field-only/report.json \
-  --target wasm32-unknown-unknown --profile field-only \
-  --export nim_probe_bn254_field \
-  --require-symbol rustcrypto_bn254_field_fr_validate \
-  --require-symbol rustcrypto_bn254_field_codec_version
+  --require-symbol rustcrypto_bn254_field_codec_version \
+  --require-symbol rustcrypto_field_profile_validate
 
 echo '==> Build Groth16/BLS12-381 verifier wasm32-unknown-unknown bundle'
 bash ci/build_test_archives.sh --target wasm32-unknown-unknown \

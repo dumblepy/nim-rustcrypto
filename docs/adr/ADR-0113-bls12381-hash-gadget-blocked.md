@@ -1,5 +1,7 @@
 # ADR 0113 — Groth16/BLS12-381 の hash-dependent gadget（Poseidon / Merkle32 / PRF）: 条件付き不採用（blocked、#124）
 
+> **0.4.0 breaking cutover（#129、2026-12-18）追記:** 本文は旧 blocked 判断の歴史記録（ADR-0115 で experimental 実装許可へ更新済み）。参照する ADR-0111 の BN254 field-only / hash profile（HP-1/HP-2）は 0.4.0 で REMOVED され、現行 registry は HP-3 Pasta / HP-4 Goldilocks / experimental HP-5 BLS のみ。field_profile ID=3 の BLS12-381 scalar codec は標準の pure codec として維持される。
+
 > **2026-12-11 規範的追補:** [ADR-0115](ADR-0115-bls12381-hash-profile-review.md) の包括承認が旧停止条件・AND gate・phase status を置換する。以下は当時の判断と evidence。H1–H6/H-FRI は個別承認・外部監査待ちで止めない。revision 1 fail-closed と production gate、安全性要件は維持する。
 
 

@@ -1,5 +1,6 @@
 //! Versioned fixture manifest/digest checks, historical v1 rejection, and
-//! explicit cross-profile rejection of legacy Halo2 KZG/BN254 fixtures.
+//! explicit cross-profile rejection of inert legacy Halo2 KZG/BN254 negative
+//! vectors (never linked or decoded as new-profile artifacts).
 
 use std::path::PathBuf;
 
@@ -19,9 +20,10 @@ use halo2_kzg_migration::multi::{
 };
 use halo2_kzg_migration::single::SingleInstanceCircuit;
 
-const LEGACY_SINGLE_HEX: &str = include_str!("../../../tests/fixtures/halo2_kzg_bn254_v1.hex");
-const LEGACY_MULTI_HEX: &str =
-    include_str!("../../../tests/fixtures/halo2_kzg_bn254_multi_v1.hex");
+// Inert negative vectors: example-owned copies of the retired BN254 fixture
+// bytes, used only to assert rejection by the new Pasta/IPA profiles.
+const LEGACY_SINGLE_HEX: &str = include_str!("inert_negative/halo2_kzg_bn254_v1.hex");
+const LEGACY_MULTI_HEX: &str = include_str!("inert_negative/halo2_kzg_bn254_multi_v1.hex");
 
 fn fixture_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/halo2_kzg_migration")
