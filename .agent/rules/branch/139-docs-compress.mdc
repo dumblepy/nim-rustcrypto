@@ -1,34 +1,86 @@
 ---
-description: Issue 139 文書整理
+description: Issue 139 ADR・engineering 文書整理の実装手順
 alwaysApply: false
 ---
 
 # Issue 139
 
-基準は main `129c1ddc1e2452efe2ff759bfdbbc36b8484af47`。
-現行契約と安全性の根拠を保持し、旧経緯は固定 commit の Git 履歴で参照する。
+対象 Issue https://github.com/dumblepy/nim-rustcrypto/issues/139
+
+基準 main 129c1ddc1e2452efe2ff759bfdbbc36b8484af47。
+現行の設計・検証契約を維持し、ADR と engineering を圧縮する。
+完了条件は Issue 本文を正規とする。
 
 ## 進捗
 
-- [ ] T01 全ファイルの分類・依存関係調査
-- [ ] T02 文書管理規則の整合確認
-- [ ] T03 ADR の統合と安全性上の判断根拠の監査
-- [ ] T04 ビルド・検証資料と runner の照合
-- [ ] T05 方式別資料・KAT・性能 provenance の統合
-- [ ] T06 全参照と移行ガイドの照合
-- [ ] T07 容量計測、リンクと契約の最終検証
+- [x] 一部の旧検証記録・ADR を圧縮、削除
+- [x] 文書管理規則と索引を更新
+- [ ] T01 全件分類・参照調査
+- [ ] T02 規則と索引の最終整合
+- [ ] T03 ADR の統合・安全性確認
+- [ ] T04 テスト・ビルド・FFI 資料の統合
+- [ ] T05 方式別資料・安全性・性能記録の統合
+- [ ] T06 全参照の修正
+- [ ] T07 最終監査・ローカル検証・容量計測
 
-## 現状
+## 作業開始
 
-ADR と engineering の Markdown は 157 ファイル、2,685,398 bytes。
-圧縮時に Zakura の検証結果を復元した。旧 section を参照する箇所や
-削除済み script へのリンクを含め、全参照の監査は未完了。
-JSONL は使用元を確認するまで削除しない。
+AGENTS.md、.agent/rules/project.mdc、branch.mdc、本ファイル、Issue #139 を読む。
+git status -sb、git log -5 --oneline を確認し、既存差分を保護する。
+対象は docs/adr、docs/engineering、必要な索引・参照・規則の修正。
+暗号実装、ABI、wire、テストの厳格性、fixture、依存関係を変更しない。
 
-## 次の作業
+## T01 全件分類
 
-既存の圧縮差分を基準 commit と照合し、移行例、証明の適用範囲、
-KAT、実行手順、制限と結果の出典が欠けていないか点検する。
-対象ファイルを技術領域ごとに分類し、既存 runner と test inventory を正規情報源として統合する。
-旧ファイルを削除する前に Markdown、コード、CI、ブランチルール内の参照を確認する。
-実際に行った検証のみ PASS と記録する。
+- git ls-files docs/adr docs/engineering で対象を列挙する。
+- Python pathlib または wc で Markdown の件数・行数・bytes と JSONL を別集計する。
+- 各ファイルを維持・圧縮・統合・削除に分類し、統合先と理由を本ルールに短く記録する。
+- git grep -n -F '<basename>' で docs、.agent、ci、tests、examples、Rust/Nim を含む参照を調べる。相対リンクと見出しアンカー、コード内文字列、glob、JSONL 読み込みも確認する。
+- 実行時に読み込むファイル、独立 KAT、再現 fixture は依存元を確認するまで保持する。
+
+## T02 規則
+
+- project.mdc の SYW-DOC と SYW-TEST-008 を確認し、現行契約の維持と旧履歴削除の方針を整合させる。
+- docs/adr/README.md と docs/engineering/README.md を実在する現行資料へ同期する。
+- 旧ファイルを archive へ移すだけの対応は行わない。
+
+## T03 ADR
+
+- 0114、0110、0126、0130、0131 の先行変更を確認する。
+- Plonky3 0091/0101/0103/0107–0109、Groth16 0110/0118/0120/0121/0123、Zakura 0105/0127–0129、Hash/PRF 0112–0119/0122/0124 を比較する。
+- 現行の設計判断、責務、制約、代替案の不採用理由を残す。独立した判断は別 ADR として維持する。
+- 完了済み Txx、古い benchmark、追補の重複を削除する。統合時は番号を再利用せず、索引と参照を後継 ADR または固定 commit に更新する。
+- 未監査、production-blocked、非対応、security 前提は必ず保持する。
+
+## T04 検証資料
+
+- test-platform-runbook、wasi-capability-table、test-migration、test-execution-inventory、proof-interop-coverage、ci-consolidation-ledger を比較する。
+- S1 Native Nim、S2 Wasmer/WASI 実行、S3 Bare final link/static validation の区別、Rust 内部検証、fail-closed、archive identity と lock を維持する。
+- tests/inventory、tests/wasi、ci/、rustcrypto.nimble を照合し、ケース一覧や古い件数の転記を削る。
+- #129 の独立 bn254、旧 backend 拒否、Cargo closure、標準 bundle 非依存を保持する。
+- 旧 JS/ICP 実行コマンドを現行手順として残さない。
+
+## T05 方式別資料
+
+- Groth16、Plonky3、Zakura、Hash/PRF、Halo2/PLONK 移行の順に、公開仕様・ADR・engineering の重複を調べる。
+- h0/h1/h3/s*/p1*/m* の履歴資料は独自の KAT 出典、negative、制約、安全性根拠を現行資料へ移した後で削除する。
+- KAT の出典、profile/revision、digest pin、canonical codec、entropy、zeroization、resource limit、verify-only symbol closure を維持する。
+- 性能は対象 revision、環境、単位、母数、未測定範囲を残す。過去の PASS を HEAD の PASS としない。
+- JSONL の参照を runner/validator/CI/release まで調べ、未使用のものだけ削除する。必要なデータは改変しない。
+
+## T06 参照
+
+- README、docs/README、公開仕様、release notes、現行ルール、コードコメント、CI の参照を更新する。
+- 相対リンクは文書の配置基準で解決する。削除済み資料の履歴が必要なら変更前の固定 commit URL を使う。
+- 旧 section 番号参照を検索し、圧縮後の見出しへ修正する。
+- 歴史的 release の事実は保持し、現行手順との混同を防ぐ。
+
+## T07 検証
+
+- git diff --check と git status -sb を実行する。
+- Python で docs の Markdown 相対リンクとアンカーを検査し、既存不備と今回の不備を区別する。
+- python3 ci/test_audit_test_entrypoints.py と python3 ci/audit_test_entrypoints.py を実行する。
+- 文書パスを読む gate を変更した場合、Ubuntu 開発コンテナ内で該当 gate を実行する。
+- main 基準と比較して Markdown 0.6–1.0 MB、ADR 12–18、engineering 15–25 を目標とする。安全性保持に必要な例外は理由を記録する。
+- JSONL 別集計、リンク結果、未実行範囲、変更対象を記録する。GitHub Actions、macOS 実機、外部監査は完了条件に含めない。
+- 各タスクは実際の差分と検証を確認してからチェックする。残件があれば本ファイルに記録して続行する。
