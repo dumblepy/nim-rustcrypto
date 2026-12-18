@@ -1,6 +1,6 @@
 # ADR-0131: PLONK/BN254（genshi KZG / RCPLK1）の新規用途廃止と Pasta IPA / Goldilocks FRI 移行（#120）
 
-- Status: **Accepted（ローカル設計・実装・Gate A–D 検証完了: 2026-12-17。Zakura Rust 13+5 / Plonky3 Rust 10+4、Native/WASI Nim consumer 265/275 checks と verify-only 268/268、Plonky3 共通 suite 各4、Bare final link 1,388,045 B（link-only）、legacy gate 2+8 tests/Nim 9。ローカル受入のみで experimental / 未監査 / production-blocked。外部監査・本番承認・公開 release・Browser/JS/ICP/macOS/GitHub Actions は対象外で未実施・PASS ではない）**
+- Status: **Accepted（2026-12-18 再監査 T09–T14 完了・ローカル最終受入 PASS: FRI interop 9×両方向、verify-only Native/WASI 9 cases、Bare final link 2,492,749 B link-only、Native/WASI benchmark v2 12 records/validator PASS、正規 gate・既存 regression PASS。ローカル受入のみで experimental / 未監査 / production-blocked。外部監査・本番承認・公開 release・Browser/JS/ICP/macOS/GitHub Actions は対象外で未実施・PASS ではない）**
 - Date: 2026-12-17
 - Related:
   - Branch rule
@@ -154,8 +154,10 @@ BLS12-381 KZG backend / PoC / 新 SRS / 新 archive / 新曲線 crate を実装�
 
 ### 検証計画・Gate A–D（ローカル完了の定義）
 
-本 Issue のローカル完了は次の Gate A–D を満たすこととし、2026-12-17 にすべてローカル
-PASS を確認した（詳細・実測値は [evidence](..&#47;engineering/plonk-bn254-migration-evidence.md) §6 と branch rule）。
+本 Issue のローカル完了は次の Gate A–D を満たすこととする。2026-12-17 の一次検証は
+[evidence](..&#47;engineering/plonk-bn254-migration-evidence.md) §6 の履歴とし、2026-12-18
+再監査で T06–T08 を再 OPEN したうえで T09–T14 を実装・検証し、最終ローカル判定を
+§「2026-12-18 再監査」および evidence §7–§10 に記録した。
 
 - **Gate A = design / legacy isolation:** P0 legacy v1 profile の固定、standard build の
   genshi / KZG / plonk symbol 不在、legacy opt-in 回帰、旧 fixture 不変、Nim define
@@ -178,3 +180,45 @@ PASS を確認した（詳細・実測値は [evidence](..&#47;engineering/plonk
 GitHub Actions 実行 / 外部監査 / 本番承認 / 公開 release は本 Issue の完了条件に含めず、
 未実施を PASS や安全証明として扱わない。本移行例と新 profile は **experimental / 未監査 /
 production-blocked** を維持し、旧 BN254 の資産承認へ rollback しない。
+
+## 2026-12-18 再監査・最終ローカル完了（T09–T14、Gate C/D 最終再判定）
+
+2026-12-18 追補（branch rule 2026-12-18 節）を正規仕様として T09–T14 を実装・検証し、
+T06–T08 を再判定した。詳細・全コマンド・実測値・requirement mapping は
+[evidence](../engineering/plonk-bn254-migration-evidence.md) §7–§10 と branch rule を正本とする。
+
+- **T09 PASS:** FRI AIR `(11,1)`/`(12,1)`/`(13,1)` の Native↔WASI fresh proof exchange。
+  `tests/interop/plonk_bn254_migration_fri_interop.nim` と `ci/test_proof_interop.sh
+  --profile plonk-bn254-migration-fri`: 両方向 9 cases、fresh 3 proofs/AIR/direction、
+  public-only metadata/hash、wrong public/profile/revision/AIR/descriptor/tamper/
+  truncation/trailing/oversize、旧 RCPLK1/IPA 混用拒否。`PASS ... cases=9
+  native->wasi=9 wasi->native=9 fresh_proofs_per_direction=3`。
+- **T10 PASS:** `tests/fixtures/plonk_bn254_migration/fri/` public-only fixtures
+  （manifest sha256 `a3d119e5...`、descriptor pins add `7662a223...` / mul_add `4ab3e580...`
+  / u128 `d01cd8ac...`）、typed pin API、verify-only suite 9 cases を Native/WASI/Wasmer で
+  実行、structured validator PASS、2 回反復一致、prove compile-negative、closure audit PASS。
+- **T11 PASS:** FRI verify-only Bare Nim final link（link-only、未実行）。wasm 2,492,749 B
+  sha256 `7f808d791aeca66955a9dee86bfa58340002b065032eef7c451eb46a446fcebf`、imports 0、
+  exports `memory` + `nim_probe_plonk_bn254_migration_fri`、required roots 10、
+  prover/secret RNG/genshi/KZG/undefined_weak 不在、共有 resolver 39 + report 15 +
+  #120 専用 32 negative cases PASS。
+- **T12/T13 PASS:** `docs/engineering/plonk-bn254-migration-benchmark-v2.jsonl` に
+  backend 2 × target 2 × statement 3 = 12 records（IPA 6 + FRI 6、sha256
+  `2a6ee645...`）、旧 v1 は不変。cold/warm/invalid >=20、全 proof 検証、validator
+  `--complete-12` PASS。IPA は Rust example 公開 API layer、FRI は Nim typed API layer で
+  あり直接同等比較しない。cold は定義済み fresh-handle/fresh-inspect cold、RSS scope/
+  measurement limitation は JSONL/evidence に明記。warm p95 は全組 5 秒参考値以下。
+- **T14 PASS（ローカル）:** `bash ci/test_plonk_bn254_migration.sh`（legacy 含む）exit 0、
+  `nimble test -y` / `nimble testWasi` / `nimble buildWasm` exit 0、`ci/test_halo2_kzg_migration_fri.sh`
+  と legacy regression exit 0、`ci/test_zakura_consumer.sh` / `ci/test_zakura_verifyonly.sh`
+  exit 0、inventory 72 modules / 567 cases / 31 entries audit PASS、Python/bash/diff check PASS。
+  docs（本 ADR / evidence / guide / test-migration / README / docs index / release-artifacts /
+  zkp-dependencies）を同期。T06–T08 と上位 P2 を充足として再判定し、Gate C/D を最終
+  ローカル完了とする。
+
+**最終制限:** 本完了は Docker コンテナ内 Ubuntu x86_64 のローカル検証・ローカル evidence に
+限定する。GitHub Actions、PR/merge、macOS 実機、Browser/JS/Node/Web Crypto/ICP/mobile runtime、
+外部実環境 consumer、外部監査、本番承認、公開 release/tag/asset upload は対象外・未実施・
+PASS ではない。Bare Wasm は link/static validation のみで実行しない。新 BLS12-381 KZG は
+NOT ADOPTED / unsupported、BN254 rollback は禁止、**experimental / 未監査 /
+production-blocked** を維持する。

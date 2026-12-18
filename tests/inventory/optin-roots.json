@@ -1794,6 +1794,143 @@
           "required": true
         }
       ]
+    },
+    {
+      "suite_id": "tests.algorithm.test_plonk_bn254_migration_fri_verify_only",
+      "source": "tests/algorithm/test_plonk_bn254_migration_fri_verify_only.nim",
+      "group": "plonk_bn254_migration_fri_verify_only",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "plonky3-app-verify-only"
+      ],
+      "cases": [
+        {
+          "case_id": "plonk_bn254_migration_fri_verify_only.001",
+          "suite": "PlonkBn254MigrationFri verify-only profile and fixture",
+          "test": "profile constants and descriptor pins match the checked-in fixtures",
+          "required": true
+        },
+        {
+          "case_id": "plonk_bn254_migration_fri_verify_only.002",
+          "suite": "PlonkBn254MigrationFri verify-only profile and fixture",
+          "test": "all three honest fixtures verify with pinned descriptors and expected public",
+          "required": true
+        },
+        {
+          "case_id": "plonk_bn254_migration_fri_verify_only.003",
+          "suite": "PlonkBn254MigrationFri verify-only profile and fixture",
+          "test": "descriptor validation rejects profile, schema, shape and limit mutations",
+          "required": true
+        },
+        {
+          "case_id": "plonk_bn254_migration_fri_verify_only.004",
+          "suite": "PlonkBn254MigrationFri verify-only profile and fixture",
+          "test": "rejects legacy RCPLK1, IPA and cross-AIR artifacts",
+          "required": true
+        },
+        {
+          "case_id": "plonk_bn254_migration_fri_verify_only.005",
+          "suite": "PlonkBn254MigrationFri verify-only profile and fixture",
+          "test": "rejects malformed public envelopes and noncanonical fields or limbs",
+          "required": true
+        },
+        {
+          "case_id": "plonk_bn254_migration_fri_verify_only.006",
+          "suite": "PlonkBn254MigrationFri verify-only profile and fixture",
+          "test": "rejects malformed, tampered, trailing and oversized proofs",
+          "required": true
+        },
+        {
+          "case_id": "plonk_bn254_migration_fri_verify_only.007",
+          "suite": "PlonkBn254MigrationFri verify-only profile and fixture",
+          "test": "distinguishes valid-but-false public values from malformed envelopes",
+          "required": true
+        },
+        {
+          "case_id": "plonk_bn254_migration_fri_verify_only.008",
+          "suite": "PlonkBn254MigrationFri verify-only profile and fixture",
+          "test": "fixture metadata is public-only and pinned",
+          "required": true
+        },
+        {
+          "case_id": "plonk_bn254_migration_fri_verify_only.009",
+          "suite": "PlonkBn254MigrationFri verify-only profile and fixture",
+          "test": "verify-only capability hides prove and repeated verification is deterministic",
+          "required": true
+        }
+      ]
+    },
+    {
+      "suite_id": "tests.interop.plonk_bn254_migration_fri_interop",
+      "source": "tests/interop/plonk_bn254_migration_fri_interop.nim",
+      "group": "plonk_bn254_migration_fri_interop",
+      "targets": [
+        "native",
+        "wasi"
+      ],
+      "profiles": [
+        "plonky3-app",
+        "plonky3-app-verify-only"
+      ],
+      "cases": [
+        {
+          "case_id": "plonk_bn254_migration_fri_interop.001",
+          "suite": "PlonkBn254MigrationFri proof exchange",
+          "test": "fixture add proof verifies with pinned descriptor",
+          "required": true
+        },
+        {
+          "case_id": "plonk_bn254_migration_fri_interop.002",
+          "suite": "PlonkBn254MigrationFri proof exchange",
+          "test": "fixture mul_add proof verifies with pinned descriptor",
+          "required": true
+        },
+        {
+          "case_id": "plonk_bn254_migration_fri_interop.003",
+          "suite": "PlonkBn254MigrationFri proof exchange",
+          "test": "fixture u128 proof verifies with pinned descriptor",
+          "required": true
+        },
+        {
+          "case_id": "plonk_bn254_migration_fri_interop.004",
+          "suite": "PlonkBn254MigrationFri proof exchange",
+          "test": "fresh add proof exchange verifies and rejects mutations",
+          "required": true
+        },
+        {
+          "case_id": "plonk_bn254_migration_fri_interop.005",
+          "suite": "PlonkBn254MigrationFri proof exchange",
+          "test": "fresh mul_add proof exchange verifies and rejects mutations",
+          "required": true
+        },
+        {
+          "case_id": "plonk_bn254_migration_fri_interop.006",
+          "suite": "PlonkBn254MigrationFri proof exchange",
+          "test": "fresh u128 proof exchange verifies and rejects mutations",
+          "required": true
+        },
+        {
+          "case_id": "plonk_bn254_migration_fri_interop.007",
+          "suite": "PlonkBn254MigrationFri proof exchange",
+          "test": "rejects header, public, pin and malformed proof mutations",
+          "required": true
+        },
+        {
+          "case_id": "plonk_bn254_migration_fri_interop.008",
+          "suite": "PlonkBn254MigrationFri proof exchange",
+          "test": "rejects cross-AIR, legacy RCPLK1 and IPA artifacts",
+          "required": true
+        },
+        {
+          "case_id": "plonk_bn254_migration_fri_interop.009",
+          "suite": "PlonkBn254MigrationFri proof exchange",
+          "test": "exchange metadata is public-only and pinned",
+          "required": true
+        }
+      ]
     }
   ]
 }

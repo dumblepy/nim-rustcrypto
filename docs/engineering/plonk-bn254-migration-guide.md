@@ -76,7 +76,7 @@ legacy verifier が受理しないこと**を negative test で確認する（§
   `tests/fixtures/plonk_bn254_v1.hex` は legacy regression 用に不変で維持する。
 - 新規の推奨 default build に genshi / KZG / plonk 関連 symbol が含まれてはならない
   （MUST NOT）。crate 名だけでなく到達可能な codec / verifier root・archive manifest・
-  最終 link / closure を確認する（`ci/test_plonk_bn254_legacy.sh` を予定）。
+  最終 link / closure を確認する（`ci/test_plonk_bn254_legacy.sh` で確認済み）。
 
 ## 4. 回路 rewrite 手順（statement / gate / public schema）
 
@@ -151,7 +151,7 @@ commitment を新 profile へ流用すること。u128 は limb/carry で整数�
 | `MulAddCircuit` | `0x2_2002` | 1 | `plonk-bn254-muladd-ipa-migration` | canonical `Fp` `a, b`（64 B BE） | `[1]` = `[c]` | `a=3, b=5, c=18` | `c=a*b+a`、copy constraint で `a` を第 2 gate でも再利用 |
 | `ConservationU128Circuit` | `0x2_2003` | 1 | `plonk-bn254-u128-conservation-ipa-migration` | LE u128 `in0, in1, out0, out1`（64 B） | `[2]` = `[total_in, total_output]` | `7+11=5+13 -> [18,18]`、invalid `[18,19]`、overflow `max+max` 拒否 | 8×16-bit limb / boolean bit 再構成 range、checked addition の boolean carry chain と先頭 / 最終 carry zero、`total_in==total_output` |
 
-実装契約（予定・実測は [evidence](plonk-bn254-migration-evidence.md) と branch rule に記録）:
+実装契約（実装・検証済み。実測は [evidence](plonk-bn254-migration-evidence.md) §6–§10 と branch rule）:
 
 - `ApprovedCircuit` / `ExternalCircuitProfile` を compile-time 登録し、新 circuit ID は
   既存 registry と衝突せず `>= 0x10000`。runtime の回路ロードや任意 VK bytes 受理は行わない。
@@ -184,8 +184,11 @@ commitment を新 profile へ流用すること。u128 は limb/carry で整数�
   codec が拒否する。
 - Hiding FRI の本番 gate（full-ZK、soundness、第三者 KAT、独立監査）は別途の experimental
   gate であり、本移行例を production-ready と表示しない。
-- descriptor digest 実値、proof / public / descriptor サイズ、テスト件数は実装・実行後に
-  evidence と branch rule へ記録する（未測定値を保証値として提示しない）。
+- 2026-12-18 再監査で public-only fixtures（`tests/fixtures/plonk_bn254_migration/fri/`）、
+  reviewed descriptor pin（add `7662a223...` / mul_add `4ab3e580...` / u128 `d01cd8ac...`）、
+  typed Nim API、verify-only Native/WASI 9 cases、Native↔WASI fresh proof exchange
+  （両方向 9 cases・3 fresh proofs/AIR/direction）、Bare final link（link-only、
+  2,492,749 B）、benchmark v2 6 records を追加・検証した。詳細は evidence §7–§10。
 
 ## 9. KZG 維持要否の判断と failure / rollback policy
 
@@ -208,8 +211,8 @@ commitment を新 profile へ流用すること。u128 は limb/carry で整数�
 
 ## 10. 検証計画とローカル再現コマンド
 
-以下は開発コンテナ内 Ubuntu x86_64 での実行を予定するコマンドである。**現時点の実行結果・
-ケース数・サイズ・性能は [evidence](plonk-bn254-migration-evidence.md) のローカル検証節と
+以下は開発コンテナ内 Ubuntu x86_64 で実行・検証済みのコマンドである。**実行結果・
+ケース数・サイズ・性能・制限は [evidence](plonk-bn254-migration-evidence.md) §7–§10 と
 branch rule を正本とし、未実行項目を PASS としない。** 固定 toolchain は
 [`ci/toolchain.env`](../../ci/toolchain.env)（Nim 2.2.12 / Rust・Cargo 1.99.1 /
 WASI SDK 35 / Wasmer 7.6.0）に従う。
@@ -237,12 +240,28 @@ cargo test --locked --release
 cargo test --locked --release --features verify-only
 cd /application
 
-# 新 profile の Nim consumer / 共通 Native・WASI suite / fresh consumer / Bare final link
-# 正規 script は実装後に branch rule の T06 へ記録する（予定名: ci/test_plonk_bn254_migration.sh）
-bash ci/test_plonk_bn254_migration.sh
+# 新 profile の Nim consumer / 共通 Native・WASI suite / fresh proof exchange /
+# verify-only fixture/closure / Bare final link（IPA + FRI）
+WASI_SDK_PATH=/tmp/opencode/wasi-sdk \
+WASMER=/tmp/opencode/wasmer-extract/bin/wasmer \
+  bash ci/test_plonk_bn254_migration.sh
+
+# FRI 単体 interop / verify-only / benchmark
+WASI_SDK_PATH=/tmp/opencode/wasi-sdk \
+WASMER=/tmp/opencode/wasmer-extract/bin/wasmer \
+  bash ci/test_proof_interop.sh --profile plonk-bn254-migration-fri
+PLONK_BN254_BENCH_RUNS=20 PLONK_BN254_BENCH_WARMUP=2 \
+  bash ci/bench_plonk_bn254_migration.sh
+python3 ci/validate_plonk_bn254_bench.py \
+  docs/engineering/plonk-bn254-migration-benchmark-v2.jsonl --complete-12
+
+# 正規 repo tasks
+nimble test -y
+WASI_SDK_PATH=/tmp/opencode/wasi-sdk WASMER=/tmp/opencode/wasmer-extract/bin/wasmer nimble testWasi
+WASI_SDK_PATH=/tmp/opencode/wasi-sdk WASMER=/tmp/opencode/wasmer-extract/bin/wasmer nimble buildWasm
 ```
 
-必須 negative / security 確認項目（2026-12-17 実行済み・詳細は evidence §5–§6）:
+必須 negative / security 確認項目（2026-12-18 T09–T14 実行済み・詳細は evidence §5・§7–§10）:
 
 - wrong selector / copy / gate / public input order、非 canonical field、trailing bytes /
   oversize / wrong length、range bit tamper / 非 boolean / recomposition 不一致、overflow /
@@ -253,12 +272,21 @@ bash ci/test_plonk_bn254_migration.sh
 - verify-only archive / final link に prover roots が含まれないことを closure audit で確認。
 - Bare Wasm は final link / import-export / symbol closure のみで実行 PASS としない。
 - 旧 legacy verifier と新 profile の相互拒否、旧 fixture 不変、旧 API / wire 意味不変。
+- FRI verify-only fixture の独立 descriptor pin（runtime descriptor と fixture/pin の一致）、
+  public-only metadata の hash/bytes 検査、prove API の compile-time 非公開、archive/feature/
+  final root closure。Bare は link-only・未実行。
+- benchmark v2 は backend 2 × target 2 × statement 3 = 12 records を coverage validator で
+  検査し、cold/warm/invalid の runs 下限、全 honest proof 検証、p95>=p50、非有限/負値拒否、
+  invalid proof accepted 拒否を確認する。IPA（Rust example 公開 API layer）と FRI（Nim typed
+  API layer）の数値は層が異なるため直接同等視しない。
 
 ## 11. 実験境界・非主張
 
 - Pasta / Zakura IPA と Goldilocks / Plonky3 Hiding FRI は **experimental / 未監査 /
   production-blocked** である。独立監査、full-ZK、総合 128-bit security、第三者 KAT、
-  本番資産移行の承認を主張しない。
+  本番資産移行の承認を主張しない。FRI security は透明 HidingFRI/Poseidon2 の experimental
+  パラメータ（classical 128-bit target は設計目標）で、IPA の Pasta/Vesta 古典仮定と別物で
+  あり、どちらも PQ/AI-safe ではない。
 - 本移行ガイドと example は **Browser / JS / Node / Web Crypto / ICP / mobile runtime /
   macOS 実機 / GitHub Actions の実行を保証しない**。Native / Wasmer/WASI（対応 profile）は
   共通 Nim suite で検証し、`wasm32-unknown-unknown` は Bare final link / import-export /

@@ -9,6 +9,7 @@
 #   bash ci/test_proof_interop.sh --profile groth16-bn254
 #   bash ci/test_proof_interop.sh --profile halo2-ipa
 #   bash ci/test_proof_interop.sh --profile halo2-kzg-migration-fri
+#   bash ci/test_proof_interop.sh --profile plonk-bn254-migration-fri
 #   bash ci/test_proof_interop.sh --profile all
 #
 # Every profile creates a fresh temporary workspace (umask 077), keeps Native
@@ -43,7 +44,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 case "$profile" in
-  bls|bls-prover|zakura|plonky3-app|bulletproofs-r1cs|groth16-bn254|halo2-ipa|halo2-kzg-migration-fri|all) ;;
+  bls|bls-prover|zakura|plonky3-app|bulletproofs-r1cs|groth16-bn254|halo2-ipa|halo2-kzg-migration-fri|plonk-bn254-migration-fri|all) ;;
   *)
     echo "test_proof_interop: unsupported profile: $profile" >&2
     exit 1 ;;
@@ -469,6 +470,10 @@ validate_log() {
       python3 "$repo_root/ci/validate_test_cases.py" \
         --target "$target" --profile "$profile_label" \
         --entry halo2_kzg_migration_fri_interop --log "$log" ;;
+    plonk_bn254_migration_fri_interop)
+      python3 "$repo_root/ci/validate_test_cases.py" \
+        --target "$target" --profile "$profile_label" \
+        --entry plonk_bn254_migration_fri_interop --log "$log" ;;
     *)
       fail "unregistered interop entrypoint: $entry" ;;
   esac
@@ -810,6 +815,91 @@ run_halo2_kzg_migration_fri() {
   echo "PASS proof interop profile=halo2-kzg-migration-fri cases=3 native->wasi=3 wasi->native=3"
 }
 
+run_plonk_bn254_migration_fri() {
+  current_profile="plonky3-app"
+  current_codec="RCP3PRF2/RCP3PUB2/profile-0x50330003-rev1/air11-12-13"
+  local pdir="$work/plonk-bn254-migration-fri"
+  mkdir -p "$pdir/exchange-native" "$pdir/exchange-wasi"
+  local driver="tests/interop/plonk_bn254_migration_fri_interop.nim"
+  local entry="plonk_bn254_migration_fri_interop"
+  local profile_label="plonky3-app"
+  local files=(
+    add.proof add.public mul_add.proof mul_add.public
+    u128.proof u128.public metadata.txt
+  )
+  local extra=(--path:examples/plonky3-external-air/nim)
+
+  echo "==> [plonk-bn254-migration-fri] building native prover and verify-only bundles"
+  bash ci/build_plonky3_example_bundle.sh "$native_target" prover \
+    >"$pdir/bundle-native-prover.log" 2>&1 || {
+      cat "$pdir/bundle-native-prover.log" >&2
+      fail "FRI native prover bundle build failed"
+    }
+  bash ci/build_plonky3_example_bundle.sh "$native_target" verify-only \
+    >"$pdir/bundle-native-verify.log" 2>&1 || {
+      cat "$pdir/bundle-native-verify.log" >&2
+      fail "FRI native verify-only bundle build failed"
+    }
+  if [[ "$reuse_prepared" == "1" ]]; then
+    echo "==> [plonk-bn254-migration-fri] reusing prepared WASI prover and verify-only bundles"
+    verify_prepared_bundle wasm32-wasip1 "$profile_label" "" any
+    verify_prepared_bundle wasm32-wasip1 plonky3-app-verify-only verify-only any
+  else
+    echo "==> [plonk-bn254-migration-fri] building WASI prover and verify-only bundles"
+    bash ci/build_plonky3_example_bundle.sh wasm32-wasip1 prover \
+      >"$pdir/bundle-wasi-prover.log" 2>&1 || {
+        cat "$pdir/bundle-wasi-prover.log" >&2
+        fail "FRI WASI prover bundle build failed"
+      }
+    bash ci/build_plonky3_example_bundle.sh wasm32-wasip1 verify-only \
+      >"$pdir/bundle-wasi-verify.log" 2>&1 || {
+        cat "$pdir/bundle-wasi-verify.log" >&2
+        fail "FRI WASI verify-only bundle build failed"
+      }
+  fi
+
+  build_native "$pdir/native-producer" "$profile_label" "$entry" "$driver" \
+    "${extra[@]}" -d:rustcryptoInteropProducer
+  run_native "$pdir/native-producer" "$pdir/native-producer.log" 900 \
+    "$pdir/exchange-native"
+  validate_log native "$profile_label" "$entry" "$pdir/native-producer.log"
+  seal_exchange native "$pdir/exchange-native" "${files[@]}"
+
+  local wasm
+  wasm="$(wasi_build "$pdir/wasi-producer" "$profile_label" "$entry" "$driver" \
+    "${extra[@]}" -d:rustcryptoInteropProducer)"
+  check_wasi_symbols "$wasm" rustcrypto_plonky3_app_prove rustcrypto_plonky3_app_verify
+  run_wasi_process "$wasm" "$pdir/wasi-producer.stdout" "$pdir/wasi-producer.stderr" 900 \
+    "--volume=$pdir/exchange-wasi:/exchange" -- /exchange
+  validate_log wasi "$profile_label" "$entry" "$pdir/wasi-producer.stdout"
+  seal_exchange wasi "$pdir/exchange-wasi" "${files[@]}"
+
+  build_native "$pdir/native-verifier" plonky3-app-verify-only "$entry" "$driver" \
+    "${extra[@]}"
+  wasm="$(wasi_build "$pdir/wasi-verifier" plonky3-app-verify-only "$entry" "$driver" \
+    "${extra[@]}")"
+  check_wasi_symbols "$wasm" rustcrypto_plonky3_app_verify
+  forbid_wasi_symbol "$wasm" rustcrypto_plonky3_app_prove
+
+  echo "==> [plonk-bn254-migration-fri] Native-produced proofs verified by WASI verify-only"
+  check_exchange native "$pdir/exchange-native"
+  run_wasi_process "$wasm" "$pdir/wasi-verifier.stdout" "$pdir/wasi-verifier.stderr" 600 \
+    "--volume=$pdir/exchange-native:/exchange" -- /exchange
+  validate_log wasi plonky3-app-verify-only "$entry" "$pdir/wasi-verifier.stdout"
+  check_exchange native "$pdir/exchange-native"
+  record_direction plonk-bn254-migration-fri "native->wasi" 9
+
+  echo "==> [plonk-bn254-migration-fri] WASI-produced proofs verified by Native verify-only"
+  check_exchange wasi "$pdir/exchange-wasi"
+  run_native "$pdir/native-verifier" "$pdir/native-verifier.log" 600 \
+    "$pdir/exchange-wasi"
+  validate_log native plonky3-app-verify-only "$entry" "$pdir/native-verifier.log"
+  check_exchange wasi "$pdir/exchange-wasi"
+  record_direction plonk-bn254-migration-fri "wasi->native" 9
+  require_directions plonk-bn254-migration-fri 9 "native->wasi" "wasi->native"
+  echo "PASS proof interop profile=plonk-bn254-migration-fri cases=9 native->wasi=9 wasi->native=9 fresh_proofs_per_direction=3"
+}
+
 run_bulletproofs_r1cs() {
   current_profile="bulletproofs_r1cs"
   current_codec="BPR1C/BPR1P/rev2"
@@ -1038,9 +1128,10 @@ if [[ "$profile" == "all" ]]; then
   run_bulletproofs_r1cs
   run_groth16_bn254
   run_halo2_ipa
+  run_plonk_bn254_migration_fri
   [[ -s "$direction_ledger" ]] || fail "no interop directions were recorded"
   test_artifact_set_phase summary || fail "failed to set artifact phase"
-  # Generic direction ledger covers 5 profiles (40 cases); the nested BLS
+  # Generic direction ledger covers the dispatched profiles; the nested BLS
   # exchange verified above contributes 8 more cases (4 per direction).
   TEST_ARTIFACT_TESTS_EXECUTED="$(( $(awk -F'\t' '{sum += $3} END {print sum + 0}' "$direction_ledger") + 8 ))"
   TEST_ARTIFACT_TESTS_FAILED=0
@@ -1050,7 +1141,7 @@ if [[ "$profile" == "all" ]]; then
   TEST_ARTIFACT_RUN_EXIT=0
   prepare_artifact_log
   test_artifact_set_phase complete || fail "failed to set artifact phase"
-  echo "PASS proof interop profile=all implemented=6/6 directions=$(wc -l < "$direction_ledger" | tr -d ' ')"
+  echo "PASS proof interop profile=all implemented=7/7 directions=$(wc -l < "$direction_ledger" | tr -d ' ')"
   exit 0
 fi
 
@@ -1061,6 +1152,7 @@ case "$profile" in
   groth16-bn254) run_groth16_bn254 ;;
   halo2-ipa) run_halo2_ipa ;;
   halo2-kzg-migration-fri) run_halo2_kzg_migration_fri ;;
+  plonk-bn254-migration-fri) run_plonk_bn254_migration_fri ;;
 esac
 
 test_artifact_set_phase summary || fail "failed to set artifact phase"

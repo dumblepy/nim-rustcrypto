@@ -200,11 +200,16 @@ cargo build --locked --release --lib --no-default-features \
     `PlonkBn254MulAdd`（`3,5,18`）、`(13,1)` `PlonkBn254U128`（`[18,18]`）。descriptor の
     source / layout / dependency digest を consumer が pin し、expected public を proof
     外部から供給する。proof / key / descriptor を Pasta IPA や legacy `RCPLK1` と共有
-    しない。既存 AIR registry を維持し、標準配布には含めない。
+    しない。既存 AIR registry を維持し、標準配布には含めない。public-only fixtures は
+    `tests/fixtures/plonk_bn254_migration/fri/`（manifest sha256 `a3d119e5...`）、
+    descriptor pin は add `7662a223...` / mul_add `4ab3e580...` / u128 `d01cd8ac...`。
+    Native↔WASI fresh proof exchange（両方向 9 cases）、verify-only Native/WASI 9 cases、
+    verify-only Bare final link 2,492,749 B（link-only、imports 0 / roots 10）を検証済み。
   - 両 example とも標準 `archives.json` / 標準 manifest / vendor tree へ混入させず、
     手動 `--passL` や旧集約 `.a` への fallback を認めない。ローカル検証コマンド・
-    Native/WASI/Bare 結果は [evidence](engineering/plonk-bn254-migration-evidence.md) と
-    branch rule に記録する（実行前の項目を PASS としない）。
+    Native/WASI/Bare 結果・benchmark v2（12 records、IPA 6 + FRI 6）は
+    [evidence](engineering/plonk-bn254-migration-evidence.md) §7–§10 と branch rule に記録済み
+    （未実行の外部環境は PASS としない）。
 - 外部 legacy BLS12-381 KZG は本 Issue では **NOT ADOPTED / unsupported** であり、新規
   KZG archive / asset / 曲線 crate を追加しない。BN254 への rollback は禁止する。
 - 詳細は [ADR-0131](adr/ADR-0131-plonk-bn254-genshi-kzg-abolition-pasta-fri-migration.md)、

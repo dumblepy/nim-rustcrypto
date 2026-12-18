@@ -1,6 +1,8 @@
 ## Shared Native/WASI Nim tests for the PLONK/BN254 -> Plonky3 FRI migration
 ## AIRs `(11, 1)` addition, `(12, 1)` multiplication/addition and
 ## `(13, 1)` u128 2-in/2-out value conservation.
+##
+## Uses the pinned typed consumer API and reviewed descriptor digests.
 
 import std/[strutils, unittest]
 import ../support/test_event_formatter
@@ -58,65 +60,78 @@ proc rejectedEnvelope(verify: proc(): bool): bool =
 
 proc legacyRejected(proof, expected: openArray[byte]): bool =
   try:
-    result = not verify(PlonkBn254AddAirId, proof, expected)
+    result = not PlonkBn254AddFri.verify(proof, expected)
   except ValueError, IndexDefect:
     result = true
 
 suite "plonk bn254 migration plonky3 AIRs":
   test "air 11 addition with copy gate proves and verifies":
-    let digest = descriptorDigest(PlonkBn254AddAirId)
-    let expected = expectedPublicValues(
-      PlonkBn254AddAirId, digest, @[8'u64]
+    check PlonkBn254AddFri.inspect().len == PlonkBn254AddDescriptorBytes
+    check PlonkBn254AddFri.validateDescriptorManifest(
+      PlonkBn254AddFri.inspect()
     )
-    check validatePublicValues(PlonkBn254AddAirId, expected)
+    let expected = PlonkBn254AddFri.expectedPublicValues(@[8'u64])
+    check expected == expectedPublicValues(
+      PlonkBn254AddAirId, PlonkBn254AddDescriptorDigest, @[8'u64]
+    )
+    check PlonkBn254AddFri.validatePublicValues(expected)
     let witness = fieldWitness(3, 5)
-    let proofBytes = prove(PlonkBn254AddAirId, witness, expected).asBytes
-    check validateProof(PlonkBn254AddAirId, proofBytes)
-    check verify(PlonkBn254AddAirId, proofBytes, expected)
-    let wrong = expectedPublicValues(
-      PlonkBn254AddAirId, digest, @[9'u64]
-    )
-    check not verify(PlonkBn254AddAirId, proofBytes, wrong)
+    let proof = PlonkBn254AddFri.prove(witness, expected)
+    let proofBytes = proof.asBytes
+    check PlonkBn254AddFri.validateProof(proof)
+    check PlonkBn254AddFri.verify(proofBytes, expected)
+    let wrong = PlonkBn254AddFri.expectedPublicValues(@[9'u64])
+    check not PlonkBn254AddFri.verify(proofBytes, wrong)
     check rejectedEnvelope(proc(): bool =
-      prove(PlonkBn254AddAirId, witness, wrong).asBytes.len > 0)
+      PlonkBn254AddFri.prove(witness, wrong).asBytes.len > 0)
     var tampered = proofBytes
     tampered[^1] = tampered[^1] xor 1'u8
-    check not verify(PlonkBn254AddAirId, tampered, expected)
+    check not PlonkBn254AddFri.verify(tampered, expected)
 
   test "air 12 mul-add with copy gate proves and verifies":
-    let digest = descriptorDigest(PlonkBn254MulAddAirId)
-    let expected = expectedPublicValues(
-      PlonkBn254MulAddAirId, digest, @[18'u64]
+    check PlonkBn254MulAddFri.inspect().len == PlonkBn254MulAddDescriptorBytes
+    check PlonkBn254MulAddFri.validateDescriptorManifest(
+      PlonkBn254MulAddFri.inspect()
     )
+    let expected = PlonkBn254MulAddFri.expectedPublicValues(@[18'u64])
+    check expected == expectedPublicValues(
+      PlonkBn254MulAddAirId, PlonkBn254MulAddDescriptorDigest, @[18'u64]
+    )
+    check PlonkBn254MulAddFri.validatePublicValues(expected)
     let witness = fieldWitness(3, 5)
-    let proofBytes = prove(PlonkBn254MulAddAirId, witness, expected).asBytes
-    check verify(PlonkBn254MulAddAirId, proofBytes, expected)
-    let wrong = expectedPublicValues(
-      PlonkBn254MulAddAirId, digest, @[19'u64]
-    )
-    check not verify(PlonkBn254MulAddAirId, proofBytes, wrong)
+    let proofBytes = PlonkBn254MulAddFri.prove(witness, expected).asBytes
+    check PlonkBn254MulAddFri.verify(proofBytes, expected)
+    let wrong = PlonkBn254MulAddFri.expectedPublicValues(@[19'u64])
+    check not PlonkBn254MulAddFri.verify(proofBytes, wrong)
     check rejectedEnvelope(proc(): bool =
-      prove(PlonkBn254MulAddAirId, fieldWitness(4, 5), expected).asBytes.len > 0)
+      PlonkBn254MulAddFri.prove(
+        fieldWitness(4, 5), expected
+      ).asBytes.len > 0)
 
   test "air 13 u128 conservation proves and rejects wrong totals and overflow":
-    let digest = descriptorDigest(PlonkBn254U128AirId)
-    let expected = expectedPublicValues(
-      PlonkBn254U128AirId, digest, u128PublicFields(18, 18)
+    check PlonkBn254U128Fri.inspect().len == PlonkBn254U128DescriptorBytes
+    check PlonkBn254U128Fri.validateDescriptorManifest(
+      PlonkBn254U128Fri.inspect()
     )
+    let expected = PlonkBn254U128Fri.expectedPublicValues(
+      u128PublicFields(18, 18)
+    )
+    check expected == expectedPublicValues(
+      PlonkBn254U128AirId, PlonkBn254U128DescriptorDigest,
+      u128PublicFields(18, 18)
+    )
+    check PlonkBn254U128Fri.validatePublicValues(expected)
     let witness = u128Witness([7'u64, 11'u64, 5'u64, 13'u64])
-    let proofBytes = prove(PlonkBn254U128AirId, witness, expected).asBytes
-    check verify(PlonkBn254U128AirId, proofBytes, expected)
-    let wrong = expectedPublicValues(
-      PlonkBn254U128AirId, digest, u128PublicFields(18, 19)
+    let proofBytes = PlonkBn254U128Fri.prove(witness, expected).asBytes
+    check PlonkBn254U128Fri.verify(proofBytes, expected)
+    let wrong = PlonkBn254U128Fri.expectedPublicValues(
+      u128PublicFields(18, 19)
     )
-    check not verify(PlonkBn254U128AirId, proofBytes, wrong)
+    check not PlonkBn254U128Fri.verify(proofBytes, wrong)
     check rejectedEnvelope(proc(): bool =
-      prove(
-        PlonkBn254U128AirId,
+      PlonkBn254U128Fri.prove(
         u128MaxWitness(),
-        expectedPublicValues(
-          PlonkBn254U128AirId, digest, u128PublicFields(18, 18)
-        ),
+        PlonkBn254U128Fri.expectedPublicValues(u128PublicFields(18, 18)),
       ).asBytes.len > 0)
 
   test "old genshi RCPLK1 proof/inputs are never accepted by the new AIRs":
@@ -126,12 +141,9 @@ suite "plonk bn254 migration plonky3 AIRs":
     check legacyProof.len > 0
     check legacyVk.len > 0
     check legacyInputs.len == 32
-    let digest = descriptorDigest(PlonkBn254AddAirId)
-    let expected = expectedPublicValues(
-      PlonkBn254AddAirId, digest, @[8'u64]
-    )
+    let expected = PlonkBn254AddFri.expectedPublicValues(@[8'u64])
     check legacyRejected(legacyProof, legacyInputs)
     check legacyRejected(legacyProof, expected)
     check legacyRejected(legacyVk, expected)
-    check not validateProof(PlonkBn254AddAirId, legacyProof)
-    check not validatePublicValues(PlonkBn254AddAirId, legacyInputs)
+    check not PlonkBn254AddFri.validateProof(legacyProof)
+    check not PlonkBn254AddFri.validatePublicValues(legacyInputs)

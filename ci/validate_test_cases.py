@@ -87,6 +87,12 @@ OPTIN = {
         "halo2_kzg_migration_fri_interop"),
     "plonk_bn254_migration_fri_suite": (
         {"native", "wasi"}, {"plonky3-app"}, "plonk_bn254_migration_fri"),
+    "plonk_bn254_migration_fri_verify_only_suite": (
+        {"native", "wasi"}, {"plonky3-app-verify-only"},
+        "plonk_bn254_migration_fri_verify_only"),
+    "plonk_bn254_migration_fri_interop": (
+        {"native", "wasi"}, {"plonky3-app", "plonky3-app-verify-only"},
+        "plonk_bn254_migration_fri_interop"),
 }
 ENTRY_SPECS = {
     "native-root": ({"native"}, {"release", "debug"}),

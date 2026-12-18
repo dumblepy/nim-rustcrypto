@@ -48,7 +48,7 @@ alwaysApply: false
 - [x] P0 genshi 依存、Nim/API/ABI、archive/fixtures を legacy 化。新推奨 build の genshi/KZG symbols 不在を確認。
 - [x] P1 4-wire addition/mul、copy constraint、range u128、公開入力順序の等価 Zakura circuit と Plonky3 AIR を作成し相互に valid/invalid statement を比較。
 - [x] P1 KZG 維持要否を ADR に記録。必要な場合だけ BLS12-381 profile PoC と SRS/codec/producer interop 試験。
-- [ ] P2 既存 proof/VK が新 profile に拒否されること、誤った selector/copy/public input/非canonical field を拒否すること、コンテナ内性能・安全性回帰を確認し、移行 guide を作成。
+- [x] P2 既存 proof/VK が新 profile に拒否されること、誤った selector/copy/public input/非canonical field を拒否すること、コンテナ内性能・安全性回帰を確認し、移行 guide を作成。
 
 ## 2026-12-17 実装タスク分解・進捗（本ブランチ正規 checklist）
 
@@ -75,33 +75,33 @@ alwaysApply: false
 - [x] T05 移行ガイド・ADR-0131・evidence・README/docs/zkp-dependencies/release-artifacts 同期
 
 ### Gate C: コンテナ内 Native/WASI/Bare 検証
-- [ ] T06 新 profile の Nim consumer / shared Native・WASI suite / Bare Wasm final link / verify-only closure
-- [ ] T07 Native/WASI 性能・サイズ実測（runs>=20, warmup>=2）と evidence 記録
+- [x] T06 新 profile の Nim consumer / shared Native・WASI suite / Bare Wasm final link / verify-only closure
+- [x] T07 Native/WASI 性能・サイズ実測（runs>=20, warmup>=2）と evidence 記録
 
 ### Gate D: 最終監査
-- [ ] T08 ローカル差分・安全性レビュー、全 gate 実行結果・未実行/未対応の明示、branch rule/docs 最終同期
+- [x] T08 ローカル差分・安全性レビュー、全 gate 実行結果・未実行/未対応の明示、branch rule/docs 最終同期
 
 
 ### Gate C/D 補完: 2026-12-18 再監査で追加（正規 checklist）
-- [ ] T09 FRI AIR (11,1)/(12,1)/(13,1) Native↔WASI proof 相互検証
-  - [ ] T09a 共通 fixture/public schema・独立 descriptor pin・交換 driver/inventory
-  - [ ] T09b Native→WASI / WASI→Native 各3 AIR の fresh proof 正負検証、artifact 契約・gate 接続
-- [ ] T10 FRI verify-only Native/WASI 実行
-  - [ ] T10a public-only fixture exporter/manifest と独立 pin、正負共通 suite
-  - [ ] T10b Native/WASI verify-only 実行、決定性、prove 非対応、archive/feature/root closure
-- [ ] T11 FRI verify-only Bare Wasm final link
-  - [ ] T11a #121 の local manifest/resolver/closure audit を再利用し新3 AIR の Nim probe を作成
-  - [ ] T11b final link/report/negative matrix/symbol closure/成果物サイズを記録
-- [ ] T12 FRI Native/WASI benchmark
-  - [ ] T12a 同一 statement の cold/warm/invalid-proof 計測 driver、正規 helper への統合
-  - [ ] T12b 3 AIR × 2 targets の実測、security/サイズ/メモリ/provenance、JSONL validation
-- [ ] T13 IPA benchmark 補完
-  - [ ] T13a cold/setup/prepare/keygen/invalid rejection/サイズ等の schema 補完
-  - [ ] T13b 3 circuits × 2 targets の再実測、FRI と比較可能な報告・差異明示
-- [ ] T14 最終監査・回帰・文書同期
-  - [ ] T14a Issue/branch rule の要件対 evidence 対応表、entropy/fuzz/resource/依存/SBOM/constraint gaps の補完
-  - [ ] T14b 正規 gate と適用対象の S1/S2/S3、#121/#122/#128 非破壊回帰、差分監査
-  - [ ] T14c ADR-0131/evidence/guide/README 等の同期、T06–T08 と上位 checklist の再判定
+- [x] T09 FRI AIR (11,1)/(12,1)/(13,1) Native↔WASI proof 相互検証
+  - [x] T09a 共通 fixture/public schema・独立 descriptor pin・交換 driver/inventory
+  - [x] T09b Native→WASI / WASI→Native 各3 AIR の fresh proof 正負検証、artifact 契約・gate 接続
+- [x] T10 FRI verify-only Native/WASI 実行
+  - [x] T10a public-only fixture exporter/manifest と独立 pin、正負共通 suite
+  - [x] T10b Native/WASI verify-only 実行、決定性、prove 非対応、archive/feature/root closure
+- [x] T11 FRI verify-only Bare Wasm final link
+  - [x] T11a #121 の local manifest/resolver/closure audit を再利用し新3 AIR の Nim probe を作成
+  - [x] T11b final link/report/negative matrix/symbol closure/成果物サイズを記録
+- [x] T12 FRI Native/WASI benchmark
+  - [x] T12a 同一 statement の cold/warm/invalid-proof 計測 driver、正規 helper への統合
+  - [x] T12b 3 AIR × 2 targets の実測、security/サイズ/メモリ/provenance、JSONL validation
+- [x] T13 IPA benchmark 補完
+  - [x] T13a cold/setup/prepare/keygen/invalid rejection/サイズ等の schema 補完
+  - [x] T13b 3 circuits × 2 targets の再実測、FRI と比較可能な報告・差異明示
+- [x] T14 最終監査・回帰・文書同期
+  - [x] T14a Issue/branch rule の要件対 evidence 対応表、entropy/fuzz/resource/依存/SBOM/constraint gaps の補完
+  - [x] T14b 正規 gate と適用対象の S1/S2/S3、#121/#122/#128 非破壊回帰、差分監査
+  - [x] T14c ADR-0131/evidence/guide/README 等の同期、T06–T08 と上位 checklist の再判定
 
 ## 共通方針（親 Issue #115）
 2026-12-06 の [Ethereum Foundation BN254 security warning](https://blog.ethereum.org/en/2026/12/06/bn254-security-warning) を受けた予防的移行。公開された警告は古典攻撃も対象とするが、AIによる具体的な攻撃手法・完全解読の公開実証を意味しない。[CFRG pairing-friendly curves draft-16](https://datatracker.ietf.org/doc/draft-irtf-cfrg-pairing-friendly-curves/16/) の従来推定も参照し、別曲線を無条件に安全としない。長期の新規資産用途は EC-DLP 非依存の full-ZK FRI を優先し、Pasta IPA / BLS12-381 は従来型の条件付き候補とする。既存 API を別方式へ暗黙切替しない。
@@ -262,3 +262,69 @@ T14b: コンテナ内で以下を適用対象/正規 toolchain により実行�
 T14c: docs/engineering/plonk-bn254-migration-evidence.md、同 guide、benchmark JSONL、docs/adr/ADR-0131-plonk-bn254-genshi-kzg-abolition-pasta-fri-migration.md、docs/engineering/test-migration.md、README/docs index/release-artifacts/zkp-dependencies の関連記述を同期する。ADR の Gate A–D 完了表記は再監査中である旨を先に更新し、全ゲート合格後のみ復帰する。旧測定結果を消さず、base/HEAD/dirty tree identity、コマンド、target、toolchain、ケース数、exit、測定値、SHA、制限を再現可能にする。experimental / 未監査 / production-blocked と BLS12-381 KZG NOT ADOPTED を維持。
 
 終了条件: T09–T11 が全て実装・検証済みなら T06、T12–T13 が全て実装・検証済みなら T07、T14a–c が全て実装・検証済みなら T08 を [x] に戻す。上位 P2 も全条件充足後のみ [x]。全 checklist を再読込し、未完了/部分/未検証/BLOCKED がゼロ、必要 gate が全て成功、docs とコードが一致している場合のみ #120 ローカル完了とする。未完了のまま停止する場合は具体的 blocker と再開条件を残す。今回の追補追加時点では T09–T14 は全て未実装/未検証である。
+
+
+## 2026-12-18 T09–T14 最終検証・完了判定（現行最終）
+
+基準: HEAD `c06c3d4da53baad35cbb3c4b839d82d5bb97649a` + 未コミット作業ツリー（AGENTS.md
+により git add/commit なし）。固定 toolchain は Rust/Cargo 1.99.1、Nim 2.2.12、WASI SDK
+35.0+m / LLVM 23.1.6、Wasmer 7.6.0、Ubuntu x86_64 コンテナ。詳細・全表・requirement
+mapping は [evidence](../../../docs/engineering/plonk-bn254-migration-evidence.md) §7–§10 と
+[ADR-0131](../../../docs/adr/ADR-0131-plonk-bn254-genshi-kzg-abolition-pasta-fri-migration.md)
+を正本とする。2026-12-17 検証実績と 2026-12-18 の再 OPEN 方針は履歴として保持し、以下で
+T06–T08 と上位 P2 を再判定・完了とする。
+
+- **T09 [x] PASS:** `tests/interop/plonk_bn254_migration_fri_interop.nim` を追加し
+  `ci/test_proof_interop.sh --profile plonk-bn254-migration-fri` で Native→WASI / WASI→Native
+  の各 3 AIR fresh proof を交換。`PASS proof interop profile=plonk-bn254-migration-fri
+  cases=9 native->wasi=9 wasi->native=9 fresh_proofs_per_direction=3`（exit 0）。artifact は
+  public-only proof/public/metadata（bytes/sha256/identity/case count）で witness 非出力。
+  tamper/truncation/trailing/oversize/wrong public/profile/revision/AIR/descriptor、ARM/
+  IPA/RCPLK1 混用を拒否。contract selftest PASS、`all` profile へ追加済み。
+- **T10 [x] PASS:** public-only fixtures `tests/fixtures/plonk_bn254_migration/fri/`
+  （manifest sha256 `a3d119e5...`、descriptor pins add `7662a223...` / mul_add `4ab3e580...` /
+  u128 `d01cd8ac...`）と exporter、reviewed pin module、typed pinned API を追加。
+  verify-only suite 9 cases を Native（validator PASS、2 回反復 structured events 一致、
+  binary 8,534,448 B sha256 `cf08053c...`）と WASI/Wasmer（validator PASS、2 回一致、
+  `random_get` なし、wasm 5,411,880 B sha256 `b0da707d...`）で実行。prove は verify-only
+  compile-negative、prover compile exit 0。verify-only archive/final closure PASS。
+- **T11 [x] PASS:** `plonk_bn254_migration_fri_bare_probe.nim` と #121 共有 helper を
+  再利用し、FRI verify-only Bare final link（link-only、未実行）を追加。wasm 2,492,749 B
+  sha256 `7f808d791aeca66955a9dee86bfa58340002b065032eef7c451eb46a446fcebf`、manifest
+  sha256 `95d90f6a...`、imports 0 / exports 2 / required roots 10 / undefined 0 /
+  `undefined_weak` なし、prover/secret RNG/genshi/KZG 不在、`verify_report` + `audit` PASS。
+  negatives は共有 resolver 39 + report 15 + #120 専用 32 cases PASS。
+- **T12 [x] PASS:** `plonk_bn254_migration_fri_bench.nim` と
+  `ci/bench_plonk_bn254_migration.sh` / validator を拡張し、FRI 3 AIR × Native/WASI 6 records
+  を実測（warm/cold/invalid >=20、全 honest proof 検証、CSPRNG、WASI wasm 5,910,174 B、
+  descriptor pins/public bytes、setup/prepare/keygen N/A 理由、RSS/linear memory scope）。
+  最終 `docs/engineering/plonk-bn254-migration-benchmark-v2.jsonl` は 12 records
+  （IPA 6 + FRI 6、sha256 `2a6ee645...`）、旧 v1 は不変、validator `--complete-12` PASS。
+- **T13 [x] PASS:** IPA bench を cold（fresh prepare_external + 初回 prove/verify >=20）、
+  warm（>=20）、invalid rejection（>=20）、prepare（>=20）、setup/keygen N/A 理由、
+  params/VK/PK/SRS サイズ、RSS、provenance、security model/params、na_reasons、raw samples
+  まで補完。IPA 6 records を v2 に投入し FRI と合わせて 12 coverage を検証。
+  measurement layer（IPA Rust example public API / FRI Nim typed API）の差、cold 定義、
+  RSS scope、古典暗号仮定と透明 FRI の差を明記。
+- **T14 [x] PASS（ローカル最終監査）:**
+  - T14a: Issue/branch 要件 → evidence 対応表を evidence §8 に追加（P0/P1/P2、独立 pin/
+    public、negative/canonical/trailing/oversize/resource/entropy/panic/FFI、依存/SBOM/
+    audit 状況、fresh consumer/local staging、#121/#122/#128 非破壊、未実行範囲）。
+  - T14b: `bash ci/test_plonk_bn254_migration.sh`（legacy 含む）exit 0、
+    `nimble test -y` exit 0、`nimble testWasi` exit 0（220 + 20 cases）、
+    `nimble buildWasm` exit 0、benchmark full 12 records + validator PASS、
+    `ci/test_halo2_kzg_migration_fri.sh` exit 0、`ci/test_halo2_kzg_migration_legacy.sh`
+    exit 0、`ci/test_zakura_consumer.sh` exit 0、固定 env の
+    `ci/test_zakura_verifyonly.sh` exit 0、`test_validate_test_cases.py` 10 tests OK、
+    `audit_test_entrypoints.py` modules=72/cases=567/entries=31 PASS、
+    wasm policy/report 57 tests OK、consolidation 15 / cleanup 7 tests OK、bash -n /
+    py_compile / git diff --check OK。全ログは `/tmp/opencode/t14_*.log`（リポジトリ外）。
+  - T14c: ADR-0131 / evidence §7–§10 / guide / test-migration / README / docs index /
+    release-artifacts / zkp-dependencies / 本 branch rule を同期し、旧測定履歴は保持。
+    **experimental / 未監査 / production-blocked**、KZG NOT ADOPTED、BN254 rollback 禁止を
+    維持。
+- **最終判定:** 未完了/部分/未検証/BLOCKED タスク 0。T06–T08 は T09–T14 の完了により
+  PASS へ再判定、上位 P2 も充足、T01–T14 すべて [x]。**#120 ローカル完了（Gate A–D）**。
+  外部環境（GitHub Actions、PR/merge、macOS 実機、Browser/JS/Node/Web Crypto/ICP/mobile、
+  外部実環境 consumer、外部監査、本番承認、公開 release/tag/asset upload）は対象外・未実施・
+  PASS ではない。Bare Wasm は link/static validation のみで実行しない。

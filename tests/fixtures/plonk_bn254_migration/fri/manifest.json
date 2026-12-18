@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "revision": "plonk-bn254-migration-fri-fixtures-v1",
+  "description": "Public-only proof/public/descriptor fixtures for the legacy PLONK/BN254 statements restated as Plonky3 FRI external AIRs: (11,1) addition, (12,1) mul-add and (13,1) u128 conservation. Legacy BN254/KZG and Pasta/IPA wire formats are distinct and rejected.",
+  "profile": {
+    "id": 1345519619,
+    "revision": 1
+  },
+  "air_revision": 1,
+  "generator": "cargo run --locked --release --example export_plonk_bn254_migration_fixture -- [out-dir] (from examples/plonky3-external-air)",
+  "witness_policy": "No witness, proving key, secret, RNG state, or legacy BN254/KZG bytes are written to fixture files, manifest, logs, or provenance. The synthetic test statements (add a=3,b=5,c=8; mul_add a=3,b=5,c=18; u128 in0=7,in1=11,out0=5,out1=13 with totals 18,18) are constructed in memory only and are never stored in fixtures.",
+  "entries": {
+    "add": {
+      "role": "current",
+      "statement": "a + b = c with copy-constrained reuse gate (a=3,b=5 => c=8)",
+      "air_id": 11,
+      "air_revision": 1,
+      "public_values": 1,
+      "witness_bytes": 16,
+      "public_schema": ["c"],
+      "witness_schema": ["a", "b"],
+      "proof": {
+        "bytes": 142203,
+        "file": "add.proof",
+        "sha256": "c4f345b30164cda2322702ed07db413153c32c248892f8a51c466650013b73e7"
+      },
+      "public": {
+        "bytes": 70,
+        "file": "add.public",
+        "sha256": "0fbd33a8843007f0e3be1ee6ddd37769f50518b7c1c73a4c2882dec6d76c6713"
+      },
+      "descriptor": {
+        "bytes": 261,
+        "file": "add.descriptor",
+        "sha256": "7662a223aaf53cdc2e476256d2da4e5bea6ad3ba4aa40df4912a7ec58db67771"
+      },
+      "descriptor_digest": {
+        "bytes": 65,
+        "hex": "7662a223aaf53cdc2e476256d2da4e5bea6ad3ba4aa40df4912a7ec58db67771",
+        "file": "add.descriptor.sha256",
+        "sha256": "25870db4004886e3ce8661e35b05936f6f9a9007c9e9e47246ab5ee7ad7a13c3"
+      }
+    },
+    "mul_add": {
+      "role": "current",
+      "statement": "m = a*b, c = m + a with copy-constrained reuse gate (a=3,b=5 => c=18)",
+      "air_id": 12,
+      "air_revision": 1,
+      "public_values": 1,
+      "witness_bytes": 16,
+      "public_schema": ["c"],
+      "witness_schema": ["a", "b"],
+      "proof": {
+        "bytes": 169995,
+        "file": "mul_add.proof",
+        "sha256": "89e8b90c182e57dc506d0de04ea7e0bf1b8085a25343085ec4245a95bd0ec82c"
+      },
+      "public": {
+        "bytes": 70,
+        "file": "mul_add.public",
+        "sha256": "4300906058b204d27b2cdb70d44a95c735636b3465f3ae3eb20611cee26372ee"
+      },
+      "descriptor": {
+        "bytes": 257,
+        "file": "mul_add.descriptor",
+        "sha256": "4ab3e5802e624534aa2ae189c2b918b372e8df796a8571873e9566eb51b5634d"
+      },
+      "descriptor_digest": {
+        "bytes": 65,
+        "hex": "4ab3e5802e624534aa2ae189c2b918b372e8df796a8571873e9566eb51b5634d",
+        "file": "mul_add.descriptor.sha256",
+        "sha256": "523d25f03b05d58d4338fa4f234a442fdca494c198c546d4ee031228a1125c2e"
+      }
+    },
+    "u128": {
+      "role": "current",
+      "statement": "in0 + in1 = total_in = total_output = out0 + out1; public totals are two u128 values as 16 u16 limbs (in0=7,in1=11,out0=5,out1=13 => totals 18,18)",
+      "air_id": 13,
+      "air_revision": 1,
+      "public_values": 16,
+      "witness_bytes": 64,
+      "public_schema": ["total_in", "total_output"],
+      "witness_schema": ["in0", "in1", "out0", "out1"],
+      "proof": {
+        "bytes": 235531,
+        "file": "u128.proof",
+        "sha256": "474224e89e4273081775f7164e0457e8a4da24cff07010d5b6dddd7523849058"
+      },
+      "public": {
+        "bytes": 190,
+        "file": "u128.public",
+        "sha256": "881ef68ec08b56cb17db3d3e68e83a0d41296c84e832db84acce2b1d086156bb"
+      },
+      "descriptor": {
+        "bytes": 1102,
+        "file": "u128.descriptor",
+        "sha256": "d01cd8ac88b6c2a65ae55e154d8822a6c59da1678fc13b39d7b11e91134650cd"
+      },
+      "descriptor_digest": {
+        "bytes": 65,
+        "hex": "d01cd8ac88b6c2a65ae55e154d8822a6c59da1678fc13b39d7b11e91134650cd",
+        "file": "u128.descriptor.sha256",
+        "sha256": "38db47061acb8b853e73cee219eb1a09761bee0b90c3931634a236cdbe2f1c99"
+      }
+    }
+  }
+}

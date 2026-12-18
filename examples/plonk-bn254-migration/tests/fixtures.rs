@@ -285,9 +285,23 @@ fn fixtures_manifest_and_checksums_are_consistent() {
     }
 
     // Only public artifacts + manifest are stored; no witness/PK/secret files.
+    // The `fri/` subdirectory holds the separate Plonky3 FRI migration
+    // public-only fixtures (AIRs 11/12/13) and is not part of the IPA fixture
+    // set checked here.
     let mut entries: Vec<String> = std::fs::read_dir(&dir)
         .expect("read fixture dir")
-        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter_map(|entry| {
+            let entry = entry.unwrap();
+            let file_type = entry.file_type().unwrap();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name == "fri" {
+                assert!(file_type.is_dir(), "fri fixture entry must be a directory");
+                None
+            } else {
+                assert!(file_type.is_file(), "unexpected non-file fixture entry: {name}");
+                Some(name)
+            }
+        })
         .collect();
     entries.sort();
     assert_eq!(

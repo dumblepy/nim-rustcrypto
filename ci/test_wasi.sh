@@ -445,6 +445,7 @@ case "$suite_source" in
   "$repo_root"/tests/wasi/halo2_kzg_migration_fri_suite.nim) formal_entry="halo2_kzg_migration_fri_suite" ;;
   "$repo_root"/tests/wasi/halo2_kzg_migration_fri_verify_only_suite.nim) formal_entry="halo2_kzg_migration_fri_verify_only_suite" ;;
   "$repo_root"/tests/wasi/plonk_bn254_migration_fri_suite.nim) formal_entry="plonk_bn254_migration_fri_suite" ;;
+  "$repo_root"/tests/wasi/plonk_bn254_migration_fri_verify_only_suite.nim) formal_entry="plonk_bn254_migration_fri_verify_only_suite" ;;
   "$repo_root"/tests/interop/groth16_bls12381_interop.nim) formal_entry="groth16_bls12381_interop" ;;
 esac
 if [[ "$suite" == "custom" ]]; then

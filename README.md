@@ -101,8 +101,12 @@ IPA circuits `0x2_2001`–`0x2_2003`) and
 `(11,1)`–`(13,1)`); they are not part of the standard bundle. New BLS12-381 KZG is **NOT
 ADOPTED / unsupported** (no consumer interop evidence), and rollback to BN254 is prohibited.
 See the [migration guide](docs/engineering/plonk-bn254-migration-guide.md) and
-[evidence](docs/engineering/plonk-bn254-migration-evidence.md); local Gate A–D results are
-recorded in the branch rule/evidence, and the examples remain experimental / unaudited /
+[evidence](docs/engineering/plonk-bn254-migration-evidence.md). The 2026-12-18 re-audit
+completed T09–T14: FRI AIR `(11,1)`–`(13,1)` Native↔WASI fresh proof exchange (9 cases each
+direction), verify-only public-only fixtures + Native/WASI 9-case suites (deterministic),
+FRI verify-only Bare final link 2,492,749 B (link-only), and Native/WASI benchmark v2
+12 records (IPA 6 + FRI 6, validator PASS; old v1 JSONL unchanged). Local Gate A–D results
+are recorded in the branch rule/evidence; the examples remain experimental / unaudited /
 production-blocked (Browser/JS/Node/ICP/macOS/GitHub Actions are out of scope).
 
 The **Plonky3** profile is an optional Cargo feature (`plonky3`, or

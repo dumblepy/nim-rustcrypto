@@ -348,7 +348,13 @@ Pasta / Zakura IPA と Goldilocks / Plonky3 Hiding FRI とする。`genshi-core`
 移行例は `examples/plonk-bn254-migration`（Pasta IPA `0x2_2001`–`0x2_2003`）と
 `examples/plonky3-external-air/src/plonk_bn254_migration.rs`（AIR `(11,1)`–`(13,1)`）で、
 いずれも consumer-owned であり標準 bundle や library 固定 registry には追加しない。新規
-依存・曲線 crate・ライセンスは追加しない。
+依存・曲線 crate・ライセンスは追加しない。2026-12-18 再監査 T09–T14 で FRI public-only
+fixtures/pin、Native↔WASI fresh proof exchange、verify-only Native/WASI 9-case suite、
+verify-only Bare final link 2,492,749 B（link-only）、Native/WASI benchmark v2 12 records
+（IPA 6 + FRI 6、validator PASS、旧 v1 不変）を検証し、T06–T08 を再判定した。依存の
+upstream pin/version/license は不変（genshi 0.3.0 / zakura-halo2 4.0.0 / p3 0.8.0 等）。
+独立監査・本番承認・公開 release・Browser/JS/ICP/macOS/GitHub Actions は対象外・未実施・
+PASS ではない。
 
 ### P2: 新 BLS12-381 KZG は NOT ADOPTED / unsupported
 
