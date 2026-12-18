@@ -49,76 +49,7 @@
   `35ef1898...`）。historical fixture / benchmark JSONL は改変せず、依存は
   変更前の記録であることを各文書に明記した。
 
-## 3. 初回実装時点の検証結果（履歴・再監査前）
-
-> 本節は初回実装・R01〜R03 再監査前の記録であり、最終変更状態の結果として流用しない。
-> 最終変更状態の検証は §6、再監査の修正内容は §7 を参照する。Rust source と fixture は
-> `38d2592..7cb6643` で変更していないため、本節の Rust 内部 KAT/negative のうち
-> 最終 tree で再実行していない項目は同一 source の既存証跡として扱う。
-
-| ID | 検証 | command | 結果 |
-|---|---|---|---|
-| V01 | 境界 inventory / gate | `bash ci/test_migration_priority.sh` / `--self-test` | **PASS**（self-test 53 checks / 0 failures、boundary + closure + source audit） |
-| V02 | synthetic negative self-test | `bash ci/test_migration_priority.sh --self-test`、`bash ci/test_retired_bn254_rejection.sh` | **PASS**（混入・退役・validator synthetic rejection） |
-| V03 | Cargo dependency closure / feature contract | `bash ci/test_feature_contract.sh`、`cargo metadata --locked`、`cargo tree --locked` | **PASS**（36 checks、default/full/minimal/plonky3/zakura/BLS に `ark-bn254` なし、`minimal,bn254` は ark-bn254/ff/ec のみ、退役 feature 8 種 unknown feature 失敗） |
-| V04 | Rust crate check/test | `cargo check --locked --lib` 各 profile、`cargo test --locked --lib`、`cargo test --locked --lib --no-default-features --features minimal,bn254`、`field_profile_boundaries` | **PASS**（default live 157 passed / bn254 36 passed / field_profile 7+10 passed） |
-| V05 | archive / manifest / policy | `bash ci/test_archive_split.sh`、`bash ci/validate_rustcrypto_ffi_bundle.sh`、`bash ci/check_release_archive_listing.sh`、`bash ci/test_release_archive_staging.sh` | **PASS**（standard 25 archives / 129 roots、独立 bn254 4 archives / 8 roots、退役 ID/root/profile 拒否） |
-| V06 | standalone BN254 positive S1/S2/S3 | `bash ci/test_bn254_standalone.sh` | **PASS**（native bundle/consumer、`tests/wasi/bn254_suite.nim` 35 cases Native + WASI、Bare Wasm final link 109,944 bytes / sha256 `46357ad30f6d7fd61103d93d290498183233cb717955e5fb51bda74d8e258d97`） |
-| V07 | retired API/feature/define/module rejection | `bash ci/test_retired_bn254_rejection.sh` | **PASS**（retired Cargo features unknown-feature、旧 define warning+compile error alone/combined、旧 module removed diagnostic、validator synthetic rejection、assets/workflows scan） |
-| V08 | local distribution / fresh consumer / stale cache | `bash ci/test_release_consumer.sh`（source build）および `--no-prepare-archives --with-bn254`、`ci/stage_rustcrypto_ffi_release.sh` + `ci/verify_release_dist_identity.sh` | **PASS**（standard-only install の BN254 fail-closed、standard+bn254 共存 install、resolver 分離、consumer compile/run、stale legacy cache 未使用、standard/BN254 3 target staging identity OK） |
-| — | S1 Native standard | `bash ci/test_native.sh`（`nimble test -y` 経由） | **PASS**（release: modules=5 suites=32 passed=240 failed=0 / inventory 240） |
-| — | S1 Native bn254 delta | `RUSTCRYPTO_TEST_PROFILE=bn254 bash ci/test_native.sh` | **PASS**（bn254: 35 passed / failed=0） |
-| — | S2 WASI standard | `WASI_SDK_PATH=... WASMER=... nimble testWasi` | **PASS**（algorithm 220 / roots 20、Wasmer exit 0、inventory PASS） |
-| — | S2 WASI bn254 | `bash ci/test_bn254_standalone.sh` section 6 | **PASS**（35 cases、Wasmer exit 0、inventory PASS） |
-| — | S2 WASI 全プロファイル | `WASI_SDK_PATH=... WASMER=... bash ci/test_wasi_profiles.sh` | **PASS**（bn254 / BLS verifier+prover / Zakura+verify-only / Bulletproofs / Plonky3 app+verify-only / FRI migration / Native↔WASI proof interop 全方向 / T15 entropy fault） |
-| — | S3 Bare Wasm standard | `nimble buildWasm` | **PASS**（probe.wasm 145,382 bytes / sha256 `07ff71093a1fc701eeb9c9e6d15327ebfad185a7ab18cb2367fea91ece4672c3`、imports 0） |
-| — | S3 Bare Wasm 全プロファイル | `bash ci/build_bare_wasm_profiles.sh` | **PASS**（standard / bn254 / BLS verifier / bulletproofs / plonky3-app / plonky3-app-verify-only / zakura / zakura-verify-only の final link・static validation・archive coverage 全適用 profile PASS、build/link-only） |
-| — | field_profile pure codec / C ABI | `bash ci/test_field_profiles.sh`、`bash ci/test_field_profiles_c_header.sh` | **PASS**（ID=1 pure codec、標準符号境界、C header smoke） |
-| — | fail-closed / prepared bundle / contracts | `bash ci/test_fail_closed_contract.sh`、`bash ci/test_prepared_bundle_contract.sh`、`bash ci/test_proof_interop_contract.sh`、`python3 ci/test_ci_consolidation.py`、`python3 ci/test_contract_cleanup.py`、`python3 ci/audit_test_entrypoints.py`、`python3 ci/test_validate_test_cases.py`、`python3 ci/test_shared_archive_concurrency.py`、`bash ci/test_toolchain_contract.sh`、`bash ci/test_wasi_artifacts.sh` | **PASS** |
-| — | Plonky3 boundary compat | `bash ci/test_plonky3_framework_boundary_compat.sh` | **PASS**（summary pass=15 fail=0 skip=0） |
-| — | 新方式 API: Zakura/Pasta IPA | `bash ci/test_zakura.sh --native-only` | **PASS**（Native Rust/Nim/external-circuit canister link、verify-only canister build PASS） |
-| — | 新方式 API: Groth16/BLS12-381 v2 | `bash ci/test_groth16_bls12381.sh` | **PASS**（verifier/prover/hash gadget/prepared key/C ABI/v1 reject/fuzz/Nim、wasm archive closure） |
-| — | 新方式 API: PLONK → FRI/Ipa migration | `bash ci/test_plonk_bn254_migration.sh` | **PASS**（Native↔WASI fresh proof exchange 9×両方向、FRI verify-only Native/WASI 9 cases ×2、Bare verify-only 2,491,693 B / sha256 `0ef2bf69a61e5334125266eea239712a1b9caf933ceb88cfc4d83f8e0fee5033` link-only、FRI fixture pin 再生成後） |
-| — | 新方式 API: Halo2 KZG → FRI/Ipa migration | `bash ci/test_halo2_kzg_migration.sh` | **PASS**（Rust prover 20 / verify-only 14、Native/WASI consumer emit/verify、Native↔WASI interop、Bare verify-only 1,276,884 B / sha256 `14b82c774db84613922533b959bbdbf49f9227b1c15662e7add42b91b59e6376` link-only） |
-| — | Nimble task | `nimble buildRustFfiBn254` | **PASS**（native/wasm32-unknown-unknown/wasm32-wasip1 の bn254 bundle を生成・validate・sync） |
-| V09 | docs / coverage / branch rule | 実装・docs・inventory・branch rule の整合監査、`git diff --check`、`ci/test_migration_priority.sh --static-only`、`ci/validate_test_cases.py` / validator tests | **PASS**（62 allowlist entries、retired token scan、inventory 58 modules / 484 cases、最終差分監査） |
-
-## 4. 生成成果物（ローカル、staged）
-
-`rustcrypto-ffi/dist/` / `src/rustcrypto/vendor/rustcrypto-ffi/` のローカル
-生成物は再現可能な staging 出力であり、公開 release ではない。
-最終検証 HEAD `7cb6643` の状態で 2026-12-18 15:00:48〜15:01:00 UTC に
-`bash ci/stage_rustcrypto_ffi_release.sh rustcrypto-ffi/dist <target> 0.4.0
-standard|bn254` を3 targetずつ実行し、`bash ci/verify_release_dist_identity.sh
---dist rustcrypto-ffi/dist --version 0.4.0 --targets
-"linux-x86_64 wasm32-unknown-unknown wasm32-wasip1" --policy standard|bn254`
-が両 policy で **PASS** した（exit 0、prepared-bundle identity revision
-`7cb6643021e43acedd27c8c08aff69f42336c3e0`）。ローカル staged tarball の
-最終 SHA-256（`/tmp/r03-extra/hashes.log`）:
-
-- standard:
-  - `rustcrypto-ffi-v0.4.0-linux-x86_64.tar.gz`: `1f9254a91a44825d6886f190c04edd81b18fdaaab59c1d47fdbbc773efe5c7f7`
-  - `rustcrypto-ffi-v0.4.0-wasm32-unknown-unknown.tar.gz`: `8e0bf01cfa8af047790f4fd6fc9402cef038f7011e598e0f67b6bb52538bdc64`
-  - `rustcrypto-ffi-v0.4.0-wasm32-wasip1.tar.gz`: `1b9e70c5b83260842dfd8be2b5e2cc1be883c60a6ff3103b24e4a4e78a882611`
-- independent BN254（profile `bn254`、4 archives / 8 roots）:
-  - `rustcrypto-ffi-bn254-v0.4.0-linux-x86_64.tar.gz`: `dd972dda63a6755f7bb244724a4763699d418fa57364f7b5a40a6aa843432593`
-  - `rustcrypto-ffi-bn254-v0.4.0-wasm32-unknown-unknown.tar.gz`: `2708f04813919cc34679cf3087213fd51528357c3fa80002a89dbf007de2520a`
-  - `rustcrypto-ffi-bn254-v0.4.0-wasm32-wasip1.tar.gz`: `5840163261e84de787304e4619f687ec71fb67da43d083a3dc016a97ee09a03d`
-- standard bundle: 25 archives / 129 roots。独立 BN254 bundle: 4 archives / 8 roots。
-- 各 tarball は manifest/archive の byte-for-byte identity を準備済み identity
-  sidecar（`rustcrypto-ffi/dist/.build-identity/<target>/<profile>.json`）で検証済み。
-  初回実装時点の旧 staged hash は履歴であり、最終 tree の値として扱わない。
-
-## 4.1 過去 release / 履歴保持
-
-- tracked の過去 release asset（tarball/sha256）は存在せず、既存 git tags
-  `v0.1.2`〜`v0.3.2` は変更していない。`docs/releases/v0.4.0.md` のみ #129 の
-  現行 0.4.0 仕様へ同期した。
-- 退役 backend の実装・generator/verifier・archive/C ABI は現行 tree に戻していない。
-  拒否テスト用の最小 inert negative vector は `examples/*/tests/inert_negative/` に
-  分離保持し、機能 fixture と混在させていない。
-- dependency cleanup により更新された FRI migration fixture/pin は現行 revision の
-  再生成物として同期し、旧 benchmark JSONL は履歴として未改変で保持した。
+初回検証・一時成果物の詳細は [整理前の記録](https://github.com/dumblepy/nim-rustcrypto/blob/129c1ddc1e2452efe2ff759bfdbbc36b8484af47/docs/engineering/bn254-stage-d-evidence.md) を参照する。
 
 ## 5. 未実行・制約・非主張
 
@@ -184,27 +115,3 @@ HOST は Linux x86_64。WASI を使うコマンドは
   `ci/test_halo2_kzg_migration.sh`、`ci/test_groth16_bls12381.sh` 等）は変更前後で
   source/fixture に差分がなく、既存 PASS 証跡（旧セッション・HEAD `4c58a10` 相当の同一 source）を
   明示参照する（過去結果を最終実行の新規結果として扱わない）。
-
-## 7. 再監査中の失敗と修正（履歴）
-
-- **R01**: Contract に WASI runtime が混入していたため `ci/test_bn254_standalone.sh --contract-only`
-  を導入し、Contract と standalone/retired gate を共有 archive lock で保護。cleanup が共有
-  BN254 bundle/vendor/identity を削除しないよう修正した（旧 session 記録・HEAD `4c58a10`）。
-- **R02**: Cargo closure を 18 profiles × 3 targets × 2 edge sets の 108 cells、逆依存・
-  retired package 禁止、`ci/test_cargo_closure.py` 7 tests まで拡張した（HEAD `4c58a10`）。
-- **R03 初回実行（12:59〜13:14）**: `core` / `zkp-a` は PASS。`zkp-b` は path-based fresh consumer
-  の出力先が既定で repo 内 `build/ci-native-profiles` になっていたため FAIL
-  （`/tmp/r03-verify/native-zkpb.log`、`/tmp/r03-verify/status`）。`ci/test_native_profiles.sh`
-  の既定先を repo 外 `${TMPDIR:-/tmp}/opencode/ci-native-profiles` に変更した。
-- **R03 修正後初回（14:12）**: `zkp-b` は fresh consumer を通過したが、bundle tamper が
-  複製先 manifest の profile 不一致を checksum より先に診断し FAIL。複製 manifest の
-  profile のみを一時 profile 名へ合わせる修正を入れ、再実行で PASS。Contract は source-build
-  mode で zkp-a が残した `dist/linux-x86_64/release`（full+zakura）を標準として検証し FAIL
-  （`/tmp/r03-verify/contract.log`）。Contract の source-build mode で phase1 の標準 release
-  bundle を明示再構築し、`RUSTCRYPTO_CONTRACT_REUSE_STANDARD=1` では release 再利用を維持する
-  よう修正。さらに compat harness の再利用出力ディレクトリで T12 の旧 symlink が残る問題と、
-  `test_migration_priority.sh` cleanup が共有 BN254 bundle/vendor/identity を削除する問題を修正した。
-- 上記修正後の最終実行は 14:12:47〜14:57:05（加えて 14:57:53〜15:01:00 の追加 contract /
-  identity 検証）で全件 exit 0。R03.1〜R03.3・T06/T07・§7 DoD・最終終了条件を満たし、
-  未完了・未検証項目は 0。branch rule と本 evidence、inventory、capability table、release notes、
-  最終差分監査を同期した。
