@@ -35,15 +35,10 @@ digest = "0.11.2"
 ed25519 = { version = "2.2.3", default-features = false, features = ["alloc", "pem", "pkcs8"], optional = true }
 ed25519-dalek = { version = "2.2.0", default-features = false, features = ["alloc", "pkcs8", "signature", "zeroize"], optional = true }
 generic-array = { version = "0.14", default-features = false, optional = true }
-genshi-core = { version = "0.3.0", default-features = false, features = ["std", "math-native"], optional = true }
-genshi-math = { version = "0.3.0", optional = true }
-# Direct dependency for the transparent IPA profile (same vendored 0.5.3 copy as KZG).
-halo2-axiom = { version = "0.5.3", optional = true }
 hkdf = { version = "0.13.0", optional = true }
 hmac = { version = "0.13.0", optional = true }
 hpke = { version = "0.13", default-features = false, features = ["alloc", "x25519"], optional = true }
 k256 = { version = "0.14.0", default-features = false, features = ["alloc", "ecdsa", "pem", "pkcs8", "schnorr"], optional = true }
-light-poseidon = { version = "0.4.1", optional = true }
 merlin = { version = "=3.0.0", optional = true }
 # Experimental H1/H2 hash core: Neptune / Filecoin Poseidon constants over the
 # BLS12-381 scalar field. Opt-in only; not part of `full`. The pinned upstream
@@ -58,7 +53,6 @@ plonky2 = { version = "1.6.0", package = "qp-plonky2", default-features = false,
 qp-plonky2-verifier = { version = "1.6.0", default-features = false, features = ["std"], optional = true }
 rand_core = { version = "0.6.4", default-features = false, features = ["getrandom"], optional = true }
 scrypt = { version = "0.12.0", optional = true }
-snark-verifier = { version = "0.2.7", default-features = false, optional = true }
 sha2 = "0.11.0"
 sha3 = "0.11.0"
 # hpke disables dalek default features; explicitly retain secret zeroization.
@@ -89,27 +83,14 @@ ark-bls12-381 = { version = "0.5.0", optional = true }
 rsa = { version = "0.10.0", default-features = false, features = ["encoding", "getrandom", "pkcs1v15"], optional = true }
 getrandom04 = { version = "0.4", package = "getrandom", features = ["sys_rng"], optional = true }
 
-[patch.crates-io]
-# halo2-axiom 0.5.3 enables `multicore` by default, which is a hard compile
-# error on wasm32 without atomics. The local copy changes only the default
-# feature list (multicore is removed); see third_party/PATCH.md.
-halo2-axiom = { path = "third_party/halo2-axiom-0.5.3" }
-
 [lib]
 name = "rust_crypto_ffi"
 crate-type = ["staticlib", "rlib"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-# Feature unification: native halo2-axiom enables `maybe-rayon/threads`, and
-# zakura-halo2-proofs' serial path does not compile when maybe-rayon is in
-# parallel mode.  Select its `multicore` feature only on native targets; wasm
-# keeps the portable serial build.
+# Select the native parallel path for Zakura's IPA backend; wasm32 keeps the
+# portable serial build.
 zakura-halo2-proofs = { version = "4.0.0", default-features = false, features = ["batch", "multicore"], optional = true }
-# Re-enable halo2-axiom's parallel path on native targets. The vendored
-# halo2-axiom patch removes `multicore` from its default features so that
-# wasm32 (without atomics) can build; native keeps the same behaviour as
-# upstream by selecting it explicitly here.
-halo2-axiom = { version = "0.5.3", features = ["multicore"], optional = true }
 rand_core = { version = "0.6.4", features = ["getrandom"], optional = true }
 
 # leanEthereum/leanVM post-quantum primitives, pinned to the bindings-v0.20.0
@@ -137,7 +118,6 @@ getrandom = { version = "0.2", optional = true }
 ark-relations = "0.5"
 ark-snark = "0.5"
 ark-std = "0.5"
-genshi-core = { version = "0.3.0", default-features = false, features = ["std", "math-native", "prover"] }
 rand = "0.8"
 
 [features]
@@ -177,63 +157,26 @@ full = [
   "dep:pem-rfc7468",
   "dep:x509-cert",
   # ZK / SNARK / STARK backends
-  # BN254 legacy and field-only surfaces are opt-in since Stage C (0.4.0).
+  # Standalone BN254 is opt-in via `bn254` and deliberately not part of `full`.
   "dep:plonky2",
   "dep:qp-plonky2-verifier",
   # Legacy RNG path and wasm entropy (getrandom 0.2; 0.4 belongs to plonky3)
   "dep:rand_core",
   "dep:getrandom",
 ]
-# BN254 legacy surface (ADR-0114 Stage B/C). Opt-in only: not included in
-# `full` since Stage C, so the default build and standard Nim bundle carry no
-# BN254 proof/curve dependencies.
-bn254-legacy = [
+# Standalone BN254 primitive surface: canonical Fr codec and G1/G2 validation.
+# Opt-in only: not included in `full`, so the default build and standard Nim
+# bundle carry no BN254 curve dependencies.
+bn254 = [
   "dep:ark-bn254",
-  "dep:ark-ec",
   "dep:ark-ff",
-  "dep:ark-groth16",
-  "dep:ark-r1cs-std",
-  "dep:ark-relations",
-  "dep:ark-serialize",
-  "dep:genshi-core",
-  "dep:genshi-math",
-  "dep:halo2-axiom",
-  "dep:light-poseidon",
-  "dep:snark-verifier",
-  # Legacy RNG path used by the Groth16/Halo2 prover modules.
-  "dep:chacha20",
-  "dep:rand_core",
-  "dep:getrandom",
+  "dep:ark-ec",
 ]
 # Small shared surface: SHA-256/SHA3 + status helpers. Combine with algorithm
 # features such as `plonky3` to build a narrow module (e.g. browser Worker).
 minimal = []
-# BN254 field-only surface: canonical Fr codec plus Poseidon/Poseidon2 hashing.
-# Deliberately excludes ark-ec, the G1/G2 curve module and every proof backend.
-bn254-field-only = ["dep:ark-bn254", "dep:ark-ff", "dep:light-poseidon"]
 bulletproofs-r1cs-poc = ["dep:bulletproofs", "dep:curve25519-dalek", "dep:merlin"]
 bulletproofs-r1cs-web-poc = ["bulletproofs-r1cs-poc", "dep:wasm-bindgen"]
-# Verifier-only build: excludes the prover/keygen code paths and the
-# `rustcrypto_halo2_ipa_bn254_prepare` / `..._prove` symbols, so an ICP
-# canister verifier does not link OS entropy or prover dependencies.
-halo2-ipa-verify-only = []
-# Caches one deterministic `ParamsIPA` per canister instance (thread-local,
-# single k). This is heap memory, not a trusted-SRS cache; it is lost on
-# upgrade.
-halo2-ipa-params-cache = []
-# Embeds the committed, pinned public `ParamsIPA` artifacts for k=8 so a
-# verifier can validate and load them instead of regenerating from k.
-halo2-ipa-params-artifact = []
-# Embeds the committed, pinned public `ParamsIPA` artifacts for k=8..=15.
-# The k=8-only feature above keeps its original behavior.
-halo2-ipa-params-artifact-multi = ["halo2-ipa-params-artifact"]
-# Production strict mode: implies the multi-k embedding and makes an approved
-# embedded artifact mandatory. A missing/invalid artifact is an error instead
-# of a silent `ParamsIPA::new(k)` fallback (fail closed).
-halo2-ipa-params-artifact-required = ["halo2-ipa-params-artifact-multi"]
-# Verify-only embedding: package only the verifier-kind artifacts for k=8..=15,
-# omitting the duplicate prover arrays from a canister module.
-halo2-ipa-params-artifact-multi-verifier-only = ["halo2-ipa-params-artifact-multi"]
 p3-air = ["dep:p3-air"]
 p3-challenger = ["dep:p3-challenger"]
 p3-commit = ["dep:p3-commit"]
@@ -414,11 +357,6 @@ name = "zakura_bento_poc"
 required-features = ["zakura-bento-poc"]
 
 [[example]]
-name = "halo2_verify_web"
-crate-type = ["cdylib"]
-required-features = ["bn254-legacy"]
-
-[[example]]
 name = "groth16_bls12381_fixture"
 required-features = ["groth16-bls12381-prover"]
 
@@ -454,133 +392,11 @@ name = "groth16_bls12381_external_vector"
 required-features = ["groth16-bls12381"]
 
 # The remaining examples exercise modules outside the verify-only
-# `groth16-bls12381` closure. Declare their owning features so
-# `cargo check --no-default-features --features groth16-bls12381 --examples`
-# does not try to compile unrelated backends (and so the default `full` build
-# keeps building them unchanged).
-[[example]]
-name = "groth16_fixture"
-required-features = ["bn254-legacy"]
-
-[[example]]
-name = "groth16_prover_bench"
-required-features = ["bn254-legacy"]
-
-[[example]]
-name = "groth16_prover_setup"
-required-features = ["bn254-legacy"]
-
-[[example]]
-name = "groth16_verify_stdin"
-required-features = ["bn254-legacy"]
-
-[[example]]
-name = "halo2_fixture"
-required-features = ["bn254-legacy"]
-
-[[example]]
-name = "halo2_fixture_multi"
-required-features = ["bn254-legacy"]
-
-[[example]]
-name = "halo2_ipa_bench"
-required-features = ["bn254-legacy"]
-
-[[example]]
-name = "halo2_ipa_cache_bench"
-required-features = ["bn254-legacy"]
-
-[[example]]
-name = "halo2_ipa_fixture"
-required-features = ["bn254-legacy"]
-
-[[example]]
-name = "halo2_ipa_msm_wasm"
-required-features = ["bn254-legacy"]
-
-[[example]]
-name = "halo2_ipa_params_gen"
-required-features = ["bn254-legacy"]
-
-[[example]]
-name = "halo2_ipa_poseidon2_fixture"
-required-features = ["bn254-legacy"]
-
-[[example]]
-name = "halo2_ipa_scaling_bench"
-required-features = ["bn254-legacy"]
-
-[[example]]
-name = "halo2_ipa_verify"
-required-features = ["bn254-legacy"]
-
-[[example]]
-name = "halo2_ipa_verify_web"
-required-features = ["bn254-legacy"]
-
-[[example]]
-name = "halo2_lookup_probe"
-required-features = ["bn254-legacy"]
-
-[[example]]
-name = "halo2_range_lookup_bench"
-required-features = ["bn254-legacy"]
-
-[[example]]
-name = "halo2_range_lookup_sweep"
-required-features = ["bn254-legacy"]
-
-[[example]]
-name = "halo2_verify"
-required-features = ["bn254-legacy"]
-
-[[example]]
-name = "plonk_fixture"
-required-features = ["bn254-legacy"]
-
+# `groth16-bls12381` closure. Declare their owning features so feature-gated
+# example checks do not try to compile unrelated backends.
 [[example]]
 name = "plonky2_fixture"
 required-features = ["full"]
-
-[[example]]
-name = "poseidon1_halo2_ipa"
-required-features = ["bn254-legacy"]
-
-# Poseidon1 native hashing only needs the BN254 field/hash capability, not the
-# proof stack. Declaring the narrowest owning feature keeps the field-only WASI
-# build working; default/full invocations pass `--features bn254-field-only`
-# explicitly (see ci/test_poseidon1_wasm.sh).
-[[example]]
-name = "poseidon1_smoke"
-required-features = ["bn254-field-only"]
-
-[[example]]
-name = "poseidon1_web"
-required-features = ["bn254-field-only"]
-
-[[example]]
-name = "poseidon2_halo2_ipa"
-required-features = ["bn254-legacy"]
-
-[[example]]
-name = "poseidon2_halo2_wasm"
-required-features = ["bn254-legacy"]
-
-[[example]]
-name = "poseidon2_packed_ipa"
-required-features = ["bn254-legacy"]
-
-[[example]]
-name = "poseidon2_smoke"
-required-features = ["bn254-field-only"]
-
-[[example]]
-name = "poseidon2_web"
-required-features = ["bn254-field-only"]
-
-[[example]]
-name = "poseidon_bench"
-required-features = ["bn254-legacy"]
 
 # Per-algorithm archive distribution relies on module-level object provenance.
 # Keep dependency objects at their normal release settings and emit the FFI

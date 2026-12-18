@@ -266,7 +266,7 @@ def build_identity_document(
     validate_target_label(profile_label, "profile-label")
     if profile not in {"release", "debug"}:
         fail(f"unsupported cargo profile: {profile}")
-    if policy not in {"any", "standard", "legacy", "field-only"}:
+    if policy not in {"any", "standard", "bn254"}:
         fail(f"invalid policy: {policy}")
 
     features = canonical_features(features_raw)

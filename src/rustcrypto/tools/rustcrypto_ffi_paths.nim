@@ -2,6 +2,7 @@ import std/[os, osproc, strutils]
 
 const
   RustCryptoProfile* = "release"
+  RustCryptoBn254Profile* = "bn254"
   RustCryptoManifestFile* = "manifest.json"
   RustCryptoTargetId* = "linux-x86_64"
   RustCryptoCargoArchiveName* = "librust_crypto_ffi.a"
@@ -13,6 +14,61 @@ const
   RustCryptoWasmArchiveName* = "librust_crypto_ffi-wasm32-unknown-unknown.a"
   RustCryptoWasiTargetId* = "wasm32-wasip1"
   RustCryptoWasiArchiveName* = "librust_crypto_ffi-wasm32-wasip1.a"
+
+const
+  ## Retired 0.4.0 archive IDs.  Bundles, manifests, caches and assets carrying
+  ## any of these must fail closed.
+  RetiredArchiveIds* = [
+    "poseidon", "poseidon2", "groth16", "groth16_prover",
+    "plonk_bn254", "halo2_kzg", "halo2_ipa",
+  ]
+  RetiredRootPrefixes* = [
+    "rustcrypto_groth16_bn254_",
+    "rustcrypto_plonk_bn254_",
+    "rustcrypto_halo2_kzg_bn254_",
+    "rustcrypto_halo2_ipa_",
+    "rustcrypto_poseidon_",
+    "rustcrypto_poseidon2_",
+    "rustcrypto_poseidon_bn254_",
+    "rustcrypto_poseidon2_bn254_",
+  ]
+  Bn254StandaloneArchiveIds* = ["bn254", "bn254_field", "field_profile", "common"]
+  Bn254StandaloneAlgorithmIds* = ["bn254", "bn254_field", "field_profile"]
+
+proc isRetiredProfileName*(profile: string): bool =
+  let normalized = profile.strip.toLowerAscii
+  normalized in [
+    "legacy", "field-only", "bn254-legacy", "bn254-field-only",
+  ]
+
+proc isRetiredArchiveId*(id: string): bool =
+  let normalized = id.strip.toLowerAscii
+  for retired in RetiredArchiveIds:
+    if normalized == retired:
+      return true
+  false
+
+proc isRetiredRootSymbol*(symbol: string): bool =
+  for prefix in RetiredRootPrefixes:
+    if symbol.startsWith(prefix):
+      return true
+  false
+
+proc isOldBn254AssetName*(name: string): bool =
+  let base = extractFilename(name).strip.toLowerAscii
+  base.startsWith("rustcrypto-ffi-bn254-legacy-") or
+    base.startsWith("rustcrypto-ffi-bn254-field-only-")
+
+proc isBn254StandaloneArchiveId*(id: string): bool =
+  id in Bn254StandaloneArchiveIds
+
+proc requireSupportedProfile*(profile: string) =
+  if isRetiredProfileName(profile):
+    raise newException(
+      ValueError,
+      "rustcrypto FFI profile '" & profile & "' is removed in 0.4.0; use " &
+        "profile 'bn254' (`nimble fetchRustFfiBn254`) for standalone BN254",
+    )
 
 proc packageRoot*(scriptSourcePath: string): string =
   var dir = scriptSourcePath.parentDir
@@ -36,6 +92,7 @@ proc moduleVendorArchivePath*(packageRoot: string; targetId, archiveName: string
 proc moduleVendorBundleDir*(
     packageRoot: string; targetId: string; profile = RustCryptoProfile,
 ): string =
+  requireSupportedProfile(profile)
   moduleRoot(packageRoot) / "vendor" / "rustcrypto-ffi" / targetId / profile
 
 proc moduleVendorManifestPath*(
@@ -46,6 +103,7 @@ proc moduleVendorManifestPath*(
 proc repoDistManifestPath*(
     packageRoot: string; targetId: string; profile = RustCryptoProfile,
 ): string =
+  requireSupportedProfile(profile)
   packageRoot / "rustcrypto-ffi" / "dist" / targetId / profile / RustCryptoManifestFile
 
 proc versionFromNimble*(packageRoot: string): string =
@@ -73,15 +131,16 @@ proc cacheArchivePath*(version: string; targetId, archiveName: string): string =
 proc cacheArchivePath*(version: string): string =
   cacheArchivePath(version, RustCryptoTargetId, RustCryptoArchiveName)
 
-proc cacheManifestPath*(
-    version: string; targetId: string; profile = RustCryptoProfile,
-): string =
-  cacheRoot(version) / targetId / profile / RustCryptoManifestFile
-
 proc cacheBundleDir*(
     version: string; targetId: string; profile = RustCryptoProfile,
 ): string =
+  requireSupportedProfile(profile)
   cacheRoot(version) / targetId / profile
+
+proc cacheManifestPath*(
+    version: string; targetId: string; profile = RustCryptoProfile,
+): string =
+  cacheBundleDir(version, targetId, profile) / RustCryptoManifestFile
 
 proc moduleVendorArchivePath*(packageRoot: string): string =
   moduleVendorArchivePath(packageRoot, RustCryptoTargetId, RustCryptoArchiveName)
@@ -144,6 +203,24 @@ proc releaseArchiveUrl*(repositorySlug: string; version: string; targetId: strin
 
 proc releaseChecksumUrl*(repositorySlug: string; version: string; targetId: string): string =
   releaseBaseUrl(repositorySlug, version) & "/" & releaseChecksumFileName(version, targetId)
+
+proc bn254ReleaseArchiveFileName*(version: string; targetId: string): string =
+  "rustcrypto-ffi-bn254-v" & version & "-" & targetId & ".tar.gz"
+
+proc bn254ReleaseChecksumFileName*(version: string; targetId: string): string =
+  bn254ReleaseArchiveFileName(version, targetId) & ".sha256"
+
+proc bn254ReleaseArchiveUrl*(
+    repositorySlug: string; version: string; targetId: string,
+): string =
+  releaseBaseUrl(repositorySlug, version) & "/" &
+    bn254ReleaseArchiveFileName(version, targetId)
+
+proc bn254ReleaseChecksumUrl*(
+    repositorySlug: string; version: string; targetId: string,
+): string =
+  releaseBaseUrl(repositorySlug, version) & "/" &
+    bn254ReleaseChecksumFileName(version, targetId)
 
 proc resolveWritableArchivePath*(packageRoot: string; version: string): string =
   let modulePath = moduleVendorArchivePath(packageRoot)

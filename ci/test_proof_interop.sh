@@ -6,8 +6,6 @@
 #   bash ci/test_proof_interop.sh --profile zakura
 #   bash ci/test_proof_interop.sh --profile plonky3-app
 #   bash ci/test_proof_interop.sh --profile bulletproofs-r1cs
-#   bash ci/test_proof_interop.sh --profile groth16-bn254
-#   bash ci/test_proof_interop.sh --profile halo2-ipa
 #   bash ci/test_proof_interop.sh --profile halo2-kzg-migration-fri
 #   bash ci/test_proof_interop.sh --profile plonk-bn254-migration-fri
 #   bash ci/test_proof_interop.sh --profile all
@@ -44,7 +42,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 case "$profile" in
-  bls|bls-prover|zakura|plonky3-app|bulletproofs-r1cs|groth16-bn254|halo2-ipa|halo2-kzg-migration-fri|plonk-bn254-migration-fri|all) ;;
+  bls|bls-prover|zakura|plonky3-app|bulletproofs-r1cs|halo2-kzg-migration-fri|plonk-bn254-migration-fri|all) ;;
   *)
     echo "test_proof_interop: unsupported profile: $profile" >&2
     exit 1 ;;
@@ -458,14 +456,6 @@ validate_log() {
       python3 "$repo_root/ci/validate_test_cases.py" \
         --target "$target" --profile "$profile_label" \
         --entry bulletproofs_r1cs_interop --log "$log" ;;
-    groth16_bn254_interop)
-      python3 "$repo_root/ci/validate_test_cases.py" \
-        --target "$target" --profile "$profile_label" \
-        --entry groth16_bn254_interop --log "$log" ;;
-    halo2_ipa_interop)
-      python3 "$repo_root/ci/validate_test_cases.py" \
-        --target "$target" --profile "$profile_label" \
-        --entry halo2_ipa_interop --log "$log" ;;
     halo2_kzg_migration_fri_interop)
       python3 "$repo_root/ci/validate_test_cases.py" \
         --target "$target" --profile "$profile_label" \
@@ -1013,121 +1003,12 @@ run_bulletproofs_r1cs() {
   echo "PASS proof interop profile=bulletproofs-r1cs cases=2 native->wasi=2 wasi->native=2"
 }
 
-run_groth16_bn254() {
-  current_profile="legacy"
-  current_codec="RCCG16V1/BN254"
-  local pdir="$work/groth16-bn254"
-  mkdir -p "$pdir/exchange-native"
-  local driver="tests/interop/groth16_bn254_interop.nim"
-  local entry="groth16_bn254_interop"
-  local files=(
-    square.vk square.proof square.public
-    poseidon.vk poseidon.proof poseidon.public
-  )
-
-  echo "==> [groth16-bn254] building source archives"
-  prepare_native_bundle legacy full,bn254-legacy legacy
-  if [[ "$reuse_prepared" == "1" ]]; then
-    verify_prepared_bundle wasm32-wasip1 legacy full,bn254-legacy legacy
-  else
-    bash ci/build_test_archives.sh --target wasm32-wasip1 \
-      --features full,bn254-legacy --profile-label legacy --policy legacy \
-      >"$pdir/archive-wasi.log" 2>&1 || { cat "$pdir/archive-wasi.log" >&2; fail "BN254 legacy WASI archive build failed"; }
-  fi
-
-  build_native "$pdir/native-producer" legacy "$entry" "$driver" \
-    -d:rustcryptoBn254Legacy -d:rustcryptoInteropProducer
-  run_native "$pdir/native-producer" "$pdir/native-producer.log" 600 \
-    "$pdir/exchange-native"
-  validate_log native legacy groth16_bn254_interop "$pdir/native-producer.log"
-  seal_exchange native "$pdir/exchange-native" "${files[@]}"
-
-  local wasm
-  wasm="$(wasi_build "$pdir/wasi-verifier" legacy "$entry" "$driver" \
-    -d:rustcryptoBn254Legacy)"
-  check_wasi_symbols "$wasm" rustcrypto_groth16_bn254_verify
-  echo "==> [groth16-bn254] Native-produced proofs verified by WASI (WASI producer unsupported)"
-  check_exchange native "$pdir/exchange-native"
-  run_wasi_process "$wasm" "$pdir/wasi-verifier.stdout" "$pdir/wasi-verifier.stderr" 600 \
-    "--volume=$pdir/exchange-native:/exchange" -- /exchange
-  validate_log wasi legacy groth16_bn254_interop "$pdir/wasi-verifier.stdout"
-  check_exchange native "$pdir/exchange-native"
-  record_direction groth16-bn254 "native->wasi" 2
-  require_directions groth16-bn254 2 "native->wasi"
-  echo "PASS proof interop profile=groth16-bn254 cases=2 native->wasi=2 wasi->native=unsupported"
-}
-
-run_halo2_ipa() {
-  current_profile="legacy"
-  current_codec="RCH2IPVK/RCH2IPPF/RCH2IPIN/v1"
-  local pdir="$work/halo2-ipa"
-  mkdir -p "$pdir/exchange-native" "$pdir/exchange-wasi"
-  local driver="tests/interop/halo2_ipa_interop.nim"
-  local entry="halo2_ipa_interop"
-  local files=(
-    cubic.vk cubic.proof cubic.instances
-    poseidon2.vk poseidon2.proof poseidon2.instances
-  )
-
-  echo "==> [halo2-ipa] building source archives"
-  prepare_native_bundle legacy full,bn254-legacy legacy
-  if [[ "$reuse_prepared" == "1" ]]; then
-    verify_prepared_bundle wasm32-wasip1 legacy full,bn254-legacy legacy
-  else
-    bash ci/build_test_archives.sh --target wasm32-wasip1 \
-      --features full,bn254-legacy --profile-label legacy --policy legacy \
-      >"$pdir/archive-wasi.log" 2>&1 || { cat "$pdir/archive-wasi.log" >&2; fail "Halo2 IPA WASI archive build failed"; }
-  fi
-
-  build_native "$pdir/native-producer" legacy "$entry" "$driver" \
-    -d:rustcryptoBn254Legacy -d:rustcryptoInteropProducer
-  run_native "$pdir/native-producer" "$pdir/native-producer.log" 600 \
-    "$pdir/exchange-native"
-  validate_log native legacy halo2_ipa_interop "$pdir/native-producer.log"
-  seal_exchange native "$pdir/exchange-native" "${files[@]}"
-
-  local wasm
-  wasm="$(wasi_build "$pdir/wasi-producer" legacy "$entry" "$driver" \
-    -d:rustcryptoBn254Legacy -d:rustcryptoInteropProducer)"
-  check_wasi_symbols "$wasm" rustcrypto_halo2_ipa_bn254_prove rustcrypto_halo2_ipa_bn254_verify
-  run_wasi_process "$wasm" "$pdir/wasi-producer.stdout" "$pdir/wasi-producer.stderr" 900 \
-    "--volume=$pdir/exchange-wasi:/exchange" -- /exchange
-  validate_log wasi legacy halo2_ipa_interop "$pdir/wasi-producer.stdout"
-  seal_exchange wasi "$pdir/exchange-wasi" "${files[@]}"
-
-  build_native "$pdir/native-verifier" legacy "$entry" "$driver" \
-    -d:rustcryptoBn254Legacy
-  wasm="$(wasi_build "$pdir/wasi-verifier" legacy "$entry" "$driver" \
-    -d:rustcryptoBn254Legacy)"
-  check_wasi_symbols "$wasm" rustcrypto_halo2_ipa_bn254_verify
-
-  echo "==> [halo2-ipa] Native-produced proofs verified by WASI"
-  check_exchange native "$pdir/exchange-native"
-  run_wasi_process "$wasm" "$pdir/wasi-verifier.stdout" "$pdir/wasi-verifier.stderr" 600 \
-    "--volume=$pdir/exchange-native:/exchange" -- /exchange
-  validate_log wasi legacy halo2_ipa_interop "$pdir/wasi-verifier.stdout"
-  check_exchange native "$pdir/exchange-native"
-  record_direction halo2-ipa "native->wasi" 2
-
-  echo "==> [halo2-ipa] WASI-produced proofs verified by Native"
-  check_exchange wasi "$pdir/exchange-wasi"
-  run_native "$pdir/native-verifier" "$pdir/native-verifier.log" 600 \
-    "$pdir/exchange-wasi"
-  validate_log native legacy halo2_ipa_interop "$pdir/native-verifier.log"
-  check_exchange wasi "$pdir/exchange-wasi"
-  record_direction halo2-ipa "wasi->native" 2
-  require_directions halo2-ipa 2 "native->wasi" "wasi->native"
-  echo "PASS proof interop profile=halo2-ipa cases=2 native->wasi=2 wasi->native=2"
-}
-
 if [[ "$profile" == "all" ]]; then
   echo "==> [bls-prover] existing Groth16/BLS12-381 exchange"
   PROOF_INTEROP_EMBEDDED=1 bash "$repo_root/ci/test_groth16_bls12381_interop.sh"
   run_zakura
   run_plonky3_app
   run_bulletproofs_r1cs
-  run_groth16_bn254
-  run_halo2_ipa
   run_plonk_bn254_migration_fri
   [[ -s "$direction_ledger" ]] || fail "no interop directions were recorded"
   test_artifact_set_phase summary || fail "failed to set artifact phase"
@@ -1141,7 +1022,7 @@ if [[ "$profile" == "all" ]]; then
   TEST_ARTIFACT_RUN_EXIT=0
   prepare_artifact_log
   test_artifact_set_phase complete || fail "failed to set artifact phase"
-  echo "PASS proof interop profile=all implemented=7/7 directions=$(wc -l < "$direction_ledger" | tr -d ' ')"
+  echo "PASS proof interop profile=all implemented=5/5 directions=$(wc -l < "$direction_ledger" | tr -d ' ')"
   exit 0
 fi
 
@@ -1149,8 +1030,6 @@ case "$profile" in
   zakura) run_zakura ;;
   plonky3-app) run_plonky3_app ;;
   bulletproofs-r1cs) run_bulletproofs_r1cs ;;
-  groth16-bn254) run_groth16_bn254 ;;
-  halo2-ipa) run_halo2_ipa ;;
   halo2-kzg-migration-fri) run_halo2_kzg_migration_fri ;;
   plonk-bn254-migration-fri) run_plonk_bn254_migration_fri ;;
 esac

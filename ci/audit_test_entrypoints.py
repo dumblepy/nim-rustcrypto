@@ -43,6 +43,7 @@ FORMAL_RUNNERS = (
     "ci/test_bulletproofs_r1cs.sh",
     "ci/test_bulletproofs_wasi.sh",
     "ci/test_plonky3_app_wasi.sh",
+    "ci/test_bn254_standalone.sh",
 )
 TEST_WASI_FORMAL_SOURCE_RE = re.compile(
     r"(?:tests/wasi/[A-Za-z0-9_]+_suite\.nim|"

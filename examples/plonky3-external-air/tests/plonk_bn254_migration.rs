@@ -55,8 +55,10 @@ fn decode_hex(hex: &str) -> Vec<u8> {
 }
 
 fn load_legacy_plonk_fixture() -> Vec<(String, Vec<u8>)> {
+    // Inert negative vector under this example only; never linked or
+    // interpreted as new-profile artifacts.
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/fixtures/plonk_bn254_v1.hex");
+        .join("tests/inert_negative/plonk_bn254_v1.hex");
     let text = fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("failed to read {}: {error}", path.display()));
     text.lines()

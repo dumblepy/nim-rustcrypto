@@ -1,8 +1,8 @@
 //! K4 migration example: legacy Halo2 KZG/BN254 multi-instance fixture as a
 //! Plonky3 external AIR.
 //!
-//! The removed legacy fixture (`tests/fixtures/halo2_kzg_bn254_v1.hex` and
-//! `halo2_kzg_bn254_multi_v1.hex`) used:
+//! The retired legacy fixture (preserved only as inert rejection vectors under
+//! `tests/inert_negative/`) used:
 //!
 //! - two instance columns, each holding two public values:
 //!   column 0 = `[1, 2]`, column 1 = `[2, 4]`;

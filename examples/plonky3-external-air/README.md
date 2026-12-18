@@ -29,8 +29,9 @@ layouts, row schedule, measured proof/constraint figures and the experimental
 security caveats.
 
 `halo2_kzg_migration` re-expresses the legacy Halo2 KZG/BN254 multi-instance
-fixture (`tests/fixtures/halo2_kzg_bn254_multi_v1.hex`) as a HidingFRI external
-AIR with its own pinned descriptor and descriptor digest. The current revision
+statement as a HidingFRI external AIR with its own pinned descriptor and
+descriptor digest. Legacy fixture bytes are retained only as inert rejection
+vectors under `tests/inert_negative/` (never linked or interpreted). The current revision
 is `(10, 2)`: 256 logical rows with the two logical instance columns flattened
 in the fixed order `[instance0_value0, instance0_value1, instance1_value0,
 instance1_value1]`, i.e. the fixture values `[1, 2, 2, 4]`. The first two rows
@@ -56,7 +57,7 @@ no legacy BN254 `Fr` artifact is reinterpreted.
 (independent four-field `RCP3PUB2` encoding). Every verification independently
 hashes the linked canonical descriptor manifest and checks the profile/AIR
 identity, schema names/order and limits against the reviewed descriptor pin
-`614a7cb760bfb3b5c5f579ed7057bf8ddea1864ab8945aaa38c8aadbc0d06eed` before
+`35ef189838515e8df3e99c7116bec10ebcd82ed6fe2cd579d1c6bb9c15ad003d` before
 running the verifier; proof bytes or an untrusted inspect result are never used
 as approval. The checked-in fixture lives in
 `tests/fixtures/halo2_kzg_migration/fri/{v1,v2,manifest.json}` (public-only;

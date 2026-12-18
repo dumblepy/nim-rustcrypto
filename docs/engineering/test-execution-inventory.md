@@ -1,5 +1,14 @@
 # テスト実行経路 生棚卸し（T01）
 
+> **0.4.0 breaking cutover（#129、2026-12-18）追記 — Historical / superseded:**
+> 本書は #128 T01 test execution inventory である。本文中の BN254 `bn254-legacy` / `bn254-field-only`、
+> `rustcryptoBn254Legacy` / `rustcryptoBn254FieldOnly`、旧 modules / C ABI / archives /
+> fixtures / test counts、"BN254 legacy remains" 等の記述は、0.4.0 で退役 backend が
+> 完全削除されたため現行仕様ではない。現行契約・実行結果は
+> [bn254-stage-d-inventory.md](bn254-stage-d-inventory.md) /
+> [bn254-stage-d-evidence.md](bn254-stage-d-evidence.md) と
+> [v0.4.0 release notes](../releases/v0.4.0.md) を参照する。
+
 本書は `docs/engineering/test-migration.md` の根拠となる生の棚卸し結果である。
 T01 は文書化・棚卸しのみであり、ここに記載したテストを実行した結果ではない。
 件数は 2026-12-15 時点の作業ツリーを `find` / `grep` で機械的に確認したもの。

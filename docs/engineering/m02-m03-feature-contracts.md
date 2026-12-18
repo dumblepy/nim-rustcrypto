@@ -1,5 +1,13 @@
 # M02/M03: Cargo `required-features` 契約の修正（#124 / PR #127）
 
+> **0.4.0 breaking cutover（#129、2026-12-18）追記 — Historical / superseded:** 本書は
+> Branch M02/M03 時点の feature contract 記録である。本書が扱う `bn254-field-only` /
+> `bn254-legacy` features、`poseidon1_smoke` / Poseidon/BN254 example、旧 defines /
+> blocks は **0.4.0 で完全削除（REMOVED）** され、現行では unknown feature / compile
+> error として拒否される。現行の独立 BN254 opt-in は `bn254` feature（`minimal,bn254`）
+> と `-d:rustcryptoBn254` のみで、hash/proof API を含まない。現行仕様は
+> [bn254-stage-d-inventory.md](bn254-stage-d-inventory.md) と [v0.4.0 release notes](../releases/v0.4.0.md)。
+
 > **Historical / superseded（ADR-0126）:** 本書は旧テスト基盤・旧ランタイム時点の記録である。
 > 記載された Node / Node WASI / Chromium Worker / Playwright / wasm-bindgen /
 > PocketIC のコマンド・実行結果・測定値は歴史的証跡として保持し、現在のテスト実行経路や

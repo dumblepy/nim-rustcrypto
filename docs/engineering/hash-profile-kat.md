@@ -7,11 +7,17 @@
 > Wasmer/WASI は Browser / Web Crypto / ICP host API / PocketIC の実行を保証しない。
 
 
-> **履歴記録（Branch 123 / #124 時点）:** 本文の default full 327 passed は当時の値。
-> 0.4.0（Stage C）では BN254 の `bn254_field` / `poseidon` / `poseidon2` は標準 bundle
-> 外の opt-in であり、legacy hash compatibility は opt-in 構成で検証する。現行の
-> Stage C 検証状態は
-> [migration-priority-evidence.md](migration-priority-evidence.md) §4h を参照する。
+> **0.4.0 breaking cutover（#129、2026-12-18）追補 / 履歴注記:** 本文の HP-1 / HP-2
+> KAT・`light-poseidon` / Noir 定数・旧 `bn254-field-only` feature・327 passed 等は
+> **Historical / superseded** である。HP-1（Poseidon/BN254）と HP-2（Poseidon2/BN254）
+> は 0.4.0 で **REMOVED** され、旧 module / archive / C ABI / gadget / feature / define /
+> asset は現行 tree に存在しない。現行の hash profile 正規候補は HP-4 Goldilocks /
+> Plonky3（`Plonky3Backend[P]`、application sponge / Merkle / preimage、constraint
+> AIR）と HP-3 Pasta / Zakura（`Zakura.poseidonPreimageDigest`、fixed arity 2）であり、
+> HP-5 BLS12-381 は experimental / provisional である。現行の KAT / 新 API 検証結果は
+> [bn254-stage-d-evidence.md](bn254-stage-d-evidence.md) と
+> [hash-profiles.md](../hash-profiles.md) を参照する。旧 BN254 digest を新 profile へ
+> 変換・cast・reduce・truncate・再解釈してはならない。
 
 この文書は、[hash-profiles.md](../hash-profiles.md) の HashProfile ごとの
 Known-Answer Test（KAT）の正規 schema、既存 vector の所在、negative test、

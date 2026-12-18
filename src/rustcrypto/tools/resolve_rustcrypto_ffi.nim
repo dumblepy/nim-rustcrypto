@@ -1,9 +1,7 @@
 import std/[json, os, osproc, strutils, tables]
 
 import ./rustcrypto_ffi_paths
-
-const
-  RustCryptoManifestSchemaVersion = 1
+import ./rustcrypto_ffi_bundle
 
 type
   ResolveError* = object of CatchableError
@@ -67,6 +65,12 @@ proc missingHint(targetId, profile: string): string =
     "librust_crypto_ffi.a archive is rejected; use the per-algorithm bundle."
 
 proc findManifest(packageRoot, targetId, profile: string): string =
+  if isRetiredProfileName(profile):
+    raise newException(
+      ResolveError,
+      "rustcrypto FFI profile '" & profile & "' is removed in 0.4.0; use " &
+        "profile 'bn254' (`nimble fetchRustFfiBn254`) for standalone BN254",
+    )
   for candidate in manifestCandidates(packageRoot, targetId, profile):
     if fileExists(candidate):
       return candidate
@@ -222,6 +226,11 @@ proc orderArchiveIds(
 proc archiveFiles(manifestPath: string; manifest: JsonNode; ids: openArray[string]): seq[string] =
   let archives = manifest["archives"]
   for id in ids:
+    if isRetiredArchiveId(id):
+      raise newException(
+        ResolveError,
+        "archive id '" & id & "' was removed in rustcrypto 0.4.0 and cannot be linked",
+      )
     if not archives.hasKey(id):
       raise newException(ResolveError, "manifest has no archive id '" & id & "'")
     let file = archives[id]{"file"}.getStr("")
@@ -291,6 +300,11 @@ proc emitLinkTable(
   for id in ids:
     if id == "common":
       continue
+    if isRetiredArchiveId(id):
+      raise newException(
+        ResolveError,
+        "archive id '" & id & "' was removed in rustcrypto 0.4.0 and cannot be linked",
+      )
     if not archives.hasKey(id):
       raise newException(ResolveError, "manifest has no archive id '" & id & "'")
     let order = orderArchiveIds(manifest, id, targetId == RustCryptoTargetId)
@@ -328,11 +342,17 @@ proc main() =
   let targetArg = block:
     let positional = firstPositionalArg()
     if positional.len > 0: positional else: defaultTargetArg()
-  var profile = "release"
+  var profile = RustCryptoProfile
   for idx in 1 .. paramCount():
     let arg = paramStr(idx)
     if arg.startsWith("--profile="):
-      profile = arg.split("=", 1)[1]
+      profile = arg.split("=", 1)[1].strip
+  if isRetiredProfileName(profile):
+    stderr.writeLine(
+      "rustcrypto FFI profile '" & profile & "' is removed in 0.4.0; use " &
+        "profile 'bn254' (`nimble fetchRustFfiBn254`) for standalone BN254",
+    )
+    quit(QuitFailure)
   let (targetId, _) = normalizeTarget(targetArg)
   if targetId.len == 0:
     stderr.writeLine(
@@ -350,12 +370,25 @@ proc main() =
     quit(QuitFailure)
 
   let manifest = loadManifest(manifestPath)
+  let manifestPackage = manifest{"package"}.getStr("")
+  if manifestPackage != RustCryptoManifestPackage:
+    stderr.writeLine(
+      "rustcrypto FFI manifest package mismatch: expected '" &
+        RustCryptoManifestPackage & "', found '" & manifestPackage & "' at " &
+        manifestPath,
+    )
+    quit(QuitFailure)
   let manifestTarget = manifest{"target"}.getStr("")
   if manifestTarget != targetId:
     stderr.writeLine(
       "rustcrypto FFI manifest target mismatch: expected '" & targetId & "', found '" &
         manifestTarget & "' at " & manifestPath,
     )
+    quit(QuitFailure)
+  try:
+    discard validateManifestPolicy(manifest, manifestPath, manifestPath.parentDir, profile)
+  except BundleError as error:
+    stderr.writeLine(error.msg)
     quit(QuitFailure)
 
   let requestedIds = block:

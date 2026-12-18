@@ -16,7 +16,7 @@ suite VerificationSuiteTitle:
     check Halo2KzgMigrationFriMaxProofBytes == 262_144
     check Halo2KzgMigrationFriDescriptorBytes == 334
     check Halo2KzgMigrationFriDescriptorDigestHex ==
-      "614a7cb760bfb3b5c5f579ed7057bf8ddea1864ab8945aaa38c8aadbc0d06eed"
+      "35ef189838515e8df3e99c7116bec10ebcd82ed6fe2cd579d1c6bb9c15ad003d"
     check Plonky3AppProfileId == 0x5033_0003'u32
     check Plonky3AppProfileRevision == 1'u32
     check Plonky3AppHeaderLen == 62
@@ -77,7 +77,7 @@ suite VerificationSuiteTitle:
     let fixtureProof = textBytes(Halo2KzgMigrationFriV2ProofText)
     let fixturePublic = textBytes(Halo2KzgMigrationFriV2PublicText)
     let expected = expectedPublic(fixturePublicValues())
-    check fixtureProof.len == 168_755
+    check fixtureProof.len == 167_315
     check fixturePublic.len == Halo2KzgMigrationFriPublicBytes
     check expected == fixturePublic
     check readU16Le(fixturePublic, 8) == 2'u16

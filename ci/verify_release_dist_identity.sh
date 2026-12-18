@@ -70,9 +70,21 @@ done
 [[ -n "$version" ]] || die_usage "--version is required"
 [[ -n "$targets_raw" ]] || die_usage "--targets is required"
 case "$policy" in
-  any|standard|legacy|field-only) ;;
+  any|standard|bn254) ;;
+  legacy|field-only)
+    die_usage "retired policy is not supported: $policy (use bn254)" ;;
   *) die_usage "invalid policy: $policy" ;;
 esac
+profile_label="release"
+asset_kind=""
+features=""
+no_default_features=0
+if [[ "$policy" == "bn254" ]]; then
+  profile_label="bn254"
+  asset_kind="bn254"
+  features="minimal,bn254"
+  no_default_features=1
+fi
 case "$version" in
   ''|-*|*/*|*\\*|*' '*|*$'\t'*|*..*)
     die_usage "invalid version: $version" ;;
@@ -102,9 +114,13 @@ done
 
 for target in "${targets[@]}"; do
   echo "==> Verify release dist identity for $target (version=$version policy=$policy)"
-  bundle="$dist_abs/$target/release"
-  identity="$dist_abs/.build-identity/$target/release.json"
-  tarball_name="rustcrypto-ffi-v${version}-${target}.tar.gz"
+  bundle="$dist_abs/$target/$profile_label"
+  identity="$dist_abs/.build-identity/$target/$profile_label.json"
+  if [[ -n "$asset_kind" ]]; then
+    tarball_name="rustcrypto-ffi-${asset_kind}-v${version}-${target}.tar.gz"
+  else
+    tarball_name="rustcrypto-ffi-v${version}-${target}.tar.gz"
+  fi
   tarball="$dist_abs/$tarball_name"
   checksum="$tarball.sha256"
 
@@ -113,24 +129,30 @@ for target in "${targets[@]}"; do
   [[ -f "$tarball" ]] || die "staged tarball is missing: $tarball"
   [[ -f "$checksum" ]] || die "staged tarball checksum is missing: $checksum"
 
-  if ! python3 "$prepared_helper" verify \
-      --repo-root "$repo_root" \
-      --bundle "$bundle" \
-      --identity "$identity" \
-      --target "$target" \
-      --profile release \
-      --profile-label release \
-      --features "" \
-      --policy "$policy" \
-      --package-version "$version"; then
-    die "prepared bundle identity validation failed for $target/release"
+  prepared_verify_args=(
+    "$prepared_helper" verify
+    --repo-root "$repo_root"
+    --bundle "$bundle"
+    --identity "$identity"
+    --target "$target"
+    --profile release
+    --profile-label "$profile_label"
+    --features "$features"
+    --policy "$policy"
+    --package-version "$version"
+  )
+  if [[ "$no_default_features" -eq 1 ]]; then
+    prepared_verify_args+=(--no-default-features)
+  fi
+  if ! python3 "${prepared_verify_args[@]}"; then
+    die "prepared bundle identity validation failed for $target/$profile_label"
   fi
 
-  if ! bash "$validator" "$bundle" "$target" "$version" release "$policy"; then
-    die "pre-staging bundle validation failed for $target/release"
+  if ! bash "$validator" "$bundle" "$target" "$version" "$profile_label" "$policy"; then
+    die "pre-staging bundle validation failed for $target/$profile_label"
   fi
 
-  if ! python3 - "$bundle" "$tarball" "$checksum" "$target" "$version" <<'PY'
+  if ! python3 - "$bundle" "$tarball" "$checksum" "$target" "$version" "$profile_label" <<'PY'
 import hashlib
 import json
 import os
@@ -144,6 +166,7 @@ tarball = pathlib.Path(sys.argv[2])
 checksum = pathlib.Path(sys.argv[3])
 target = sys.argv[4]
 version = sys.argv[5]
+profile_label = sys.argv[6]
 tarball_name = tarball.name
 
 
@@ -201,8 +224,10 @@ except Exception as error:  # noqa: BLE001
     fail(f"failed to parse bundle manifest {manifest_path}: {error}")
 if manifest.get("target") != target:
     fail(f"bundle manifest target mismatch: {manifest.get('target')!r} != {target!r}")
-if manifest.get("profile") != "release":
-    fail(f"bundle manifest profile mismatch: {manifest.get('profile')!r} != 'release'")
+if manifest.get("profile") != profile_label:
+    fail(
+        f"bundle manifest profile mismatch: {manifest.get('profile')!r} != {profile_label!r}"
+    )
 if str(manifest.get("packageVersion")) != version:
     fail(
         f"bundle manifest packageVersion mismatch: "
@@ -240,8 +265,8 @@ expected_hashes = {name: sha256_file(path) for name, path in bundle_entries.item
 # 3. Verify tarball members are exactly the same regular files with same hashes.
 seen_entries = set()
 seen_files = set()
-prefix = f"{target}/release/"
-allowed_dirs = {target, f"{target}/release"}
+prefix = f"{target}/{profile_label}/"
+allowed_dirs = {target, f"{target}/{profile_label}"}
 try:
     with tarfile.open(tarball, mode="r:gz") as archive:
         for member in archive:

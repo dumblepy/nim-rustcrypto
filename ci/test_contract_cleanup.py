@@ -23,7 +23,8 @@ CONTRACT_SCRIPTS = (
     "ci/test_field_profiles.sh",
     "ci/test_field_profiles_c_header.sh",
     "ci/test_feature_contract.sh",
-    "ci/test_bn254_legacy_optin.sh",
+    "ci/test_bn254_standalone.sh",
+    "ci/test_retired_bn254_rejection.sh",
     "ci/test_release_archive_staging.sh",
 )
 
@@ -70,8 +71,8 @@ class ContractCleanupTests(unittest.TestCase):
             ("field profiles", "ci/test_field_profiles.sh"),
             ("field profiles C header", "ci/test_field_profiles_c_header.sh"),
             ("feature contract", "ci/test_feature_contract.sh"),
-            ("BN254 legacy opt-in", "ci/test_bn254_legacy_optin.sh"),
-            ("halo2-axiom warnings", "ci/check_halo2_axiom_warnings.sh"),
+            ("standalone BN254 positive (S1/S2/S3)", "ci/test_bn254_standalone.sh"),
+            ("retired BN254 feature/define/module/archive rejection", "ci/test_retired_bn254_rejection.sh"),
             ("Plonky3 framework boundary compatibility",
              "ci/test_plonky3_framework_boundary_compat.sh"),
             ("release consumer", "ci/test_release_consumer.sh"),
@@ -126,11 +127,9 @@ class ContractCleanupTests(unittest.TestCase):
 
         field = read("ci/test_field_profiles.sh")
         for marker in (
-            "manifest dependencies OK",
+            "field_profile manifest boundary OK",
             "test_field_profile",
-            "test_bn254_field",
-            "test_poseidon",
-            "test_poseidon2",
+            "standard release profile",
             "assert_no_prefix",
             "field profile gate passed",
         ):
@@ -142,7 +141,7 @@ class ContractCleanupTests(unittest.TestCase):
             "-std=c11",
             "--gc-sections",
             "rustcrypto_field_profile_validate",
-            "rustcrypto_bn254_field_fr_validate",
+            "rustcrypto_field_profile_canonical_len",
             "field profiles C header gate passed",
         ):
             self.assertIn(marker, header)
@@ -152,34 +151,39 @@ class ContractCleanupTests(unittest.TestCase):
             "EXPECTED_EXAMPLE_FEATURES",
             "REJECT_CHECKS",
             "groth16_bls12381_hash_bench",
-            "poseidon1_smoke",
-            "halo2_verify",
             "feature contract: PASS",
             "for tool in cargo rustc; do",
         ):
             self.assertIn(marker, feature)
-
-        bn254 = read("ci/test_bn254_legacy_optin.sh")
         for marker in (
-            "legacy_ids=(bn254 bn254_field poseidon poseidon2 groth16 groth16_prover plonk_bn254 halo2_kzg halo2_ipa)",
-            "field_ids=(bn254_field poseidon poseidon2)",
-            "test_bn254.nim",
-            "rustcryptoBn254Legacy",
-            "rustcryptoBn254FieldOnly",
-            "RUSTCRYPTO_BN254_OPTIN_REUSE_FIELD_ONLY",
-            "stage_bundle",
-            "BN254 opt-in gate passed",
+            "BN254_FEATURE_DEPS",
+            "RETIRED_FEATURES",
+            "minimal,bn254",
+            "run_retired_feature_checks",
+        ):
+            self.assertIn(marker, feature)
+
+        bn254 = read("ci/test_bn254_standalone.sh")
+        for marker in (
+            "rustcrypto-ffi-bn254-v${version}-linux-x86_64.tar.gz",
+            "tests/wasi/bn254_suite.nim",
+            "rustcryptoBn254",
+            "build_wasm.sh",
+            "validate_test_cases.py",
+            "BN254 standalone gate passed",
         ):
             self.assertIn(marker, bn254)
 
-        halo2 = read("ci/check_halo2_axiom_warnings.sh")
+        retired = read("ci/test_retired_bn254_rejection.sh")
         for marker in (
-            "cargo rustc --locked --lib --features multicore -- -D warnings",
-            "--target wasm32-unknown-unknown -- -D warnings",
-            "--target wasm32-wasip1 -- -D warnings",
-            "halo2-axiom builds without warnings",
+            "bn254-legacy",
+            "bn254-field-only",
+            "rustcryptoBn254Legacy",
+            "rustcryptoBn254FieldOnly",
+            "validator synthetic",
+            "retired BN254 rejection gate passed",
         ):
-            self.assertIn(marker, halo2)
+            self.assertIn(marker, retired)
 
         compat = read("ci/test_plonky3_framework_boundary_compat.sh")
         for marker in (
@@ -229,8 +233,9 @@ class ContractCleanupTests(unittest.TestCase):
             "case_real_bundle_smoke",
             "case_invalid_arguments",
             "standard policy",
-            "field-only policy",
-            "legacy policy",
+            "bn254 policy requires",
+            "bn254 policy forbids",
+            "retired-policy-legacy",
         ):
             self.assertIn(marker, text)
 

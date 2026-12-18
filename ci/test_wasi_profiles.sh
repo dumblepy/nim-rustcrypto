@@ -43,6 +43,7 @@ fi
 
 build_wasm_bundle() {
   local label="$1" features="$2" policy="$3"
+  shift 3
   local args=(
     --target wasm32-wasip1
     --profile release
@@ -52,6 +53,7 @@ build_wasm_bundle() {
   if [[ -n "$features" ]]; then
     args+=(--features "$features")
   fi
+  args+=("$@")
   echo "==> preparing wasm32-wasip1 bundle (profile=$label policy=$policy)"
   bash ci/build_test_archives.sh "${args[@]}"
 }
@@ -71,14 +73,11 @@ record_plonky3_bundle_identity() {
 echo '==> Prepare standard release wasm32-wasip1 bundle (algorithm + roots)'
 build_wasm_bundle release "" standard
 
-echo '==> Prepare opt-in BN254 field-only wasm32-wasip1 bundle'
-build_wasm_bundle field-only "full,bn254-field-only" field-only
+echo '==> Prepare standalone BN254 wasm32-wasip1 bundle'
+build_wasm_bundle bn254 "minimal,bn254" bn254 --no-default-features
 
 echo '==> Prepare opt-in Groth16/BLS12-381 verifier wasm32-wasip1 bundle'
 build_wasm_bundle bls-verifier "full,groth16-bls12381" any
-
-echo '==> Prepare opt-in BN254 legacy wasm32-wasip1 bundle'
-build_wasm_bundle legacy "full,bn254-legacy" legacy
 
 echo '==> Prepare opt-in Zakura wasm32-wasip1 bundle'
 build_wasm_bundle zakura "full,zakura" any
@@ -167,22 +166,22 @@ bash ci/test_wasi.sh --suite algorithm --no-prepare-archives
 echo '==> Validate and run root module suite on Wasmer (roots)'
 bash ci/test_wasi.sh --suite roots --no-prepare-archives
 
-echo '==> Run opt-in BN254 field-only WASI suite'
-bash ci/test_wasi.sh --source tests/wasi/bn254_field_suite.nim \
-  --features full,bn254-field-only --profile-label field-only \
-  --policy field-only --nim-define rustcryptoBn254FieldOnly \
+echo '==> Run standalone BN254 WASI suite'
+bash ci/test_wasi.sh --source tests/wasi/bn254_suite.nim \
+  --no-default-features --features minimal,bn254 --profile-label bn254 \
+  --policy bn254 --nim-define rustcryptoBn254 \
+  --require-symbol rustcrypto_bn254_g1_validate \
+  --require-symbol rustcrypto_bn254_g2_validate \
+  --require-symbol rustcrypto_bn254_fr_validate \
+  --require-symbol rustcrypto_bn254_field_fr_validate \
+  --require-symbol rustcrypto_bn254_field_codec_version \
+  --require-symbol rustcrypto_field_profile_validate \
   --no-prepare-archives
 
 echo '==> Run opt-in Groth16/BLS12-381 verifier WASI suite'
 bash ci/test_wasi.sh --source tests/wasi/groth16_bls12381_suite.nim \
   --features full,groth16-bls12381 --profile-label bls-verifier \
   --policy any --no-prepare-archives
-
-echo '==> Run opt-in BN254 legacy WASI suite'
-bash ci/test_wasi.sh --source tests/wasi/bn254_legacy_suite.nim \
-  --features full,bn254-legacy --profile-label legacy \
-  --policy legacy --nim-define rustcryptoBn254Legacy \
-  --no-prepare-archives
 
 echo '==> Run opt-in Zakura WASI suite'
 bash ci/test_wasi.sh --source tests/wasi/zakura_suite.nim \

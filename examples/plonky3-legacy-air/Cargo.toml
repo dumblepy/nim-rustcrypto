@@ -58,6 +58,3 @@ codegen-units = 1024
 
 [profile.release.package.plonky3-legacy-air]
 codegen-units = 64
-
-[patch.crates-io]
-halo2-axiom = { path = "../../rustcrypto-ffi/third_party/halo2-axiom-0.5.3" }

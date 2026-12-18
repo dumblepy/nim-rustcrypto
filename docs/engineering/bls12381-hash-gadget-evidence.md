@@ -1,5 +1,14 @@
 # BLS12-381 hash-dependent gadget evidence（#124 / H0 の履歴）
 
+> **0.4.0 breaking cutover（#129、2026-12-18）追記 — Historical / superseded:**
+> 本書は BLS12-381 hash gadget evidence 記録 である。本文中の BN254 `bn254-legacy` / `bn254-field-only`、
+> `rustcryptoBn254Legacy` / `rustcryptoBn254FieldOnly`、旧 modules / C ABI / archives /
+> fixtures / test counts、"BN254 legacy remains" 等の記述は、0.4.0 で退役 backend が
+> 完全削除されたため現行仕様ではない。現行契約・実行結果は
+> [bn254-stage-d-inventory.md](bn254-stage-d-inventory.md) /
+> [bn254-stage-d-evidence.md](bn254-stage-d-evidence.md) と
+> [v0.4.0 release notes](../releases/v0.4.0.md) を参照する。
+
 > 2026-12-11: 本文の BLOCKED / NOT MEASURED は H0 時点の実績であり、現行の開発停止条件ではない。[ADR-0115](../adr/ADR-0115-bls12381-hash-profile-review.md) の包括承認により H1–H6 は実装可能。未実行のテスト結果を PASS に変更しない。
 >
 > **0.4.0 Stage C 注記:** 本文の default `full`（327 passed 等）は当時の履歴値。

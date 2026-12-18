@@ -10,14 +10,18 @@ import "../../examples/plonky3-external-air/nim/plonk_bn254_migration_fri"
 import rustcrypto/algorithm/plonky3_app
 import ./utils as testUtils
 
-const LegacyFixture = staticRead("../fixtures/plonk_bn254_v1.hex")
-
-proc legacyValue(name: string): string =
-  for line in LegacyFixture.splitLines:
-    let separator = line.find('=')
-    if separator > 0 and line[0 ..< separator] == name:
-      return line[separator + 1 .. ^1]
-  raise newException(ValueError, "missing legacy fixture field: " & name)
+const
+  # Inert legacy-shaped negative vectors. The retired BN254 fixture file is
+  # intentionally removed from tests/fixtures; the RCPLK1 envelope shape is
+  # reconstructed in memory only for rejection checks.
+  LegacyProofHex =
+    "5243504c4b31" &
+    "0000000000000000000000000000000000000000000000000000000000000000"
+  LegacyVkHex =
+    "5243504c4b31" &
+    "0000000000000000000000000000000000000000000000000000000000000000"
+  LegacyInputsHex =
+    "0000000000000000000000000000000000000000000000000000000000000000"
 
 proc fieldWitness(a, b: uint64): seq[byte] =
   for value in [a, b]:
@@ -135,9 +139,9 @@ suite "plonk bn254 migration plonky3 AIRs":
       ).asBytes.len > 0)
 
   test "old genshi RCPLK1 proof/inputs are never accepted by the new AIRs":
-    let legacyProof = testUtils.bytesFromHex(legacyValue("PROOF"))
-    let legacyVk = testUtils.bytesFromHex(legacyValue("VK"))
-    let legacyInputs = testUtils.bytesFromHex(legacyValue("INPUTS"))
+    let legacyProof = testUtils.bytesFromHex(LegacyProofHex)
+    let legacyVk = testUtils.bytesFromHex(LegacyVkHex)
+    let legacyInputs = testUtils.bytesFromHex(LegacyInputsHex)
     check legacyProof.len > 0
     check legacyVk.len > 0
     check legacyInputs.len == 32

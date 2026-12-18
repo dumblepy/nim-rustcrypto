@@ -843,11 +843,10 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "bn254-legacy")]
     #[test]
     fn legacy_bn254_wire_is_not_accepted_as_bls12381() {
         // A 256-byte BN254 v1 proof is not a 276-byte BLS12-381 envelope.
-        let legacy = vec![0u8; crate::groth16::GROTH16_BN254_PROOF_V1_LEN];
+        let legacy = vec![0u8; 256];
         assert_eq!(
             validate_proof_impl(legacy.as_ptr(), legacy.len()),
             RUSTCRYPTO_ERR_INVALID_PROOF_FORMAT

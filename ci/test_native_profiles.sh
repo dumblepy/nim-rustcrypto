@@ -5,23 +5,22 @@
 #   bash ci/test_native_profiles.sh <group|profile>
 #
 # Groups:
-#   core    S1 native shared suites: release, field-only, legacy (R10.5 delta)
-#   zkp-a   lean, Zakura (+ isolation/verify-only/C header/consumer/tarball),
-#           Halo2 KZG/IPA, Poseidon1/2 and Poseidon2-Halo2 native smokes
-#   zkp-b   Plonky3 legacy + application, Bulletproofs R1CS, BLS migration
+#   core    S1 native shared suites: release and standalone bn254
+#   zkp-a   lean, Zakura (+ isolation/verify-only/C header/consumer/tarball)
+#   zkp-b   Plonky3 application, Bulletproofs R1CS, BLS migration
 #           priority/PoCs/Groth16-BLS12-381
 #
 # Individual profile names:
-#   release field-only legacy lean zakura zakura-isolation zakura-verifyonly
-#   zakura-c-header zakura-consumer zakura-release-tarball halo2-kzg halo2-ipa
-#   poseidon2 poseidon1 poseidon2-halo2 plonky3 plonky3-app bulletproofs bls
+#   release bn254 lean zakura zakura-isolation zakura-verifyonly
+#   zakura-c-header zakura-consumer zakura-release-tarball plonky3 plonky3-app
+#   bulletproofs bls
 #
 # Design (R10.4):
 #   * All profiles share the job CARGO_TARGET_DIR so repeated Cargo builds
 #     reuse compiled dependencies instead of duplicating compilation.
 #   * Opt-in wasm build-only checks are skipped only through explicit
-#     --native-only flags on the Halo2/Poseidon/Zakura helper scripts. Standalone
-#     invocation of those scripts keeps its full default behavior. Their wasm
+#     --native-only flags on the Zakura helper scripts. Standalone invocation
+#     of those scripts keeps its full default behavior. Their wasm
 #     build/link and archive coverage is provided by S2/S3.
 #   * Reports are written under S1_PROFILE_ARTIFACT_DIR (default
 #     build/ci-native-profiles) so CI can upload one consolidated artifact.
@@ -43,10 +42,9 @@ usage() {
   cat >&2 <<'USAGE'
 usage: bash ci/test_native_profiles.sh <group|profile>
   groups:   core | zkp-a | zkp-b
-  profiles: release | field-only | legacy | lean | zakura |
+  profiles: release | bn254 | lean | zakura |
             zakura-isolation | zakura-verifyonly | zakura-c-header |
-            zakura-consumer | zakura-release-tarball | halo2-kzg | halo2-ipa |
-            poseidon2 | poseidon1 | poseidon2-halo2 | plonky3 | plonky3-app |
+            zakura-consumer | zakura-release-tarball | plonky3 | plonky3-app |
             bulletproofs | bls
 USAGE
 }
@@ -74,17 +72,10 @@ run_release() {
     NATIVE_ARTIFACT_DIR="$dir" bash ci/test_native.sh
 }
 
-run_field_only() {
+run_bn254() {
   local dir
-  dir="$(profile_dir field-only)"
-  run_step field-only env RUSTCRYPTO_TEST_PROFILE=field-only \
-    NATIVE_ARTIFACT_DIR="$dir" bash ci/test_native.sh
-}
-
-run_legacy() {
-  local dir
-  dir="$(profile_dir legacy)"
-  run_step legacy env RUSTCRYPTO_TEST_PROFILE=legacy \
+  dir="$(profile_dir bn254)"
+  run_step bn254 env RUSTCRYPTO_TEST_PROFILE=bn254 \
     NATIVE_ARTIFACT_DIR="$dir" bash ci/test_native.sh
 }
 
@@ -115,36 +106,6 @@ run_zakura_consumer() {
 
 run_zakura_release_tarball() {
   run_step zakura-release-tarball bash ci/test_zakura_release_tarball.sh
-}
-
-run_halo2_kzg() {
-  local dir
-  dir="$(profile_dir halo2-kzg)"
-  run_step halo2-kzg bash ci/test_halo2_wasm.sh --native-only "$dir"
-}
-
-run_halo2_ipa() {
-  local dir
-  dir="$(profile_dir halo2-ipa)"
-  run_step halo2-ipa bash ci/test_halo2_ipa_wasm.sh --native-only "$dir"
-}
-
-run_poseidon2() {
-  local dir
-  dir="$(profile_dir poseidon2)"
-  run_step poseidon2 bash ci/test_poseidon2_wasm.sh --native-only "$dir"
-}
-
-run_poseidon1() {
-  local dir
-  dir="$(profile_dir poseidon1)"
-  run_step poseidon1 bash ci/test_poseidon1_wasm.sh --native-only "$dir"
-}
-
-run_poseidon2_halo2() {
-  local dir
-  dir="$(profile_dir poseidon2-halo2)"
-  run_step poseidon2-halo2 bash ci/test_poseidon2_halo2_wasm.sh --native-only "$dir"
 }
 
 run_plonky3() {
@@ -214,8 +175,7 @@ run_bls() {
 
 run_core() {
   run_release
-  run_field_only
-  run_legacy
+  run_bn254
 }
 
 run_zkp_a() {
@@ -226,11 +186,6 @@ run_zkp_a() {
   run_zakura_c_header
   run_zakura_consumer
   run_zakura_release_tarball
-  run_halo2_kzg
-  run_halo2_ipa
-  run_poseidon2
-  run_poseidon1
-  run_poseidon2_halo2
 }
 
 run_zkp_b() {
@@ -250,8 +205,7 @@ case "$1" in
   zkp-a) run_zkp_a ;;
   zkp-b) run_zkp_b ;;
   release) run_release ;;
-  field-only) run_field_only ;;
-  legacy) run_legacy ;;
+  bn254) run_bn254 ;;
   lean) run_lean ;;
   zakura) run_zakura ;;
   zakura-isolation) run_zakura_isolation ;;
@@ -259,11 +213,6 @@ case "$1" in
   zakura-c-header) run_zakura_c_header ;;
   zakura-consumer) run_zakura_consumer ;;
   zakura-release-tarball) run_zakura_release_tarball ;;
-  halo2-kzg) run_halo2_kzg ;;
-  halo2-ipa) run_halo2_ipa ;;
-  poseidon2) run_poseidon2 ;;
-  poseidon1) run_poseidon1 ;;
-  poseidon2-halo2) run_poseidon2_halo2 ;;
   plonky3) run_plonky3 ;;
   plonky3-app) run_plonky3_app ;;
   bulletproofs) run_bulletproofs ;;

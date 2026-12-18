@@ -1,5 +1,7 @@
 # Engineering records
 
+> **0.4.0 breaking cutover（#129、2026-12-18）:** `engineering/` 配下の BN254 legacy / field-only opt-in（`bn254-legacy` / `bn254-field-only` / `rustcryptoBn254Legacy` / `rustcryptoBn254FieldOnly` / 旧 Poseidon/Halo2/Groth16/PLONK BN254）に関する記録は Historical / superseded である。現行は独立 BN254 standalone（Cargo `bn254` / Nim `-d:rustcryptoBn254` / `testBn254`）と非 BN254 正規 API。現行契約は [bn254-stage-d-inventory.md](bn254-stage-d-inventory.md)、結果は [bn254-stage-d-evidence.md](bn254-stage-d-evidence.md)。
+
 実装時点の最終計測と考察のアーカイブ。公開 API の正規ドキュメントではない。
 
 > **Historical / superseded 注記（2026-12-15、ADR-0126）:** このディレクトリの
@@ -13,15 +15,20 @@
 > [wasi-capability-table.md](wasi-capability-table.md) を参照する。
 > Wasmer/WASI は Browser / Web Crypto / ICP host API / PocketIC の実行を保証しない。
 
-> **0.4.0 Stage C 注記:** 過去の記録にある「default `full` は BN254 を含む」
-> 「34 archives」「327 passed（default full）」等は当時の履歴値である。0.4.0 では
-> `full` / 標準 bundle から BN254 9 archive を除外し、legacy / field-only は明示 opt-in
-> である。現行の Stage C 実装と検証結果は
-> [migration-priority-evidence.md](migration-priority-evidence.md) の §4h を参照する。
+> **0.4.0 breaking cutover（#129）注記:** 過去の記録にある「default `full` は BN254
+> を含む」「34 archives」「327 passed（default full）」等は当時の履歴値である。0.4.0
+> では BN254 proof/hash backend と退役 7 archive IDs・旧 features / defines / assets を
+> 完全削除し、標準 bundle は 24 algorithm + `common`（25 archive、BN254 archive なし）、
+> 独立 BN254 standalone（`-d:rustcryptoBn254` / `minimal,bn254` / `testBn254`）のみ
+> opt-in で残る。旧 legacy / field-only opt-in は存在しない。現行契約は
+> [bn254-stage-d-inventory.md](bn254-stage-d-inventory.md)、実行結果は
+> [bn254-stage-d-evidence.md](bn254-stage-d-evidence.md) を参照する。
 
 - 正規の暗号プリミティブ／プロトコルドキュメントは [`../README.md`](../README.md)
-- Halo2 IPA の正規 API は [`../halo2-ipa.md`](../halo2-ipa.md)
-- Halo2 KZG は [`../halo2-kzg.md`](../halo2-kzg.md)
+- Halo2 IPA / BN254 は 0.4.0 で REMOVED: [`../halo2-ipa.md`](../halo2-ipa.md)
+- Halo2 KZG / BN254 は 0.4.0 で REMOVED: [`../halo2-kzg.md`](../halo2-kzg.md)
+- 現行の正規 ZKP ドキュメント: [`../plonky3.md`](../plonky3.md)、
+  [`../zakura.md`](../zakura.md)、[`../groth16-bls12381.md`](../groth16-bls12381.md)
 
 ## 読む順序
 

@@ -4,8 +4,8 @@
 ## This archive owns only the BN254 `Fr` field-only canonical codec.  It must
 ## not pull in the BN254 curve/G1/G2 or any proof backend.
 
-when not (defined(rustcryptoBn254FieldOnly) or defined(rustcryptoBn254Legacy)):
-  {.error: "BN254 field/hash API is opt-in and not part of the standard bundle; compile with -d:rustcryptoBn254FieldOnly or -d:rustcryptoBn254Legacy and install the matching opt-in bundle via nimble fetchRustFfiBn254FieldOnly or nimble fetchRustFfiBn254Legacy.".}
+when not defined(rustcryptoBn254):
+  {.error: "BN254 field API is opt-in and not part of the standard bundle; compile with -d:rustcryptoBn254 and install the independent bn254 bundle via nimble fetchRustFfiBn254.".}
 
 import ./link
 

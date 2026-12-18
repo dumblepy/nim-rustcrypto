@@ -82,6 +82,11 @@ instances (version header 1) and new v2 artifacts with their header version
 mutated to 1 are rejected with `VersionMismatch`. Synthetic test witnesses
 (`x=42`, `s=1`) are constructed in memory only and never written or logged.
 
+Retired BN254 `RCH2*` artifacts are kept only as example-owned inert negative
+vectors under `tests/inert_negative/` for rejection-only assertions. They are
+never linked, decoded, or converted into Pasta/IPA profile artifacts and do not
+depend on the removed backend modules/features/archives/scripts.
+
 ```sh
 cd /application/examples/halo2-kzg-migration
 cargo test --locked --release -- --test-threads=1

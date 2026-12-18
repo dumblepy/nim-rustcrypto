@@ -1,5 +1,15 @@
 # Zakura / Pasta IPA consumer migration guide（#122）
 
+> **0.4.0 breaking cutover（#129、2026-12-18）追記:** 移行元の旧 Halo2 IPA/BN254 は
+> **完全削除（REMOVED）** され、旧 feature `bn254-legacy` / define
+> `rustcryptoBn254Legacy` / 旧 asset / 旧 wire `RCH2IP*` は存在しない。本文中の
+> 「legacy opt-in」「BN254 legacy へ rollback」「0.4.x migration window で legacy を
+> 読む」等の記述は **Historical / superseded** であり現行手順ではない。BN254 の残存
+> 範囲は独立 opt-in の Fr codec / G1/G2 validation のみで、proof/hash の rollback 経路
+> はない（履歴参照は過去固定版 artifact の隔離使用に限る）。Zakura / Pasta IPA の
+> 移行先・API は現行契約として維持される（experimental / 未監査 / production-blocked）。
+
+
 > **experimental / 未監査。** 本ガイドの移行先 Zakura/Pasta IPA は experimental であり、
 > 独立監査・第三者 KAT・cross-implementation 検証は完了していない。実資産・mainnet
 > 用途に使用しない。本ガイドは consumer の移行設計を支援するものであり、資産・
@@ -30,7 +40,7 @@
    fail closed する。BN254 legacy の define・asset が無い状態で import すると
    compile / link で失敗する。
 5. **rollback policy:** 新 profile に問題があっても、新規資産・新規認可のために
-   BN254 legacy へ rollback しない。BN254 は履歴 proof の検証互換専用である。
+   BN254 proof/hash backend へ rollback しない（0.4.0 で REMOVED。履歴参照は過去固定版 artifact の隔離使用のみ）。
    詳細は §7。
 6. 新しい note / tree / domain / KAT / VK / params は consumer が独立に設計・固定・
    承認する。Zakura namespace は汎用部品と codec を提供するだけである。
@@ -316,7 +326,7 @@ bash ci/build_wasm.sh --profile zakura \
    stale handle）を必須にする。
 7. **cutover / 監視**: 新規発行のみを新 profile へ切り替え、旧 proof の検証成功を
    新規認可に使わない。cross-profile 混入を fail closed で拒否する。
-8. **rollback**: §8 に従う。BN254 legacy へ戻さない。
+8. **rollback**: §8 に従う。BN254 proof/hash backend へ戻さない（0.4.0 で REMOVED）。
 
 主要な検証コマンド:
 
@@ -461,7 +471,7 @@ python3 ci/test_ci_consolidation.py
   [Native execution modes](zakura-native-execution-modes.md) /
   [high-load profiling](zakura-profiling-optimization-122.md) /
   [resource admission](zakura-resource-admission.md)
-- [docs/halo2-ipa.md](../halo2-ipa.md)（deprecated legacy opt-in）
+- [docs/halo2-ipa.md](../halo2-ipa.md)（REMOVED in 0.4.0）
 - [docs/migration-bn254-field-profiles.md](../migration-bn254-field-profiles.md)
 - [docs/plonky3.md](../plonky3.md)
 - [pasta-prf.md](pasta-prf.md) / [pasta-prf-composite.md](pasta-prf-composite.md) /

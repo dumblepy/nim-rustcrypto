@@ -1,5 +1,14 @@
 # Proof Native↔WASI 相互運用カバレッジ表（R03 / T04、T06a-d 更新）
 
+> **0.4.0 breaking cutover（#129、2026-12-18）追記:** BN254 legacy proof/hash profiles
+> （Groth16/BN254、PLONK/BN254、Halo2 IPA/BN254、Halo2 KZG/BN254、Poseidon/Poseidon2）
+> は **REMOVED** され、旧 interop fixture / profiles / suites は現行 tree に存在しない。
+> 下表の `BN254 legacy` / `groth16-bn254` / `halo2-ipa` / `BN254 field-only` 行と
+> 旧件数・PASS 記録は **Historical / superseded** である。現行 interop 対象は Plonky3 /
+> Zakura / BLS12-381 v2 等の保持 profile と退役拒否の negative gate。実行結果は
+> [bn254-stage-d-evidence.md](bn254-stage-d-evidence.md) を参照する。
+
+
 - 対象: Issue #128 R03（`docs/engineering/test-platform-completion-design.md` §5）
 - 正規 runner: `ci/test_proof_interop.sh --profile <profile>`（BLS は既存の
   `ci/test_groth16_bls12381_interop.sh` も直接呼び出し可能）

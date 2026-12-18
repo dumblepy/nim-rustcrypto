@@ -198,8 +198,10 @@ fn decode_hex(hex: &str) -> Vec<u8> {
 }
 
 fn load_legacy_fixture(name: &str) -> Vec<(String, Vec<u8>)> {
+    // Inert negative vectors under this example only; never linked or
+    // interpreted as new-profile artifacts.
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/fixtures")
+        .join("tests/inert_negative")
         .join(name);
     let text = fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("failed to read {}: {error}", path.display()));

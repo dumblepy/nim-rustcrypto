@@ -46,16 +46,22 @@ NM=$(command -v llvm-nm) AR=$(command -v llvm-ar) \
 rustup component add llvm-tools-preview
 python3 tools/build_archives.py --target macos-arm64
 
-# Feature/profile bundle (for example verify-only Halo2 IPA)
-python3 tools/build_archives.py --target linux-x86_64 --allow-missing-roots \
-  --staging target/release/librust_crypto_ffi.a --output dist/linux-x86_64/halo2-ipa-verify-only
+# Independent BN254 standalone bundle (minimal,bn254)
+cargo build --locked --release --lib --no-default-features --features minimal,bn254
+# Split against a pruned {bn254, bn254_field, field_profile} config; the
+# supported wrapper ci/build_test_archives.sh handles that setup.
+bash ../ci/build_test_archives.sh --target linux-x86_64 \
+  --no-default-features --features minimal,bn254 \
+  --profile-label bn254 --policy bn254
 ```
 
-Optional algorithms (including the opt-in BN254 legacy/field-only archives)
-are omitted from the default `full` bundle when their roots are absent. Build
-with the corresponding explicit feature (for example `full,bn254-legacy` or
-`full,bn254-field-only`) to produce them. `field_profile` stays non-optional
-because it is a pure codec present in every standard bundle.
+Optional algorithms are omitted from the default `full` bundle when their
+roots are absent. The independent BN254 surface is a separate opt-in bundle
+(`bn254` / `bn254_field` / `field_profile` / `common`) built with Cargo
+`--no-default-features --features minimal,bn254`, not part of `full`.
+`field_profile` stays non-optional because it is a pure codec present in
+every standard bundle. Retired BN254 proof/hash archive IDs are rejected by
+the manifest validator and archive split contract.
 
 ## Ownership model
 

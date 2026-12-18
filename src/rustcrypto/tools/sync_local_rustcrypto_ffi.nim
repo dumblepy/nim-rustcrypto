@@ -52,6 +52,12 @@ else:
         if value.len > 0:
           result = value
 
+  proc cargoBuildProfile(profile: string): string =
+    if profile in ["release", "debug"]:
+      profile
+    else:
+      "release"
+
   proc cargoTriple(targetId: string): string =
     case targetId
     of RustCryptoMacosArm64TargetId:
@@ -76,10 +82,11 @@ else:
       else:
         (crateDir / configured).absolutePath
     let triple = cargoTriple(targetId)
+    let cargoProfile = cargoBuildProfile(profile)
     if triple.len > 0:
-      targetRoot / triple / profile / RustCryptoCargoArchiveName
+      targetRoot / triple / cargoProfile / RustCryptoCargoArchiveName
     else:
-      targetRoot / profile / RustCryptoCargoArchiveName
+      targetRoot / cargoProfile / RustCryptoCargoArchiveName
 
   proc buildArchives(
       packageRoot, targetId, profile, outputDir: string,
@@ -88,9 +95,12 @@ else:
     if not fileExists(script):
       stderr.writeLine("rustcrypto FFI archive split tool not found at " & script)
       return false
+    let cargoProfile = cargoBuildProfile(profile)
     var command = "python3 " & quoteShell(script) &
       " --target " & quoteShell(targetId) &
-      " --profile " & quoteShell(profile)
+      " --profile " & quoteShell(cargoProfile)
+    if profile != cargoProfile:
+      command.add " --profile-label " & quoteShell(profile)
     if outputDir.len > 0:
       command.add " --output " & quoteShell(outputDir)
     runCommand(command, packageRoot).success
@@ -129,7 +139,13 @@ else:
         discard validateBundleDir(distDir, target.id, allowedVersions, profile)
         sourceDir = distDir
       except BundleError as error:
-        validationError = error.msg
+        # An existing stale or mismatched dist bundle fails closed.  Never
+        # overwrite it or fall back to an older profile/cache.
+        stderr.writeLine(
+          "rustcrypto FFI bundle for target '" & target.id & "' at " &
+            distDir & " is invalid for profile '" & profile & "': " & error.msg,
+        )
+        return false
     else:
       validationError = "bundle not found at " & distDir
 
@@ -168,10 +184,16 @@ else:
           "rustcrypto FFI bundle for required target '" & target.id &
             "' is unavailable: " & validationError,
         )
+        let buildHint =
+          if profile == RustCryptoBn254Profile:
+            "`nimble buildRustFfiBn254` (cargo build --locked --release --lib " &
+              "--no-default-features --features minimal,bn254, then " &
+              "tools/build_archives.py --profile-label bn254)"
+          else:
+            "`nimble buildRustFfiLocal` (cargo build --locked --release --lib " &
+              "in rustcrypto-ffi, then tools/build_archives.py)"
         stderr.writeLine(
-          "Build it with `nimble buildRustFfiLocal` (cargo build --locked " &
-            "--release --lib in rustcrypto-ffi, then tools/build_archives.py), " &
-            "or fix the existing dist bundle.",
+          "Build it with " & buildHint & ", or fix the existing dist bundle.",
         )
         return false
       stderr.writeLine(
@@ -205,6 +227,12 @@ else:
 
     let version = versionFromNimble(resolvedPackageRoot)
     let profile = selectedProfile()
+    if isRetiredProfileName(profile):
+      stderr.writeLine(
+        "rustcrypto FFI profile '" & profile & "' is removed in 0.4.0; use " &
+          "profile 'bn254' (`nimble fetchRustFfiBn254`) for standalone BN254",
+      )
+      quit(QuitFailure)
     var allRequiredInstalled = true
     for target in hostTargets():
       if not syncTarget(resolvedPackageRoot, version, profile, target):

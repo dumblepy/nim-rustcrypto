@@ -1,5 +1,9 @@
 # Pasta/Zakura external circuit: native multicore / wasm serial target 分岐（S03）
 
+> **0.4.0 追補（#129）— Historical / superseded:** 本文中の `bn254-legacy` 等の
+> 旧 BN254 feature 記述は削除済み経路である。現行は独立 BN254 `bn254` opt-in と
+> 非 BN254 正規 API（Zakura / Plonky3 / BLS v2 等）を使う。
+
 > **Historical / superseded（ADR-0126）:** 本書は旧テスト基盤・旧ランタイム時点の記録である。
 > 記載された Node / Node WASI / Chromium Worker / Playwright / wasm-bindgen /
 > PocketIC のコマンド・実行結果・測定値は歴史的証跡として保持し、現在のテスト実行経路や

@@ -15,6 +15,9 @@
 #   BUILD_WASM_TARGET   default target when no positional/--target is given
 #   BUILD_WASM_PROFILE  default profile when no positional/--profile is given
 #   BUILD_WASM_OUT_DIR  output directory (default: build/wasm/<target>/<profile>)
+#   BUILD_WASM_POLICY   bundle policy override (any|standard|bn254); default:
+#                       standard for release/debug, bn254 for bn254, any for
+#                       other opt-in profiles
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -30,6 +33,7 @@ TEST_ARTIFACT_FAILURE_REASON="none"
 usage() {
   cat >&2 <<'EOF'
 usage: bash ci/build_wasm.sh [--target wasm32-unknown-unknown] [--profile PROFILE]
+                             [--policy any|standard|bn254]
                              [--out-dir DIR] [--probe FILE] [--nim-define NAME]
                              [--nim-strdefine NAME=VALUE]
                              [--nim-path DIR] [--export NAME]
@@ -48,6 +52,7 @@ fail() {
 
 target="${BUILD_WASM_TARGET:-wasm32-unknown-unknown}"
 profile="${BUILD_WASM_PROFILE:-release}"
+policy="${BUILD_WASM_POLICY:-}"
 out_dir="${BUILD_WASM_OUT_DIR:-}"
 target_from_option=0
 profile_from_option=0
@@ -92,6 +97,15 @@ while [[ $# -gt 0 ]]; do
     --profile=*)
       profile="${1#*=}"
       profile_from_option=1
+      shift
+      ;;
+    --policy)
+      [[ $# -ge 2 ]] || { usage; exit 2; }
+      policy="$2"
+      shift 2
+      ;;
+    --policy=*)
+      policy="${1#*=}"
       shift
       ;;
     --out-dir)
@@ -275,6 +289,17 @@ fi
 if [[ ! "$profile" =~ ^[A-Za-z0-9._-]+$ ]]; then
   fail "invalid profile '$profile'"
 fi
+if [[ -z "$policy" ]]; then
+  case "$profile" in
+    release|debug) policy="standard" ;;
+    bn254) policy="bn254" ;;
+    *) policy="any" ;;
+  esac
+fi
+case "$policy" in
+  any|standard|bn254) ;;
+  *) fail "invalid policy '$policy' (expected any, standard, or bn254)" ;;
+esac
 if [[ -n "$local_manifest" || -n "$local_resolver" ]]; then
   [[ -n "$local_manifest" ]] || fail "--local-resolver requires --local-manifest"
   [[ -n "$local_resolver" ]] || fail "--local-manifest requires --local-resolver"
@@ -724,8 +749,8 @@ fi
 
 if [[ -z "$local_manifest" ]]; then
   if ! bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
-    "$bundle_dir" "$target" "" "$profile" any; then
-    fail "per-algorithm bundle validation failed: $bundle_dir"
+    "$bundle_dir" "$target" "" "$profile" "$policy"; then
+    fail "per-algorithm bundle validation failed ($policy): $bundle_dir"
   fi
 fi
 
@@ -848,6 +873,11 @@ for forbid_file in "${forbid_symbol_files[@]}"; do
   [[ -f "$forbid_file" ]] || fail "forbid-symbol file is missing: $forbid_file"
   validate_args+=(--forbid-symbol-file "$forbid_file")
 done
+if [[ "$policy" == "standard" && -z "$local_manifest" ]]; then
+  standard_forbid="$repo_root/ci/wasm/standard_forbidden_symbols.txt"
+  [[ -f "$standard_forbid" ]] || fail "standard forbidden-symbol file is missing: $standard_forbid"
+  validate_args+=(--forbid-symbol-file "$standard_forbid")
+fi
 if ! python3 "$repo_root/ci/wasm/validate_wasm.py" "${validate_args[@]}" \
     >"$work_dir/validate.log" 2>&1; then
   cat "$work_dir/validate.log" >&2

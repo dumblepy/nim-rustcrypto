@@ -7,12 +7,35 @@
 > Wasmer/WASI は Browser / Web Crypto / ICP host API / PocketIC の実行を保証しない。
 
 
-> **状態: Stage C は 0.4.0 の breaking release としてこのブランチで実装済み。Stage D は未完了（計画段階）。**
-> Stage A/B と fail-closed 回帰は main/current branch に統合済み（#124/#125/#126/#127）。
-> 0.4.0 では `default = ["full"]` を維持しつつ `full` から `bn254-legacy` と
-> `bn254-field-only` を外し、legacy / field-only を明示 opt-in（別 asset / define）にした。
-> Stage C の最終統合検証結果は §7.1 と [migration-priority-evidence.md](migration-priority-evidence.md) を参照。
-> production 承認・独立監査完了・Stage D の完了を主張しない。
+> **状態（0.4.0 breaking cutover、Branch 129 / #129、2026-12-18 更新）: Stage D は
+> 0.4.0 で実装済み。**
+> - BN254 依存の proof/hash backend（Groth16/BN254、PLONK/BN254、Halo2 KZG/BN254、
+>   Halo2 IPA/BN254、Poseidon/BN254、Poseidon2/BN254、関連 circuit/gadget/Merkle/PRF）
+>   は現行 tree と全配布物から完全削除された。旧 Cargo features
+>   `bn254-legacy` / `bn254-field-only` / `halo2-ipa-*`、旧 Nim defines
+>   `rustcryptoBn254Legacy` / `rustcryptoBn254FieldOnly`、旧 modules / C ABI roots /
+>   退役 7 archive IDs / 旧 assets は削除済みで、動作する legacy shim / silent fallback は
+>   存在しない。
+> - 独立 BN254 は opt-in の standalone 基本機能のみ保持する: **Cargo feature `bn254`**
+>   （最小 `--no-default-features --features minimal,bn254`）、Nim define
+>   `-d:rustcryptoBn254`、modules `bn254.nim` / `bn254_field.nim`、archives `bn254` /
+>   `bn254_field`（独立 minimal は共有 `field_profile` / `common` と計 4 archive）、
+>   asset `rustcrypto-ffi-bn254-v<version>-<target>.tar.gz` + `.sha256`、Nimble
+>   `fetchRustFfiBn254` / `buildRustFfiBn254` / `testBn254`、Native/WASI/Bare。
+>   Fr 32B BE canonical codec と G1/G2 validation の既存契約は不変。新規 arithmetic /
+>   pairing / 署名 / proof API は追加しない。
+> - 標準 bundle は **24 algorithm archive + `common` = 25 archive** で BN254 archive を
+>   含まない。`field_profile` ID=1 は標準の pure canonical codec として残り BN254
+>   backend を import/link しない。
+> - 正規移行先は Plonky3 HP-4（第一候補）、Zakura HP-3（第二候補）、BLS12-381 v2
+>   （experimental fallback）。
+> - 本書の Stage A/B/C と初版 0.4.0 の legacy/field-only opt-in 手順・実測は
+>   **歴史（superseded）** である。現行確定契約は
+>   [bn254-stage-d-inventory.md](bn254-stage-d-inventory.md)、実行結果は
+>   [bn254-stage-d-evidence.md](bn254-stage-d-evidence.md)、release は
+>   [v0.4.0 release notes](../releases/v0.4.0.md)、移行は
+>   [migration guide](../migration-bn254-field-profiles.md) を参照する。
+> - production 承認・独立監査完了・未実行検証の PASS は主張しない。
 
 - 親 Issue: #115（BN254 廃止・移行の共通方針、Stage C/D の所有者）
 - 計画 Issue: #124（Stage C/D の計画・evidence・consumer migration steps）
@@ -28,15 +51,18 @@
 
 - Stage C（0.4.0: 既定 `full` / Nim 既定 bundle から BN254 legacy と field-only を外し、
   明示 opt-in に変える）の変更対象、解決済み決定、検証、ロールバックを記録する。
-- Stage D（migration window 後に legacy module / archive / fixture / C ABI を削除する）
-  の前提、削除順序、consumer checklist、検証を定義する。
+- Stage D（legacy module / archive / fixture / C ABI の削除）は 0.4.0 breaking cutover
+  （#129）で実装済み。本書の該当節は設計履歴として保持する。独立 BN254 は opt-in
+  feature `bn254` のみ保持し、既存 Fr/G1/G2 契約を維持する。
 - #115 の release 判断で決定した OD1–OD5（version、default feature、window、opt-in 名、
   所有者）を記録する。
 
 ### 1.2 Non-claims（明示的に主張しないこと）
 
-- 本書は **Stage D が完了したこと、BN254 が完全削除されたこと**を主張しない。
-  Stage C は 0.4.0 の標準配布からの除外と明示 opt-in 化であり、legacy の完全削除ではない。
+- §1.2 の旧記述（Stage D 未完了）は **歴史** である。0.4.0 breaking cutover（#129）で
+  Stage D の BN254 依存 backend 削除と独立 BN254 opt-in を実装した。実行検証の成否・
+  未実行範囲は [bn254-stage-d-evidence.md](bn254-stage-d-evidence.md) を参照し、
+  未実行項目を PASS と扱わない。
 - 最終統合検証の結果を未実行のまま PASS と記載しない。検証結果は §7.1 / evidence で更新する。
 - consumer の移行完了、production 利用の承認、独立監査完了を主張しない。
 - BN254 legacy の安全性を再評価・向上させるものではない。field-only 分離も BN254 の
@@ -48,7 +74,12 @@
 
 ## 2. Baseline と現行状態
 
-### 2.0 0.4.0 current state（Stage C 実装後の契約）
+### 2.0 Stage C 時点の状態（歴史 / superseded by #129 Stage D）
+
+> **歴史注記:** 以下は初版 0.4.0 Stage C 時点の記録である。`bn254-legacy` /
+> `bn254-field-only`、`rustcryptoBn254Legacy` / `rustcryptoBn254FieldOnly`、旧 asset、
+> Stage D 未完了等の記述は現行仕様ではない。現行は冒頭の 0.4.0 Stage D 契約と
+> [bn254-stage-d-inventory.md](bn254-stage-d-inventory.md) を参照する。
 
 | 項目 | 0.4.0 の状態 | 根拠 |
 |---|---|---|
@@ -377,12 +408,18 @@ if "groth16-bls12381" in features.get("default", []):
   release owner。OD5）。実装・検証は完了しており、tag 公開判断はこのブランチでの
   コード変更範囲外。
 
-## 5. Stage D: migration window 後の削除（未完了）
+## 5. Stage D: legacy module / archive / fixture / C ABI の削除（2026-12-18 #129 で実装済み）
 
-Stage D は Stage C（0.4.0）の release から **migration window（0.4.x）** を置いた後の
-release で行う。OD3 の決定により earliest release は **0.5.0** で、consumer の移行
-evidence（少なくとも 90 日 / 1 release cycle）が揃った後に限る。
-**0.4.0 時点で Stage D は未実施であり、BN254 の完全削除は完了していない。**
+> **現行:** Stage D は 0.4.0 breaking cutover（Branch 129 / #129）で実装済みである。
+> BN254 依存の proof/hash backend、旧 features `bn254-legacy` / `bn254-field-only` /
+> `halo2-ipa-*`、旧 defines `rustcryptoBn254Legacy` / `rustcryptoBn254FieldOnly`、旧
+> modules / C ABI roots / 退役 7 archive IDs / 旧 assets / fixtures は完全削除された。
+> 独立 BN254 は opt-in feature `bn254`（Nim `-d:rustcryptoBn254`、archives `bn254` /
+> `bn254_field`、asset `rustcrypto-ffi-bn254-v<version>-<target>.tar.gz`、Nimble
+> `fetchRustFfiBn254` / `buildRustFfiBn254` / `testBn254`）だけを保持する。以下 D1–D3
+> の初版 migration-window 前提記述は **歴史（superseded）** であり、現行契約は
+> [bn254-stage-d-inventory.md](bn254-stage-d-inventory.md)、実行結果は
+> [bn254-stage-d-evidence.md](bn254-stage-d-evidence.md) を参照する。
 
 ### D1. window と deprecation
 
@@ -572,7 +609,7 @@ target scope:
 |---|---|---|
 | OD1 | Stage C の release version と `default` | **0.4.0** の breaking release。`default = ["full"]` を維持し、`full` から `bn254-legacy` / `bn254-field-only` を外す |
 | OD2 | `full` に `bn254-field-only`（Fr codec / Poseidon / Poseidon2）を残すか | **残さない。** field/hash は `bn254-field-only` / `full,bn254-field-only` または legacy opt-in 時のみ提供。legacy hash compatibility は opt-in で維持。標準の `field_profile` は codec validation のみで proof/curve backend ではない |
-| OD3 | migration window の長さと Stage D の earliest release | migration window は **0.4.x**。Stage D は earliest **0.5.0** で、consumer 移行 evidence（少なくとも 90 日 / 1 release cycle）後。Stage D は未完了 |
+| OD3 | migration window の長さと Stage D の earliest release | 歴史（superseded by #129）: 初版は migration window 0.4.x / Stage D earliest 0.5.0 / 未完了とした。0.4.0 breaking cutover（#129）で Stage D を実装済み（独立 BN254 opt-in のみ保持、旧 opt-in 経路は削除）。 |
 | OD4 | Nim の legacy opt-in 名と方式 | `-d:rustcryptoBn254Legacy`（legacy curve/proof + field/hash）と `-d:rustcryptoBn254FieldOnly`（field/hash-only）。fetch task は `nimble fetchRustFfiBn254Legacy` / `nimble fetchRustFfiBn254FieldOnly`。専用 asset は `rustcrypto-ffi-bn254-legacy-v<version>-<target>.tar.gz` / `rustcrypto-ffi-bn254-field-only-v<version>-<target>.tar.gz`（各 `.sha256` 付き）。標準 bundle には混ぜない |
 | OD5 | consumer / archive の所有者と承認 | #115 maintainer が方針・release 判断を所有。release owner が opt-in asset / checksum / 0.4.x window 中の保持と rollback 運用を担当。consumer が自アプリの profile / VK / 資産移行を独立に承認・実施する |
 

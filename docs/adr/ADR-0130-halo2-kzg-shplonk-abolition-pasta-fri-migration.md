@@ -1,8 +1,8 @@
 # ADR-0130: Halo2 KZG/BN254 SHPLONK の新規用途廃止と Pasta IPA / Goldilocks FRI 移行（#121）
 
-- Status: **Accepted（ローカル設計・検証完了・最終ローカル受入完了: 2026-12-17 に T01–T12 を実装・検証し、commit `c98b6cbe95fb03f001ca570d99e1407b01b89d22` の正式 committed clean checkout PASS を記録。T12a–T12d / T12 完了、#121 最終ローカル受入完了、Gate A–D 最終ローカル完了。ローカル受入のみで experimental / 未監査 / production-blocked。外部監査・本番承認・公開 release・Browser/JS/ICP/macOS 等の外部検証は対象外で未実施・PASS ではない）**
+- Status: **Accepted（ローカル設計・検証完了・最終ローカル受入完了: 2026-12-17 に T01–T12 を実装・検証し、commit `c98b6cbe95fb03f001ca570d99e1407b01b89d22` の正式 committed clean checkout PASS を記録。T12a–T12d / T12 完了、#121 最終ローカル受入完了、Gate A–D 最終ローカル完了。ローカル受入のみで experimental / 未監査 / production-blocked。外部監査・本番承認・公開 release・Browser/JS/ICP/macOS 等の外部検証は対象外で未実施・PASS ではない）**。**0.4.0（#129、2026-12-18）追補:** Halo2 KZG/BN254 SHPLONK は完全削除された（module / archive `halo2_kzg` / C ABI / feature `bn254-legacy` / define `rustcryptoBn254Legacy` / asset / fixtures なし）。本文中の legacy opt-in 維持・Stage D 未完了の記述は歴史であり、現行では削除済み。移行例（Pasta/Zakura IPA、Goldilocks/Plonky3 FRI AIR）と正規 API は維持される。
 - Date: 2026-12-16
-- Updated: 2026-12-17（T09–T12 追補: T10 single-call prove 解決、T11 逐次契約 + atomic publish 採用 / 完全 immutable snapshot 隔離は DEFERRED、T12 候補 snapshot 検証は履歴として保持、正式 committed clean checkout PASS を §8 に記録。T09–T12 全完了・#121 最終ローカル受入完了・Gate A–D 最終ローカル完了。T01–T08 の履歴は保持）
+- Updated: 2026-12-17（T09–T12 追補: T10 single-call prove 解決、T11 逐次契約 + atomic publish 採用 / 完全 immutable snapshot 隔離は DEFERRED、T12 候補 snapshot 検証は履歴として保持、正式 committed clean checkout PASS を §8 に記録。T09–T12 全完了・#121 最終ローカル受入完了・Gate A–D 最終ローカル完了。T01–T08 の履歴は保持）; 2026-12-18（#129 0.4.0 breaking cutover: retired Halo2 KZG backend 完全削除を反映）
 - Related:
   - Branch rule
     `.agent/rules/branch/121-security-設計実装-halo2-kzgbn254-shplonk-の廃止と-pasta-ipafri-への移行.mdc`
@@ -23,11 +23,12 @@
 
 [ADR-0114](ADR-0114-migration-priority.md) は BN254 を新規資産の安全性前提にせず、
 P0 で BN254 legacy を標準構成から外し、P1 の Goldilocks / Plonky3 FRI と P2 の
-Pasta / Zakura IPA を移行先候補として位置づけた。#115 Stage C（0.4.0）以降、
+Pasta / Zakura IPA を移行先候補として位置づけた。初版 0.4.0 の Stage C では
 Halo2 KZG/BN254 SHPLONK（`snark-verifier` 0.2.7 + vendored `halo2-axiom` 0.5.3、
-`KzgAs<Bn254, Bdfg21>`、Blake2b transcript、data-only `PlonkProtocol`）は
-deprecated legacy opt-in であり、標準 bundle / `full` から `halo2_kzg` archive は
-除外済みである。明示 opt-in 時の既存 API / wire の意味は変更していない。
+`KzgAs<Bn254, Bdfg21>`、Blake2b transcript、data-only `PlonkProtocol`）を legacy
+opt-in として残したが、**0.4.0 breaking cutover（#129、2026-12-18）で完全削除された**
+（archive / C ABI / Nim module / feature / define / 依存 crate / patch / fixture なし。
+旧 opt-in / legacy 維持の記述は歴史）。
 
 一方で、旧 KZG profile には次の未整理・未文書化項目が残っていた。
 
@@ -199,7 +200,7 @@ Hiding FRI）上の **AIR `(10, 2)` revision 2** として再記述する移行�
   `inspect` / `validatePublicValues` / `validateProof` / `prove` / `verify` /
   `verifyPinned` / `expectedPublicValues` を提供する。descriptor manifest `RCP3AIR2`
   （334 B、canonical descriptor digest
-  `614a7cb760bfb3b5c5f579ed7057bf8ddea1864ab8945aaa38c8aadbc0d06eed`）を source /
+  `35ef189838515e8df3e99c7116bec10ebcd82ed6fe2cd579d1c6bb9c15ad003d`）を source /
   layout / dependency / context digest と独立に pin し、profile / AIR identity /
   schema 順序 / shape / limits を verify 前に検査する。proof 内の自己申告 digest を
   承認根拠にしない。historical `(10,1)` source は `src/halo2_kzg_migration_v1.rs`、
@@ -365,7 +366,7 @@ branch rule（進捗正本）に記録する。以下の完了状態は 2026-12-
 |---|---|---|
 | T01a | 旧 KZG と新 IPA/FRI の実際の制約・互換性差分を ADR に固定（本節） | 完了（本 ADR §2026-12-17 再監査） |
 | T01b | 共通 multi statement の IPA 回路・制約レベル負例（`0x2_1002` v2、256 rows、16-bit boolean+recomposition、新 digest `9972b56b...`） | 完了（Rust 20 / verify-only 14、§7.2–§7.3） |
-| T01c | 共通 multi statement の FRI AIR `(10,2)` rev2・制約レベル負例（historical rev1 退避、descriptor 334 B / pin `614a7cb7...`） | 完了（14 / verify-only 6、§7.2–§7.3） |
+| T01c | 共通 multi statement の FRI AIR `(10,2)` rev2・制約レベル負例（historical rev1 退避、descriptor 334 B / pin `35ef1898...`） | 完了（14 / verify-only 6、§7.2–§7.3） |
 | T01d | version / digest / fixture 更新・旧 revision 拒否・既存 AIR pin 影響調査（IPA v2 / FRI rev2 fixture revision） | 完了（現行 2 circuits + historical 4 files / `fri/v1,v2`、§7.2） |
 | T02 | FRI external AIR の consumer registry / FFI 登録（`(10,2)` 登録・`(10,1)` 未登録・max proof len 全 8 descriptor） | 完了（raw FFI 8 / verify-only 5、§7.3） |
 | T03 | FRI Nim typed consumer / 共通 suite（`Halo2KzgMigrationFri`、fixture public-only、negative、inventory） | 完了（Nim prover 11 / verify-only 9、§7.3/§7.5） |
@@ -638,9 +639,11 @@ Browser/JS/Node/Web Crypto/ICP/mobile）の実行を意味しない。
 
 ## Consequences
 
-- Halo2 KZG/BN254 SHPLONK は「新規用途では廃止（abolished for new use）」であり、
-  0.4.x の明示 legacy opt-in における履歴検証互換のみを維持する。Stage D（完全削除）の
-  判断は #115 の別ゲートであり、本 ADR は変更しない。
+- Halo2 KZG/BN254 SHPLONK は 0.4.0（#129）で **完全削除（REMOVED）** された。
+  旧 legacy opt-in・C ABI・archive・fixture・依存 crate（`snark-verifier` /
+  `halo2-axiom` 等）は現行 tree に存在せず、旧 proof / VK / params / SRS は受理されない。
+  Pasta/Zakura IPA と Goldilocks/Plonky3 FRI の移行先・移行例は現行契約として維持される
+  （experimental / 未監査 / production-blocked）。
 - 旧 data-only VK import は新 profile で提供されない。外部 producer は回路コード・
   instance schema・descriptor / circuit digest を承認登録し、独立に trusted config と
   expected public inputs を供給する必要がある。

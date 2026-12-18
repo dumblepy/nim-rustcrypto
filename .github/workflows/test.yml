@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   # S1 Native functional gate: shared Nim unittest suite on Linux x86_64 for
-  # the standard release bundle and the opt-in field-only profile.
+  # the standard release bundle and the independent bn254 profile.
   s1-native-linux:
     name: S1 Native (Linux x86_64, ${{ matrix.group }})
     runs-on: ubuntu-26.04
@@ -27,9 +27,6 @@ jobs:
       CC_wasm32_unknown_unknown: clang
       CC_wasm32_wasip1: clang
       ZKP_RUST_WASM_TARGETS_INSTALLED: "1"
-      POSEIDON1_RUST_WASM_TARGETS_INSTALLED: "1"
-      POSEIDON2_RUST_WASM_TARGETS_INSTALLED: "1"
-      POSEIDON2_HALO2_RUST_WASM_TARGETS_INSTALLED: "1"
       PLONKY3_EXTERNAL_GIT_SHA: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.git_consumer_sha || '' }}
     strategy:
       fail-fast: false
@@ -76,9 +73,9 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-s1-native-linux-target-linux-x86_64-profile-release-field-only-legacy-lean-zakura-halo2-poseidon-plonky3-bulletproofs-bls-features-standard-bn254-field-only-bn254-legacy-lean-sphincs-lean-xmss-lean-vm-zakura-groth16-bls12381-groth16-bls12381-prover-plonky3-app-bulletproofs-r1cs-poc-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
+          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-s1-native-linux-target-linux-x86_64-profile-release-bn254-lean-zakura-plonky3-bulletproofs-bls-features-standard-bn254-lean-sphincs-lean-xmss-lean-vm-zakura-groth16-bls12381-groth16-bls12381-prover-plonky3-app-bulletproofs-r1cs-poc-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
           restore-keys: |
-            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-s1-native-linux-target-linux-x86_64-profile-release-field-only-legacy-lean-zakura-halo2-poseidon-plonky3-bulletproofs-bls-features-standard-bn254-field-only-bn254-legacy-lean-sphincs-lean-xmss-lean-vm-zakura-groth16-bls12381-groth16-bls12381-prover-plonky3-app-bulletproofs-r1cs-poc-lock-
+            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-s1-native-linux-target-linux-x86_64-profile-release-bn254-lean-zakura-plonky3-bulletproofs-bls-features-standard-bn254-lean-sphincs-lean-xmss-lean-vm-zakura-groth16-bls12381-groth16-bls12381-prover-plonky3-app-bulletproofs-r1cs-poc-lock-
 
       - name: Run consolidated S1 native profile group
         run: bash ci/test_native_profiles.sh ${{ matrix.group }}
@@ -133,9 +130,9 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-s2-wasi-target-wasm32-wasip1-wasm32-unknown-unknown-profile-release-field-only-bls-verifier-legacy-zakura-bls-prover-plonky3-app-bulletproofs-r1cs-features-standard-bn254-field-only-groth16-bls12381-bn254-legacy-zakura-groth16-bls12381-prover-plonky3-app-bulletproofs-r1cs-poc-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
+          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-s2-wasi-target-wasm32-wasip1-wasm32-unknown-unknown-profile-release-bn254-bls-verifier-zakura-bls-prover-plonky3-app-bulletproofs-r1cs-features-standard-bn254-groth16-bls12381-zakura-groth16-bls12381-prover-plonky3-app-bulletproofs-r1cs-poc-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
           restore-keys: |
-            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-s2-wasi-target-wasm32-wasip1-wasm32-unknown-unknown-profile-release-field-only-bls-verifier-legacy-zakura-bls-prover-plonky3-app-bulletproofs-r1cs-features-standard-bn254-field-only-groth16-bls12381-bn254-legacy-zakura-groth16-bls12381-prover-plonky3-app-bulletproofs-r1cs-poc-lock-
+            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-s2-wasi-target-wasm32-wasip1-wasm32-unknown-unknown-profile-release-bn254-bls-verifier-zakura-bls-prover-plonky3-app-bulletproofs-r1cs-features-standard-bn254-groth16-bls12381-zakura-groth16-bls12381-prover-plonky3-app-bulletproofs-r1cs-poc-lock-
 
       - name: Install pinned WASI SDK 35
         run: |
@@ -233,9 +230,9 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-s3-bare-wasm-target-wasm32-unknown-unknown-profile-release-plonky3-app-plonky3-app-verify-only-bulletproofs-r1cs-legacy-field-only-bls-verifier-zakura-features-standard-plonky3-app-bulletproofs-r1cs-poc-bn254-legacy-bn254-field-only-groth16-bls12381-zakura-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
+          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-s3-bare-wasm-target-wasm32-unknown-unknown-profile-release-bn254-plonky3-app-plonky3-app-verify-only-bulletproofs-r1cs-bls-verifier-zakura-features-standard-bn254-plonky3-app-bulletproofs-r1cs-poc-groth16-bls12381-zakura-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
           restore-keys: |
-            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-s3-bare-wasm-target-wasm32-unknown-unknown-profile-release-plonky3-app-plonky3-app-verify-only-bulletproofs-r1cs-legacy-field-only-bls-verifier-zakura-features-standard-plonky3-app-bulletproofs-r1cs-poc-bn254-legacy-bn254-field-only-groth16-bls12381-zakura-lock-
+            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-s3-bare-wasm-target-wasm32-unknown-unknown-profile-release-bn254-plonky3-app-plonky3-app-verify-only-bulletproofs-r1cs-bls-verifier-zakura-features-standard-bn254-plonky3-app-bulletproofs-r1cs-poc-groth16-bls12381-zakura-lock-
 
       - name: Run S3 Bare Wasm build/link and archive coverage profiles
         run: bash ci/build_bare_wasm_profiles.sh
@@ -258,9 +255,11 @@ jobs:
           path: ${{ runner.temp }}/bare-artifacts-s3/**
 
   # Release/feature/archive/consumer/staging contract gate consolidated into
-  # one helper (R10.4/R10.7). The helper also runs the synthetic and real
-  # release archive staging checks and isolated release consumer for all three
-  # standard Linux bundles.
+  # one helper (R10.4/R10.7). The helper also runs the independent BN254
+  # standalone and retired BN254 rejection gates
+  # (ci/test_bn254_standalone.sh, ci/test_retired_bn254_rejection.sh), the
+  # synthetic and real release archive staging checks, and the isolated release
+  # consumer for all three standard Linux bundles.
   contract:
     name: Contract (archive split, feature closure, consumer, staging)
     runs-on: ubuntu-26.04
@@ -309,9 +308,9 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-contract-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-legacy-field-only-bls-verifier-features-standard-bn254-legacy-bn254-field-only-groth16-bls12381-groth16-bls12381-prover-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
+          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-contract-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-bn254-bls-verifier-features-standard-bn254-groth16-bls12381-groth16-bls12381-prover-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
           restore-keys: |
-            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-contract-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-legacy-field-only-bls-verifier-features-standard-bn254-legacy-bn254-field-only-groth16-bls12381-groth16-bls12381-prover-lock-
+            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-contract-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-bn254-bls-verifier-features-standard-bn254-groth16-bls12381-groth16-bls12381-prover-lock-
 
       - name: Run consolidated contract gate (ci/test_contract.sh)
         run: bash ci/test_contract.sh
@@ -327,49 +326,6 @@ jobs:
             build/ci-contract/**
 
   # 測定専用ジョブ。合否判定を持たないため PR ゲートでは実行しない。
-  zkp-benchmarks:
-    name: ZKP benchmarks (manual only)
-    if: ${{ github.event_name == 'workflow_dispatch' }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 45
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: "1.99.1"
-
-      - name: Cache Cargo registry
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-benchmarks-target-linux-x86_64-profile-release-features-default-bench-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
-          restore-keys: |
-            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-zkp-benchmarks-target-linux-x86_64-profile-release-features-default-bench-lock-
-
-      - name: Set shared Cargo build directory
-        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/zkp-cargo-target" >> "$GITHUB_ENV"
-
-      - name: Run branch-85 native benchmarks
-        id: bench_branch85
-        run: ./ci/benchmarks_branch85.sh "$RUNNER_TEMP/bench-branch85"
-
-      - name: Upload branch-85 benchmark reports
-        if: ${{ !cancelled() && steps.bench_branch85.outcome == 'success' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: branch-85-benchmarks
-          path: |
-            ${{ runner.temp }}/bench-branch85/environment.txt
-            ${{ runner.temp }}/bench-branch85/poseidon-bench.json
-            ${{ runner.temp }}/bench-branch85/ipa-bench.json
-            ${{ runner.temp }}/bench-branch85/rss.txt
-
   # Docker 固有の build/start/toolchain/FFI smoke のみ。全 suite は S1/S2/S3 が担当。
   linux-x86_64-docker-compose:
     name: Linux x86_64 (Docker)

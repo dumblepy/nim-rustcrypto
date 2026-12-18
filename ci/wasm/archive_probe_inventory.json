@@ -88,85 +88,17 @@
       ],
       "exempt": []
     },
-    "legacy": {
+    "bn254": {
       "status": "applicable",
-      "manifest_profile": "legacy",
+      "manifest_profile": "bn254",
       "defines": [
-        "rustcryptoBn254Legacy"
+        "rustcryptoBn254"
       ],
       "archives": [
-        "aes_gcm",
-        "aes_gcm_siv",
-        "argon2",
-        "bcrypt",
-        "blake2",
-        "bls",
         "bn254",
         "bn254_field",
-        "chacha20poly1305",
         "common",
-        "ed25519",
-        "field_profile",
-        "groth16",
-        "groth16_prover",
-        "halo2_ipa",
-        "halo2_kzg",
-        "hkdf",
-        "hmac",
-        "hpke",
-        "p256",
-        "p384",
-        "password_hash",
-        "pbkdf2",
-        "plonk_bn254",
-        "plonky2",
-        "poseidon",
-        "poseidon2",
-        "rsa",
-        "schnorr",
-        "scrypt",
-        "secp256k1",
-        "sha256",
-        "sha3",
-        "x509"
-      ],
-      "exempt": []
-    },
-    "field-only": {
-      "status": "applicable",
-      "manifest_profile": "field-only",
-      "defines": [
-        "rustcryptoBn254FieldOnly"
-      ],
-      "archives": [
-        "aes_gcm",
-        "aes_gcm_siv",
-        "argon2",
-        "bcrypt",
-        "blake2",
-        "bls",
-        "bn254_field",
-        "chacha20poly1305",
-        "common",
-        "ed25519",
-        "field_profile",
-        "hkdf",
-        "hmac",
-        "hpke",
-        "p256",
-        "p384",
-        "password_hash",
-        "pbkdf2",
-        "plonky2",
-        "poseidon",
-        "poseidon2",
-        "rsa",
-        "schnorr",
-        "scrypt",
-        "secp256k1",
-        "sha256",
-        "sha3",
-        "x509"
+        "field_profile"
       ],
       "exempt": []
     },
@@ -678,90 +610,6 @@
         "common"
       ],
       "icf_aliases": []
-    },
-    "poseidon": {
-      "probe": "ci/wasm/archive_probes.nim",
-      "public_api": "rustcrypto/algorithm/poseidon",
-      "define": "coverage_poseidon",
-      "export": "nim_probe_archive_poseidon",
-      "root": "rustcrypto_poseidon_bn254_hash",
-      "dependencies": [
-        "bn254_field",
-        "common"
-      ],
-      "icf_aliases": []
-    },
-    "poseidon2": {
-      "probe": "ci/wasm/archive_probes.nim",
-      "public_api": "rustcrypto/algorithm/poseidon2",
-      "define": "coverage_poseidon2",
-      "export": "nim_probe_archive_poseidon2",
-      "root": "rustcrypto_poseidon2_bn254_hash",
-      "dependencies": [
-        "bn254_field",
-        "common"
-      ],
-      "icf_aliases": []
-    },
-    "groth16": {
-      "probe": "ci/wasm/archive_probes.nim",
-      "public_api": "rustcrypto/algorithm/groth16",
-      "define": "coverage_groth16",
-      "export": "nim_probe_archive_groth16",
-      "root": "rustcrypto_groth16_bn254_verify",
-      "dependencies": [
-        "bn254",
-        "bn254_field",
-        "common"
-      ],
-      "icf_aliases": []
-    },
-    "plonk_bn254": {
-      "probe": "ci/wasm/archive_probes.nim",
-      "public_api": "rustcrypto/algorithm/plonk",
-      "define": "coverage_plonk_bn254",
-      "export": "nim_probe_archive_plonk_bn254",
-      "root": "rustcrypto_plonk_bn254_verify",
-      "dependencies": [
-        "bn254",
-        "common"
-      ],
-      "icf_aliases": []
-    },
-    "halo2_kzg": {
-      "probe": "ci/wasm/archive_probes.nim",
-      "public_api": "rustcrypto/algorithm/halo2",
-      "define": "coverage_halo2_kzg",
-      "export": "nim_probe_archive_halo2_kzg",
-      "root": "rustcrypto_halo2_kzg_bn254_verify",
-      "dependencies": [
-        "bn254",
-        "common"
-      ],
-      "icf_aliases": []
-    },
-    "halo2_ipa": {
-      "probe": "ci/wasm/archive_probes.nim",
-      "public_api": "rustcrypto/algorithm/halo2_ipa",
-      "define": "coverage_halo2_ipa",
-      "export": "nim_probe_archive_halo2_ipa",
-      "root": "rustcrypto_halo2_ipa_bn254_verify",
-      "dependencies": [
-        "common"
-      ],
-      "icf_aliases": []
-    },
-    "groth16_prover": {
-      "probe": "ci/wasm/archive_probes.nim",
-      "public_api": "rustcrypto/algorithm/ffi/groth16_prover",
-      "define": "coverage_groth16_prover",
-      "export": "nim_probe_archive_groth16_prover",
-      "root": "rustcrypto_groth16_bn254_setup",
-      "dependencies": [
-        "common"
-      ],
-      "icf_aliases": [],
-      "note": "Build-only raw C ABI legacy probe; BN254 prover is Native-only at the high-level WASI/Bare surface and is not executed."
     },
     "groth16_bls12381": {
       "probe": "ci/wasm/archive_probes.nim",

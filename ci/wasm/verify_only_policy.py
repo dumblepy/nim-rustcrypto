@@ -627,50 +627,6 @@ def _plonk_bn254_migration_policy() -> dict:
     }
 
 
-def _halo2_ipa_policy() -> dict:
-    entry, base = _main_entry("halo2_ipa")
-    roots = _source_roots(entry, base)
-    if not roots:
-        raise PolicyError("halo2_ipa archive has no source roots")
-    prover_roots = _prover_roots(roots)
-    verifier_roots = [root for root in roots if root not in prover_roots]
-    prefix = "rustcrypto_halo2_ipa_"
-    patterns = sorted(
-        set(
-            _prover_patterns(prover_roots)
-            + [
-                r"^rustcrypto_halo2_ipa_(?:bn254_)?"
-                r"(?:prepare|prove|pk_validate|keygen|key|v2)(?:_[A-Za-z0-9_]+)?$",
-                _namespace_allow_pattern(prefix, verifier_roots),
-            ]
-        )
-    )
-    return {
-        "id": "halo2-ipa-verify-only",
-        "scheme": "halo2_ipa",
-        "required_archive": "halo2_ipa",
-        "required_archives": ["halo2_ipa"],
-        "forbidden_archives": [],
-        "required_roots": ["rustcrypto_halo2_ipa_bn254_verify"],
-        "required_final_roots": ["rustcrypto_halo2_ipa_bn254_verify"],
-        "patterns": patterns,
-        "cargo": {
-            "manifest": "rustcrypto-ffi/Cargo.toml",
-            "default_variant": "default",
-            "variants": {
-                "default": _cargo_variant(
-                    manifest="rustcrypto-ffi/Cargo.toml",
-                    root_package="rustcrypto-ffi",
-                    required_features={"rustcrypto-ffi": ["halo2-ipa-verify-only"]},
-                    forbidden_features={},
-                    forbidden_packages=[],
-                    features=["full", "bn254-legacy", "halo2-ipa-verify-only"],
-                )
-            },
-        },
-    }
-
-
 @lru_cache(maxsize=1)
 def _build_policies() -> dict[str, dict]:
     return {
@@ -679,7 +635,6 @@ def _build_policies() -> dict[str, dict]:
         "plonky3-fresh-consumer-verify-only": _plonky3_fresh_consumer_policy(),
         "plonky3-legacy-verify-only": _plonky3_legacy_policy(),
         "zakura-verify-only": _zakura_policy(),
-        "halo2-ipa-verify-only": _halo2_ipa_policy(),
         "halo2-kzg-migration-verify-only": _halo2_kzg_migration_policy(),
         "plonk-bn254-migration-verify-only": _plonk_bn254_migration_policy(),
     }

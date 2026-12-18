@@ -1,5 +1,16 @@
 # PLONK/BN254（genshi KZG）外部 producer / consumer 移行ガイド（#120）
 
+> **0.4.0 breaking cutover（#129、2026-12-18）追補:** PLONK/BN254（genshi KZG /
+> `RCPLK1`）、`plonk_bn254` archive、C ABI `rustcrypto_plonk_bn254_*`、旧 feature
+> `bn254-legacy` / define `rustcryptoBn254Legacy` / 旧 fetch task / asset / fixture は
+> **完全削除（REMOVED）** された。§3 の旧 legacy opt-in 隔離や `test_plonk_bn254_legacy.sh`、
+> 旧 `--features full,bn254-legacy` を実行する手順は **Historical / superseded** であり
+> 現行手順ではない（旧 legacy fixture も tree に残らない）。現行の検証対象は Pasta /
+> Zakura IPA と Goldilocks / Plonky3 Hiding FRI external AIR の移行例、および退役 API/
+> feature/define/archive/ID の拒否である。現行の実行結果は
+> [bn254-stage-d-evidence.md](bn254-stage-d-evidence.md) と本ガイドの移行例 evidence
+> を参照する。旧 proof / VK / SRS / public input の再利用・変換・cast は禁止する。
+
 > **experimental / 未監査 / production-blocked。** 本書が案内する Pasta / Zakura IPA と
 > Goldilocks / Plonky3 Hiding FRI は未監査の experimental profile であり、独立監査・
 > 本番承認・第三者 KAT は完了していない。実資産・mainnet 用途に使用しない。
@@ -64,7 +75,13 @@
 **旧 `RCPLK1` VK / proof / public inputs を新 profile が受理しないこと、逆に新 proof を旧
 legacy verifier が受理しないこと**を negative test で確認する（§10）。
 
-## 3. legacy opt-in 隔離と新 default build
+## 3. legacy opt-in の削除（0.4.0 breaking cutover。以下の旧手順は Historical / superseded）
+
+> **現行:** `plonk_bn254` archive / module / C ABI / fixture / `genshi-*` 依存と旧
+> `full,bn254-legacy` / `-d:rustcryptoBn254Legacy` / `fetchRustFfiBn254Legacy` は
+> 削除済みである。旧 module import は removed 診断、旧 define は warning + 明示
+> compile-time error、旧 feature は unknown feature、旧 C ABI root の link は失敗する。
+> 以下の旧 opt-in 記述は経緯としてのみ残す。
 
 - 標準 default / `full` / 標準 release bundle は `plonk_bn254` archive を含まない
   （0.4.0 Stage C で除外済み、標準 bundle は 25 archives / 129 roots）。
@@ -185,7 +202,7 @@ commitment を新 profile へ流用すること。u128 は limb/carry で整数�
 - Hiding FRI の本番 gate（full-ZK、soundness、第三者 KAT、独立監査）は別途の experimental
   gate であり、本移行例を production-ready と表示しない。
 - 2026-12-18 再監査で public-only fixtures（`tests/fixtures/plonk_bn254_migration/fri/`）、
-  reviewed descriptor pin（add `7662a223...` / mul_add `4ab3e580...` / u128 `d01cd8ac...`）、
+  reviewed descriptor pin（add `ad5dcba0...` / mul_add `7fff79ca...` / u128 `cd3a0658...`）、
   typed Nim API、verify-only Native/WASI 9 cases、Native↔WASI fresh proof exchange
   （両方向 9 cases・3 fresh proofs/AIR/direction）、Bare final link（link-only、
   2,492,749 B）、benchmark v2 6 records を追加・検証した。詳細は evidence §7–§10。
@@ -252,8 +269,10 @@ WASMER=/tmp/opencode/wasmer-extract/bin/wasmer \
   bash ci/test_proof_interop.sh --profile plonk-bn254-migration-fri
 PLONK_BN254_BENCH_RUNS=20 PLONK_BN254_BENCH_WARMUP=2 \
   bash ci/bench_plonk_bn254_migration.sh
-python3 ci/validate_plonk_bn254_bench.py \
-  docs/engineering/plonk-bn254-migration-benchmark-v2.jsonl --complete-12
+# 0.4.0 Stage D の dependency cleanup で FRI descriptor pin が更新されたため、
+# `docs/engineering/plonk-bn254-migration-benchmark-v2.jsonl` の既存 FRI 6 records は
+# historical 記録として保持する（現行 pin validator の対象外）。現行検証には
+# 下記 benchmark command を再実行して新しい JSONL を出力する。
 
 # 正規 repo tasks
 nimble test -y

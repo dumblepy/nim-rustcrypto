@@ -58,8 +58,8 @@ for script in \
   ci/test_field_profiles.sh \
   ci/test_field_profiles_c_header.sh \
   ci/test_feature_contract.sh \
-  ci/test_bn254_legacy_optin.sh \
-  ci/check_halo2_axiom_warnings.sh \
+  ci/test_bn254_standalone.sh \
+  ci/test_retired_bn254_rejection.sh \
   ci/test_plonky3_framework_boundary_compat.sh \
   ci/test_release_consumer.sh \
   ci/test_release_archive_staging.sh; do
@@ -112,12 +112,11 @@ bash "$repo_root/ci/test_field_profiles_c_header.sh"
 phase "4/9 feature contract"
 bash "$repo_root/ci/test_feature_contract.sh"
 
-phase "5/9 BN254 legacy opt-in (reuse validated field-only bundle)"
-RUSTCRYPTO_BN254_OPTIN_REUSE_FIELD_ONLY=1 \
-  bash "$repo_root/ci/test_bn254_legacy_optin.sh"
+phase "5/9 standalone BN254 positive (S1/S2/S3)"
+bash "$repo_root/ci/test_bn254_standalone.sh"
 
-phase "6/9 halo2-axiom warnings"
-bash "$repo_root/ci/check_halo2_axiom_warnings.sh"
+phase "6/9 retired BN254 feature/define/module/archive rejection"
+bash "$repo_root/ci/test_retired_bn254_rejection.sh"
 
 phase "7/9 Plonky3 framework boundary compatibility"
 bash_path="$(command -v bash)"

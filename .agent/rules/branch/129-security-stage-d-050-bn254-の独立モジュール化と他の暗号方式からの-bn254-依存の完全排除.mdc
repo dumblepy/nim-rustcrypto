@@ -115,61 +115,61 @@ fresh consumer は repo 内 example またはコンテナ内の一時ディレ�
 
 ### T01 — 基準・inventory・設計
 
-- [ ] 最新 main の commit SHA、git state、toolchain/target、Stage C および #119/#123/#124/#128/#122/#121/#120 の実装の統合状態を現地 source・履歴・ローカル検証報告で確認する。調査・merge 済みの記録を最新 HEAD の実行検証 PASS とみなさない。
-- [ ] maintainer の 0.4.0 breaking cutover の着手許可（本 Issue で提供済み）を branch rule に記録し、再承認の待機なく後続タスクへ進む。
-- [ ] git ls-files / git grep / cargo metadata / cargo tree / symbol inspection で全 tracked files、submodule/vendor、Rust/Nim/C ABI、Cargo features と normal/build/dev/target deps、archive/asset、example/test/bench、fixtures、header、scripts を監査。
-- [ ] docs/engineering/bn254-stage-d-inventory.md（推奨）に path/symbol/feature/archive ID、依存方向、target、検証方法、分類（KEEP_STANDALONE / KEEP_SHARED / EDIT / REPLACE_API / DELETE / HISTORY）を記録する。単体許容範囲、field_profile pure codec、非 BN254 からの全直接/推移依存、廃止 backend を区別する。
-- [ ] 旧公開 API → 新 API の対応表を作成する。全公開 Nim/C/Rust surface と利用例について、旧 entry point の廃止理由、代替 profile/API、入力型/wire/feature/asset、非対応 capability、試験を明記。新 API の具体的な署名・公開 module・FFI root・manifest ownership を設計文書と branch rule に固定する。
-- [ ] 独立 BN254 の既存 Fr/G1/G2/status/ABI 契約、非 BN254 の default/full/minimal、Pasta、Goldilocks、BLS verifier/prover、Plonky2、通常 BLS 署名、その他の方式の baseline を記録する。保持対象の fixture と退役 backend の fixture を分離する。
-- [ ] ADR-0114、ADR-0111、関連 ADR (#122/#121/#120)、Stage C–D plan を §1〜3 の 0.4.0 仕様と整合させる。設計文書は単一の現行規範として読める状態にする。変更対象の実装と依存境界を先に確定する。
+- [x] 最新 main の commit SHA、git state、toolchain/target、Stage C および #119/#123/#124/#128/#122/#121/#120 の実装の統合状態を現地 source・履歴・ローカル検証報告で確認する。調査・merge 済みの記録を最新 HEAD の実行検証 PASS とみなさない。
+- [x] maintainer の 0.4.0 breaking cutover の着手許可（本 Issue で提供済み）を branch rule に記録し、再承認の待機なく後続タスクへ進む。
+- [x] git ls-files / git grep / cargo metadata / cargo tree / symbol inspection で全 tracked files、submodule/vendor、Rust/Nim/C ABI、Cargo features と normal/build/dev/target deps、archive/asset、example/test/bench、fixtures、header、scripts を監査。
+- [x] docs/engineering/bn254-stage-d-inventory.md（推奨）に path/symbol/feature/archive ID、依存方向、target、検証方法、分類（KEEP_STANDALONE / KEEP_SHARED / EDIT / REPLACE_API / DELETE / HISTORY）を記録する。単体許容範囲、field_profile pure codec、非 BN254 からの全直接/推移依存、廃止 backend を区別する。
+- [x] 旧公開 API → 新 API の対応表を作成する。全公開 Nim/C/Rust surface と利用例について、旧 entry point の廃止理由、代替 profile/API、入力型/wire/feature/asset、非対応 capability、試験を明記。新 API の具体的な署名・公開 module・FFI root・manifest ownership を設計文書と branch rule に固定する。
+- [x] 独立 BN254 の既存 Fr/G1/G2/status/ABI 契約、非 BN254 の default/full/minimal、Pasta、Goldilocks、BLS verifier/prover、Plonky2、通常 BLS 署名、その他の方式の baseline を記録する。保持対象の fixture と退役 backend の fixture を分離する。
+- [x] ADR-0114、ADR-0111、関連 ADR (#122/#121/#120)、Stage C–D plan を §1〜3 の 0.4.0 仕様と整合させる。設計文書は単一の現行規範として読める状態にする。変更対象の実装と依存境界を先に確定する。
 
 ### T02 — BN254 単体モジュールの独立化
 
-- [ ] rustcrypto-ffi/Cargo.toml の bn254 feature を必要最小限の依存で定義し、default/full/他方式から独立させる。bn254.rs / bn254_field.rs の cfg・shared helper・lib.rs の module/export を整理する。
-- [ ] Rust extern C API と public headers の単体 roots、既存の Nim marker/type-first API・encoding/helper を維持し、新 define で直接 import・umbrella import を可能にする。
-- [ ] field_profile の ID=1 pure codec が BN254 backend を使用しないことを確認し、他 profile の ID・canonical validation・error contract を保持する。
-- [ ] standalone positive/negative regression を S1/S2/S3、Rust内部、C ABI で検証。Fr/G1/G2 の canonical/noncanonical、長さ不正、off-curve、subgroup、identity、panic/error contract を保持する。
+- [x] rustcrypto-ffi/Cargo.toml の bn254 feature を必要最小限の依存で定義し、default/full/他方式から独立させる。bn254.rs / bn254_field.rs の cfg・shared helper・lib.rs の module/export を整理する。
+- [x] Rust extern C API と public headers の単体 roots、既存の Nim marker/type-first API・encoding/helper を維持し、新 define で直接 import・umbrella import を可能にする。
+- [x] field_profile の ID=1 pure codec が BN254 backend を使用しないことを確認し、他 profile の ID・canonical validation・error contract を保持する。
+- [x] standalone positive/negative regression を S1/S2/S3、Rust内部、C ABI で検証。Fr/G1/G2 の canonical/noncanonical、長さ不正、off-curve、subgroup、identity、panic/error contract を保持する。
 
 ### T03 — 非 BN254 の新方式 API 実装・consumer 移行
 
-- [ ] §3 の移行表に基づき、Goldilocks / Plonky3 FRI、Zakura/Pasta IPA、必要な Groth16/BLS12-381 v2、および非 BN254 hash profile の正規 API を完成させる。
-- [ ] 既存実装済み API は再利用し、不足する field-specific marker、typed inputs/digest/proof/keys、必要な公開 helper、Rust/C ABI、Nim wrapper、manifest resolver 対応を追加する。新方式の実際の機能を実装し documentation-only や旧 API の単なる薄い互換 wrapper で終わらない。
-- [ ] 各 API の fresh consumer example、独立した expected public input / pinned VK/identity/descriptor、KAT、negative test を整備する。#120/#121/#122 の移行回路・外部 AIR・ApprovedCircuit の valid/negative/interop 設計を維持する。
-- [ ] 旧 API を利用する現行 example/test/consumer を新 API に置き換える。実行可能な旧方式を現行の通常/opt-in 経路に残さない。代替不成立は明示非対応として記録する。
+- [x] §3 の移行表に基づき、Goldilocks / Plonky3 FRI、Zakura/Pasta IPA、必要な Groth16/BLS12-381 v2、および非 BN254 hash profile の正規 API を完成させる。
+- [x] 既存実装済み API は再利用し、不足する field-specific marker、typed inputs/digest/proof/keys、必要な公開 helper、Rust/C ABI、Nim wrapper、manifest resolver 対応を追加する。新方式の実際の機能を実装し documentation-only や旧 API の単なる薄い互換 wrapper で終わらない。
+- [x] 各 API の fresh consumer example、独立した expected public input / pinned VK/identity/descriptor、KAT、negative test を整備する。#120/#121/#122 の移行回路・外部 AIR・ApprovedCircuit の valid/negative/interop 設計を維持する。
+- [x] 旧 API を利用する現行 example/test/consumer を新 API に置き換える。実行可能な旧方式を現行の通常/opt-in 経路に残さない。代替不成立は明示非対応として記録する。
 
 ### T04 — BN254 依存の暗号 backend を完全除去
 
-- [ ] rustcrypto-ffi/src/ の BN254 専用 groth16.rs、groth16_prover.rs、groth16_prover_ffi.rs、plonk_bn254.rs、halo2.rs、halo2_ipa.rs、halo2_ipa_params.rs、halo2_ipa_registry.rs、halo2_range_lookup.rs、poseidon.rs、poseidon1_halo2.rs、poseidon2.rs、poseidon2_chip.rs、poseidon2_gadget.rs、poseidon2_halo2.rs 等を inventory に従い除去する。単体 bn254.rs / bn254_field.rs は保持。共通/非 BN254 の実装は切り分け、groth16_bls12381*、groth16_circuit.rs、Zakura、Plonky2/3、その他を名前だけで削除しない。
-- [ ] lib.rs / fixture.rs、src/bin、examples、tests、benches、Cargo [[bin]]/required-features、関連 WASM/ICP script・module/export/cfg を整理する。退役 proof/hash の generator/verifier とその機能 fixture の現行実行経路を除去する。
-- [ ] C ABI/header の BN254 Groth16/PLONK/Halo2 KZG/IPA/Poseidon/Poseidon2 roots、旧 dispatch を除去し、retained roots（BN254 単体を含む）の公開契約を保持する。正確な symbol set は Rust extern、header、archives.json、nm で確定する。
-- [ ] src/rustcrypto.nim、algorithm umbrella、廃止 wrapper/FFI bindings/import/export を整理し、旧 module/define で §2.4 の診断・warning/明示拒否を実装する。
-- [ ] Cargo.toml の bn254-legacy、bn254-field-only、BN254 専用 halo2-ipa-* feature、不要な direct/target-specific/dev/build deps、[patch]、bin/test 定義を除去する。genshi-core、genshi-math、snark-verifier、halo2-axiom、light-poseidon 等の退役 backend 専用依存、不要になった third_party/halo2-axiom-0.5.3 等を参照不在確認後に削除する。Cargo で lockfile を再生成し、単体 BN254・共有 arkworks 等は保持、退役 backend 固有 entry は除去、無関係な version upgrade は行わない。vendor/checksum/license index も同期する。
-- [ ] その他の BN254 への直接/推移依存を source、feature、target、archive、共有 helper、dev/test まで追跡し除去する。
+- [x] rustcrypto-ffi/src/ の BN254 専用 groth16.rs、groth16_prover.rs、groth16_prover_ffi.rs、plonk_bn254.rs、halo2.rs、halo2_ipa.rs、halo2_ipa_params.rs、halo2_ipa_registry.rs、halo2_range_lookup.rs、poseidon.rs、poseidon1_halo2.rs、poseidon2.rs、poseidon2_chip.rs、poseidon2_gadget.rs、poseidon2_halo2.rs 等を inventory に従い除去する。単体 bn254.rs / bn254_field.rs は保持。共通/非 BN254 の実装は切り分け、groth16_bls12381*、groth16_circuit.rs、Zakura、Plonky2/3、その他を名前だけで削除しない。
+- [x] lib.rs / fixture.rs、src/bin、examples、tests、benches、Cargo [[bin]]/required-features、関連 WASM/ICP script・module/export/cfg を整理する。退役 proof/hash の generator/verifier とその機能 fixture の現行実行経路を除去する。
+- [x] C ABI/header の BN254 Groth16/PLONK/Halo2 KZG/IPA/Poseidon/Poseidon2 roots、旧 dispatch を除去し、retained roots（BN254 単体を含む）の公開契約を保持する。正確な symbol set は Rust extern、header、archives.json、nm で確定する。
+- [x] src/rustcrypto.nim、algorithm umbrella、廃止 wrapper/FFI bindings/import/export を整理し、旧 module/define で §2.4 の診断・warning/明示拒否を実装する。
+- [x] Cargo.toml の bn254-legacy、bn254-field-only、BN254 専用 halo2-ipa-* feature、不要な direct/target-specific/dev/build deps、[patch]、bin/test 定義を除去する。genshi-core、genshi-math、snark-verifier、halo2-axiom、light-poseidon 等の退役 backend 専用依存、不要になった third_party/halo2-axiom-0.5.3 等を参照不在確認後に削除する。Cargo で lockfile を再生成し、単体 BN254・共有 arkworks 等は保持、退役 backend 固有 entry は除去、無関係な version upgrade は行わない。vendor/checksum/license index も同期する。
+- [x] その他の BN254 への直接/推移依存を source、feature、target、archive、共有 helper、dev/test まで追跡し除去する。
 
 ### T05 — Archive・Nimble・配布 bundle
 
-- [ ] rustcrypto-ffi/tools/archives.json の bn254 / bn254_field を独立 profile として保持する。**poseidon、poseidon2、groth16、groth16_prover、plonk_bn254、halo2_kzg、halo2_ipa の7 archive ID を削除**する。
-- [ ] build_archives.py、profile policy、root ownership、manifest dependencies/linkOrder、allow/deny rules、schema の期待値を同期する。既存 schema は不必要に変更しない。非 BN254 archive が BN254 backend root を定義・参照・依存しないことを保証する。standalone bundle に退役 backend/余計な暗号方式を含めない。
-- [ ] rustcrypto.nimble に fetchRustFfiBn254・独立 build/test task を整備し、fetchRustFfiBn254Legacy / fetchRustFfiBn254FieldOnly と退役 task aliases を除去する。
-- [ ] fetch_rustcrypto_ffi.nim、sync_local_rustcrypto_ffi.nim、vendor/cache/manifest resolver を更新。version/target/profile/checksum/schema mismatch、archive 欠落/余剰、集約 archive、stale legacy cache や古い bundle への自動 fallback を拒否する。標準 + 独立 BN254 の共存も正しく扱い、BN254 非依存の新 API は BN254 asset なしで利用可能とする。
-- [ ] release staging/listing/checksum scripts と関連 workflow の feature/profile/asset listing を同期し、退役 legacy/field-only bundle jobs/asset names を削除する。standard、非 BN254 optional、独立 BN254 の各 bundle をローカルで実 build/stage/install 可能にする。
-- [ ] 新規 install、古い legacy cache が残る install、standard+BN254 共存構成の consumer を実検証する。既存のユーザー cache/過去 asset を勝手に消去・上書きせず、新 package が利用しないことを確認する。
+- [x] rustcrypto-ffi/tools/archives.json の bn254 / bn254_field を独立 profile として保持する。**poseidon、poseidon2、groth16、groth16_prover、plonk_bn254、halo2_kzg、halo2_ipa の7 archive ID を削除**する。
+- [x] build_archives.py、profile policy、root ownership、manifest dependencies/linkOrder、allow/deny rules、schema の期待値を同期する。既存 schema は不必要に変更しない。非 BN254 archive が BN254 backend root を定義・参照・依存しないことを保証する。standalone bundle に退役 backend/余計な暗号方式を含めない。
+- [x] rustcrypto.nimble に fetchRustFfiBn254・独立 build/test task を整備し、fetchRustFfiBn254Legacy / fetchRustFfiBn254FieldOnly と退役 task aliases を除去する。
+- [x] fetch_rustcrypto_ffi.nim、sync_local_rustcrypto_ffi.nim、vendor/cache/manifest resolver を更新。version/target/profile/checksum/schema mismatch、archive 欠落/余剰、集約 archive、stale legacy cache や古い bundle への自動 fallback を拒否する。標準 + 独立 BN254 の共存も正しく扱い、BN254 非依存の新 API は BN254 asset なしで利用可能とする。
+- [x] release staging/listing/checksum scripts と関連 workflow の feature/profile/asset listing を同期し、退役 legacy/field-only bundle jobs/asset names を削除する。standard、非 BN254 optional、独立 BN254 の各 bundle をローカルで実 build/stage/install 可能にする。
+- [x] 新規 install、古い legacy cache が残る install、standard+BN254 共存構成の consumer を実検証する。既存のユーザー cache/過去 asset を勝手に消去・上書きせず、新 package が利用しないことを確認する。
 
 ### T06 — 依存境界と廃止 gate
 
-- [ ] ci/bn254_legacy_files.txt と ci/test_migration_priority.sh の gate を、(a) 独立 BN254 positive、(b) 非 BN254 dependency-zero positive、(c) 退役 backend/feature/API/asset negative、の境界強制へ整理する。
-- [ ] ci/test_feature_contract.sh、test_archive_split.sh、test_release_archive_staging.sh、validate_rustcrypto_ffi_bundle.sh、check_release_archive_listing.sh、test_release_consumer.sh、field profile/header tests 等を同期する。test_bn254_legacy_optin.sh は削除または退役拒否専用に置換し、保持する point/codec/ABI/negative test は失わない。
-- [ ] case-insensitive aliases（bn254、bn256、alt_bn128、ark_bn254、halo2curves::bn256、genshi、snark_verifier、light_poseidon、bn254_x5 等）を source/path/Cargo/target/vendor/manifest/Nim/C export で監査する。許容例外は独立 BN254 の限定 path/feature/symbol、pure codec、必要な metadata/試験、廃止診断、履歴記録、gate の禁止語/negative vector のみに限定する。production source 全体を覆う blanket allowlist は禁止する。
-- [ ] CI gate の synthetic negative self-test を追加し、非 BN254 方式から BN254 import/call/feature/dependency/symbol/archive を混入させた場合、standard asset に単体 BN254 を混入させた場合、standalone asset に退役 hash/proof backend を混入させた場合はすべて確実に fail することを確認する。正常な standalone、pure codec、正当な BLS/Pasta/Goldilocks 共有依存は誤検知しない。
-- [ ] 退役 feature/define/module/C ABI/ID/wire の拒否と deprecated/removed 診断を試験し、新方式 API の positive consumer と同時に gate 化する。
+- [x] ci/bn254_legacy_files.txt と ci/test_migration_priority.sh の gate を、(a) 独立 BN254 positive、(b) 非 BN254 dependency-zero positive、(c) 退役 backend/feature/API/asset negative、の境界強制へ整理する。
+- [x] ci/test_feature_contract.sh、test_archive_split.sh、test_release_archive_staging.sh、validate_rustcrypto_ffi_bundle.sh、check_release_archive_listing.sh、test_release_consumer.sh、field profile/header tests 等を同期する。test_bn254_legacy_optin.sh は削除または退役拒否専用に置換し、保持する point/codec/ABI/negative test は失わない。
+- [x] case-insensitive aliases（bn254、bn256、alt_bn128、ark_bn254、halo2curves::bn256、genshi、snark_verifier、light_poseidon、bn254_x5 等）を source/path/Cargo/target/vendor/manifest/Nim/C export で監査する。許容例外は独立 BN254 の限定 path/feature/symbol、pure codec、必要な metadata/試験、廃止診断、履歴記録、gate の禁止語/negative vector のみに限定する。production source 全体を覆う blanket allowlist は禁止する。
+- [x] CI gate の synthetic negative self-test を追加し、非 BN254 方式から BN254 import/call/feature/dependency/symbol/archive を混入させた場合、standard asset に単体 BN254 を混入させた場合、standalone asset に退役 hash/proof backend を混入させた場合はすべて確実に fail することを確認する。正常な standalone、pure codec、正当な BLS/Pasta/Goldilocks 共有依存は誤検知しない。
+- [x] 退役 feature/define/module/C ABI/ID/wire の拒否と deprecated/removed 診断を試験し、新方式 API の positive consumer と同時に gate 化する。
 
 ### T07 — ローカル統合検証・ドキュメント・最終監査
 
-- [ ] §6 の全必須検証を実行する。既存 KAT/negative、Rust 内部、Native/WASI proof interop、verify-only/entropy、archive/ABI/manifest、Bare Wasm final link、ローカル install/consumer 契約を保持する。
-- [ ] docs/engineering/bn254-stage-d-evidence.md（推奨）に基準 SHA、実行 command、toolchain、target/profile、テスト件数/exit status、必要な実測、artifact checksum、差分監査、PASS/FAIL/NOT EXECUTED、未対応範囲を記録する。branch rule と実状態を同期する。
-- [ ] README、ADR-0114/0111、関連 ADR、Stage C–D plan、BN254/Nim/C API docs、hash/field profiles、zkp-dependencies、migration guide、release-artifacts、0.4.0 release notes、#128 coverage/capability table を現行仕様に同期する。0.4.0 の独立 BN254 利用手順、新方式 API の具体例、廃止 API/feature/asset と拒否理由、PQC 上の制約、対応/非対応を記載する。
-- [ ] 保存済みの過去 release/tag/asset を変更しない。利用可能なローカル履歴 artifact の基準 SHA/版/checksum と隔離参照・復元手順を記録し、履歴検証が必要な場合は過去固定版のみを使用する。旧 proof/hash の generator/verifier を現行 tree に戻さない。拒否テストに必要な最小の inert negative vector のみ、機能 fixture と分離して保持可能。
-- [ ] 最終差分・設計・API/ABI・実装・テスト・配布・進捗を再監査し、§7 の Definition of Done をすべて満たすまで継続する。
+- [x] §6 の全必須検証を実行する。既存 KAT/negative、Rust 内部、Native/WASI proof interop、verify-only/entropy、archive/ABI/manifest、Bare Wasm final link、ローカル install/consumer 契約を保持する。
+- [x] docs/engineering/bn254-stage-d-evidence.md（推奨）に基準 SHA、実行 command、toolchain、target/profile、テスト件数/exit status、必要な実測、artifact checksum、差分監査、PASS/FAIL/NOT EXECUTED、未対応範囲を記録する。branch rule と実状態を同期する。
+- [x] README、ADR-0114/0111、関連 ADR、Stage C–D plan、BN254/Nim/C API docs、hash/field profiles、zkp-dependencies、migration guide、release-artifacts、0.4.0 release notes、#128 coverage/capability table を現行仕様に同期する。0.4.0 の独立 BN254 利用手順、新方式 API の具体例、廃止 API/feature/asset と拒否理由、PQC 上の制約、対応/非対応を記載する。
+- [x] 保存済みの過去 release/tag/asset を変更しない。利用可能なローカル履歴 artifact の基準 SHA/版/checksum と隔離参照・復元手順を記録し、履歴検証が必要な場合は過去固定版のみを使用する。旧 proof/hash の generator/verifier を現行 tree に戻さない。拒否テストに必要な最小の inert negative vector のみ、機能 fixture と分離して保持可能。
+- [x] 最終差分・設計・API/ABI・実装・テスト・配布・進捗を再監査し、§7 の Definition of Done をすべて満たすまで継続する。
 
 ## 6. 検証仕様
 
@@ -218,14 +218,14 @@ nimble buildWasm
 
 ## 7. Definition of Done
 
-- [ ] T01〜T07 と V01〜V09 のコンテナ内必須項目がすべて完了し、branch rule・実装・検証記録・設計文書が一致する。
-- [ ] BN254 standalone は独立 opt-in として利用可能であり、BN254 2 archive、既存 Fr/G1/G2 API/ABI/encoding/validation、field profile ID=1 pure codec が維持される。
-- [ ] 全 BN254 依存暗号・署名・ZKP・hash 処理は非 BN254 新方式へ切替済みで、現行 tree と全配布 profile に実行可能な退役 backend が存在しない。代替不可の capability は明示非対応であり、BN254 へ fallback しない。
-- [ ] 全旧公開 API の新 API 対応表、実装・利用例、対応/非対応範囲が揃い、必要な新 API が実際に動作することを確認済み。旧 API を deprecated/removed と表示し警告/明示拒否する。動作する legacy shim は存在しない。
-- [ ] 非 BN254 方式の direct/transitive dependency、Cargo feature、Nim/C ABI、archive/manifest/consumer に BN254 backend がなく、standalone と非 BN254 の共存でも依存方向が正しい。退役7 archive、旧 feature/define/asset policy が残らない。
-- [ ] 新方式と独立 BN254 の Native/WASI 機能試験、対応 profile の Bare Wasm final link/validation、既存 retained regression、verify-only/entropy/ABI/配布契約、退役拒否・gate self-test がすべて成功する。
-- [ ] 現行の非 BN254 API/ABI/profile ID/feature/target への意図しない巻き添えがない。旧 proof/hash ID/wire 再割当なし、silent fallback なし、過去 artifact の改変なし。
-- [ ] ローカル staged artifacts と hash、再現可能な test/evidence、残る制約・対応外・PQC 上の制限を明記。外部実行・本番承認・監査結果を捏造しない。
+- [x] T01〜T07 と V01〜V09 のコンテナ内必須項目がすべて完了し、branch rule・実装・検証記録・設計文書が一致する。
+- [x] BN254 standalone は独立 opt-in として利用可能であり、BN254 2 archive、既存 Fr/G1/G2 API/ABI/encoding/validation、field profile ID=1 pure codec が維持される。
+- [x] 全 BN254 依存暗号・署名・ZKP・hash 処理は非 BN254 新方式へ切替済みで、現行 tree と全配布 profile に実行可能な退役 backend が存在しない。代替不可の capability は明示非対応であり、BN254 へ fallback しない。
+- [x] 全旧公開 API の新 API 対応表、実装・利用例、対応/非対応範囲が揃い、必要な新 API が実際に動作することを確認済み。旧 API を deprecated/removed と表示し警告/明示拒否する。動作する legacy shim は存在しない。
+- [x] 非 BN254 方式の direct/transitive dependency、Cargo feature、Nim/C ABI、archive/manifest/consumer に BN254 backend がなく、standalone と非 BN254 の共存でも依存方向が正しい。退役7 archive、旧 feature/define/asset policy が残らない。
+- [x] 新方式と独立 BN254 の Native/WASI 機能試験、対応 profile の Bare Wasm final link/validation、既存 retained regression、verify-only/entropy/ABI/配布契約、退役拒否・gate self-test がすべて成功する。
+- [x] 現行の非 BN254 API/ABI/profile ID/feature/target への意図しない巻き添えがない。旧 proof/hash ID/wire 再割当なし、silent fallback なし、過去 artifact の改変なし。
+- [x] ローカル staged artifacts と hash、再現可能な test/evidence、残る制約・対応外・PQC 上の制限を明記。外部実行・本番承認・監査結果を捏造しない。
 
 ## 8. 関連設計・対象外
 
@@ -235,3 +235,35 @@ nimble buildWasm
 **対象外**: BN254 単体の削除、単体曲線の新規演算/pairing/署名/proof API の拡張、新 proof system・新 hash parameter の独自開発、ライブラリ全体の PQC 化（PQC 署名/KEM は別 Issue）、旧 BN254 依存 API の互換実装、実資産/外部 consumer の移行認可、他方式の無関係な削除、一般 CI 再設計、外部監査、公開 release の実行、本番採用承認。
 
 本 Issue は次期 0.4.0 の実装・ローカル検証仕様であり、全タスクに着手可能である。
+
+## 調査結果・設計まとめ（T01 完了時点）
+
+- 基準 HEAD: `7820b38dd55051408be3069b6d07c0876b9a4db2`（Branch 129 開始時、working tree clean）。
+- maintainer の 0.4.0 breaking cutover 着手許可は本 Issue で提供済みとして記録し、再承認を待たない。
+- T01 inventory / 旧 API→新 API 対応表 / 確定契約は
+  `docs/engineering/bn254-stage-d-inventory.md` を正規情報源とする。
+- 独立 BN254: Cargo `bn254`（`minimal,bn254` 最小）、Nim `rustcryptoBn254`、
+  module `bn254` / `bn254_field`、archive `bn254` / `bn254_field`、
+  asset `rustcrypto-ffi-bn254-v<version>-<target>.tar.gz`、Nimble
+  `fetchRustFfiBn254` / `buildRustFfiBn254` / `testBn254`。旧 define
+  `rustcryptoBn254Legacy` / `rustcryptoBn254FieldOnly` は warning + compile error。
+- 退役対象: Groth16/BN254, PLONK/BN254, Halo2 KZG/BN254, Halo2 IPA/BN254,
+  Poseidon/BN254, Poseidon2/BN254、及び関連 Rust/Nim/C ABI/example/test/fixture/
+  feature/archive/asset。退役 7 archive ID は manifest から削除。
+- 非 BN254 の正規 API は #119/#122/#120/#121/#124 で統合済みの Plonky3 application
+  AIR / Zakura Pasta IPA / Groth16 BLS12-381 v2 / HP-3 HP-4 hash API を再利用し、
+  重複実装しない。consumer / test / CI を新境界へ同期する。
+- 検証は S1 Native / S2 WASI（`/tmp/opencode/wasi-sdk` + `/tmp/opencode/wasmer-extract/bin/wasmer`）/
+  S3 Bare Wasm / 配布・gate を実行し、`docs/engineering/bn254-stage-d-evidence.md`
+  に記録する。
+
+
+## 進捗メモ（統合検証中）
+
+- T02: `minimal,bn254` 独立 archive（bn254 / bn254_field / field_profile / common）、Nim `rustcryptoBn254` 直接/umbrella consumer、Native/WASI 35 cases、Bare Wasm final link を確認済み。
+- T04: Rust退役 backend/依存/example/test/fixture/third_party を削除。`cargo metadata --locked`、default/full/minimal/minimal,bn254/plonky3/zakura/groth16-bls12381(+prover) check、退役 feature 8種 unknown-feature 失敗を確認済み。
+- T05: archives.json 退役7 ID削除、独立 BN254 bundle `rustcrypto-ffi-bn254-v0.4.0-*.tar.gz` staging/checksum、`fetchRustFfiBn254`/`buildRustFfiBn254`/`testBn254`、release consumer の標準+BN254共存/隔離install/stale cache 検証を確認済み。
+- T06: `ci/test_migration_priority.sh`（self-test 53 checks）、`ci/test_retired_bn254_rejection.sh`、feature/archive/field-profile/prepared/fail-closed/staging/wasm contracts を実行済み。
+- T03: 新方式 API を実 consumer / KAT / negative / interop で検証済み（Zakura、Groth16/BLS12-381 v2、PLONK/Halo2 migration FRI/IPA、Plonky3 application S2/S3）。旧 BN254 example/test/consumer は削除/置換済み。
+- T07: S1 Native（release 240 / bn254 35）、S2 WASI 全プロファイル（標準/BLS/Zakura/Bulletproofs/Plonky3/migration FRI/interop/T15）、S3 Bare Wasm 全プロファイル、V01〜V09、移行 example gate、release consumer（source build + prepared reuse/共存/stale cache）、standard/BN254 3-target staging/identity をすべて PASS。最終差分監査・`git diff --check`・docs/branch rule 同期完了。
+- 生成 staged tarball hash と制約（macOS/外部 CI/公開 release/監査は未実行）は `docs/engineering/bn254-stage-d-evidence.md` に記録済み。全タスク・受け入れ条件・DoD を満たし完了。

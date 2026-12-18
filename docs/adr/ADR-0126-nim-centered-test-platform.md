@@ -1,5 +1,7 @@
 # ADR-0126: Nim 中心のテスト基盤（Native + Wasmer/WASI + Bare Wasm build）
 
+> **0.4.0 追補（#129、2026-12-18）:** BN254 は独立 opt-in standalone（`-d:rustcryptoBn254` / Cargo `minimal,bn254` / archives `bn254` + `bn254_field` / `testBn254`）に置換され、旧 `bn254-legacy` / `bn254-field-only` profile と BN254 proof/hash backend は REMOVED された。本文中の旧 legacy 行・件数は historical。
+
 - Status: Accepted（#128 PR scope、experimental）
 - Date: 2026-12-15
 - Related: ADR-0097, ADR-0110, ADR-0118, ADR-0125,
@@ -71,7 +73,7 @@ flags は `ci/test_wasi.sh` と `docs/engineering/test-migration.md` に記録�
 | Profile / feature | Native | WASI | Bare Wasm | 備考 |
 |---|---|---|---|---|
 | default（SHA-256 等の標準暗号） | MUST | MUST | MUST（link のみ） | 最初の必須経路 |
-| BN254 legacy opt-in | MUST | capability table に従う | MUST（link のみ） | 既存サポートを無断で縮小しない |
+| BN254 standalone（独立 opt-in。旧 legacy / field-only は 0.4.0 #129 で REMOVED） | MUST | capability table に従う（`-d:rustcryptoBn254` / `testBn254`） | MUST（link のみ、実行しない） | 既存 Fr/G1/G2 サポートを無断で縮小しない。旧 retired backend は substitute しない |
 | Plonky3 / Plonky3 application | MUST | capability table に従う | MUST（link のみ） | 既存の native/JS 実績を Nim へ移す |
 | Groth16 / BLS12-381 | MUST | capability table に従う | MUST（link のみ） | prover は Nim で実測済み |
 | Zakura / Pasta | MUST | capability table に従う | MUST（link のみ） | 既存 native を維持 |
@@ -129,7 +131,7 @@ rollback に限定し、恒久的な二重運用にしない。
   - Groth16/BLS12-381 canonical prover: setup/prove/verify、Poseidon、Merkle32、
     PRF、prepared key を含む 21 tests PASS。
   - Halo2 IPA: prepare/prove/verify を含む 15 tests PASS。
-  - Groth16/BN254 legacy opt-in: setup/prove/verify 4 tests PASS。
+  - 履歴（#129 で REMOVED）: Groth16/BN254 legacy opt-in の setup/prove/verify 4 tests は旧記録。現行 replacement は独立 BN254 standalone（`testBn254`）＋新 API（Plonky3/Zakura/BLS v2）で、実行結果は Stage D evidence を参照。
   - circom/snarkjs は proof 生成に不要。外部実装ベクトルの再生成専用である。
 - 2026-12-15: T02 WASI PoC 実測（Nim 2.2.12 / WASI SDK 35.0+m / Wasmer 7.6.0）。
   - SHA-256 KAT smoke を wasm32-wasip1 へ compile/link し、Wasmer で
@@ -153,7 +155,7 @@ rollback に限定し、恒久的な二重運用にしない。
 R10 では CI の重複 build/実行を削減するため、通常 PR の論理 job を 6 に集約した。
 `test.yml` の通常 PR logical jobs は `s1-native-linux`（matrix `core` / `zkp-a` /
 `zkp-b`）、`macos-arm64-smoke`、`s2-wasi`、`s3-bare-wasm`、`contract`、
-`linux-x86_64-docker-compose` の 6 つで、手動専用の `zkp-benchmarks` を別に残す。
+`linux-x86_64-docker-compose` の 6 つ。旧 `zkp-benchmarks` job は退役 backend とともに 0.4.0 #129 で削除し、保持する benchmark は明示 opt-in Nimble task として維持する。
 S3 Bare Wasm は従来どおり Build-only であり実行しない。
 
 - 旧独立 job（`archive-split-native`, `release-consumer`, `lean-pq`, `zakura`,

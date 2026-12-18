@@ -9,8 +9,10 @@
       "files": ["src/ffi.rs"],
       "optional": true,
       "forbiddenSymbolPrefixes": [
-        "rustcrypto_groth16_bn254_prove",
-        "rustcrypto_halo2_ipa_",
+        "rustcrypto_groth16_",
+        "rustcrypto_halo2_",
+        "rustcrypto_plonk_",
+        "rustcrypto_poseidon",
         "rustcrypto_plonky3_app_"
       ],
       "systemLinkFlags": ["-lm"]

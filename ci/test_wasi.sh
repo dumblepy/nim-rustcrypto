@@ -27,8 +27,11 @@
 #                          required gates.
 #   --profile PROFILE      release (default) or debug
 #   --features LIST        Cargo features for ci/build_test_archives.sh
+#   --no-default-features  pass --no-default-features to Cargo while preparing
+#                          archives (required for standalone bn254)
 #   --profile-label LABEL  archive profile label (default: PROFILE)
-#   --policy POLICY        archive bundle validation policy (default: standard)
+#   --policy POLICY        archive bundle validation policy: any|standard|bn254
+#                          (default: standard)
 #   --nim-define NAME      extra `-d:NAME` passed to the Nim compile (repeatable)
 #   --require-symbol NAME  required defined WASM symbol (repeatable; default: rustcrypto_sha256)
 #   --env KEY=VALUE        environment variable passed to Wasmer (repeatable)
@@ -77,6 +80,7 @@ suite="algorithm"
 source_override=""
 profile="release"
 features=""
+no_default_features=0
 profile_label=""
 policy="standard"
 nim_defines=()
@@ -106,7 +110,8 @@ usage() {
   cat >&2 <<'USAGE'
 usage: bash ci/test_wasi.sh [--suite algorithm|roots|smoke|exec-smoke|failure] [--source PATH]
        [--contract-only] [--profile release|debug] [--features LIST]
-       [--profile-label LABEL] [--policy any|standard|legacy|field-only]
+       [--no-default-features]
+       [--profile-label LABEL] [--policy any|standard|bn254]
        [--nim-define NAME] [--require-symbol NAME] [--env KEY=VALUE]
        [--app-arg VALUE] [--timeout SECONDS] [--no-prepare-archives]
        [--require-prepared-identity]
@@ -141,6 +146,8 @@ while [[ $# -gt 0 ]]; do
     --features)
       [[ $# -ge 2 ]] || { usage; fail "--features requires a value"; }
       features="$2"; shift 2 ;;
+    --no-default-features)
+      no_default_features=1; shift ;;
     --profile-label)
       [[ $# -ge 2 ]] || { usage; fail "--profile-label requires a value"; }
       profile_label="$2"; shift 2 ;;
@@ -197,7 +204,7 @@ case "$require_prepared_identity" in
   *) fail "RUSTCRYPTO_REQUIRE_PREPARED_IDENTITY must be 0 or 1: $require_prepared_identity" ;;
 esac
 case "$policy" in
-  any|standard|legacy|field-only) ;;
+  any|standard|bn254) ;;
   *) usage; fail "invalid policy: $policy" ;;
 esac
 if ! [[ "$timeout_seconds" =~ ^[1-9][0-9]*$ ]]; then
@@ -214,6 +221,12 @@ if ! [[ "$profile_label" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
 fi
 if [[ -n "$features" && "$features" != "full" && "$profile_label" == "$profile" ]]; then
   fail "opt-in --features requires a distinct --profile-label"
+fi
+if [[ "$no_default_features" -eq 1 && "$profile_label" == "$profile" ]]; then
+  fail "--no-default-features requires a distinct --profile-label"
+fi
+if [[ "$no_default_features" -eq 1 && "$features" == "full" ]]; then
+  fail "--no-default-features cannot be combined with --features full"
 fi
 
 # Install the EXIT trap before creating the diagnostic workspace so early
@@ -317,10 +330,13 @@ if [[ "$prepare_archives" -eq 1 ]]; then
     --profile-label "$profile_label"
     --policy "$policy"
   )
+  if [[ "$no_default_features" -eq 1 ]]; then
+    build_args+=(--no-default-features)
+  fi
   if [[ -n "$features" ]]; then
     build_args+=(--features "$features")
   fi
-  echo "==> preparing wasm32-wasip1 archives (profile=$profile_label)"
+  echo "==> preparing wasm32-wasip1 archives (profile=$profile_label policy=$policy)"
   if ! bash "$repo_root/ci/build_test_archives.sh" "${build_args[@]}" 2>&1 | tee "$work_root/archive.log"; then
     fail "archive preparation failed"
   fi
@@ -370,6 +386,9 @@ if [[ "$require_prepared_identity" -eq 1 ]]; then
     --policy "$policy"
     --package-version "$cargo_version"
   )
+  if [[ "$no_default_features" -eq 1 ]]; then
+    prepared_args+=(--no-default-features)
+  fi
   if ! python3 "${prepared_args[@]}"; then
     fail "prepared bundle identity validation failed for wasm32-wasip1/$profile_label"
   fi
@@ -381,22 +400,31 @@ link_table="$(
     src/rustcrypto/tools/resolve_rustcrypto_ffi.nim \
     --link-table --profile="$profile_label" wasm32-wasip1
 )"
-sha256_link_line="$(printf '%s\n' "$link_table" | awk -F'\t' '$1 == "sha256" {print $2}')"
-if [[ -z "$sha256_link_line" ]]; then
-  fail "Nim resolver link table has no sha256 entry for wasm32-wasip1/$profile_label"
+if [[ "$policy" == "bn254" ]]; then
+  link_probe_id="bn254"
+else
+  link_probe_id="sha256"
 fi
-case "$sha256_link_line" in
-  *"$bundle_dir/librust_crypto_ffi_sha256.a"*)
+link_probe_line="$(printf '%s\n' "$link_table" | awk -F'\t' -v id="$link_probe_id" '$1 == id {print $2}')"
+if [[ -z "$link_probe_line" ]]; then
+  fail "Nim resolver link table has no $link_probe_id entry for wasm32-wasip1/$profile_label"
+fi
+case "$link_probe_line" in
+  *"$bundle_dir/librust_crypto_ffi_${link_probe_id}.a"*)
     ;;
   *)
-    fail "sha256 link args do not use the resolved wasm32-wasip1 archive: $sha256_link_line"
+    fail "$link_probe_id link args do not use the resolved wasm32-wasip1 archive: $link_probe_line"
     ;;
 esac
-case "$sha256_link_line" in
+case "$link_probe_line" in
   *librust_crypto_ffi.a*|*linux-x86_64*|*macos-arm64*|*wasm32-unknown-unknown*)
-    fail "sha256 link args reference an aggregate or wrong-target archive: $sha256_link_line"
+    fail "$link_probe_id link args reference an aggregate or wrong-target archive: $link_probe_line"
     ;;
 esac
+if [[ "$policy" == "bn254" ]]; then
+  printf '%s\n' "$link_table" | awk -F'\t' '$1 == "sha256" {found=1} END {exit found ? 0 : 1}' && \
+    fail "bn254 resolver link table unexpectedly exposes sha256"
+fi
 
 case "$suite" in
   algorithm)
@@ -429,8 +457,7 @@ formal_entry=""
 case "$suite_source" in
   "$repo_root"/tests/wasi/shared_suite.nim) formal_entry="shared_suite" ;;
   "$repo_root"/tests/wasi/root_suite.nim) formal_entry="root_suite" ;;
-  "$repo_root"/tests/wasi/bn254_field_suite.nim) formal_entry="bn254_field_suite" ;;
-  "$repo_root"/tests/wasi/bn254_legacy_suite.nim) formal_entry="bn254_legacy_suite" ;;
+  "$repo_root"/tests/wasi/bn254_suite.nim) formal_entry="bn254_suite" ;;
   "$repo_root"/tests/wasi/groth16_bls12381_suite.nim) formal_entry="groth16_bls12381_suite" ;;
   "$repo_root"/tests/wasi/groth16_bls12381_prover_suite.nim) formal_entry="groth16_bls12381_prover_suite" ;;
   "$repo_root"/tests/wasi/zakura_suite.nim) formal_entry="zakura_suite" ;;
@@ -552,7 +579,11 @@ if grep -Fq 'undefined_weak:' <<<"$nm_output"; then
   fail "wasm contains an unresolved weak symbol stub (likely C ABI/main mismatch)"
 fi
 if [[ ${#required_symbols[@]} -eq 0 ]]; then
-  required_symbols=(rustcrypto_sha256)
+  if [[ "$policy" == "bn254" ]]; then
+    required_symbols=(rustcrypto_bn254_g1_validate)
+  else
+    required_symbols=(rustcrypto_sha256)
+  fi
 fi
 for required_symbol in "${required_symbols[@]}"; do
   if ! [[ "$required_symbol" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then

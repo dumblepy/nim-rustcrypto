@@ -721,12 +721,13 @@ fn cross_air_cross_revision_legacy_kzg_and_ipa_bytes_are_rejected() {
         RUSTCRYPTO_ERR_INVALID_PARAMETER
     );
 
-    // Legacy KZG/BN254 RCH2* fixture artifacts: params, VK, proof, instances.
+    // Inert legacy KZG/BN254 RCH2* negative vector: params, VK, proof,
+    // instances. Example-owned copy used only for rejection assertions.
     let legacy_text = fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tests/fixtures/halo2_kzg_bn254_multi_v1.hex"),
+            .join("tests/inert_negative/halo2_kzg_bn254_multi_v1.hex"),
     )
-    .expect("read legacy halo2 kzg fixture");
+    .expect("read inert legacy halo2 kzg negative vector");
     let legacy: Vec<(String, Vec<u8>)> = legacy_text
         .lines()
         .filter(|line| !line.trim().is_empty())

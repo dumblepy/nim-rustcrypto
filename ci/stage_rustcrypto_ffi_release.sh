@@ -4,27 +4,36 @@
 # Usage:
 #   bash ci/stage_rustcrypto_ffi_release.sh <dist-dir> <target> <version> [policy]
 #
-# policy (optional, default "any"): any | standard | legacy | field-only.
-# It is forwarded to the validator and the archive listing checker.
+# policy (optional, default "any"): any | standard | bn254.
+# It is forwarded to the validator and the archive listing checker.  The
+# retired legacy/field-only profiles are rejected.
 #
-# <dist-dir> must contain <target>/release/{manifest.json,*.a}.  The script
-# validates that bundle, stages <target>/release into
-# rustcrypto-ffi-v<version>-<target>.tar.gz, delegates the archive listing
-# contract to ci/check_release_archive_listing.sh, and only publishes the
-# tarball together with its SHA-256 file once every check has succeeded.
+# <dist-dir> must contain <target>/<profile>/{manifest.json,*.a}:
+#   * standard uses <target>/release (profile label "release"), and
+#   * the independent BN254 bundle uses <target>/bn254 (profile label "bn254").
+# The script validates that bundle, stages <target>/<profile> into the release
+# tarball, delegates the archive listing contract to
+# ci/check_release_archive_listing.sh, and only publishes the tarball together
+# with its SHA-256 file once every check has succeeded.
+#
+# Asset names:
+#   * standard: rustcrypto-ffi-v<version>-<target>.tar.gz
+#   * bn254:    rustcrypto-ffi-bn254-v<version>-<target>.tar.gz
 #
 # Optional environment:
-#   RUSTCRYPTO_RELEASE_ASSET_KIND  asset kind inserted after `rustcrypto-ffi-`
-#                                  (e.g. bn254-legacy -> rustcrypto-ffi-bn254-legacy-v...).
-#   RUSTCRYPTO_RELEASE_PROFILE     expected manifest profile (default release;
-#                                  opt-in field-only bundles use field-only).
+#   RUSTCRYPTO_RELEASE_ASSET_KIND  asset kind inserted after `rustcrypto-ffi-`.
+#                                  For policy bn254 this defaults to and must
+#                                  remain `bn254`; retired names are rejected.
+#   RUSTCRYPTO_RELEASE_PROFILE     expected manifest profile / bundle directory.
+#                                  Defaults to `release` for `any`/`standard`
+#                                  and `bn254` for policy `bn254`.
 #
 # Design notes:
 # - Fail closed: a missing / broken tarball, checksum, or listing check must
 #   never leave a final asset behind that a later upload step could pick up.
 # - Portable across GNU tar / BSD tar and Bash 3.2 (macOS): no Bash 4
-#   features, no `grep -q` pipelines, no tar stderr suppression, no
-#   `|| true` failure swallowing.
+#   features, no `grep -q` pipelines, no tar stderr suppression, and no
+#   failure-swallowing pipeline patterns.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -38,7 +47,7 @@ usage: bash ci/stage_rustcrypto_ffi_release.sh <dist-dir> <target> <version> [po
     wasm32-wasip1
     macos-arm64
   <version> must match ^[0-9A-Za-z][0-9A-Za-z._+-]*$ (max 128 chars)
-  [policy] is one of: any (default), standard, legacy, field-only
+  [policy] is one of: any (default), standard, bn254
 USAGE
 }
 
@@ -53,7 +62,12 @@ target="$2"
 version="$3"
 policy="${4:-any}"
 case "$policy" in
-  any|standard|legacy|field-only)
+  any|standard|bn254)
+    ;;
+  legacy|field-only)
+    echo "stage_rustcrypto_ffi_release: retired policy is no longer supported: $policy (use bn254)" >&2
+    usage
+    exit 2
     ;;
   *)
     echo "stage_rustcrypto_ffi_release: invalid policy: $policy" >&2
@@ -61,15 +75,50 @@ case "$policy" in
     exit 2
     ;;
 esac
+
 asset_kind="${RUSTCRYPTO_RELEASE_ASSET_KIND:-}"
+release_profile="${RUSTCRYPTO_RELEASE_PROFILE:-}"
+if [ -z "$release_profile" ]; then
+  if [ "$policy" = "bn254" ]; then
+    release_profile="bn254"
+  else
+    release_profile="release"
+  fi
+fi
+if [ -z "$asset_kind" ] && [ "$policy" = "bn254" ]; then
+  asset_kind="bn254"
+fi
+
+case "$asset_kind" in
+  bn254-legacy|bn254-field-only|legacy|field-only)
+    echo "stage_rustcrypto_ffi_release: retired asset kind is no longer supported: $asset_kind" >&2
+    exit 2
+    ;;
+esac
 if [ -n "$asset_kind" ] && ! [[ "$asset_kind" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
   echo "stage_rustcrypto_ffi_release: invalid RUSTCRYPTO_RELEASE_ASSET_KIND: $asset_kind" >&2
   exit 2
 fi
-release_profile="${RUSTCRYPTO_RELEASE_PROFILE:-release}"
+case "$release_profile" in
+  legacy|field-only|bn254-legacy|bn254-field-only)
+    echo "stage_rustcrypto_ffi_release: retired profile label is no longer supported: $release_profile" >&2
+    exit 2
+    ;;
+esac
 if ! [[ "$release_profile" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
   echo "stage_rustcrypto_ffi_release: invalid RUSTCRYPTO_RELEASE_PROFILE: $release_profile" >&2
   exit 2
+fi
+if [ "$policy" = "bn254" ]; then
+  if [ "$release_profile" != "bn254" ] || [ "$asset_kind" != "bn254" ]; then
+    echo "stage_rustcrypto_ffi_release: bn254 policy requires profile=bn254 and asset kind=bn254" >&2
+    exit 2
+  fi
+elif [ "$policy" = "standard" ]; then
+  if [ "$release_profile" != "release" ] || [ -n "$asset_kind" ]; then
+    echo "stage_rustcrypto_ffi_release: standard policy requires profile=release and no asset kind" >&2
+    exit 2
+  fi
 fi
 
 case "$target" in
@@ -131,7 +180,7 @@ if [ ! -d "$dist_dir" ]; then
 fi
 dist_abs="$(cd "$dist_dir" && pwd -P)"
 
-bundle="$dist_abs/$target/release"
+bundle="$dist_abs/$target/$release_profile"
 if [ -n "$asset_kind" ]; then
   asset_basename="rustcrypto-ffi-${asset_kind}-v${version}-${target}.tar.gz"
 else
@@ -168,14 +217,14 @@ bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
   "$bundle" "$target" "$version" "$release_profile" "$policy"
 
 tmp_tarball="$workdir/$asset_basename"
-if ! tar -C "$dist_abs" -czf "$tmp_tarball" "$target/release"; then
+if ! tar -C "$dist_abs" -czf "$tmp_tarball" "$target/$release_profile"; then
   echo "tarball creation failed: $target" >&2
   exit 1
 fi
 
 # All archive listing checks (single listing pass, tar read errors, grep
-# 0/1/2+, legacy archive rejection, exact entry set, extracted validator) are
-# owned by the shared helper so Linux and macOS share one implementation.
+# 0/1/2+, archive rejection, exact entry set, extracted validator) are owned
+# by the shared helper so Linux and macOS share one implementation.
 bash "$repo_root/ci/check_release_archive_listing.sh" \
   "$tmp_tarball" "$target" "$bundle" "$version" "$release_profile" "$policy"
 

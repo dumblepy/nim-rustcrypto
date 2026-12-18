@@ -1,29 +1,24 @@
 #!/usr/bin/env bash
-# Field-only BN254 / field-profile separation gate (ADR-0114 Stage C).
+# Standard field-profile pure-codec separation gate (0.4.0).
 #
-# Verifies that the field-only archives are usable without the BN254 curve or
-# any proof backend:
-#   * the opt-in field-only bundle is built with `full,bn254-field-only` into
-#     dist/linux-x86_64/field-only (never overwriting standard dist/release);
-#   * the manifest contains field_profile/bn254_field/poseidon/poseidon2 and
-#     contains none of bn254/groth16/groth16_prover/plonk_bn254/halo2_kzg/
-#     halo2_ipa;
-#   * the physical poseidon/poseidon2 archives contain no curve/proof roots;
-#   * the Nim field-only tests pass with -d:rustcryptoBn254FieldOnly and the
-#     field-only manifest profile;
-#   * a fresh consumer importing only bn254_field, field_profile and poseidon2
-#     links without G1/G2, Groth16, Halo2 or PLONK roots.
+# Verifies that the standard bundle's `field_profile` archive is a pure
+# canonical codec with ID=1 (BN254 Fr legacy profile) codec validation only:
+#   * the standard bundle validates under policy `standard` and contains
+#     field_profile with no bn254/bn254_field or retired BN254 archives;
+#   * field_profile symbols are present and no BN254 backend root appears in
+#     any standard archive;
+#   * the shared Nim field-profile tests pass against the standard bundle;
+#   * a fresh consumer using only field_profile validates profile IDs 1..4 and
+#     links without any BN254 curve/field backend symbols.
 #
-# The legacy curve test (`test_bn254.nim`) is owned by the opt-in legacy gate
-# ci/test_bn254_legacy_optin.sh and is intentionally not run here.
+# The standalone BN254 bundle is checked separately by ci/test_bn254_standalone.sh.
 #
 # Usage:
 #   bash ci/test_field_profiles.sh
 #
 # Environment:
-#   CARGO_TARGET_DIR                  shared Cargo target directory
-#   RUSTCRYPTO_FIELD_ONLY_REBUILD=1   rebuild even when an existing bundle
-#                                     validates strictly
+#   CARGO_TARGET_DIR                     shared Cargo target directory
+#   RUSTCRYPTO_FIELD_PROFILE_REBUILD=1   rebuild standard bundle when missing/invalid
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -50,107 +45,61 @@ mkdir -p "$cargo_target_dir"
 cargo_target_dir="$(cd "$cargo_target_dir" && pwd)"
 export CARGO_TARGET_DIR="$cargo_target_dir"
 
-field_dir="$crate_dir/dist/linux-x86_64/field-only"
-manifest="$field_dir/manifest.json"
+version="$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$crate_dir/Cargo.toml" | head -n 1)"
+[[ -n "$version" ]] || fail "failed to read rustcrypto-ffi version from Cargo.toml"
 
-field_bundle_valid() {
+standard_dir="$crate_dir/dist/linux-x86_64/release"
+manifest="$standard_dir/manifest.json"
+
+standard_bundle_valid() {
   [[ -f "$manifest" ]] || return 1
   bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
-    "$field_dir" linux-x86_64 "" field-only field-only >/dev/null 2>&1 || return 1
-  local archive_id
-  for archive_id in field_profile bn254_field poseidon poseidon2 common; do
-    [[ -s "$field_dir/librust_crypto_ffi_${archive_id}.a" ]] || return 1
-  done
+    "$standard_dir" linux-x86_64 "$version" release standard >/dev/null 2>&1 || return 1
+  [[ -s "$standard_dir/librust_crypto_ffi_field_profile.a" ]] || return 1
   return 0
 }
 
-if [[ "${RUSTCRYPTO_FIELD_ONLY_REBUILD:-0}" == "1" ]] || ! field_bundle_valid; then
-  echo "==> Building opt-in field-only bundle (full,bn254-field-only)"
-  (
-    cd "$crate_dir"
-    cargo build --locked --release --lib --features full,bn254-field-only
-    staging="$cargo_target_dir/release/librust_crypto_ffi.a"
-    [[ -s "$staging" ]] || {
-      echo "missing field-only staging staticlib: $staging" >&2
-      exit 1
-    }
-    rm -rf "$field_dir"
-    python3 tools/build_archives.py \
-      --target linux-x86_64 \
-      --profile release \
-      --staging "$staging" \
-      --output "$field_dir" \
-      --profile-label field-only
-  )
+if [[ "${RUSTCRYPTO_FIELD_PROFILE_REBUILD:-0}" == "1" ]] || ! standard_bundle_valid; then
+  echo "==> Building standard bundle with field_profile pure codec"
+  bash "$repo_root/ci/build_test_archives.sh" \
+    --target linux-x86_64 --profile release --profile-label release \
+    --policy standard
 fi
 
-[[ -f "$manifest" ]] || fail "field-only manifest missing: $manifest"
+[[ -f "$manifest" ]] || fail "standard manifest missing: $manifest"
 
-echo "==> Validating field-only bundle policy"
+echo "==> Validating standard bundle policy"
 bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
-  "$field_dir" linux-x86_64 "" field-only field-only
+  "$standard_dir" linux-x86_64 "$version" release standard
 
-echo "==> Validating manifest dependencies and forbidden archives"
+echo "==> Validating field_profile manifest boundary"
 python3 - "$manifest" <<'PY'
 import json
-import os
+import pathlib
 import sys
 
-manifest_path = sys.argv[1]
-with open(manifest_path, encoding="utf-8") as handle:
-    manifest = json.load(handle)
-
+manifest_path = pathlib.Path(sys.argv[1])
+manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 archives = manifest.get("archives")
 if not isinstance(archives, dict):
     raise SystemExit("manifest has no archives object")
-
-required = ("field_profile", "bn254_field", "poseidon", "poseidon2", "common")
-for archive_id in required:
-    if archive_id not in archives:
-        raise SystemExit(f"manifest is missing archive {archive_id}")
-    entry = archives[archive_id]
-    archive_file = os.path.join(os.path.dirname(manifest_path), entry["file"])
-    if not os.path.isfile(archive_file):
-        raise SystemExit(f"{archive_id} archive file is missing: {archive_file}")
-
-forbidden = (
-    "bn254",
-    "groth16",
-    "groth16_prover",
-    "plonk_bn254",
-    "halo2_kzg",
-    "halo2_ipa",
-)
-for archive_id in forbidden:
-    if archive_id in archives:
-        raise SystemExit(f"field-only manifest must not contain archive {archive_id}")
-    if archive_id in manifest.get("algorithms", []):
-        raise SystemExit(f"field-only algorithms must not contain {archive_id}")
-    if os.path.exists(
-        os.path.join(os.path.dirname(manifest_path), f"librust_crypto_ffi_{archive_id}.a")
-    ):
-        raise SystemExit(f"field-only bundle contains forbidden archive file {archive_id}")
-
-def deps(archive_id):
-    return set(archives[archive_id].get("dependencies", []))
-
-for archive_id in ("poseidon", "poseidon2"):
-    current = deps(archive_id)
-    if "bn254_field" not in current:
-        raise SystemExit(f"{archive_id} does not depend on bn254_field: {sorted(current)}")
-    if "bn254" in current:
-        raise SystemExit(f"{archive_id} must not depend on the BN254 curve archive: {sorted(current)}")
-
-if "common" not in deps("bn254_field"):
-    raise SystemExit("bn254_field does not depend on common")
-if "common" not in deps("field_profile"):
-    raise SystemExit("field_profile does not depend on common")
-for archive_id in ("bn254_field", "field_profile"):
-    bad = deps(archive_id) & set(forbidden)
-    if bad:
-        raise SystemExit(f"{archive_id} depends on forbidden proof/curve archive: {sorted(bad)}")
-
-print("manifest dependencies OK")
+if "field_profile" not in archives:
+    raise SystemExit("standard manifest is missing field_profile")
+if "bn254" in archives or "bn254_field" in archives:
+    raise SystemExit("standard manifest must not contain bn254/bn254_field")
+retired = {
+    "poseidon", "poseidon2", "groth16", "groth16_prover",
+    "plonk_bn254", "halo2_kzg", "halo2_ipa",
+}
+for archive_id in sorted(retired & set(archives)):
+    raise SystemExit(f"standard manifest contains retired archive {archive_id}")
+for archive_id in ("field_profile", "bn254", "bn254_field"):
+    if (manifest_path.parent / f"librust_crypto_ffi_{archive_id}.a").exists() and archive_id != "field_profile":
+        raise SystemExit(f"standard bundle contains forbidden archive file {archive_id}")
+deps = set(archives["field_profile"].get("dependencies", []))
+if deps and deps != {"common"}:
+    raise SystemExit(f"field_profile must depend only on common, found {sorted(deps)}")
+print("standard field_profile manifest boundary OK")
 PY
 
 find_nm() {
@@ -185,16 +134,6 @@ assert_has_symbol() {
   fi
 }
 
-assert_no_symbol() {
-  local binary="$1"
-  local symbol="$2"
-  local symbols
-  symbols="$(defined_symbols "$binary")"
-  if grep -qx "$symbol" <<<"$symbols"; then
-    fail "$binary must not define symbol $symbol"
-  fi
-}
-
 assert_no_prefix() {
   local binary="$1"
   local prefix="$2"
@@ -205,37 +144,31 @@ assert_no_prefix() {
   fi
 }
 
-echo "==> Checking poseidon/poseidon2 archive symbol boundaries"
-for archive_id in poseidon poseidon2; do
-  archive="$field_dir/librust_crypto_ffi_${archive_id}.a"
-  [[ -f "$archive" ]] || fail "archive missing: $archive"
-  assert_no_symbol "$archive" rustcrypto_bn254_g1_validate
-  assert_no_symbol "$archive" rustcrypto_bn254_g2_validate
-  assert_no_symbol "$archive" rustcrypto_bn254_fr_validate
-  assert_no_prefix "$archive" rustcrypto_groth16_
-  assert_no_prefix "$archive" rustcrypto_halo2_
-  assert_no_prefix "$archive" rustcrypto_plonk_
+echo "==> Checking field_profile and standard archive symbol boundary"
+field_archive="$standard_dir/librust_crypto_ffi_field_profile.a"
+[[ -s "$field_archive" ]] || fail "field_profile archive missing: $field_archive"
+assert_has_symbol "$field_archive" rustcrypto_field_profile_validate
+assert_has_symbol "$field_archive" rustcrypto_field_profile_canonical_len
+for archive in "$standard_dir"/*.a; do
+  for prefix in \
+    rustcrypto_bn254_ \
+    rustcrypto_poseidon_ \
+    rustcrypto_poseidon2_ \
+    rustcrypto_groth16_bn254_ \
+    rustcrypto_plonk_bn254_ \
+    rustcrypto_halo2_; do
+    assert_no_prefix "$archive" "$prefix"
+  done
 done
-assert_has_symbol "$field_dir/librust_crypto_ffi_bn254_field.a" \
-  rustcrypto_bn254_field_fr_validate
-assert_has_symbol "$field_dir/librust_crypto_ffi_field_profile.a" \
-  rustcrypto_field_profile_validate
 
-echo "==> Running Nim field/profile tests (field-only profile)"
-for test_name in \
-  test_field_profile \
-  test_bn254_field \
-  test_poseidon \
-  test_poseidon2; do
-  (
-    cd "$repo_root"
-    nim c -r --hints:off --warnings:off \
-      -d:rustcryptoBn254FieldOnly \
-      -d:rustCryptoProfile=field-only \
-      --path:"$repo_root/src" \
-      "$repo_root/tests/algorithm/${test_name}.nim"
-  )
-done
+echo "==> Running shared Nim field-profile tests (standard release profile)"
+(
+  cd "$repo_root"
+  nim c -r --hints:off --warnings:off \
+    -d:rustCryptoProfile=release \
+    --path:"$repo_root/src" \
+    "$repo_root/tests/algorithm/test_field_profile.nim"
+)
 
 temp_base="${TMPDIR:-/tmp/opencode}"
 mkdir -p "$temp_base"
@@ -247,47 +180,47 @@ cleanup() {
 }
 trap cleanup EXIT
 
-consumer_source="$work_root/field_only_consumer.nim"
-consumer_exe="$work_root/field_only_consumer"
+consumer_source="$work_root/field_profile_consumer.nim"
+consumer_exe="$work_root/field_profile_consumer"
 cat > "$consumer_source" <<'NIM'
-import rustcrypto/algorithm/bn254_field
 import rustcrypto/algorithm/field_profile
-import rustcrypto/algorithm/poseidon2
-
-let one = fromHexFr("0000000000000000000000000000000000000000000000000000000000000001")
-let two = fromHexFr("0000000000000000000000000000000000000000000000000000000000000002")
-let three = fromHexFr("0000000000000000000000000000000000000000000000000000000000000003")
-doAssert Bn254Field.isCanonicalFr(one)
-let digest = Poseidon2Bn254.hash([one, two, three])
-doAssert digest.frToHex ==
-  "23864adb160dddf590f1d3303683ebcb914f828e2635f6e85a32f0a1aecd3dd8"
 
 let zero: array[32, byte] = default(array[32, byte])
+var one = zero
+one[31] = 1
 doAssert FieldProfile.validate(fpBn254FrLegacy, zero)
+doAssert FieldProfile.validate(fpBn254FrLegacy, one)
+doAssert FieldProfile.canonicalLength(fpBn254FrLegacy) == 32
+doAssert FieldProfile.canonicalLength(fpPastaFp) == 32
+doAssert FieldProfile.canonicalLength(fpBls12381Scalar) == 32
 let goldilocks = [1'u8, 0, 0, 0, 0, 0, 0, 0]
 doAssert FieldProfile.validate(fpGoldilocks, goldilocks)
 doAssert FieldProfile.statusRaw(99'u32, zero) == fpsUnsupportedProfile
+echo "field-profile-ok"
 NIM
 
-echo "==> Compiling fresh field-only consumer"
+echo "==> Compiling fresh standard field_profile consumer"
 (
   cd "$repo_root"
   nim c --hints:off --warnings:off \
-    -d:rustcryptoBn254FieldOnly \
-    -d:rustCryptoProfile=field-only \
+    -d:rustCryptoProfile=release \
     --path:"$repo_root/src" \
     -o:"$consumer_exe" "$consumer_source"
 )
-"$consumer_exe"
+output="$("$consumer_exe")"
+[[ "$output" == "field-profile-ok" ]] || fail "unexpected consumer output: $output"
 
-echo "==> Checking fresh field-only consumer symbol closure"
-assert_no_symbol "$consumer_exe" rustcrypto_bn254_g1_validate
-assert_no_symbol "$consumer_exe" rustcrypto_bn254_g2_validate
-assert_no_symbol "$consumer_exe" rustcrypto_bn254_fr_validate
-assert_no_prefix "$consumer_exe" rustcrypto_groth16_
-assert_no_prefix "$consumer_exe" rustcrypto_halo2_
-assert_no_prefix "$consumer_exe" rustcrypto_plonk_
-assert_has_symbol "$consumer_exe" rustcrypto_poseidon2_bn254_hash
-assert_has_symbol "$consumer_exe" rustcrypto_bn254_field_fr_validate
+echo "==> Checking fresh field_profile consumer symbol closure"
+for prefix in \
+  rustcrypto_bn254_ \
+  rustcrypto_poseidon_ \
+  rustcrypto_poseidon2_ \
+  rustcrypto_groth16_bn254_ \
+  rustcrypto_plonk_bn254_ \
+  rustcrypto_halo2_; do
+  assert_no_prefix "$consumer_exe" "$prefix"
+done
+assert_has_symbol "$consumer_exe" rustcrypto_field_profile_validate
+assert_has_symbol "$consumer_exe" rustcrypto_field_profile_canonical_len
 
 echo "field profile gate passed"

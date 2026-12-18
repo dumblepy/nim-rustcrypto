@@ -5,11 +5,13 @@
 #   bash ci/check_release_archive_listing.sh <tarball> <target> <bundle-dir> \
 #     [expected-version] [expected-profile] [policy]
 #
-# policy (optional, default "any"): any | standard | legacy | field-only.
+# policy (optional, default "any"): any | standard | bn254.
 # In addition to the manifest/checksum validation, the listing itself is
-# checked against the policy (standard forbids the 9 BN254 archives, legacy
-# requires them, field-only requires the field/hash archives and forbids
-# curve/proof archives).
+# checked against the policy:
+#   * standard forbids the independent BN254 archives and the retired 7
+#     backend archives (9 forbidden archive IDs total),
+#   * bn254 requires exactly {bn254, bn254_field, field_profile, common}.
+# The retired legacy/field-only policies and profile labels are rejected.
 #
 # The listing is produced exactly once and written to a file.  Checks then run
 # against that file instead of piping tar into grep -q, which avoids the
@@ -39,12 +41,35 @@ expected_profile="${5:-release}"
 policy="${6:-any}"
 
 case "$policy" in
-  any|standard|legacy|field-only) ;;
+  any|standard|bn254) ;;
+  legacy|field-only)
+    echo "retired policy is no longer supported: $policy (use bn254)" >&2
+    usage
+    ;;
   *)
-    echo "invalid policy: $policy (expected any, standard, legacy, or field-only)" >&2
+    echo "invalid policy: $policy (expected any, standard, or bn254)" >&2
     usage
     ;;
 esac
+
+case "$expected_profile" in
+  legacy|field-only|bn254-legacy|bn254-field-only)
+    echo "retired profile label is no longer supported: $expected_profile" >&2
+    usage
+    ;;
+esac
+if ! [[ "$expected_profile" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+  echo "invalid expected profile: $expected_profile" >&2
+  usage
+fi
+if [ "$policy" = "bn254" ] && [ "$expected_profile" != "bn254" ]; then
+  echo "bn254 policy requires expected profile bn254 (got: $expected_profile)" >&2
+  exit 2
+fi
+if [ "$policy" = "standard" ] && [ "$expected_profile" != "release" ]; then
+  echo "standard policy requires expected profile release (got: $expected_profile)" >&2
+  exit 2
+fi
 
 case "$target" in
   linux-x86_64|wasm32-unknown-unknown|wasm32-wasip1|macos-arm64)
@@ -78,6 +103,8 @@ cleanup() {
 trap cleanup EXIT
 
 listing="$work_dir/listing.txt"
+profile_prefix="$target/$expected_profile"
+manifest_entry="$profile_prefix/manifest.json"
 
 # Generate the listing once.  Never suppress tar's stderr: a truncated or
 # corrupt archive must be visible and must fail the check.
@@ -88,12 +115,12 @@ fi
 
 # The manifest must be present.  grep 0 = present, 1 = missing, >= 2 = the
 # listing could not be inspected and must not be treated as "missing" alone.
-if grep -Fqx -- "$target/release/manifest.json" "$listing"; then
+if grep -Fqx -- "$manifest_entry" "$listing"; then
   :
 else
   rc=$?
   if [ "$rc" -eq 1 ]; then
-    echo "staged tarball is missing $target/release/manifest.json" >&2
+    echo "staged tarball is missing $manifest_entry" >&2
   else
     echo "manifest listing check failed: $rc" >&2
   fi
@@ -102,7 +129,7 @@ fi
 
 # The old aggregate archive must be absent.  grep 1 is the only acceptable
 # result; a grep failure must never be treated as "absent" (fail-open).
-if grep -Fqx -- "$target/release/librust_crypto_ffi.a" "$listing"; then
+if grep -Fqx -- "$profile_prefix/librust_crypto_ffi.a" "$listing"; then
   echo "staged tarball contains the old aggregate archive" >&2
   exit 1
 else
@@ -116,7 +143,7 @@ fi
 # Reject old target-named archives.  Use a shell case glob rather than a
 # regular expression so the "." in ".a" is never a wildcard.  The loop reads
 # the file directly (no pipe), so exit propagates from the current shell.
-release_prefix="$target/release/"
+release_prefix="$profile_prefix/"
 while IFS= read -r entry; do
   case "$entry" in
     "$release_prefix"librust_crypto_ffi-*.a)
@@ -129,7 +156,7 @@ done < "$listing"
 # Check the complete listing against the manifest.  Only newline characters are
 # stripped from each line; surrounding whitespace is significant and will be
 # reported as an unexpected entry.
-python3 - "$listing" "$target" "$bundle_dir" "$tarball" "$policy" <<'PY'
+python3 - "$listing" "$target" "$bundle_dir" "$tarball" "$policy" "$expected_profile" <<'PY'
 import json
 import pathlib
 import sys
@@ -140,8 +167,11 @@ target = sys.argv[2]
 bundle_dir = pathlib.Path(sys.argv[3])
 tarball_path = pathlib.Path(sys.argv[4])
 policy = sys.argv[5]
+profile = sys.argv[6]
 
-BN254_ARCHIVES = {
+# Retired 7 backend archive IDs plus the independent BN254 pair.  The standard
+# bundle must contain none of them.
+STANDARD_FORBIDDEN_ARCHIVES = {
     "bn254",
     "bn254_field",
     "poseidon",
@@ -152,8 +182,7 @@ BN254_ARCHIVES = {
     "halo2_kzg",
     "halo2_ipa",
 }
-BN254_FIELD_ARCHIVES = {"bn254_field", "poseidon", "poseidon2"}
-BN254_CURVE_PROOF_ARCHIVES = BN254_ARCHIVES - BN254_FIELD_ARCHIVES
+BN254_ARCHIVES = {"bn254", "bn254_field", "field_profile", "common"}
 
 
 def fail(message):
@@ -171,7 +200,8 @@ archives = manifest.get("archives")
 if not isinstance(archives, dict) or not archives:
     fail(f"{manifest_path}: archives must be a non-empty object")
 
-expected_files = {f"{target}/release/manifest.json"}
+prefix = f"{target}/{profile}"
+expected_files = {f"{prefix}/manifest.json"}
 for archive_id in sorted(archives):
     entry = archives[archive_id]
     if not isinstance(entry, dict):
@@ -184,7 +214,7 @@ for archive_id in sorted(archives):
             f"{manifest_path}: archives[{archive_id!r}].file must be a basename, "
             f"found {file_name!r}"
         )
-    expected_files.add(f"{target}/release/{file_name}")
+    expected_files.add(f"{prefix}/{file_name}")
 
 # GNU tar and BSD tar normally emit directory entries with a trailing slash.
 # Accept the no-slash spelling too so a tar implementation cannot turn a valid
@@ -193,10 +223,10 @@ for archive_id in sorted(archives):
 allowed_dirs = {
     f"{target}",
     f"{target}/",
-    f"{target}/release",
-    f"{target}/release/",
+    f"{prefix}",
+    f"{prefix}/",
 }
-release_prefix = f"{target}/release/"
+release_prefix = f"{prefix}/"
 
 try:
     raw = listing_path.read_bytes()
@@ -253,24 +283,24 @@ listed_archive_ids = {
     if name.startswith("librust_crypto_ffi_") and name.endswith(".a")
 }
 if policy == "standard":
-    bad = sorted(BN254_ARCHIVES & listed_archive_ids)
+    bad = sorted(STANDARD_FORBIDDEN_ARCHIVES & listed_archive_ids)
     if bad:
-        errors.append(f"standard policy forbids BN254 archives in tarball: {bad}")
-elif policy == "legacy":
+        errors.append(
+            f"standard policy forbids BN254 and retired BN254 backend archives in tarball: {bad}"
+        )
+elif policy == "bn254":
     missing = sorted(BN254_ARCHIVES - listed_archive_ids)
     if missing:
-        errors.append(f"legacy policy requires 9 BN254 archives; missing: {missing}")
-elif policy == "field-only":
-    missing = sorted(BN254_FIELD_ARCHIVES - listed_archive_ids)
-    if missing:
-        errors.append(f"field-only policy requires field/hash archives; missing: {missing}")
-    bad = sorted(BN254_CURVE_PROOF_ARCHIVES & listed_archive_ids)
+        errors.append(
+            f"bn254 policy requires exactly bn254, bn254_field, field_profile, common; missing: {missing}"
+        )
+    bad = sorted(listed_archive_ids - BN254_ARCHIVES)
     if bad:
-        errors.append(f"field-only policy forbids curve/proof archives: {bad}")
+        errors.append(f"bn254 policy forbids extra archives in tarball: {bad}")
 
 # Validate member types before extraction.  A name-only listing cannot tell a
 # regular file from a symlink directory; extracting a symlinked
-# <target>/release would let later members escape the private directory.
+# <target>/<profile> would let later members escape the private directory.
 # tarfile gives us the type bits portably (GNU tar / BSD tar, Bash 3.2 host).
 try:
     with tarfile.open(tarball_path, mode="r:*") as archive:
@@ -279,7 +309,7 @@ except Exception as error:  # noqa: BLE001 - report the actual failure
     errors.append(f"failed to read tar members: {error}")
     members = []
 
-allowed_dir_names = {target, f"{target}/release"}
+allowed_dir_names = {target, prefix}
 for member in members:
     name = member.name
     if member.isdir():
@@ -317,10 +347,10 @@ if [ -s "$non_regular_list" ]; then
 fi
 
 bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
-  "$extract/$target/release" \
+  "$extract/$target/$expected_profile" \
   "$target" \
   "$expected_version" \
   "$expected_profile" \
   "$policy"
 
-echo "release tarball listing OK: $tarball (policy=$policy)"
+echo "release tarball listing OK: $tarball (policy=$policy profile=$expected_profile)"

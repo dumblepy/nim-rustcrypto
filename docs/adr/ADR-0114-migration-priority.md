@@ -2,10 +2,12 @@
 
 > **2026-12-11 規範的追補:** P0–P3 は維持する。[ADR-0115](ADR-0115-bls12381-hash-profile-review.md) に従い監査済み → 広く利用・継続保守 → 技術的採用可能の順で選定し experimental 実装・統合・試験を進める。P3 は並行整備可。外部監査/個別承認待ちによる停止は廃止する。Gate D と BN254 廃止は独立。
 >
-> **2026-12-15 追補（Stage C / 0.4.0）:** breaking release **0.4.0** で Stage C を実装する。`default = ["full"]` は維持し、`full` から `bn254-legacy` と `bn254-field-only` の両方を外す。標準 bundle に BN254 の curve/field/proof archive を含めず、legacy BN254 は **0.4.x の migration window に限り明示 opt-in** とする。Stage D は earliest **0.5.0**、かつ consumer の移行 evidence（少なくとも 90 日 / 1 release cycle）が揃った後に限り実施する。**Stage D は未完了であり、BN254 の完全削除を完了したものではない。** 詳細な決定は下記「Stage C 実装と解決済み決定」「Open decisions」および [v0.4.0 release notes](../releases/v0.4.0.md) を参照する。
+> **2026-12-15 追補（Stage C / 0.4.0、歴史）:** 初版 0.4.0 では `full` から `bn254-legacy` / `bn254-field-only` を外し、legacy/field-only を 0.4.x migration window の明示 opt-in とする段階計画を記録した。この migration window プランは **下記 2026-12-18 追補により superseded** である。
+>
+> **2026-12-18 追補（Stage D 完了 / 0.4.0 breaking cutover、#129）:** Branch 129 は maintainer 承認済みの 0.4.0 breaking cutover として **Stage D を実装した**。BN254 proof/hash backend（Groth16/BN254 verifier・prover、PLONK/BN254 genshi KZG、Halo2 KZG/BN254 SHPLONK、Halo2 IPA/BN254、Poseidon/BN254、Poseidon2/BN254、関連 circuit/gadget/Merkle/PRF）と、退役 Cargo features `bn254-legacy` / `bn254-field-only` / `halo2-ipa-*`、Nim defines `rustcryptoBn254Legacy` / `rustcryptoBn254FieldOnly`、退役 modules / C ABI roots / archive IDs（7 ID）/ assets を現行 tree と全配布物から **完全削除** した。BN254 は独立 opt-in の standalone 基本機能（Fr canonical codec と G1/G2 canonical validation）だけを保持する: Cargo feature `bn254`（`minimal,bn254` 最小）、Nim `-d:rustcryptoBn254`、modules `bn254.nim` / `bn254_field.nim`、archives `bn254` + `bn254_field`（独立 minimal は共有 `field_profile` + `common` の計 4 archive）、asset `rustcrypto-ffi-bn254-v<version>-<target>.tar.gz` + `.sha256`、Nimble `fetchRustFfiBn254` / `buildRustFfiBn254` / `testBn254`、target Native/WASI/Bare。既存の Fr 32B BE canonical codec・G1/G2 encoding・point-at-infinity・on-curve/subgroup・error contract は不変であり、新規 arithmetic / pairing / 署名 / proof API は追加しない。`field_profile` ID=1 は標準 bundle の純粋な canonical codec として残り、BN254 backend を import/link しない。旧 opt-in 経路・動作する legacy shim・silent fallback・旧 asset は存在しない。正規移行先は Plonky3 HP-4、Zakura HP-3、BLS12-381 v2（experimental fallback）。詳細は [Stage D inventory](../engineering/bn254-stage-d-inventory.md)、[Stage D evidence](../engineering/bn254-stage-d-evidence.md)、[v0.4.0 release notes](../releases/v0.4.0.md)、[migration guide](../migration-bn254-field-profiles.md) を参照する。
 
 
-状態: **Accepted direction（Stage A / B / C 実装済み。Stage C は 0.4.0 の breaking release。Stage D は未完了。production 承認ではない）**
+状態: **Accepted direction（Stage A / B / C は歴史、Stage D は 0.4.0 breaking cutover（#129）で実装済み。production 承認ではない）**
 
 日付: 2026-12-10
 
@@ -94,10 +96,12 @@ legacy の依存と配布を段階的に縮小する**ことである。
 |---|---|---|
 | A | BN254 境界の凍結。legacy 参照の allowlist、優先 profile の BN254 非依存検査、CI gate、inventory | 実装済み。main/current branch に統合済み（#124/#125/#126/#127） |
 | B | `bn254-legacy` feature を導入し、BN254 module を `full` から分離可能にする。当時は `full` が `bn254-legacy` を含んだ | 実装済み（Stage C 前の履歴）。main/current branch に統合済み（#124/#125/#126/#127） |
-| C | 既定 `full` / Nim 既定 bundle から BN254 を外し、legacy / field-only を明示 opt-in にする。breaking release **0.4.0**、release notes、migration guide、opt-in assets / defines | **0.4.0 で実装**（このブランチ。#115）。2026-12-15 に Linux x86_64 統合検証 PASS、詳細と未実行範囲は evidence §4h.5 を参照 |
-| D | migration window 後に legacy module / archive / fixture / C ABI を削除する | **未完了**（#115）。earliest 0.5.0、consumer 移行 evidence（少なくとも 90 日 / 1 release cycle）後 |
+| C | 既定 `full` / Nim 既定 bundle から BN254 を外し、legacy / field-only を明示 opt-in にする。breaking release **0.4.0**、release notes、migration guide、opt-in assets / defines | **歴史（superseded）**: 初版 0.4.0 の Stage C 記録。legacy/field-only opt-in は #129 で削除された |
+| D | legacy module / archive / fixture / C ABI を削除する | **0.4.0 breaking cutover（#129）で実装済み**。独立 BN254 opt-in のみ保持し、BN254 依存 proof/hash backend・旧 feature/define/ID/asset を完全削除。詳細は [Stage D inventory](../engineering/bn254-stage-d-inventory.md) / [evidence](../engineering/bn254-stage-d-evidence.md) |
 
-Stage A の実装:
+> **以下 Stage A / B / C の実装記述は歴史（superseded by #129）である。旧 feature / define / asset は現行手順ではない。**
+
+Stage A の実装（歴史）:
 
 - `ci/test_migration_priority.sh`: 優先 profile の dependency graph に
   `ark-bn254` がないこと、BN254 参照ファイルが allowlist 内であることを検査する。
@@ -118,7 +122,7 @@ Stage B の実装（Stage C 前の履歴。0.4.0 では `full` から除外済�
 - `minimal,bn254-legacy` は legacy の明示 opt-in 構成として compile する。
   Stage B 時点の既定 `full` の依存・wire・test は変更しなかった（履歴）。
 
-Stage C の実装（0.4.0、このブランチ）:
+Stage C の実装（初版 0.4.0、歴史 / superseded by #129）:
 
 - `default = ["full"]` を維持し、`full` から `bn254-legacy` と
   `bn254-field-only` の両方を外した。標準 default bundle は BN254 の
@@ -147,60 +151,47 @@ Stage C の実装（0.4.0、このブランチ）:
   fail closed し、silent fallback しない。
 - Nimble に opt-in fetch task `nimble fetchRustFfiBn254Legacy` と
   `nimble fetchRustFfiBn254FieldOnly` を追加する。
-- 既存 API / wire の意味は暗黙変更しない。opt-in で有効化した legacy API / wire は
-  従来どおりで、field-only 分離と legacy hash 互換も維持する。優先 3 profile
-  （`plonky3` / `zakura` / `groth16-bls12381`）の `ark-bn254` 非依存経路は維持する。
+- 歴史（Stage C 初版）: 既存 API / wire の意味は暗黙変更しない前提で legacy/field-only
+  opt-in を残した。現行 #129 ではこれを superseded し、旧 API / feature / define /
+  asset を完全削除した。優先 3 profile（`plonky3` / `zakura` / `groth16-bls12381`）の
+  `ark-bn254` 非依存経路は維持する。
 - `ci/test_migration_priority.sh` の `full` 期待値を反転し、`full` に
   `bn254-legacy` / `bn254-field-only` / `ark-bn254` が入らないこと、
   opt-in 構成が legacy / field-only を有効化すること、優先 profile が BN254
   非依存であることを検査する。release bundle / fresh consumer も標準 bundle に
   BN254 が入らない前提へ更新する。
 
-### Stage C–D 実行チェックリスト（#115 / #124）
+### Stage C–D 実行チェックリスト（#115 / #124 / #129）
 
-詳細な実行計画（preconditions、変更対象、rollback、verification matrix、
-risk register、解決済み決定）は [BN254 Stage C–D migration plan](../engineering/bn254-stage-c-d-plan.md)
-を正規情報源とする。本 ADR の決定は変更しない。以下は進捗確認用であり、
-Stage D の完了を主張しない。Stage C の実装チェックは [x]、最終統合検証の
-確定待ち項目は [ ] とする。
+詳細な履歴計画は [BN254 Stage C–D migration plan](../engineering/bn254-stage-c-d-plan.md)、
+0.4.0 の確定契約は [Stage D inventory](../engineering/bn254-stage-d-inventory.md) を
+参照する。Stage A/B/C の記述と旧 opt-in 手順（`bn254-legacy` / `bn254-field-only` /
+`rustcryptoBn254Legacy` / `rustcryptoBn254FieldOnly` / 旧 asset）は **歴史であり
+現行手順ではない**。
 
-Stage C（既定 `full` / Nim 既定 bundle から legacy と field-only を外す。breaking release 0.4.0）:
+Stage D（0.4.0 breaking cutover、Branch 129 / #129 で実装）:
 
-- [x] P1/P2 consumer の移行先候補と BLS12-381 fallback の制約を記録し、
-  migration guide / release notes を整備する（[v0.4.0 release notes](../releases/v0.4.0.md)）。
-- [x] `minimal,bn254-legacy` / `full,bn254-legacy` の opt-in build と
-  field-only opt-in、優先 3 profile（`plonky3` / `zakura` / `groth16-bls12381`）の
-  `ark-bn254` 非依存を CI で検査する。最終統合テスト結果は evidence を参照。
-- [x] `full` から `bn254-legacy` と `bn254-field-only` を外し、
-  `default = ["full"]` を維持した（OD1 / OD2）。
-- [x] `archives.json`、Nim vendor sync、release bundle、CI、consumer test、
-  opt-in assets / fetch task / defines を同時更新する（OD4）。
-- [x] Cargo の明示 opt-in は `full,bn254-legacy` / `minimal,bn254-legacy`、
-  Nim の opt-in は `-d:rustcryptoBn254Legacy` と
-  `nimble fetchRustFfiBn254Legacy`、field-only は `-d:rustcryptoBn254FieldOnly` と
-  `nimble fetchRustFfiBn254FieldOnly`。
-- [x] `ci/test_migration_priority.sh` の `full` 期待値を反転し、
-  `full` に `bn254-legacy` / `bn254-field-only` が入らないこと、
-  opt-in 構成が legacy / field-only を有効化することを検査する。
-- [x] migration window を 0.4.x、Stage D の earliest release を 0.5.0
-  （consumer 移行 evidence が少なくとも 90 日 / 1 release cycle 揃った後）と決定する（OD3）。
-- [ ] Stage C の最終統合検証（CI gate / fresh consumer / bundle listing /
-  各 target の結果）を evidence に記録する。**未検証項目を完了扱いしない。**
-
-Stage D（migration window 後の削除。未完了）:
-
-- [ ] migration window、deprecation notice、release notes、consumer checklist を満たす。
-  0.4.0 時点では notice / notes / consumer checklist を提供済みだが、window と
-  移行 evidence は未完了。
-- [ ] BN254 module / archive / fixture / C ABI を削除し、manifest と
-  `ci/bn254_legacy_files.txt` を更新する。silent fallback を作らない。
-- [ ] 旧 proof / root / PK / VK の再利用・変換を禁止し、旧 profile の検証要求を
-  fail closed にする。
-
-ロールバック（0.4.0）: default/full に `bn254-legacy` を戻さない。問題があれば
-consumer を明示 opt-in 構成（`full,bn254-legacy` + legacy asset / define）へ切り替えるか、
-0.3.x 等の前回 release に pin する。ロールバック後も `bn254-legacy` は履歴 proof の
-検証目的に限り、新規発行・支出認可・note/root 生成には使わない。
+- [x] 0.4.0 独立 BN254 opt-in 契約を確定: Cargo `bn254`（`minimal,bn254`）、Nim
+  `-d:rustcryptoBn254`、modules `bn254` / `bn254_field`、archives `bn254` /
+  `bn254_field`（+ shared `field_profile` / `common`）、asset
+  `rustcrypto-ffi-bn254-v<version>-<target>.tar.gz` + `.sha256`、Nimble
+  `fetchRustFfiBn254` / `buildRustFfiBn254` / `testBn254`、Native/WASI/Bare。
+- [x] BN254 dependency の完全排除: Groth16/BN254、PLONK/BN254、Halo2 KZG/BN254、
+  Halo2 IPA/BN254、Poseidon/BN254、Poseidon2/BN254 と関連 circuit/gadget/Merkle/PRF、
+  退役 Cargo features / Nim defines / modules / C ABI roots / 7 archive IDs / 旧 assets
+  を削除。非 BN254 profile の dependency closure から `ark-bn254` と退役専用依存を除去。
+- [x] 旧 define は warning + 明示 compile-time error、旧 module は removed 診断、
+  旧 feature は unknown feature、旧 C ABI root の link は失敗。旧 ID / wire / status
+  の再割当なし、silent fallback なし。
+- [x] 正規移行先 API（Plonky3 HP-4 `Plonky3Backend[P]`、Zakura HP-3、Groth16/BLS12-381
+  v2）と consumer-owned 移行例、migration guide を整備。
+- [x] `field_profile` ID=1 を standard pure codec として保持（BN254 backend 非依存）。
+- [x] 設計・API 文書・ADR・release notes・inventory・migration guide を 0.4.0 現行仕様へ
+  同期（本書は契約を記録し、実行結果は
+  [Stage D evidence](../engineering/bn254-stage-d-evidence.md) を参照）。
+- [ ] 実行検証（S1/S2/S3・依存/archive/symbol closure・negatives・fresh consumer・
+  staging）の最終記録は lead が [Stage D evidence](../engineering/bn254-stage-d-evidence.md)
+  に記入する。未検証項目を完了扱いしない。
 
 ### Open decisions（解決済み、2026-12-15）
 
@@ -208,7 +199,7 @@ consumer を明示 opt-in 構成（`full,bn254-legacy` + legacy asset / define�
 |---|---|---|
 | OD1 | Stage C の release version と `default` | **0.4.0** の breaking release。`default = ["full"]` を維持する。`full` の中身だけを変更する。 |
 | OD2 | `full` に `bn254-field-only` を残すか | **残さない。** `bn254-legacy` と `bn254-field-only` の両方を `full` / default から除外する。field/hash（`bn254_field` / `poseidon` / `poseidon2`）は opt-in 時のみ提供し、legacy hash compatibility は opt-in で維持する。標準の `field_profile` は codec validation のみで proof/curve backend ではない。 |
-| OD3 | migration window と Stage D の earliest release | migration window は **0.4.x**。Stage D は earliest **0.5.0** で、consumer 移行 evidence（少なくとも 90 日 / 1 release cycle）が揃った後に限る。Stage D は未完了。 |
+| OD3 | migration window と Stage D の earliest release | 歴史（superseded by #129）: 初版は migration window 0.4.x / Stage D earliest 0.5.0 / 未完了とした。0.4.0 breaking cutover（#129）で Stage D を実装済み（独立 BN254 opt-in のみ保持、旧 opt-in 経路は削除）。 |
 | OD4 | Nim の opt-in 名と方式 | `-d:rustcryptoBn254Legacy`（legacy curve/proof + field/hash）と `-d:rustcryptoBn254FieldOnly`（field/hash-only）。専用 release asset `rustcrypto-ffi-bn254-legacy-v<version>-<target>.tar.gz` / `rustcrypto-ffi-bn254-field-only-v<version>-<target>.tar.gz`（各 `.sha256` 付き）と fetch task `nimble fetchRustFfiBn254Legacy` / `nimble fetchRustFfiBn254FieldOnly`。標準 bundle には混ぜない。 |
 | OD5 | consumer / archive の所有者と承認 | **#115 maintainer** が方針・release 判断を所有し、**release owner** が opt-in asset / checksum / 保持期間（0.4.x migration window）を運用する。consumer は自アプリの profile / VK / 資産移行を独立に承認・実施する。rollback は明示 opt-in または前回 release への pin であり、default 再有効化ではない。 |
 
@@ -222,7 +213,8 @@ opt-in 時に従来どおりで、暗黙の API/wire 変更・cross-curve cast /
 
 | Profile | 用途 | 状態 | 優先度 | 備考 |
 |---|---|---|---|---|
-| BN254 legacy | Groth16 / PLONK / Halo2 KZG / Halo2 IPA / Poseidon / Poseidon2 | deprecated legacy **opt-in**（0.4.0 以降は標準 bundle に含めない。0.4.x migration window） | **廃止対象（P0、Stage D 未完了）** | 履歴検証のみ。新規資産に使わない。`bn254-legacy` / `bn254-field-only` の明示 opt-in と専用 asset / define が必要 |
+| BN254 standalone | Fr canonical codec / G1/G2 validation | **独立 opt-in（0.4.0）**: Cargo `bn254` / Nim `-d:rustcryptoBn254` / 独立 bundle | 維持（限定範囲） | 新規 arithmetic / pairing / proof / hash は追加しない。`field_profile` ID=1 は standard pure codec |
+| BN254 legacy backends | Groth16 / PLONK / Halo2 KZG / Halo2 IPA / Poseidon / Poseidon2 | **REMOVED in 0.4.0（#129）** | 削除済み（旧 opt-in / shim / asset なし） | 正規移行先は次行以降。旧 proof/digest/ID/wire の再利用・変換禁止 |
 | Goldilocks (Plonky3) | FRI / Poseidon2 / Merkle / AIR | implemented（opt-in） | **P1** | HP-4。BN254 非依存。監査・128-bit は独立評価 |
 | Pasta (Zakura) | Halo2 IPA / Poseidon `P128Pow5T3` | implemented（opt-in） | **P2** | HP-3。BN254 非依存。Pasta IPA の security は別評価 |
 | BLS12-381 (Groth16) | pairing / Groth16 | experimental（opt-in） | **P3 fallback** | v2（`RCCIRB2`）で Poseidon / Merkle32 を experimental 実装。PRF は unsupported。v1 は廃止。ADR-0118 |
@@ -233,10 +225,11 @@ runtime/FFI/性能は残検証（[ADR-0118](ADR-0118-groth16-bls12381-v2-cutover
 
 ## Non-goals / non-claims
 
-- 本 ADR は BN254 の完全削除が完了したことを主張しない。**Stage C（0.4.0）は
-  実装済みだが Stage D は未完了**であり、legacy module / archive / fixture / C ABI は
-  0.4.x の opt-in として残る。完全削除は earliest 0.5.0 で別判断とする。
-- Stage C の実装をもって production 承認、独立監査完了、AI-proof / PQ-safe、
+- Stage D（BN254 依存 proof/hash backend の完全削除）は 0.4.0 breaking cutover
+  （#129）で実装済み。独立 BN254 は Fr canonical codec と G1/G2 validation の限定
+  opt-in のみを保持し、互換 shim や旧配布物は提供しない。検証状態は
+  [Stage D evidence](../engineering/bn254-stage-d-evidence.md) を参照する。
+- 0.4.0 の実装をもって production 承認、独立監査完了、AI-proof / PQ-safe、
   128-bit security を主張しない。BN254 の安全性警告は維持する。
 - Goldilocks / Pasta の production 採用、監査完了、128-bit security を主張しない。
 - BLS12-381 の採用・本番承認、hash gadget の提供を主張しない。BLS12-381 も
@@ -255,11 +248,11 @@ runtime/FFI/性能は残検証（[ADR-0118](ADR-0118-groth16-bls12381-v2-cutover
 
 ### 負の影響・制約
 
-- 0.4.0 は breaking release であり、既定 `full` / 標準 bundle から BN254 archive と
-  C ABI symbol が消える。consumer は Goldilocks / Pasta などへの移行、または
-  明示 opt-in（feature / define / fetch task / 別 asset）が必要になる。
-- BN254 legacy の **完全削除**（Stage D）は未完了で、0.4.x の migration window と
-  consumer 移行 evidence に依存する。
+- 0.4.0 は breaking release であり、BN254 依存 proof/hash backend、C ABI symbol、
+  archive、旧 feature/define/asset が現行 tree から消える。consumer は Goldilocks /
+  Pasta / BLS12-381 などへの移行が必要になる。独立 BN254 基本機能のみ opt-in。
+- BN254 依存 backend は完全削除済みであり、旧 API への rollback 経路はない
+  （履歴参照は過去固定版の隔離使用に限る）。
 - Goldilocks / Pasta はそれぞれ別の proof system・wire・監査 scope を持ち、
   BN254 からの自動移行はできず、旧 proof / root / PK / VK / SRS の再利用・変換・
   cast は禁止される。

@@ -62,6 +62,8 @@ if [[ "${RUSTCRYPTO_LEAN:-0}" == "1" ]]; then
 fi
 
 if [[ "${RUSTCRYPTO_BN254_OPTIN:-0}" == "1" ]]; then
-  echo "==> Opt-in BN254 legacy/field-only gate (ci/test_bn254_legacy_optin.sh)"
-  bash "$repo_root/ci/test_bn254_legacy_optin.sh"
+  echo "==> Independent BN254 standalone gate (ci/test_bn254_standalone.sh)"
+  bash "$repo_root/ci/test_bn254_standalone.sh"
+  echo "==> Retired BN254 rejection gate (ci/test_retired_bn254_rejection.sh)"
+  bash "$repo_root/ci/test_retired_bn254_rejection.sh"
 fi

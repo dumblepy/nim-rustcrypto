@@ -11,7 +11,10 @@
       ],
       "optional": false,
       "forbiddenSymbolPrefixes": [
-        "rustcrypto_groth16_bn254_prove"
+        "rustcrypto_groth16_",
+        "rustcrypto_halo2_",
+        "rustcrypto_plonk_",
+        "rustcrypto_poseidon"
       ],
       "systemLinkFlags": [
         "-lm"

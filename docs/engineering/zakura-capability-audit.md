@@ -1,5 +1,14 @@
 # Zakura / Pasta IPA capability audit（#122 Z0）
 
+> **0.4.0 breaking cutover（#129、2026-12-18）追記:** 比較対象の旧 Halo2 IPA/BN254 は
+> **完全削除（REMOVED）** された（`halo2_ipa` archive / `rustcrypto_halo2_ipa_bn254_*` /
+> `Halo2IpaBn254` / 旧 feature `bn254-legacy` / define `rustcryptoBn254Legacy` / 旧
+> asset なし）。本表の旧 Halo2 列は移行元の **Historical baseline** であり現行 API では
+> ない。Zakura / Pasta IPA は現行の正規移行先（HP-3、experimental / 未監査 /
+> production-blocked、古典的仮定依存で PQ-safe ではない）。旧 Halo2 の legacy delta
+> 件数・旧 wire / proof / VK / params は再利用・変換できない。
+
+
 - 対象: #122 の Z0。旧 Halo2 IPA/BN254（deprecated legacy opt-in）と
   Zakura/Pasta IPA（profile id 1 / codec 1）の capability parity 棚卸し。
 - 基準日: 2026-12-16
@@ -22,7 +31,7 @@
 | 状態 | deprecated legacy opt-in（#115 Stage C。標準 bundle に含まない） | experimental opt-in（`zakura` / `-d:rustcryptoZakura`、標準 bundle に含まない） |
 
 旧 Halo2 IPA の直接 import は `-d:rustcryptoBn254Legacy` + 別 asset
-（`nimble fetchRustFfiBn254Legacy` / `rustcrypto-ffi-bn254-legacy-v<version>-<target>.tar.gz`）
+（旧 legacy opt-in asset（0.4.0 で REMOVED））
 がないと compile / link で fail closed する。Zakura は
 `nimble fetchRustFfiZakura` と `-d:rustcryptoZakura` が必要で、標準 bundle
 では fail closed する。どちらも silent fallback しない。

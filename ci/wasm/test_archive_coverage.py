@@ -88,11 +88,10 @@ class ArchiveCoverageContract(unittest.TestCase):
     def test_real_inventory_is_complete_and_fail_closed(self):
         inventory = json.loads((ROOT / "ci/wasm/archive_probe_inventory.json").read_text())
         coverage.validate_inventory(inventory)
-        self.assertEqual(len(inventory["archives"]), 37)
+        self.assertEqual(len(inventory["archives"]), 30)
         for profile in (
             "release",
-            "legacy",
-            "field-only",
+            "bn254",
             "bls-verifier",
             "bulletproofs_r1cs",
             "plonky3-app",
@@ -134,7 +133,7 @@ class ArchiveCoverageContract(unittest.TestCase):
     def test_wrong_profile_and_unsupported_profile(self):
         manifest = minimal_manifest()
         with self.assertRaises(ValueError):
-            coverage.validate_manifest(manifest, TARGET, "legacy")
+            coverage.validate_manifest(manifest, TARGET, "bn254")
         with self.assertRaises(ValueError):
             coverage.validate_manifest(manifest, "wasm32-wasip1", "release")
         real = json.loads((ROOT / "ci/wasm/archive_probe_inventory.json").read_text())

@@ -41,25 +41,25 @@
       "public_values": 4,
       "witness_bytes": 16,
       "proof": {
-        "bytes": 168755,
+        "bytes": 167315,
         "file": "v2/fixture.proof",
-        "sha256": "9649f467728177216c666586a5e56c309c5fbb942a62d4403580df071b0b6272"
+        "sha256": "dc19de99368d7c5b082ae729532247440a943d555cf3d16883c7f469e5d4fb43"
       },
       "public": {
         "bytes": 94,
         "file": "v2/fixture.public",
-        "sha256": "1df4d038fddf70781ec525ed80ee830d29aca93818ce9b3cc8f038ff359332e0"
+        "sha256": "c761ee36976c425b62280fc1bdfa40e1538949404b6014d8a648631aee75e053"
       },
       "descriptor": {
         "bytes": 334,
         "file": "v2/fixture.descriptor",
-        "sha256": "614a7cb760bfb3b5c5f579ed7057bf8ddea1864ab8945aaa38c8aadbc0d06eed"
+        "sha256": "35ef189838515e8df3e99c7116bec10ebcd82ed6fe2cd579d1c6bb9c15ad003d"
       },
       "descriptor_digest": {
         "bytes": 65,
-        "hex": "614a7cb760bfb3b5c5f579ed7057bf8ddea1864ab8945aaa38c8aadbc0d06eed",
+        "hex": "35ef189838515e8df3e99c7116bec10ebcd82ed6fe2cd579d1c6bb9c15ad003d",
         "file": "v2/fixture.descriptor.sha256",
-        "sha256": "ddc20449c946a82d5ba8cb09bc2ee95f44255450c5c1d1be71dad976004bc960"
+        "sha256": "dcee324b09dbf1acd999b184ec16c540ec490a286886e8fda7667d47ea1d9378"
       }
     }
   }

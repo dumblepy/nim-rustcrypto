@@ -1,5 +1,19 @@
 # テストプラットフォーム runbook（Native / Wasmer WASI / Bare Wasm build）
 
+> **0.4.0 breaking cutover（#129、2026-12-18）追補:** 現行の独立 BN254 profile は
+> **bn254 standalone**（`-d:rustcryptoBn254`、Cargo `--no-default-features --features
+> minimal,bn254`、bundle profile label `bn254`、archives `bn254` + `bn254_field`、
+> Nimble `fetchRustFfiBn254` / `buildRustFfiBn254` / `testBn254`）である。本文中の
+> `--profile legacy` / `--profile field-only`、`--policy legacy` / `--policy field-only`、
+> `-d:rustcryptoBn254Legacy` / `-d:rustcryptoBn254FieldOnly`、`full,bn254-legacy` /
+> `bn254-field-only`、旧 probe / 旧 suite / 旧件数・PASS 記録は **Historical /
+> superseded** であり、現行 task として利用できない（退役 API/feature/define/archive は
+> fail closed で拒否される）。現行結果は
+> [bn254-stage-d-evidence.md](bn254-stage-d-evidence.md) と
+> [wasi-capability-table.md](wasi-capability-table.md) を参照する。WASI は Wasmer 実行、
+> Bare は build/link-only で、Browser / JS / Node / Web Crypto / ICP / PocketIC 実行は
+> 現在の保証ではない。
+
 - 対象ブランチ: #128 Nim 中心のテスト基盤再設計
 - 根拠方針: [`docs/adr/ADR-0126-nim-centered-test-platform.md`](../adr/ADR-0126-nim-centered-test-platform.md)、
   [`.agent/rules/project.mdc`](../../.agent/rules/project.mdc) 6 章
@@ -113,6 +127,7 @@ script を使う。
 | `nimble buildWasm` | `ci/build_wasm.sh` | Bare Wasm の build/link validation（S3、実行しない） |
 | `nimble testProofInterop` | `ci/test_proof_interop.sh --profile all` | Native↔WASI の fresh proof 交換（実装済み全 profile） |
 | `nimble testBareArchiveCoverage` | `ci/test_bare_archive_coverage.sh` | 全適用 Bare profile の archive coverage 100% を検証（実行しない） |
+| `nimble fetchRustFfiBn254` / `buildRustFfiBn254` / `testBn254` | 独立 BN254 standalone bundle 取得 / ローカル build / Native・WASI・Bare 検証 | Fr codec + G1/G2 validation のみ（`-d:rustcryptoBn254`、`--features minimal,bn254`、profile label `bn254`）。結果は [bn254-stage-d-evidence.md](bn254-stage-d-evidence.md) |
 | `nimble testHalo2KzgMigration` | `ci/test_halo2_kzg_migration.sh` + `ci/test_halo2_kzg_migration_legacy.sh` | opt-in Halo2 KZG→Pasta IPA 移行例（S1/S2/S3 link-only）と legacy 回帰 |
 | `nimble testHalo2KzgMigrationFri` | `ci/test_halo2_kzg_migration_fri.sh` | opt-in Plonky3 FRI AIR `(10,2)` rev2 移行例（S1/S2/S3 link-only） |
 | `nimble benchHalo2KzgMigration` | `ci/bench_halo2_kzg_migration.sh` | 手動の IPA/FRI Native/WASI benchmark（基準 `runs>=20`/`warmup>=2`） |
@@ -138,13 +153,18 @@ bash ci/build_test_archives.sh \
 bash ci/build_test_archives.sh \
   --target wasm32-unknown-unknown --profile release \
   --profile-label release --policy standard
+
+# 独立 BN254 standalone bundle（標準 bundle とは別 label/policy）
+bash ci/build_test_archives.sh \
+  --target linux-x86_64 --features minimal,bn254 \
+  --profile-label bn254 --policy bn254
 ```
 
 - 対応 `--target`: `linux-x86_64`、`macos-arm64`、`wasm32-unknown-unknown`、`wasm32-wasip1`。
 - 対応 `--profile`: `release`（既定）または `debug`。
 - `--profile-label` は manifest/vendor/cache の profile 名。opt-in の `--features` や
   `--no-default-features` は必ず標準と異なる label を要求し、標準 bundle を上書きしない。
-- `--policy`: `standard`（既定）、`legacy`、`field-only`、`any`。
+- `--policy`: `standard`（既定）、`bn254`、`any`。旧 `legacy` / `field-only` は削除済み（歴史的記録は残すが現行では使用不可）。
 - `--no-sync` は検証までで vendor/cache へ導入しない。`--allow-missing-roots` と
   `--extra-config FILE` は限定用途。
 - 同一 workspace の build は lock で直列化される。並列 CI は別 workspace /
@@ -159,9 +179,10 @@ nimble test -y
 # CI と同じ入口。必要なら native archive を source から build/validate する
 bash ci/test_native.sh
 
-# opt-in profile の例
-RUSTCRYPTO_TEST_PROFILE=field-only bash ci/test_native.sh
-RUSTCRYPTO_TEST_PROFILE=legacy bash ci/test_native.sh
+# 独立 BN254 standalone opt-in（現行）
+nimble testBn254
+# または RUSTCRYPTO_TEST_PROFILE=bn254 bash ci/test_native.sh
+# 旧 field-only / legacy profile は 0.4.0 #129 で REMOVED（上記は現行手順ではない）
 ```
 
 `ci/test_native.sh` は `nim nimble python3`、`sha256sum`/`shasum`、bundle validator、
@@ -186,15 +207,15 @@ bash ci/test_wasi.sh --suite algorithm
 # root Nim suite（実測: 20 tests PASS）
 bash ci/test_wasi.sh --suite roots --no-prepare-archives
 
-# opt-in profile（R10.5 delta: BN254 legacy 110 / field-only 40 / BLS12-381 verifier 15 /
-#   BLS12-381 prover 21 / Zakura 11 / Bulletproofs R1CS 12 tests PASS）
-bash ci/test_wasi.sh --source tests/wasi/bn254_legacy_suite.nim \
-  --features full,bn254-legacy --profile-label legacy \
-  --policy legacy --nim-define rustcryptoBn254Legacy
-
-bash ci/test_wasi.sh --source tests/wasi/bn254_field_suite.nim \
-  --features full,bn254-field-only --profile-label field-only \
-  --policy field-only --nim-define rustcryptoBn254FieldOnly
+# 独立 BN254 standalone（現行: -d:rustcryptoBn254 / minimal,bn254 / suite bn254_suite）
+# 正規入口は nimble testWasi（bn254 profile を含む）または nimble testBn254。
+# 旧 R10.5 の BN254 legacy / field-only delta コマンド
+# （tests/wasi/bn254_legacy_suite.nim / bn254_field_suite.nim,
+#   full,bn254-legacy / bn254-field-only, rustcryptoBn254Legacy / FieldOnly）は
+#   0.4.0 #129 で REMOVED された Historical 記録であり、現行手順ではない。
+bash ci/test_wasi.sh --source tests/wasi/bn254_suite.nim \
+  --features minimal,bn254 --profile-label bn254 \
+  --policy bn254 --nim-define rustcryptoBn254
 
 bash ci/test_wasi.sh --source tests/wasi/groth16_bls12381_suite.nim \
   --features full,groth16-bls12381 --profile-label bls-verifier --policy any
@@ -311,40 +332,17 @@ python3 ci/wasm/verify_report.py \
   --export nim_probe_bulletproofs \
   --require-symbol rustcrypto_bulletproofs_r1cs_validate
 
-# BN254 legacy final link gate
-bash ci/build_test_archives.sh --target wasm32-unknown-unknown \
-  --features full,bn254-legacy --profile-label legacy --policy legacy
-bash ci/build_wasm.sh --profile legacy \
-  --out-dir build/wasm/wasm32-unknown-unknown/legacy \
-  --probe ci/wasm/bn254_legacy_probe.nim \
-  --nim-define rustcryptoBn254Legacy \
-  --export nim_probe_bn254_legacy \
-  --require-archive-id bn254 --require-archive-id bn254_field \
-  --require-archive-id common \
-  --require-symbol rustcrypto_bn254_g1_validate
-python3 ci/wasm/verify_report.py \
-  build/wasm/wasm32-unknown-unknown/legacy/report.json \
-  --target wasm32-unknown-unknown --profile legacy \
-  --export nim_probe_bn254_legacy \
-  --require-symbol rustcrypto_bn254_g1_validate
-
-# BN254 field-only final link gate
-bash ci/build_test_archives.sh --target wasm32-unknown-unknown \
-  --features full,bn254-field-only --profile-label field-only --policy field-only
-bash ci/build_wasm.sh --profile field-only \
-  --out-dir build/wasm/wasm32-unknown-unknown/bn254-field-only \
-  --probe ci/wasm/bn254_field_probe.nim \
-  --nim-define rustcryptoBn254FieldOnly \
-  --export nim_probe_bn254_field \
-  --require-archive-id bn254_field --require-archive-id common \
-  --require-symbol rustcrypto_bn254_field_fr_validate \
-  --require-symbol rustcrypto_bn254_field_codec_version
-python3 ci/wasm/verify_report.py \
-  build/wasm/wasm32-unknown-unknown/bn254-field-only/report.json \
-  --target wasm32-unknown-unknown --profile field-only \
-  --export nim_probe_bn254_field \
-  --require-symbol rustcrypto_bn254_field_fr_validate \
-  --require-symbol rustcrypto_bn254_field_codec_version
+# 独立 BN254 standalone final link gate（現行は nimble testBn254 / nimble buildWasm の
+#   bn254 profile。旧 bn254_legacy_probe.nim / bn254_field_probe.nim と
+#   full,bn254-legacy / full,bn254-field-only 手順は 0.4.0 #129 で REMOVED）
+nimble testBn254
+# 代表的に直接呼ぶ場合:
+# bash ci/build_test_archives.sh --target wasm32-unknown-unknown \
+#   --features minimal,bn254 --profile-label bn254 --policy bn254
+# bash ci/build_wasm.sh --profile bn254 \
+#   --probe ci/wasm/bn254_probe.nim --nim-define rustcryptoBn254 \
+#   --require-archive-id bn254 --require-archive-id bn254_field \
+#   --require-archive-id field_profile --require-archive-id common
 
 # Groth16/BLS12-381 verifier final link gate
 bash ci/build_test_archives.sh --target wasm32-unknown-unknown \
@@ -445,7 +443,7 @@ Halo2 KZG/BN254 廃止・移行例（`examples/halo2-kzg-migration`、`examples/
 
 | 入口 | 実行内容 | profile / target |
 |---|---|---|
-| `nimble testHalo2KzgMigration` | `bash ci/test_halo2_kzg_migration.sh` → `bash ci/test_halo2_kzg_migration_legacy.sh` | IPA `single_v1` / `multi_v2`（example 内部 profile `prover` / `verify-only`）、legacy `full,bn254-legacy` |
+| `nimble testHalo2KzgMigration` | `bash ci/test_halo2_kzg_migration.sh`（移行例 IPA `single_v1` / `multi_v2`）。旧 legacy 回帰 `test_halo2_kzg_migration_legacy.sh` / `full,bn254-legacy` は 0.4.0 #129 で REMOVED のため historical |
 | `nimble testHalo2KzgMigrationFri` | `bash ci/test_halo2_kzg_migration_fri.sh` | FRI AIR `(10,2)` rev2、Plonky3 app `plonky3-app`（prover）/ `plonky3-app-verify-only`（verify-only） |
 | `nimble benchHalo2KzgMigration` | `bash ci/bench_halo2_kzg_migration.sh` | 手動 Native `RAYON_NUM_THREADS=1` / WASI serial、IPA v1/single + multi v2 + FRI rev2 |
 
@@ -458,7 +456,7 @@ WASMER=/tmp/opencode/wasmer-extract/bin/wasmer \
 # 既に準備済みの core Zakura bundle を再利用する明示指定（example archive は再検証）
 bash ci/test_halo2_kzg_migration.sh --reuse-prepared
 
-# legacy Rust 回帰（明示 full,bn254-legacy）
+# 旧 legacy Rust 回帰は 0.4.0 #129 で REMOVED（以下の行は Historical / superseded）
 bash ci/test_halo2_kzg_migration_legacy.sh
 
 # FRI AIR (10,2) rev2 gate（S1/S2 prover+verify-only、interop、S3 verify-only Bare final link）
@@ -540,7 +538,7 @@ stale 状態として調査する）。
     旧 revision の値であり現行 v2 の PASS 証跡に流用しない。
 - **FRI AIR `(10,2)` rev2**（fixture revision `halo2-kzg-migration-fri-fixtures-v1`、
   current revision 2、descriptor manifest 334 B / digest
-  `614a7cb760bfb3b5c5f579ed7057bf8ddea1864ab8945aaa38c8aadbc0d06eed`）:
+  `35ef189838515e8df3e99c7116bec10ebcd82ed6fe2cd579d1c6bb9c15ad003d`）:
   - Rust example `halo2_kzg_migration` **14 passed**（verify-only **6 passed**）、
     raw FFI `halo2_kzg_migration_ffi` **8**（verify-only **5**）。
   - prover suite は Native/WASI **各 11 cases**（WASI wasm 6,482,034 B）、proof interop は
@@ -688,9 +686,8 @@ profile を選ぶ。Native の `RUSTCRYPTO_TEST_PROFILE` は次のいずれか:
 
 | `RUSTCRYPTO_TEST_PROFILE` | profile label | Cargo features / 追加 define |
 |---|---|---|
-| `release`（既定）または `default` | `release` | 標準（`full`） |
-| `field-only` | `field-only` | `--features full,bn254-field-only`、`-d:rustcryptoBn254FieldOnly` |
-| `legacy` | `legacy` | `--no-default-features --features full,bn254-legacy`、`-d:rustcryptoBn254Legacy` |
+| `release`（既定）または `default` | `release` | 標準（`full`、BN254 backend なし） |
+| `bn254` | `bn254` | `--no-default-features --features minimal,bn254`、`-d:rustcryptoBn254`（独立 BN254 bundle。旧 `field-only` / `legacy` profile は削除済み） |
 
 その他の opt-in profile（例: Groth16/BLS12-381 prover）は、標準 bundle を上書き
 しないよう固有の label を付けて build し、同じ label を Nim に渡す:
@@ -804,7 +801,7 @@ PASS、旧 JSON report 形式だけを再現した PASS は禁止する。
 | `NATIVE_ARTIFACT_DIR` | 未設定 | `ci/test_native.sh` の nimble/archive log、manifest hash、summary を保存（未設定は no-op） |
 | `BARE_ARTIFACT_DIR` | 未設定 | `ci/build_wasm.sh` の build/link/validate log、report、生成済み wasm を保存（未設定は no-op） |
 | `PROOF_INTEROP_ARTIFACT_DIR` | 未設定 | interop runner の診断 log・summary を保存（未設定は no-op） |
-| `RUSTCRYPTO_TEST_PROFILE` | `release` | `ci/test_native.sh` の profile（`release`/`default`/`field-only`/`legacy`） |
+| `RUSTCRYPTO_TEST_PROFILE` | `release` | `ci/test_native.sh` の profile（`release`/`default`/`bn254`。旧 `field-only`/`legacy` は REMOVED） |
 | `WASI_FIXTURE_ROOT` | `tests/fixtures` | fixture root |
 | `WASI_REQUIRED_FIXTURES` | 未設定 | 必須 fixture のカンマ区切り相対パス |
 | `WASI_PREOPEN` | 未設定 | `host:guest` の Wasmer `--volume` 指定 |

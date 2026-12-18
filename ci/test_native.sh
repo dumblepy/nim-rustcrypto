@@ -5,9 +5,9 @@
 #   bash ci/test_native.sh
 #
 # Environment:
-#   RUSTCRYPTO_TEST_PROFILE   release (default), field-only, or legacy.
-#                             Non-release profiles are opt-in and require the
-#                             matching per-algorithm archives.
+#   RUSTCRYPTO_TEST_PROFILE   release (default) or bn254.
+#                             The bn254 profile is opt-in and requires the
+#                             standalone minimal,bn254 archives.
 #   NATIVE_TIMEOUT            optional positive timeout in seconds for running
 #                             the opt-in delta suite binary.
 #
@@ -20,9 +20,9 @@
 #   * release/default runs `nimble test -y` and requires the root modules and
 #     required suites recorded in tests/wasi/root_tests.txt and
 #     tests/wasi/default_suites.txt (native-root, 240 cases).
-#   * field-only/legacy compile and run the shared delta wrappers
-#     tests/wasi/bn254_field_suite.nim / bn254_legacy_suite.nim directly
-#     instead of re-running unchanged common suites through nimble discovery.
+#   * bn254 compiles and runs the shared standalone delta wrapper
+#     tests/wasi/bn254_suite.nim directly instead of re-running unchanged
+#     common suites through nimble discovery.
 #   * Every profile validates its structured test events against
 #     tests/inventory/*.json; zero tests, skipped/missing/extra cases or
 #     nonzero compile/run exits are failures.
@@ -114,24 +114,19 @@ case "$profile" in
   release|default)
     profile_label="release"
     ;;
-  field-only)
-    profile_label="field-only"
-    policy="field-only"
-    build_extra+=(--features "full,bn254-field-only")
-    profile_entry="bn254_field_suite"
-    delta_source="tests/wasi/bn254_field_suite.nim"
-    test_defines+=("-d:rustcryptoBn254FieldOnly" "-d:rustCryptoProfile=field-only")
+  bn254)
+    profile_label="bn254"
+    policy="bn254"
+    build_extra+=(--no-default-features --features "minimal,bn254")
+    profile_entry="bn254_suite"
+    delta_source="tests/wasi/bn254_suite.nim"
+    test_defines+=("-d:rustcryptoBn254" "-d:rustCryptoProfile=bn254")
     ;;
-  legacy)
-    profile_label="legacy"
-    policy="legacy"
-    build_extra+=(--no-default-features --features "full,bn254-legacy")
-    profile_entry="bn254_legacy_suite"
-    delta_source="tests/wasi/bn254_legacy_suite.nim"
-    test_defines+=("-d:rustcryptoBn254Legacy" "-d:rustCryptoProfile=legacy")
+  field-only|legacy)
+    fail "RUSTCRYPTO_TEST_PROFILE=$profile was retired in 0.4.0; use RUSTCRYPTO_TEST_PROFILE=bn254 with -d:rustcryptoBn254 and the standalone bn254 bundle"
     ;;
   *)
-    fail "unsupported RUSTCRYPTO_TEST_PROFILE: $profile (expected release, field-only, or legacy)"
+    fail "unsupported RUSTCRYPTO_TEST_PROFILE: $profile (expected release, default, or bn254)"
     ;;
 esac
 test_defines+=("-d:rustcryptoTestProfile=$profile_label" "-d:rustcryptoTestEntrypoint=$profile_entry")
@@ -224,21 +219,30 @@ link_table="$(
     src/rustcrypto/tools/resolve_rustcrypto_ffi.nim \
     --link-table --profile="$profile_label" "$native_target"
 )"
-sha256_line="$(printf '%s\n' "$link_table" | awk -F'\t' '$1 == "sha256" {print $2}')"
-[[ -n "$sha256_line" ]] || fail "Nim resolver link table has no sha256 entry for $native_target/$profile_label"
-case "$sha256_line" in
-  *"$bundle_dir/librust_crypto_ffi_sha256.a"*)
+if [[ "$policy" == "bn254" ]]; then
+  link_probe_id="bn254"
+else
+  link_probe_id="sha256"
+fi
+link_probe_line="$(printf '%s\n' "$link_table" | awk -F'\t' -v id="$link_probe_id" '$1 == id {print $2}')"
+[[ -n "$link_probe_line" ]] || fail "Nim resolver link table has no $link_probe_id entry for $native_target/$profile_label"
+case "$link_probe_line" in
+  *"$bundle_dir/librust_crypto_ffi_${link_probe_id}.a"*)
     ;;
   *)
-    fail "sha256 link args do not use the native vendor archive: $sha256_line"
+    fail "$link_probe_id link args do not use the native vendor archive: $link_probe_line"
     ;;
 esac
-case "$sha256_line" in
+case "$link_probe_line" in
   *librust_crypto_ffi.a*|*wasm32-*|*macos-arm64*)
-    [[ "$native_target" == "macos-arm64" && "$sha256_line" == *macos-arm64* ]] || \
-      fail "sha256 link args reference an aggregate or wrong-target archive: $sha256_line"
+    [[ "$native_target" == "macos-arm64" && "$link_probe_line" == *macos-arm64* ]] || \
+      fail "$link_probe_id link args reference an aggregate or wrong-target archive: $link_probe_line"
     ;;
 esac
+if [[ "$policy" == "bn254" ]]; then
+  printf '%s\n' "$link_table" | awk -F'\t' '$1 == "sha256" {found=1} END {exit found ? 0 : 1}' && \
+    fail "bn254 resolver link table unexpectedly exposes sha256"
+fi
 
 if [[ "$profile_entry" == "native-root" ]]; then
   test_artifact_set_phase compile

@@ -1,5 +1,9 @@
 # Zakura Native multicore / serial baseline 設計・実測（T17）
 
+> **0.4.0 追補（#129）— Historical / superseded:** 本文中の旧 `bn254-legacy` 系
+> feature は REMOVED された。現行の Zakura/Pasta IPA は HP-3 正規移行先（experimental /
+> 未監査 / production-blocked）であり、BN254 proof/hash fallback はない。
+
 Status: **T17 実装・検証完了（2026-12-16）**。本ドキュメントは #122 の T17a–d
 （Native multicore / serial baseline の設計・実行構成統一）の一次記録であり、
 本番性能保証・独立監査・production approval ではない。`experimental / production-blocked`

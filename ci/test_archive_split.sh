@@ -60,25 +60,74 @@ fi
 echo "==> Validating native manifest (standard policy: no BN254)"
 bash "$repo_root/ci/validate_rustcrypto_ffi_bundle.sh" \
   "$native_bundle" linux-x86_64 "" release standard
-python3 - "$native_bundle/manifest.json" <<'PY'
+python3 - "$repo_root/rustcrypto-ffi/tools/archives.json" "$native_bundle/manifest.json" "$native_bundle" <<'PY'
 import json
 import pathlib
 import sys
 
-manifest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+config = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+manifest_path = pathlib.Path(sys.argv[2])
+bundle = pathlib.Path(sys.argv[3])
+manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 forbidden = {
     "bn254", "bn254_field", "poseidon", "poseidon2", "groth16",
     "groth16_prover", "plonk_bn254", "halo2_kzg", "halo2_ipa",
+}
+retired = {
+    "poseidon", "poseidon2", "groth16", "groth16_prover",
+    "plonk_bn254", "halo2_kzg", "halo2_ipa",
+}
+config_entries = {entry.get("id"): entry for entry in config.get("algorithms", [])}
+retired_in_config = sorted(retired & set(config_entries))
+if retired_in_config:
+    raise SystemExit(f"archives.json still lists retired archive ids: {retired_in_config}")
+for required_optional in ("bn254", "bn254_field"):
+    entry = config_entries.get(required_optional)
+    if entry is None or entry.get("optional") is not True:
+        raise SystemExit(f"archives.json must keep {required_optional} optional=true")
+field_profile = config_entries.get("field_profile")
+if field_profile is None or field_profile.get("optional") is True:
+    raise SystemExit("archives.json must keep field_profile non-optional")
+expected_algorithms = {
+    archive_id
+    for archive_id, entry in config_entries.items()
+    if entry.get("optional") is not True
 }
 archives = set(manifest.get("archives", {}))
 algorithms = set(manifest.get("algorithms", []))
 bad = sorted(forbidden & (archives | algorithms))
 if bad:
     raise SystemExit(f"standard manifest contains forbidden BN254 archives: {bad}")
+missing = sorted(expected_algorithms - algorithms)
+extra = sorted(algorithms - expected_algorithms)
+if missing or extra:
+    raise SystemExit(
+        f"standard algorithms mismatch archives.json non-optional set: "
+        f"missing={missing} extra={extra}"
+    )
+expected_archives = expected_algorithms | {manifest.get("commonArchive", "common")}
+if archives != expected_archives:
+    raise SystemExit(
+        f"standard archives mismatch expected non-optional + common: "
+        f"missing={sorted(expected_archives - archives)} "
+        f"extra={sorted(archives - expected_archives)}"
+    )
 for archive_id in forbidden:
-    if (pathlib.Path(sys.argv[1]).parent / f"librust_crypto_ffi_{archive_id}.a").exists():
+    if (bundle / f"librust_crypto_ffi_{archive_id}.a").exists():
         raise SystemExit(f"standard bundle contains forbidden archive file: {archive_id}")
-print("standard manifest/archive inventory has no BN254 entries")
+disk_archives = {path.name for path in bundle.glob("*.a")}
+expected_files = {
+    entry["file"] for entry in manifest.get("archives", {}).values()
+}
+if disk_archives != expected_files:
+    raise SystemExit(
+        f"standard bundle files mismatch manifest: missing={sorted(expected_files - disk_archives)} "
+        f"extra={sorted(disk_archives - expected_files)}"
+    )
+print(
+    f"standard manifest/archive inventory has no BN254 entries "
+    f"({len(algorithms)} algorithms + common)"
+)
 PY
 
 # The wasm bundles are produced by the release job.  When they are present
@@ -157,7 +206,7 @@ assert_forbidden_absent() {
   local executable="$1"
   local offenders
   offenders="$(defined_symbols "$executable" \
-    | awk '/^rustcrypto_(rsa|bls12|bn254|halo2|groth16|plonk_|plonky2_|poseidon|secp256k1)/' \
+    | awk '/^rustcrypto_(rsa|bls12|bn254|halo2|groth16|plonk|plonky2_|poseidon|secp256k1)/' \
     | sort -u)"
   if [[ -n "$offenders" ]]; then
     echo "archive split gate: $executable retained unrelated rustcrypto symbols:" >&2

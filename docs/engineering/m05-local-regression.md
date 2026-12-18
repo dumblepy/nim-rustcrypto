@@ -1,5 +1,14 @@
 # M05: ローカル回帰・T01–T14 matrix・性能 evidence 再利用判断
 
+> **0.4.0 breaking cutover（#129、2026-12-18）追記 — Historical / superseded:**
+> 本書は local regression 記録 である。本文中の BN254 `bn254-legacy` / `bn254-field-only`、
+> `rustcryptoBn254Legacy` / `rustcryptoBn254FieldOnly`、旧 modules / C ABI / archives /
+> fixtures / test counts、"BN254 legacy remains" 等の記述は、0.4.0 で退役 backend が
+> 完全削除されたため現行仕様ではない。現行契約・実行結果は
+> [bn254-stage-d-inventory.md](bn254-stage-d-inventory.md) /
+> [bn254-stage-d-evidence.md](bn254-stage-d-evidence.md) と
+> [v0.4.0 release notes](../releases/v0.4.0.md) を参照する。
+
 > **Historical / superseded（ADR-0126）:** 本書は旧テスト基盤・旧ランタイム時点の記録である。
 > 記載された Node / Node WASI / Chromium Worker / Playwright / wasm-bindgen /
 > PocketIC のコマンド・実行結果・測定値は歴史的証跡として保持し、現在のテスト実行経路や

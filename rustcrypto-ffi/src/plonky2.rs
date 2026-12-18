@@ -22,7 +22,7 @@
 //! expected circuit digest; this library only checks that the supplied triple is
 //! internally consistent and verifies.
 //!
-//! This module has no relation to [`crate::plonk_bn254`].
+//! This module has no relation to the retired BN254 PLONK backend.
 
 use crate::{
     RUSTCRYPTO_ERR_INVALID_CIRCUIT_DATA, RUSTCRYPTO_ERR_INVALID_PROOF_FORMAT,

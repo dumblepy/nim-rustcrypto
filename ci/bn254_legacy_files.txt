@@ -1,32 +1,89 @@
-# BN254 legacy coupling allowlist (Branch 124 / ADR-0114 Stage A).
+# BN254 boundary allowlist (Branch 129 / ADR-0114 Stage D, 0.4.0).
 #
-# Every tracked Rust source file that currently couples to BN254 (arkworks
-# ark-bn254, Halo2 bn256, BN254 Poseidon, or the legacy BN254 proof modules)
-# must be listed here. ci/test_migration_priority.sh fails when a new file is
-# added without updating this list and the ADR/migration plan.
-#
-# This is a freeze, not an endorsement. Files are removed from this list as the
-# BN254 legacy surface is migrated (ADR-0114 Stage C/D).
+# This is a small, explicit boundary list, not a blanket production allowlist.
+# It contains only files that legitimately need BN254/retired-identifier tokens
+# in one of these categories:
+#   1. Standalone BN254 implementation and its independent bundle plumbing
+#      (`bn254` / `bn254_field` modules, standalone metadata/tooling).
+#   2. Pure shared `field_profile` codec (profile ID=1 codec validation only).
+#   3. Retired API diagnostic modules / messages that must point users to the
+#      replacement APIs.
+#   4. Negative tests, gates, and rejection scanners that intentionally contain
+#      forbidden words to verify that they are rejected.
+#   5. Existing non-BN254 comments/test names documenting rejection of old BN254
+#      wire formats (no BN254 backend dependency or call).
 #
 # Format: repository-relative path, one per line. Blank lines and lines whose
-# first non-space character is '#' are ignored.
+# first non-space character is '#' are ignored. Globs/directories are rejected.
 
+# 1. Standalone BN254 implementation / independent bundle tooling.
 rustcrypto-ffi/src/bn254.rs
 rustcrypto-ffi/src/bn254_field.rs
-rustcrypto-ffi/src/fixture.rs
-rustcrypto-ffi/src/groth16.rs
-rustcrypto-ffi/src/groth16_prover.rs
-rustcrypto-ffi/src/groth16_prover_ffi.rs
-rustcrypto-ffi/src/halo2.rs
-rustcrypto-ffi/src/halo2_ipa.rs
-rustcrypto-ffi/src/halo2_ipa_params.rs
-rustcrypto-ffi/src/halo2_ipa_registry.rs
-rustcrypto-ffi/src/halo2_range_lookup.rs
 rustcrypto-ffi/src/lib.rs
-rustcrypto-ffi/src/plonk_bn254.rs
-rustcrypto-ffi/src/poseidon.rs
-rustcrypto-ffi/src/poseidon1_halo2.rs
-rustcrypto-ffi/src/poseidon2.rs
-rustcrypto-ffi/src/poseidon2_chip.rs
-rustcrypto-ffi/src/poseidon2_gadget.rs
-rustcrypto-ffi/src/poseidon2_halo2.rs
+rustcrypto-ffi/Cargo.toml
+rustcrypto-ffi/Cargo.lock
+rustcrypto-ffi/tools/archives.json
+src/rustcrypto.nim
+src/rustcrypto/algorithm/bn254.nim
+src/rustcrypto/algorithm/bn254_field.nim
+src/rustcrypto/algorithm/ffi/bn254.nim
+src/rustcrypto/algorithm/ffi/bn254_field.nim
+src/rustcrypto/algorithm/ffi.nim
+src/rustcrypto/algorithm/ffi/link.nim
+src/rustcrypto/algorithm/ffi/types.nim
+src/rustcrypto/algorithm/field_profile.nim
+src/rustcrypto/tools/fetch_bn254_ffi.nim
+src/rustcrypto/tools/fetch_rustcrypto_ffi.nim
+src/rustcrypto/tools/resolve_rustcrypto_ffi.nim
+src/rustcrypto/tools/rustcrypto_ffi_bundle.nim
+src/rustcrypto/tools/rustcrypto_ffi_paths.nim
+src/rustcrypto/tools/sync_local_rustcrypto_ffi.nim
+rustcrypto.nimble
+
+# 2. Pure field_profile codec (ID=1 validation only, no BN254 backend).
+rustcrypto-ffi/src/field_profile.rs
+ci/field_profiles_smoke.c
+
+# 3. Retired API diagnostic modules (warn/error only, no crypto/FFI code).
+src/rustcrypto/algorithm/groth16.nim
+src/rustcrypto/algorithm/groth16_prover.nim
+src/rustcrypto/algorithm/plonk.nim
+src/rustcrypto/algorithm/halo2.nim
+src/rustcrypto/algorithm/halo2_ipa.nim
+src/rustcrypto/algorithm/poseidon.nim
+src/rustcrypto/algorithm/poseidon2.nim
+
+# 4. Gates / negative rejection scanners / their static tests.
+ci/bn254_legacy_files.txt
+ci/test_migration_priority.sh
+ci/test_bn254_standalone.sh
+ci/test_retired_bn254_rejection.sh
+ci/validate_rustcrypto_ffi_bundle.sh
+ci/test_feature_contract.sh
+ci/test_archive_split.sh
+ci/test_contract.sh
+ci/test_field_profiles.sh
+ci/test_field_profiles_c_header.sh
+ci/test_ci_consolidation.py
+ci/test_contract_cleanup.py
+ci/test_fail_closed_contract.sh
+ci/test_prepared_bundle_contract.sh
+ci/test_proof_interop.sh
+ci/audit_test_entrypoints.py
+ci/wasm/archive_probe_inventory.json
+ci/wasm/archive_probes.nim
+ci/wasm/bn254_probe.nim
+ci/wasm/standard_forbidden_symbols.txt
+ci/wasm/verify_only_policy.py
+ci/wasm/test_verify_only_policy.py
+ci/wasm/test_verify_report.py
+ci/wasm/test_archive_coverage.py
+ci/check_release_archive_listing.sh
+ci/stage_rustcrypto_ffi_release.sh
+ci/test_release_archive_staging.sh
+ci/test_release_consumer.sh
+.github/workflows/release.yml
+
+# 5. Non-BN254 negative wire-rejection test names (no BN254 backend use).
+rustcrypto-ffi/src/groth16_bls12381.rs
+rustcrypto-ffi/src/groth16_circuit.rs

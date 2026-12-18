@@ -427,8 +427,7 @@ wasi_profiles_source="$(cat "$repo_root/ci/test_wasi_profiles.sh")"
 for marker in \
   "--suite algorithm" \
   "--suite roots --no-prepare-archives" \
-  "bn254_field_suite.nim" \
-  "bn254_legacy_suite.nim" \
+  "bn254_suite.nim" \
   "groth16_bls12381_suite.nim" \
   "groth16_bls12381_prover_suite.nim" \
   "zakura_suite.nim" \
@@ -453,9 +452,8 @@ if [[ "$(grep -Fc 'bash ci/build_test_archives.sh' <<<"$wasi_profiles_source")" 
 fi
 for profile_call in \
   'build_wasm_bundle release "" standard' \
-  'build_wasm_bundle field-only "full,bn254-field-only" field-only' \
+  'build_wasm_bundle bn254 "minimal,bn254" bn254 --no-default-features' \
   'build_wasm_bundle bls-verifier "full,groth16-bls12381" any' \
-  'build_wasm_bundle legacy "full,bn254-legacy" legacy' \
   'build_wasm_bundle zakura "full,zakura" any' \
   'build_wasm_bundle bls-prover "full,groth16-bls12381-prover" any' \
   'build_wasm_bundle bulletproofs_r1cs "full,bulletproofs-r1cs-poc" any'; do
