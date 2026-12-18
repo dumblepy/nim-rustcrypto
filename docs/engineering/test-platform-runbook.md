@@ -128,7 +128,7 @@ script を使う。
 | `nimble testProofInterop` | `ci/test_proof_interop.sh --profile all` | Native↔WASI の fresh proof 交換（実装済み全 profile） |
 | `nimble testBareArchiveCoverage` | `ci/test_bare_archive_coverage.sh` | 全適用 Bare profile の archive coverage 100% を検証（実行しない） |
 | `nimble fetchRustFfiBn254` / `buildRustFfiBn254` / `testBn254` | 独立 BN254 standalone bundle 取得 / ローカル build / Native・WASI・Bare 検証 | Fr codec + G1/G2 validation のみ（`-d:rustcryptoBn254`、`--features minimal,bn254`、profile label `bn254`）。結果は [bn254-stage-d-evidence.md](bn254-stage-d-evidence.md) |
-| `nimble testHalo2KzgMigration` | `ci/test_halo2_kzg_migration.sh` + `ci/test_halo2_kzg_migration_legacy.sh` | opt-in Halo2 KZG→Pasta IPA 移行例（S1/S2/S3 link-only）と legacy 回帰 |
+| `nimble testHalo2KzgMigration` | `ci/test_halo2_kzg_migration.sh` | opt-in Halo2 KZG→Pasta IPA 移行例（S1/S2/S3 link-only）。旧 `ci/test_halo2_kzg_migration_legacy.sh` は 0.4.0 #129 で削除済み Historical |
 | `nimble testHalo2KzgMigrationFri` | `ci/test_halo2_kzg_migration_fri.sh` | opt-in Plonky3 FRI AIR `(10,2)` rev2 移行例（S1/S2/S3 link-only） |
 | `nimble benchHalo2KzgMigration` | `ci/bench_halo2_kzg_migration.sh` | 手動の IPA/FRI Native/WASI benchmark（基準 `runs>=20`/`warmup>=2`） |
 
@@ -437,8 +437,8 @@ Halo2 KZG/BN254 廃止・移行例（`examples/halo2-kzg-migration`、`examples/
 の AIR `(10,2)` rev2）は opt-in の example-local gate であり、標準 bundle の一部でも
 `nimble test -y` / `nimble testWasi` / `nimble buildWasm` の既定 inventory でもない。
 専用 task は同じ `ci/` helper を呼ぶだけで、suite を複製しない。`RUSTCRYPTO_TEST_PROFILE`
-は §5 のとおり `release` / `default` / `field-only` / `legacy` のみを受け付け、IPA/FRI の
-切替には使えない。`BUILD_WASM_PROFILE` も標準 `ci/build_wasm.sh` の profile label 用で、
+は §5 のとおり `release` / `default` / `bn254` のみを受け付け、IPA/FRI の
+切替には使えない（旧 `field-only` / `legacy` は 0.4.0 #129 で削除済み）。`BUILD_WASM_PROFILE` も標準 `ci/build_wasm.sh` の profile label 用で、
 移行例の profile は専用 script が内部で固定する。未対応の env flag は追加しない。
 
 | 入口 | 実行内容 | profile / target |
@@ -485,9 +485,13 @@ T11 共有 archive lock 契約: `ci/lib/shared_archive_lock.sh` は共有出力
 （`mkdir` fallback、wait timeout、stale PID recovery）と staging → validate → atomic
 publish / rollback / recovery を提供する。#121 の IPA/FRI/Plonky3/interop/WASI/Bare 各
 gate は prepare から consumer compile/link/closure/audit 完了まで lock を保持するため、
-同一 workspace では**逐次実行**する。未更新の一部 script（`ci/test_archive_split.sh` /
-`ci/test_migration_priority.sh` 等）は lock を取らず、これらとの無制御並列は unsafe で
-ある。完全な immutable gate snapshot 隔離は resolver/provider/example/dist path の再設計が
+同一 workspace では**逐次実行**する。`ci/test_contract.sh`、`ci/test_bn254_standalone.sh`、
+`ci/test_retired_bn254_rejection.sh`、`ci/test_migration_priority.sh` は共有 lock を取得し、
+Contract は各 helper を lock 下で順次実行する（standalone/retired/migration の cleanup は
+共有 bn254 bundle/vendor/identity を削除しない）。一方 `ci/test_archive_split.sh` /
+`ci/test_feature_contract.sh` / `ci/test_field_profiles*.sh` / `ci/test_release_consumer.sh` /
+`ci/test_release_archive_staging.sh` の単独呼び出しは lock を取らないため、これらとの
+無制御並列は依然 unsafe である。完全な immutable gate snapshot 隔離は resolver/provider/example/dist path の再設計が
 必要なため **DEFERRED**（別の共通基盤 Issue 向け）であり、完全並列安全性は PASS と主張
 しない。`rustcrypto-ffi/dist/.shared-archive.lock` は 0-byte の flock placeholder で
 active/stale lock ではない（`.shared-archive.lock.dir` / owner / pid 等が残る場合は別の
@@ -853,6 +857,10 @@ WASI_SDK_PATH=/opt/wasi-sdk WASMER=/opt/wasmer/bin/wasmer \
 bash ci/test_bare_archive_coverage.sh
 ```
 
+- 以下の 2026-12-15/16 実測に含まれる field-only / legacy の値は 0.4.0 #129 で削除済みの
+  Historical 記録である。**#129 現行 inventory は 58 modules / 484 cases / 28 entries**、
+  独立 BN254 は Native/WASI 各 35 cases + Bare final link（最終結果は
+  [bn254-stage-d-evidence.md](bn254-stage-d-evidence.md)）。
 - 2026-12-15 実測: inventory は 65 modules / 494 cases、`audit_test_entrypoints.py`
   は `PASS modules=65 cases=494 entries=24`。`ci/wasm/test_verify_only_policy.py` 43 tests /
   `ci/wasm/test_verify_report.py` 12 tests / `ci/wasm/test_archive_coverage.py` 17 tests PASS。
@@ -899,7 +907,7 @@ bash ci/test_bare_archive_coverage.sh
 - PR の通常実行は 6 logical jobs（`s1-native-linux` matrix `core`/`zkp-a`/`zkp-b`、`macos-arm64-smoke`、`s2-wasi`、`s3-bare-wasm`、`contract`、`linux-x86_64-docker-compose`）に集約し、手動 `zkp-benchmarks` は workflow_dispatch 専用のまま維持する。旧独立 job（archive-split-native / release-consumer / lean-pq / zakura / zkp-*）は `ci/test_native_profiles.sh` と `ci/test_contract.sh` に移管した。旧→新対応・assertion 分類・未測定項目は [`ci-consolidation-ledger.md`](ci-consolidation-ledger.md) を参照する。
 - S1 は `ci/test_native_profiles.sh` を共有し、native-only 指定（`--native-only`）で Halo2/Poseidon の native fixture smoke を実行しつつ旧 wasm build-only は S2/S3 に委譲する。Zakura の旧 wasm archive build-only は S2 WASI suite + S3 zakura profile/coverage + release 3 target archive 契約で置換する。
 - S2 は `ci/test_wasi_profiles.sh`、S3 は `ci/build_bare_wasm_profiles.sh` を PR/release で共用する。S2 は profile ごとの wasm32-wasip1 bundle を一度だけ build/split/validate して `ci/lib/prepared_bundle.py` の identity sidecar（bundle 外）を記録し、機能 suite・proof interop・Plonky3/Bulletproofs fixture を strict 検証付きで再利用する。release Linux は S1/S2/S3 が生成した standard 3 target bundle を `ci/test_release_consumer.sh --no-prepare-archives` と `ci/verify_release_dist_identity.sh` で検証し、最終 tarball と pre-staging archive のバイト一致を確認する。
-- Contract job は `ci/test_contract.sh` で archive split、field profiles、C header、feature contract、BN254 opt-in、halo2-axiom warnings、Plonky3 boundary compat、isolated release consumer、3 Linux target の実 staging を 1 回の順序付き gate として実行する。Docker PR job は image build/start、Native SHA-256 KAT、WASI SHA-256 KAT smoke、always cleanup のみを必須とし、フル S1/S2/S3/fail-closed/staging を再実行しない。
+- Contract job は `ci/test_contract.sh` で archive split、field profiles、C header、feature contract、独立 BN254 contract-only（`ci/test_bn254_standalone.sh --contract-only`）、退役 BN254 拒否、Plonky3 boundary compat、isolated release consumer、3 Linux target の実 staging を 1 回の順序付き gate として実行する。Docker PR job は image build/start、Native SHA-256 KAT、WASI SHA-256 KAT smoke、always cleanup のみを必須とし、フル S1/S2/S3/fail-closed/staging を再実行しない。
 - `ci/test_release_archive_staging.sh` は既定で synthetic 回帰を維持し、`RUSTCRYPTO_STAGE_SKIP_SYNTHETIC=1` を `RUSTCRYPTO_STAGE_REQUIRE_REAL=1` かつ明示 target 指定時のみ許可する（不正組合せは staging 前に fail closed）。synthetic target は Linux/macOS の OS 別既定と上書きに対応する。
 - 静的契約テストは `python3 ci/test_ci_consolidation.py`、`python3 ci/test_contract_cleanup.py`、`bash ci/test_prepared_bundle_contract.sh`。GitHub Actions 実実行・actionlint・Docker 実機・macOS 実機・branch protection/ruleset 更新はこの環境では未実施のため、ledger / branch rule に blocker として記録する。旧 job 撤去に伴う required check 名の移行は管理者確認後に実施する。
 - 2026-12-17 #121 再監査（IPA multi v2 / FRI AIR `(10,2)` rev2）: §4.5 の専用 task / script で

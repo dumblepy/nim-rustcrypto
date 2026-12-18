@@ -22,14 +22,17 @@
 #     --native-only flags on the Zakura helper scripts. Standalone invocation
 #     of those scripts keeps its full default behavior. Their wasm
 #     build/link and archive coverage is provided by S2/S3.
-#   * Reports are written under S1_PROFILE_ARTIFACT_DIR (default
-#     build/ci-native-profiles) so CI can upload one consolidated artifact.
+#   * Reports are written under S1_PROFILE_ARTIFACT_DIR. The default is
+#     ${TMPDIR:-/tmp}/opencode/ci-native-profiles, outside the checkout, so
+#     the path-based fresh consumer can be created outside the repository.
+#     CI overrides S1_PROFILE_ARTIFACT_DIR with a job artifact directory.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
-artifacts_root="${S1_PROFILE_ARTIFACT_DIR:-$repo_root/build/ci-native-profiles}"
+default_artifacts_root="${TMPDIR:-/tmp}/opencode/ci-native-profiles"
+artifacts_root="${S1_PROFILE_ARTIFACT_DIR:-$default_artifacts_root}"
 mkdir -p "$artifacts_root"
 artifacts_root="$(cd "$artifacts_root" && pwd)"
 mkdir -p "$artifacts_root/logs"

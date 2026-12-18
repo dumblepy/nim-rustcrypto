@@ -1114,14 +1114,10 @@ tmp="$(mktemp -d "$tmp_base/migration-priority.XXXXXX")"
 std_profile="stage-d-standard-$$"
 std_dir="$crate_dir/dist/linux-x86_64/$std_profile"
 bn254_dir="$crate_dir/dist/linux-x86_64/bn254"
-bn254_vendor="$repo_root/src/rustcrypto/vendor/rustcrypto-ffi/linux-x86_64/bn254"
 cleanup() {
   local status=$?
   rm -rf -- "$tmp"
   rm -rf -- "$std_dir"
-  rm -rf -- "$bn254_dir"
-  rm -rf -- "$bn254_vendor"
-  rm -f -- "$crate_dir/dist/.build-identity/linux-x86_64/bn254.json"
   exit "$status"
 }
 trap cleanup EXIT
@@ -1133,7 +1129,7 @@ if ! shared_archive_lock_acquire "$repo_root"; then
   echo "FAIL: failed to acquire shared archive lock" >&2
   exit 1
 fi
-trap 'status=$?; shared_archive_lock_release; rm -rf -- "$tmp" "$std_dir" "$bn254_dir" "$bn254_vendor"; rm -f -- "$crate_dir/dist/.build-identity/linux-x86_64/bn254.json"; exit "$status"' EXIT
+trap 'status=$?; shared_archive_lock_release; rm -rf -- "$tmp" "$std_dir"; exit "$status"' EXIT
 
 tree_contains_pkg() {
   local file="$1" pkg="$2"

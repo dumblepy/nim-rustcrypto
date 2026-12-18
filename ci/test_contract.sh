@@ -110,7 +110,16 @@ phase() {
 }
 
 phase "1/9 archive split"
-bash "$repo_root/ci/test_archive_split.sh"
+if [[ "$reuse_standard" == "1" ]]; then
+  # Release reuse mode validates the same-workspace standard bundles prepared
+  # by the S1/S2/S3 jobs; do not rebuild or invalidate their identities.
+  bash "$repo_root/ci/test_archive_split.sh"
+else
+  # Source-build mode runs after opt-in S1 gates that intentionally write
+  # full+feature profiles to dist/<target>/release. Rebuild the canonical
+  # standard bundle instead of validating an unrelated leftover profile.
+  RUSTCRYPTO_ARCHIVE_SPLIT_REBUILD=1 bash "$repo_root/ci/test_archive_split.sh"
+fi
 
 phase "2/9 field profiles"
 bash "$repo_root/ci/test_field_profiles.sh"

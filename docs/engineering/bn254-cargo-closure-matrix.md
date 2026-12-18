@@ -24,14 +24,18 @@ runs on every target.
 The full feature includes the retained Plonky2 implementation. Lean runtime is
 native-only (`ci/test_lean.sh`); graph inspection on Wasm does not extend that
 support. Other target-specific runtime and final-link support is defined by the
-S1/S2/S3 profile runners. Both BN254 configurations receive separate `cargo
-check` on the three targets and native coexistence receives Rust library tests.
-Inverse dependency graphs must contain only `ark-bn254` and the root package;
-all non-BN254 rows must exclude `ark-bn254`. Retired backend packages are
-forbidden in every row. Shared arkworks dependencies remain allowed.
+S1/S2/S3 profile runners. The closure gate itself runs the 108-cell graph
+matrix (18 profiles x 3 targets x 2 edge sets), inverse-graph checks, and the
+native `minimal,bn254` `cargo check`; the remaining `cargo check` (three
+targets x `minimal,bn254` / `full,bn254`) and native `full,bn254` `cargo test`
+are separate commands, not implied by the gate exit code (see below). Inverse
+dependency graphs must contain only `ark-bn254` and the root package; all
+non-BN254 rows must exclude `ark-bn254`. Retired backend packages are forbidden
+in every row. Shared arkworks dependencies remain allowed.
 
-The closure gate itself runs as `bash ci/test_migration_priority.sh`. The
-compile and library-test checks are separate commands, run from
+The closure gate itself runs as `bash ci/test_migration_priority.sh` (graph
+logs are written under `build/ci-cargo-closure/`). The compile and
+library-test checks are separate commands, run from
 `/application/rustcrypto-ffi`:
 
 ```sh
