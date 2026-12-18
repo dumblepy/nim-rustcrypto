@@ -27,7 +27,7 @@
   [M02/M03 feature 契約](m02-m03-feature-contracts.md)、
   [S10c T-A01](s10c-ci-fail-closed.md)、[T-A02](s10c-test-integration.md)、
   [T-A03/A04/A06](s10c-constraint-negatives.md)、[T-A05](s10c-g2-decode.md)、
-  [T-A07](s10c-final-verification.md)
+  [T-A07](https://github.com/dumblepy/nim-rustcrypto/blob/eb3cb10980fc580143a85f2a5448ec319ea4362c/docs/engineering/s10c-final-verification.md)
 - 非対象: 暗号パラメータ・制約・proof backend・KAT・archive 契約・性能値。
   本 M04 はテスト/CI/manifest 宣言の再発防止のみを扱う。
 - `git add` / `git commit` は実行していない。`.agent/rules`、`rustcrypto-ffi/src`、
@@ -214,7 +214,7 @@ migration priority の nimble task は開発用の opt-in のまま（CI 側だ�
 | T-A04 | Merkle32 direction/wire binding | 同上（`tests/groth16_bls12381_hash.rs` 等は未変更） | 影響なし |
 | T-A05 | G2 subgroup / parallel PK decode | 同上 | 影響なし |
 | T-A06 | mutation 17 killed / survived 0、M02/M06/M09/M19 補強 | 制約・test・feature closure は未変更。test-only hook は引き続き `groth16-bls12381-test-hooks` のみで default/full 非含有 | 同一性成立（§3.3） |
-| T-A07 | [最終回帰](s10c-final-verification.md) | 本 M04 のローカル結果は M01–M03 の再発防止試験であり、最新 PR head の CI 証跡ではない | M06 で再判定 |
+| T-A07 | [最終回帰](https://github.com/dumblepy/nim-rustcrypto/blob/eb3cb10980fc580143a85f2a5448ec319ea4362c/docs/engineering/s10c-final-verification.md) | 本 M04 のローカル結果は M01–M03 の再発防止試験であり、最新 PR head の CI 証跡ではない | M06 で再判定 |
 
 追加された再発防止試験（記録）:
 

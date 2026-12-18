@@ -404,7 +404,7 @@ proof verify、canonical/prepared の proof bytes 一致を確認した。
 含む）** と **`G1/G2Affine::batch_check`** を別々に測った。production の
 `Reader` / `load_key` には計測フックを追加していない（§6.1 の方針を維持）。
 
-要点（詳細・全数値・採否は [s06-performance-convergence](s06-performance-convergence.md)
+要点（詳細・全数値・採否は [s06-performance-convergence](https://github.com/dumblepy/nim-rustcrypto/blob/eb3cb10980fc580143a85f2a5448ec319ea4362c/docs/engineering/s06-performance-convergence.md)
 を正とする）:
 
 - T10 parallel（n=3）: split total 8,511 ms のうち deserialize 5,638 ms

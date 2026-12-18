@@ -278,4 +278,4 @@ memory estimate を追加測定した。詳細・実測値・不採用候補・N
   5 s 目標未達。prepared は 3.812 / 1.248 s で目標内のため、**prepared key を
   推奨経路**とする。Browser T10 cached は p50 12.886 s（R10 n=3）で未達。
 - 全数値・採否・後続改善・NOT MEASURED は
-  [s06-performance-convergence](s06-performance-convergence.md) を正とする。
+  [s06-performance-convergence](https://github.com/dumblepy/nim-rustcrypto/blob/eb3cb10980fc580143a85f2a5448ec319ea4362c/docs/engineering/s06-performance-convergence.md) を正とする。

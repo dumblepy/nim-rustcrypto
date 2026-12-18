@@ -16,7 +16,7 @@ T01 は文書化・棚卸しのみであり、ここに記載したテストを�
 > **注意:** 本書は T01 作成時点のスナップショットである。T07/T08 の JS/ICP 撤去と
 > CI 再構成により、workflow job 数・Nimble task 数・ci/web のファイル数は現在
 > 異なる。最新の変更と保持理由は
-> [`js-test-removal-report.md`](js-test-removal-report.md) を参照する。
+> [`js-test-removal-report.md`](https://github.com/dumblepy/nim-rustcrypto/blob/eb3cb10980fc580143a85f2a5448ec319ea4362c/docs/engineering/js-test-removal-report.md) を参照する。
 
 ## 1. 機械カウント
 

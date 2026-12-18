@@ -13,7 +13,7 @@
 - 対象 script: `ci/test_zakura.sh`, `ci/test_plonky3_application.sh`,
   `ci/test_groth16_bls12381.sh`
 - 関連: `.agent/rules/branch/124-...mdc` §3 S10c T-A02 / §4 G2・G4、
-  [S10b final verification](s10-final-verification.md)、
+  [S10b final verification](https://github.com/dumblepy/nim-rustcrypto/blob/eb3cb10980fc580143a85f2a5448ec319ea4362c/docs/engineering/s10-final-verification.md)、
   [P1/P2 target matrix](p1-p2-prf-target-matrix.md)
 - 非対象（他担当）: `ci/test_zakura_external_runtime.sh`（T-A01）、
   `.github/workflows/*.yml` と `rustcrypto.nimble`（T-A01）、

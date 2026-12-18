@@ -526,7 +526,7 @@ cd /application && git diff --check
 
 本節は R11 の既存値を**置き換えず**、S08 で追加測定した系列と、R11 から
 再利用した系列の条件を記録する。詳細・全 sample・判定は
-[s08-statistical-gaps](s08-statistical-gaps.md) を正とする。
+[s08-statistical-gaps](https://github.com/dumblepy/nim-rustcrypto/blob/eb3cb10980fc580143a85f2a5448ec319ea4362c/docs/engineering/s08-statistical-gaps.md) を正とする。
 
 - **再利用**: BLS native serial/parallel の PRF/T10（`pk_decode` / `opt`）は
   `rustcrypto-ffi/src/groth16_bls12381_prover.rs` SHA-256

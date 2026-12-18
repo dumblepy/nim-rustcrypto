@@ -25,9 +25,9 @@ PR #127 の GitHub Actions 結果、merge 承認、production/release 承認で�
 - ブランチ: `124-security-設計実装-groth16-bls12-381-の-poseidonmerkle32prf-gadget-移植123-完了後`
 - 関連: `.agent/rules/branch/124-...mdc` §3 M05 / §4 M05a–e / §6 G1–G4、
   [M01](m01-zakura-test-guard.md)、[M02/M03](m02-m03-feature-contracts.md)、
-  [M04](m04-ci-contract.md)、[S10c](s10c-final-verification.md)、
-  [S10b](s10-final-verification.md)、[S06](s06-performance-convergence.md)、
-  [S08](s08-statistical-gaps.md)、[T01–T14](h6-t01-t14-evidence.md)
+  [M04](m04-ci-contract.md)、[S10c](https://github.com/dumblepy/nim-rustcrypto/blob/eb3cb10980fc580143a85f2a5448ec319ea4362c/docs/engineering/s10c-final-verification.md)、
+  [S10b](https://github.com/dumblepy/nim-rustcrypto/blob/eb3cb10980fc580143a85f2a5448ec319ea4362c/docs/engineering/s10-final-verification.md)、[S06](https://github.com/dumblepy/nim-rustcrypto/blob/eb3cb10980fc580143a85f2a5448ec319ea4362c/docs/engineering/s06-performance-convergence.md)、
+  [S08](https://github.com/dumblepy/nim-rustcrypto/blob/eb3cb10980fc580143a85f2a5448ec319ea4362c/docs/engineering/s08-statistical-gaps.md)、[T01–T14](h6-t01-t14-evidence.md)
 
 ## 1. 検証対象の同一性
 
