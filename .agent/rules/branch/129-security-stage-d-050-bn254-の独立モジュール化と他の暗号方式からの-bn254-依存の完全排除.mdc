@@ -2,6 +2,13 @@
 description: 129-security-stage-d-050-bn254-の独立モジュール化と他の暗号方式からの-bn254-依存の完全排除 ブランチでの開発時に読み込む
 alwaysApply: false
 ---
+## 現在の作業状態（2026-12-18 再監査）
+
+- 基準コミット: `38d2592ba57be0cd3601db7f26910bc439b4b07e`。T01〜T07 の主要機能実装および従来のローカル検証は完了記録あり。
+- PR 前のコード・検証記録照合で、Contract ジョブへの WASI 実行の混入（R01）、Cargo closure の検証範囲不足（R02）、S1 全プロファイルの実行証跡不足（R03）を確認した。後二者は未確認項目であり、失敗を確認したという意味ではない。
+- **現在の次作業は §9 の R01 → R02 → R03。** 関連する T06/T07・DoD を再検証待ちに戻した。すべての追加チェックを消化し、最終監査が通るまで実装完了とは判定しない。旧 PASS 証跡は当時の記録として保持する。
+- Issue #129 の §4 を維持する。実行・完了条件は Ubuntu 開発コンテナ内で完結し、外部 CI 実行・macOS 実機・PR 作成/マージ・公開リリースは追加タスクに含めない。
+
 ## 1. 目的とリリース方針
 
 次期 **0.4.0** を breaking release とし、BN254 単体の基本機能は独立した opt-in モジュールとして維持する。それ以外の BN254 に依存する暗号化・署名・ZKP・hash 等の処理は、BN254 非依存の新方式・公開 API へ完全に切り替える。
@@ -157,19 +164,19 @@ fresh consumer は repo 内 example またはコンテナ内の一時ディレ�
 
 ### T06 — 依存境界と廃止 gate
 
-- [x] ci/bn254_legacy_files.txt と ci/test_migration_priority.sh の gate を、(a) 独立 BN254 positive、(b) 非 BN254 dependency-zero positive、(c) 退役 backend/feature/API/asset negative、の境界強制へ整理する。
-- [x] ci/test_feature_contract.sh、test_archive_split.sh、test_release_archive_staging.sh、validate_rustcrypto_ffi_bundle.sh、check_release_archive_listing.sh、test_release_consumer.sh、field profile/header tests 等を同期する。test_bn254_legacy_optin.sh は削除または退役拒否専用に置換し、保持する point/codec/ABI/negative test は失わない。
+- [ ] ci/bn254_legacy_files.txt と ci/test_migration_priority.sh の gate を、(a) 独立 BN254 positive、(b) 非 BN254 dependency-zero positive、(c) 退役 backend/feature/API/asset negative、の境界強制へ整理する。
+- [ ] ci/test_feature_contract.sh、test_archive_split.sh、test_release_archive_staging.sh、validate_rustcrypto_ffi_bundle.sh、check_release_archive_listing.sh、test_release_consumer.sh、field profile/header tests 等を同期する。test_bn254_legacy_optin.sh は削除または退役拒否専用に置換し、保持する point/codec/ABI/negative test は失わない。
 - [x] case-insensitive aliases（bn254、bn256、alt_bn128、ark_bn254、halo2curves::bn256、genshi、snark_verifier、light_poseidon、bn254_x5 等）を source/path/Cargo/target/vendor/manifest/Nim/C export で監査する。許容例外は独立 BN254 の限定 path/feature/symbol、pure codec、必要な metadata/試験、廃止診断、履歴記録、gate の禁止語/negative vector のみに限定する。production source 全体を覆う blanket allowlist は禁止する。
-- [x] CI gate の synthetic negative self-test を追加し、非 BN254 方式から BN254 import/call/feature/dependency/symbol/archive を混入させた場合、standard asset に単体 BN254 を混入させた場合、standalone asset に退役 hash/proof backend を混入させた場合はすべて確実に fail することを確認する。正常な standalone、pure codec、正当な BLS/Pasta/Goldilocks 共有依存は誤検知しない。
+- [ ] CI gate の synthetic negative self-test を追加し、非 BN254 方式から BN254 import/call/feature/dependency/symbol/archive を混入させた場合、standard asset に単体 BN254 を混入させた場合、standalone asset に退役 hash/proof backend を混入させた場合はすべて確実に fail することを確認する。正常な standalone、pure codec、正当な BLS/Pasta/Goldilocks 共有依存は誤検知しない。
 - [x] 退役 feature/define/module/C ABI/ID/wire の拒否と deprecated/removed 診断を試験し、新方式 API の positive consumer と同時に gate 化する。
 
 ### T07 — ローカル統合検証・ドキュメント・最終監査
 
-- [x] §6 の全必須検証を実行する。既存 KAT/negative、Rust 内部、Native/WASI proof interop、verify-only/entropy、archive/ABI/manifest、Bare Wasm final link、ローカル install/consumer 契約を保持する。
-- [x] docs/engineering/bn254-stage-d-evidence.md（推奨）に基準 SHA、実行 command、toolchain、target/profile、テスト件数/exit status、必要な実測、artifact checksum、差分監査、PASS/FAIL/NOT EXECUTED、未対応範囲を記録する。branch rule と実状態を同期する。
+- [ ] §6 の全必須検証を実行する。既存 KAT/negative、Rust 内部、Native/WASI proof interop、verify-only/entropy、archive/ABI/manifest、Bare Wasm final link、ローカル install/consumer 契約を保持する。
+- [ ] docs/engineering/bn254-stage-d-evidence.md（推奨）に基準 SHA、実行 command、toolchain、target/profile、テスト件数/exit status、必要な実測、artifact checksum、差分監査、PASS/FAIL/NOT EXECUTED、未対応範囲を記録する。branch rule と実状態を同期する。
 - [x] README、ADR-0114/0111、関連 ADR、Stage C–D plan、BN254/Nim/C API docs、hash/field profiles、zkp-dependencies、migration guide、release-artifacts、0.4.0 release notes、#128 coverage/capability table を現行仕様に同期する。0.4.0 の独立 BN254 利用手順、新方式 API の具体例、廃止 API/feature/asset と拒否理由、PQC 上の制約、対応/非対応を記載する。
 - [x] 保存済みの過去 release/tag/asset を変更しない。利用可能なローカル履歴 artifact の基準 SHA/版/checksum と隔離参照・復元手順を記録し、履歴検証が必要な場合は過去固定版のみを使用する。旧 proof/hash の generator/verifier を現行 tree に戻さない。拒否テストに必要な最小の inert negative vector のみ、機能 fixture と分離して保持可能。
-- [x] 最終差分・設計・API/ABI・実装・テスト・配布・進捗を再監査し、§7 の Definition of Done をすべて満たすまで継続する。
+- [ ] 最終差分・設計・API/ABI・実装・テスト・配布・進捗を再監査し、§7 の Definition of Done をすべて満たすまで継続する。
 
 ## 6. 検証仕様
 
@@ -218,14 +225,14 @@ nimble buildWasm
 
 ## 7. Definition of Done
 
-- [x] T01〜T07 と V01〜V09 のコンテナ内必須項目がすべて完了し、branch rule・実装・検証記録・設計文書が一致する。
+- [ ] T01〜T07 と V01〜V09 のコンテナ内必須項目がすべて完了し、branch rule・実装・検証記録・設計文書が一致する。
 - [x] BN254 standalone は独立 opt-in として利用可能であり、BN254 2 archive、既存 Fr/G1/G2 API/ABI/encoding/validation、field profile ID=1 pure codec が維持される。
 - [x] 全 BN254 依存暗号・署名・ZKP・hash 処理は非 BN254 新方式へ切替済みで、現行 tree と全配布 profile に実行可能な退役 backend が存在しない。代替不可の capability は明示非対応であり、BN254 へ fallback しない。
 - [x] 全旧公開 API の新 API 対応表、実装・利用例、対応/非対応範囲が揃い、必要な新 API が実際に動作することを確認済み。旧 API を deprecated/removed と表示し警告/明示拒否する。動作する legacy shim は存在しない。
-- [x] 非 BN254 方式の direct/transitive dependency、Cargo feature、Nim/C ABI、archive/manifest/consumer に BN254 backend がなく、standalone と非 BN254 の共存でも依存方向が正しい。退役7 archive、旧 feature/define/asset policy が残らない。
-- [x] 新方式と独立 BN254 の Native/WASI 機能試験、対応 profile の Bare Wasm final link/validation、既存 retained regression、verify-only/entropy/ABI/配布契約、退役拒否・gate self-test がすべて成功する。
-- [x] 現行の非 BN254 API/ABI/profile ID/feature/target への意図しない巻き添えがない。旧 proof/hash ID/wire 再割当なし、silent fallback なし、過去 artifact の改変なし。
-- [x] ローカル staged artifacts と hash、再現可能な test/evidence、残る制約・対応外・PQC 上の制限を明記。外部実行・本番承認・監査結果を捏造しない。
+- [ ] 非 BN254 方式の direct/transitive dependency、Cargo feature、Nim/C ABI、archive/manifest/consumer に BN254 backend がなく、standalone と非 BN254 の共存でも依存方向が正しい。退役7 archive、旧 feature/define/asset policy が残らない。
+- [ ] 新方式と独立 BN254 の Native/WASI 機能試験、対応 profile の Bare Wasm final link/validation、既存 retained regression、verify-only/entropy/ABI/配布契約、退役拒否・gate self-test がすべて成功する。
+- [ ] 現行の非 BN254 API/ABI/profile ID/feature/target への意図しない巻き添えがない。旧 proof/hash ID/wire 再割当なし、silent fallback なし、過去 artifact の改変なし。
+- [ ] ローカル staged artifacts と hash、再現可能な test/evidence、残る制約・対応外・PQC 上の制限を明記。外部実行・本番承認・監査結果を捏造しない。
 
 ## 8. 関連設計・対象外
 
@@ -258,7 +265,7 @@ nimble buildWasm
   に記録する。
 
 
-## 進捗メモ（統合検証中）
+## 進捗メモ（基準コミット時点の履歴）
 
 - T02: `minimal,bn254` 独立 archive（bn254 / bn254_field / field_profile / common）、Nim `rustcryptoBn254` 直接/umbrella consumer、Native/WASI 35 cases、Bare Wasm final link を確認済み。
 - T04: Rust退役 backend/依存/example/test/fixture/third_party を削除。`cargo metadata --locked`、default/full/minimal/minimal,bn254/plonky3/zakura/groth16-bls12381(+prover) check、退役 feature 8種 unknown-feature 失敗を確認済み。
@@ -266,4 +273,83 @@ nimble buildWasm
 - T06: `ci/test_migration_priority.sh`（self-test 53 checks）、`ci/test_retired_bn254_rejection.sh`、feature/archive/field-profile/prepared/fail-closed/staging/wasm contracts を実行済み。
 - T03: 新方式 API を実 consumer / KAT / negative / interop で検証済み（Zakura、Groth16/BLS12-381 v2、PLONK/Halo2 migration FRI/IPA、Plonky3 application S2/S3）。旧 BN254 example/test/consumer は削除/置換済み。
 - T07: S1 Native（release 240 / bn254 35）、S2 WASI 全プロファイル（標準/BLS/Zakura/Bulletproofs/Plonky3/migration FRI/interop/T15）、S3 Bare Wasm 全プロファイル、V01〜V09、移行 example gate、release consumer（source build + prepared reuse/共存/stale cache）、standard/BN254 3-target staging/identity をすべて PASS。最終差分監査・`git diff --check`・docs/branch rule 同期完了。
-- 生成 staged tarball hash と制約（macOS/外部 CI/公開 release/監査は未実行）は `docs/engineering/bn254-stage-d-evidence.md` に記録済み。全タスク・受け入れ条件・DoD を満たし完了。
+- 生成 staged tarball hash と制約（macOS/外部 CI/公開 release/監査は未実行）は `docs/engineering/bn254-stage-d-evidence.md` に記録済み。当時は全タスク・受け入れ条件・DoD を満たしたと記録した。後続の再監査により §9 の R01〜R03 を未完了として再開する。
+
+## 9. PR 前の追加実装・検証指示（R01〜R03）
+
+### 9.1 範囲・実行原則
+
+本節は基準コミット `38d2592` の再監査で見つかった残項目の正規チェックリストである。既存の暗号 API/ABI/wire、Cargo feature の公開契約、BN254 独立 bundle、#128 の S1/S2/S3 coverage を変更・縮小してはならない。新しい暗号機能・互換 shim・テスト基盤を追加する必要はない。
+
+- 順序は R01（実行経路の修正）→ R02（依存 gate 補完）→ R03（回帰検証・最終監査）。
+- 作業対象は Docker コンテナ内の `/application`。Rust コマンドは `/application/rustcrypto-ffi` で実行する。Docker daemon、外部 CI、外部 Git consumer、macOS、release upload を要求しない。
+- 既存の `ci/toolchain.env`、`rust-toolchain.toml`、Nim 2.2.12 / Rust 1.99.1 / WASI SDK 35 / Wasmer 7.6.0 の固定契約を使用する。version/hash の不必要な変更は禁止。
+- 既存 helper を優先して再利用する。各修正は対応する regression test を追加/更新してから実装する。すべての必須コマンドの exit status・実テスト件数・失敗/未実行を記録し、過去の PASS や別 profile の合格で代替しない。
+- 本節と既存 §5/§6/§7 の要件を AND 条件で扱う。R01〜R03 の各チェック完了時に関連する T06/T07/DoD を再確認し、実装しただけの項目・未検証項目はチェックしない。
+
+### R01 — Contract / S1 / S2 / S3 の実行責務を整理（優先度: 高）
+
+**問題の再現根拠:** `.github/workflows/test.yml` の contract job → `ci/test_contract.sh`（phase 5/9）→ `ci/test_bn254_standalone.sh`（section 6）→ `ci/test_wasi.sh`。Contract job は WASI SDK/Wasmer をインストール・設定していないが、standalone gate は既定で WASI を実行し、未指定時に `/tmp/opencode/wasi-sdk` / `/tmp/opencode/wasmer-extract/bin/wasmer` を参照する。このパスは過去の開発コンテナ固有であり、別環境での実行契約ではない。実際の Actions 失敗は未確認だが、静的に実行経路の不整合が確定している。
+
+| 責務 | 正規の実行経路 | 維持する検証 |
+| --- | --- | --- |
+| S1 Native | `ci/test_native_profiles.sh core` | standard / BN254 共通 Nim suite、KAT/negative/inventory |
+| Contract | `ci/test_contract.sh` | feature/ABI/archive、BN254 Native 単体 bundle・staging・direct/umbrella import/link/run、退役拒否、隔離 install・共存・stale cache |
+| S2 WASI | `ci/test_wasi_profiles.sh` → `ci/test_wasi.sh` | BN254 `tests/wasi/bn254_suite.nim` 実行、35 cases、required symbols、全 retained WASI profiles |
+| S3 Bare | `ci/build_bare_wasm_profiles.sh` → `ci/build_wasm.sh` / `ci/wasm/verify_report.py` | `ci/wasm/bn254_probe.nim` final link、4 archive / required roots・import/export、全 retained S3 profiles |
+
+- [ ] **R01.1 入口とテスト設計:** `ci/test_contract_cleanup.py` / `ci/test_ci_consolidation.py` / `ci/audit_test_entrypoints.py` および関連 contract tests を読み、現行呼出し・phase・inventory の対応表を確認する。Contract が runtime の WASI/Wasmer を実行しないこと、S2/S3 に必要な BN254 gate が残ること、standalone の既定 full mode が全段階を維持することを検証する regression を先に追加する。単なるスクリプト名の存在だけでなく、引数・scope・実行到達性・必須 profile / symbols を照合する。
+- [ ] **R01.2 standalone scope の分離:** `ci/test_bn254_standalone.sh` に厳密な scope（推奨: `--contract-only`）を実装する。引数なしは従来の Native/S2/S3/配布フル検証。contract-only は Native/4 archive manifest/ABI/symbol、tarball/checksum、direct/umbrella 実 consumer と必要な shared Native suite を実行し、Bare final link と WASI runtime は上表の正規 runner が担当する。unknown/矛盾する引数は拒否する。contract-only の成功ログは scope を明記し、S2/S3 まで PASS と表示しない。既存 `RUSTCRYPTO_BN254_SKIP_WASI` の全 callsite を棚卸しし、不要なら廃止、互換のため残す場合も明示した限定ローカル用途に限り full PASS を偽装させない。一律 skip、`|| true`、toolchain 欠落時の silent fallback は禁止。
+- [ ] **R01.3 runner 解決と呼出し同期:** 固有の `/tmp/opencode` パスへの自動 fallback を除去し、full mode の WASI には既存 `ci/test_wasi.sh` の共通 toolchain resolver/validator（明示 `WASI_SDK_PATH` / `WASMER`、正規既定/PATH）を利用する。version mismatch/runner 欠落は非zeroで失敗。Contract phase 5 は明示した contract-only mode を呼ぶよう修正し、workflow のコメント・テスト期待値・coverage mapping を同期する。S2/S3 の既存 BN254 正例は引数・required root/set・report validation まで同等以上を保持する。Contract が配布用 WASI/Bare archive を build/stage すること自体は正当で、削除しない。別 runner へ委譲した検証はローカルでも必ずそれぞれ実行する。
+- [ ] **R01.4 ローカル合格条件:** シェル構文検査、更新した Python contract tests、`ci/audit_test_entrypoints.py`、`ci/test_toolchain_contract.sh` を実行。WASI SDK/Wasmer の環境変数が未設定かつ runtime が不要な状態でも contract-only/Contract の Native・配布経路が成立することを確認し、full/S2 での無効 toolchain 指定は意図した診断で非zeroになることを確認する。正規 toolchain を設定して `bash ci/test_bn254_standalone.sh`、`bash ci/test_contract.sh`、`bash ci/test_wasi_profiles.sh`、`bash ci/build_bare_wasm_profiles.sh` をローカルで成功させる（同一修正状態での実行結果は R03 と共用可）。BN254 35 cases の Native/WASI inventory、Bare final link report、4 archive / 8 ABI roots と共存 install・退役拒否・staging の PASS を証跡に記録する。
+
+### R02 — Cargo feature / target / dev dependency の境界 gate 補完（優先度: 中）
+
+**問題:** 現行 `ci/test_migration_priority.sh` の `run_tree_closure` は host 既定の `cargo tree --locked -e normal,build` が中心であり、`full,bn254`、WASI/Bare target 別 feature closure、dev edge を含む全対応構成の結果が証跡から確定できない。標準 bundle と BN254 bundle の別々の共存リンク成功は、Cargo の `full,bn254` 単一 feature graph の検証を代替しない。
+
+- [ ] **R02.1 対応マトリクス確定:** `rustcrypto-ffi/Cargo.toml` の target-specific/dependencies/dev-dependencies/build deps、`ci/test_feature_contract.sh`、`ci/test_migration_priority.sh`、`ci/build_test_archives.sh`、S1/S2/S3 runner と §6 を照合し、(target triple, default/no-default, features, edge set, build 可否) の一覧を一箇所に定義する。Linux Native triple は `rustc -vV` の host、WASI は `wasm32-wasip1`、Bare は `wasm32-unknown-unknown` を使う。必須の default/full/minimal/minimal,bn254/full,bn254、minimal+Plonky3/Zakura/BLS verifier/prover と各 runner の現行配布組合せ、verify-only、Bulletproofs、Plonky2、lean 等の retained profile を漏れなく分類する。既存の target 非対応は根拠を記録し、無関係な新 target support / 全 feature 同時有効化は要求しない。
+- [ ] **R02.2 gate 実装:** `run_tree_closure` または共通の検証 helper を target/profile/edge set 対応へ拡張する。各対応構成の `cargo tree --locked --target <triple> -e normal,build,features` と dev を含む graph（例: `-e normal,build,dev,features`）を検査し、必要に応じて `cargo metadata --locked --format-version 1` / `cargo tree --locked --target all` で lock/vendor/target-only 構成を補完する。package name の厳密な識別（feature 行/部分文字列と混同しない）、command の exit code と非空 graph を保証する。非 BN254 profile に `ark-bn254` と退役 backend 固有依存（genshi-core、genshi-math、snark-verifier、halo2-axiom、light-poseidon 等）がないこと、独立 profile に `ark-bn254/ark-ff/ark-ec` が存在し退役依存がないことを確認する。共有 arkworks crate、pure codec、standalone 用 lock entry は正当に維持する。共存 graph の `ark-bn254` は明示された `bn254` のためだけに許容し、逆依存を確認して他方式の非 BN254 単独 graph でも不在を検証する。Cargo.lock の文字列を grep しただけで closure 合格としない。
+- [ ] **R02.3 check/test と反例:** `cargo check --locked --lib --no-default-features --features full,bn254` を Native で実行し、適用可能な target で同等の check と独立 profile の check を行う。Native の共存 feature 構成は必要な Rust internal/FFI tests も実行し、既存の standalone/standard 別 archive・隔離 consumer の共存および符号境界確認を保持する。検証に使用する Cargo fixture/self-test に、非 BN254 graph への直接/推移/target-only/dev/build 依存混入、退役依存混入、共存での誤った依存方向、空/失敗 graph の拒否、正常な共有 crate と standalone/coexist の positive を含める。無関係な lock/dependency の更新、production source 全体の blanket allowlist、unsupported target の黙示 skip を禁止。
+- [ ] **R02.4 合格条件:** 増強した gate の self-test と実 graph が全必須セルで成功し、`bash ci/test_feature_contract.sh`、`bash ci/test_migration_priority.sh --self-test`、`bash ci/test_migration_priority.sh`、`bash ci/test_retired_bn254_rejection.sh` が成功。target/profile/edge ごとの feature 引数・終了コード・禁止 package の検出結果・必要な graph log/check/test 件数を evidence に追記し、V03 を再度 PASS 判定する。対象外セルは現行 capability と理由を記録し、対象内未検証セルが一つでもあれば未完了とする。
+
+実行例（実際の matrix は R02.1 で確定する）:
+
+~~~sh
+cd /application/rustcrypto-ffi
+host="$(rustc -vV | sed -n 's/^host: //p')"
+cargo metadata --locked --format-version 1
+cargo tree --locked --target "$host" --no-default-features --features full,bn254 -e normal,build,dev,features
+cargo check --locked --target "$host" --no-default-features --features full,bn254 --lib
+cargo test --locked --target "$host" --no-default-features --features full,bn254 --lib
+for target in "$host" wasm32-wasip1 wasm32-unknown-unknown; do
+  cargo tree --locked --target "$target" -e normal,build,dev,features
+  cargo tree --locked --target "$target" --no-default-features --features minimal,bn254 -e normal,build,dev,features
+  cargo check --locked --target "$target" --no-default-features --features minimal,bn254 --lib
+done
+~~~
+
+### R03 — S1 全プロファイル実行・最終証跡の更新（優先度: 中）
+
+**問題:** 既存 evidence は標準 Native 240 cases、独立 BN254 35 cases、Zakura・BLS・移行 proof interop 等の PASS を記録しているが、`ci/test_native_profiles.sh` の全グループが現在の変更後の tree で通った証跡としては不足している。これは未確認であり失敗を確認したわけではない。
+
+- [ ] **R03.1 Native 全グループ:** R01/R02 完了後の同一 working tree で `ci/test_native_profiles.sh core`、`zkp-a`、`zkp-b` をすべて実行する。既存グループの構成を削減しない。core=standard/BN254、zkp-a=lean/Zakura/isolation/verify-only/C header/consumer/release tarball、zkp-b=Plonky3/Plonky3 application/Bulletproofs/BLS migration priority（3 KAT suites）/BLS PoC/Groth16 BLS12-381。ローカル source/fixture を使用し、外部 Git SHA は要求しない（外部 Git consumer のみ §4 対象外として明記、path-based fresh consumer は必須）。toolchain 不足・timeout・0 cases・未実行・想定外 skip を不合格とする。
+- [ ] **R03.2 S2/S3/Contracts の回帰:** R01/R02 修正後、必要な共通 Nim suite、`nimble test -y` / `nimble testWasi` / `nimble buildWasm` の入口、S2 全プロファイル（Native↔WASI interop 含む）、S3全プロファイル、Contract、退役拒否・feature/archive/manifest/C ABI/配布・stale cache/standalone+standard 共存・identity/entropy/verify-only を実検証する。R01/R02 ですでに同じ最終変更状態で成功したコマンドは明示的な証跡参照で再実行を省略可。変更後の失敗が見つかれば原因を修正し、影響を受ける gate を再実行する。
+- [ ] **R03.3 証跡・最終監査:** `docs/engineering/bn254-stage-d-evidence.md` に再監査基準 SHA と最終検証 tree/差分、固定 toolchain、実際の command、target/feature、実行時刻、終了コード、各 profile の suite/case counts（検査 gate は check counts）、artifact/log path・必要な hash、PASS/FAIL/NOT EXECUTED と理由を記録する。過去の結果を変更後の結果として流用しない。#128 coverage/capability table・docs/release notes と同期し、変更差分の目的外変更・過去 artifact の変更・BN254 退役 backend の再導入がないか `git diff --check` / source audit で確認する。R01〜R03 の完了条件、再開した T06/T07 と §7 全チェック、V01〜V09 が満たされたら再度 branch rule 全体を読み、未完了・未検証 = 0 を確認する。
+
+実行入口（`/application`、必要な固定 WASI toolchain は事前に共通設定で指定）:
+
+~~~sh
+cd /application
+bash ci/test_native_profiles.sh core
+bash ci/test_native_profiles.sh zkp-a
+bash ci/test_native_profiles.sh zkp-b
+bash ci/test_contract.sh
+bash ci/test_wasi_profiles.sh
+bash ci/build_bare_wasm_profiles.sh
+~~~
+
+### 最終終了条件
+
+- [ ] R01〜R03 全項目、T01〜T07、V01〜V09、§7 DoD が完了し、R01 の役割分離後も既存必須テストに穴がない。最終差分と証跡を同期した。Ubuntu コンテナ内の実装・検証は完了、PR 提出可能と判定する（Actions/macOS/PR/merge/release/外部監査の成否は主張しない）。
+
+ブロッカーがある場合は未完了のまま、最終成功箇所、失敗コマンド・診断、試行済みの対策、残項目、再開条件を本節に追記する。外部環境による実行を完了条件とせず、ローカルで実装・実行できる独立タスクは先に継続する。
