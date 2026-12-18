@@ -88,6 +88,27 @@ opt-in/standard-bundle policy is unchanged (25 archives / 129 roots, no BN254).
 See [Halo2 KZG docs](docs/halo2-kzg.md) for the legacy v1 K0 profile, vendored
 `halo2-axiom` feature patch, and security notes.
 
+The legacy fixed PLONK/BN254 profile (`PlonkBn254`, `genshi-core` / `genshi-math` 0.3.0,
+KZG SRS / Keccak transcript / `RCPLK1` v1) is likewise **deprecated legacy opt-in only** and
+**abolished for new use** ([ADR-0131](docs/adr/ADR-0131-plonk-bn254-genshi-kzg-abolition-pasta-fri-migration.md)).
+`plonk_bn254` is not in the default `full` / standard bundle; explicit opt-in requires Cargo
+`full,bn254-legacy` and Nim `-d:rustcryptoBn254Legacy` + `nimble fetchRustFfiBn254Legacy`.
+Standard/default builds must contain no genshi / KZG / plonk symbols, and old proof
+verification is historical-only, never new-asset authorization. The consumer-owned migration
+examples are [`examples/plonk-bn254-migration`](examples/plonk-bn254-migration) (Pasta/Zakura
+IPA circuits `0x2_2001`–`0x2_2003`) and
+`examples/plonky3-external-air/src/plonk_bn254_migration.rs` (Goldilocks Hiding FRI AIR
+`(11,1)`–`(13,1)`); they are not part of the standard bundle. New BLS12-381 KZG is **NOT
+ADOPTED / unsupported** (no consumer interop evidence), and rollback to BN254 is prohibited.
+See the [migration guide](docs/engineering/plonk-bn254-migration-guide.md) and
+[evidence](docs/engineering/plonk-bn254-migration-evidence.md). The 2026-12-18 re-audit
+completed T09–T14: FRI AIR `(11,1)`–`(13,1)` Native↔WASI fresh proof exchange (9 cases each
+direction), verify-only public-only fixtures + Native/WASI 9-case suites (deterministic),
+FRI verify-only Bare final link 2,492,749 B (link-only), and Native/WASI benchmark v2
+12 records (IPA 6 + FRI 6, validator PASS; old v1 JSONL unchanged). Local Gate A–D results
+are recorded in the branch rule/evidence; the examples remain experimental / unaudited /
+production-blocked (Browser/JS/Node/ICP/macOS/GitHub Actions are out of scope).
+
 The **Plonky3** profile is an optional Cargo feature (`plonky3`, or
 `plonky3-verify-only`). The normal `plonky3` feature provides only the generic
 AIR framework; fixed v1 AIRs, legacy wire and the legacy registry live in the
@@ -350,7 +371,7 @@ per-protocol guides. Per-primitive and per-protocol guides (English):
 - [Groth16 / BN254 verifier](docs/groth16-bn254.md)（deprecated legacy opt-in）
 - [Groth16 / BLS12-381 verifier (experimental, opt-in)](docs/groth16-bls12381.md) — [ADR-0110](docs/adr/ADR-0110-groth16-bls12381.md), [ADR-0118](docs/adr/ADR-0118-groth16-bls12381-v2-cutover.md)
 - [Groth16 / BLS12-381 prover / circuit IR RCCIRB2 (experimental, opt-in, v2-only)](docs/groth16-bls12381-prover.md) — [ADR-0118: v2 cutover / v1 removal](docs/adr/ADR-0118-groth16-bls12381-v2-cutover.md), [v2 cutover guide](docs/engineering/v2-cutover.md)
-- [PLONK / BN254 verifier (genshi-core profile)](docs/plonk-bn254.md)（deprecated legacy opt-in）
+- [PLONK / BN254 verifier (genshi-core profile)](docs/plonk-bn254.md)（deprecated legacy opt-in / abolished for new use）— [migration guide](docs/engineering/plonk-bn254-migration-guide.md) / [evidence](docs/engineering/plonk-bn254-migration-evidence.md) / [ADR-0131](docs/adr/ADR-0131-plonk-bn254-genshi-kzg-abolition-pasta-fri-migration.md)（experimental / production-blocked）
 - [Plonky2 / Goldilocks / FRI verifier](docs/plonky2.md)
 - [Halo2 KZG / BN254 verifier (PSE/Axiom SHPLONK profile)](docs/halo2-kzg.md)（deprecated legacy opt-in / abolished for new use）
 - [Halo2 KZG/BN254 migration guide](docs/engineering/halo2-kzg-migration-guide.md) / [evidence](docs/engineering/halo2-kzg-migration-evidence.md) / [ADR-0130](docs/adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md)（experimental / production-blocked）

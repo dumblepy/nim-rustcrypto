@@ -1,0 +1,131 @@
+{
+  "circuits": {
+    "add": {
+      "description": "Legacy PLONK/BN254 addition relation restated over Pasta Fp; fresh VK/params/proof.",
+      "circuit_digest": "09e786b562d8f932acaa54ac31aaab7e25699c5385a139e2080ca60b91549e50",
+      "circuit_id": 139265,
+      "circuit_version": 1,
+      "fixture_k": 8,
+      "gate_constraints": "row0 gate a+b-c=0; row0 cells a,b,c copied to row1 via constrain_equal; row1 reuse gate a_copy+b_copy-c_copy=0; public c",
+      "instance_columns": [1],
+      "instances": {
+        "bytes": 68,
+        "file": "add_v1.instances",
+        "sha256": "3062101404ad4a31cd2da7c8043a4e9a483d6fbbed313f946c17741d8a0d51c9"
+      },
+      "k_max": 10,
+      "k_min": 8,
+      "name": "plonk-bn254-add-ipa-migration",
+      "params_digest": {
+        "bytes": 65,
+        "hex": "d8f7f29d5d81a0195cbbb72ac40cad4bdd4e2a501d946635d2e986603c676f64",
+        "file": "add_v1.params_digest",
+        "sha256": "aa54a6a7fd5046c49286da11760cd6232c180e0b112d5ebd3a61691770cbf315"
+      },
+      "proof": {
+        "bytes": 1760,
+        "file": "add_v1.proof",
+        "sha256": "0e286a9480196dda84a77aa3a61539d79b41e4de9732227f9b44843180c0774b"
+      },
+      "public_schema": "one instance column [1] holding c (canonical BE Fp)",
+      "public_values": 1,
+      "public_value_columns_be_hex": [["0000000000000000000000000000000000000000000000000000000000000008"]],
+      "vk_digest": {
+        "bytes": 65,
+        "hex": "6d9a18bbf246953cd84625f4a453d90707994d53ff1003a67350985615f2e940",
+        "file": "add_v1.vk_digest",
+        "sha256": "b1d72f30c0c0aaf3caa1ccf146adb385c71ead472316946d0692eca0a6d1270c"
+      },
+      "witness_len": 64,
+      "witness_schema": "64 bytes: canonical BE Fp a (32) || canonical BE Fp b (32); wrong length/noncanonical rejected"
+    },
+    "mul_add": {
+      "description": "Legacy PLONKish mul-add relation restated over Pasta Fp; fresh VK/params/proof.",
+      "circuit_digest": "31d938865ad16d1a86a8fd816865a5e2a271386c39127e8288c9568f806c60c8",
+      "circuit_id": 139266,
+      "circuit_version": 1,
+      "fixture_k": 8,
+      "gate_constraints": "row0 gate a*b-m=0; row1 copies a and m via constrain_equal; row1 gate m_copy+a_copy-c=0; public c",
+      "instance_columns": [1],
+      "instances": {
+        "bytes": 68,
+        "file": "mul_add_v1.instances",
+        "sha256": "1b2d5d9ce799d956fd5d67a167c674f1f79f93bb3818d32343dd902af3b6e807"
+      },
+      "k_max": 10,
+      "k_min": 8,
+      "name": "plonk-bn254-muladd-ipa-migration",
+      "params_digest": {
+        "bytes": 65,
+        "hex": "d8f7f29d5d81a0195cbbb72ac40cad4bdd4e2a501d946635d2e986603c676f64",
+        "file": "mul_add_v1.params_digest",
+        "sha256": "aa54a6a7fd5046c49286da11760cd6232c180e0b112d5ebd3a61691770cbf315"
+      },
+      "proof": {
+        "bytes": 2016,
+        "file": "mul_add_v1.proof",
+        "sha256": "627370f572ca14bfbc642607b5c5a9350e764b8148205ba81a9258e73aa79a15"
+      },
+      "public_schema": "one instance column [1] holding c (canonical BE Fp)",
+      "public_values": 1,
+      "public_value_columns_be_hex": [["0000000000000000000000000000000000000000000000000000000000000012"]],
+      "vk_digest": {
+        "bytes": 65,
+        "hex": "f11aab6dd22575022cca4c8e3158aea9b048b9e83c3b638313ac194739a9eb0f",
+        "file": "mul_add_v1.vk_digest",
+        "sha256": "3317bd2a80b4cea2aac36358976dfc5181eba83f03fda41272689672f43009c2"
+      },
+      "witness_len": 64,
+      "witness_schema": "64 bytes: canonical BE Fp a (32) || canonical BE Fp b (32); wrong length/noncanonical rejected"
+    },
+    "u128": {
+      "description": "Legacy u128 2-in/2-out conservation relation restated over Pasta Fp with 16-bit limbs and checked carries.",
+      "circuit_digest": "b4a22eef54fc6f66730cfbf300c469acd0697d332c94f22d5b11c2da6e812879",
+      "circuit_id": 139267,
+      "circuit_version": 1,
+      "fixture_k": 9,
+      "gate_constraints": "four amounts and two totals decomposed into 8 x 16-bit limbs; 16 boolean bit columns plus recomposition gate per limb; assembled values; two checked 8-limb additions with boolean carries, carry[0]=0 and carry[8]=0 rejecting overflow; total_in == total_out via constrain_equal; both totals constrained to public instances",
+      "instance_columns": [2],
+      "instances": {
+        "bytes": 100,
+        "file": "u128_conservation_v1.instances",
+        "sha256": "4f9da2f0f8a973e9dcf4c68a4243e26b375bc2ecce452691bef3005f29d0bf00"
+      },
+      "k_max": 11,
+      "k_min": 9,
+      "name": "plonk-bn254-u128-conservation-ipa-migration",
+      "params_digest": {
+        "bytes": 65,
+        "hex": "6bb978302285e92849d21d11a87fcad80ed54c70b7cfec5c071effd180aeebbf",
+        "file": "u128_conservation_v1.params_digest",
+        "sha256": "39ea3a8174fa6172db5bb2f486af88c119a8999aee3ca40b4d3be8dbaeb84e26"
+      },
+      "proof": {
+        "bytes": 8064,
+        "file": "u128_conservation_v1.proof",
+        "sha256": "4ad2e1540b65efebe9d556b08ae98a58641c6272d840bb2e4cacf78e3287872e"
+      },
+      "public_schema": "one instance column [2] holding [total_in, total_out] (canonical BE Fp)",
+      "public_values": 2,
+      "public_value_columns_be_hex": [["0000000000000000000000000000000000000000000000000000000000000012", "0000000000000000000000000000000000000000000000000000000000000012"]],
+      "vk_digest": {
+        "bytes": 65,
+        "hex": "52f43f883829a082b444cbfabada0ec57e583fe0593da86464c2938db2bf6f90",
+        "file": "u128_conservation_v1.vk_digest",
+        "sha256": "20bafe697a941a4985502e6e3be8f16532f664de27189e0293dd3d8c7f47d384"
+      },
+      "witness_len": 64,
+      "witness_schema": "64 bytes: four little-endian u128 values in0 || in1 || out0 || out1 (16 bytes each)"
+    }
+  },
+  "description": "Versioned public proof/instances/vk_digest/params_digest fixtures for the experimental Pasta/Vesta Fp Zakura IPA migration of legacy PLONK/BN254 addition, mul-add, and 2-in/2-out u128 conservation statements. No witness, proving key, secret, or legacy BN254 bytes are stored here.",
+  "generator": "cargo run --locked --release --example export_fixtures -- [out-dir] (from examples/plonk-bn254-migration)",
+  "revision": "plonk-bn254-migration-pasta-ipa-fixtures-v1",
+  "schemaVersion": 1,
+  "statement_descriptions": {
+    "add": "k=8 synthetic witness a=3,b=5 (canonical Fp), public c=a+b=8; row0 addition gate plus row1 copied-cell reuse gate.",
+    "mul_add": "k=8 synthetic witness a=3,b=5 (canonical Fp), public c=a*b+a=18; product gate a*b=m plus copied a/m add gate m+a=c.",
+    "u128": "k=9 synthetic witness in0=7,in1=11,out0=5,out1=13 (four LE u128), public [total_in,total_out]=[18,18]; all limbs 16-bit range checked; carries boolean with carry[0]=carry[8]=0 rejecting u128 overflow; totals equal and range constrained; wrong public [18,19] or max+max overflow rejected."
+  },
+  "witness_policy": "No witness bytes, witness files, proving keys, secrets, or legacy BN254 proof/VK/input bytes are written to fixture files, manifest, logs, or provenance. The deterministic synthetic witness values listed in statement_descriptions are test-only statement metadata and are never stored as witness encodings."
+}

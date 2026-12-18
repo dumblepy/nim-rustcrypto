@@ -515,7 +515,7 @@ if manifest.get("target") != target:
 if manifest.get("profile") != profile:
     errors.append(f"local profile mismatch: {manifest.get('profile')!r}")
 if kind == "example-local-consumer-staticlib":
-    if manifest.get("package") != "halo2-kzg-migration":
+    if manifest.get("package") not in ("halo2-kzg-migration", "plonk-bn254-migration"):
         errors.append(f"local package mismatch: {manifest.get('package')!r}")
     archive = manifest.get("archive")
     ownership = archive.get("ownership") if isinstance(archive, dict) else None

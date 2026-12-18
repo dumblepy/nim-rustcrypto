@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "profile": "prover",
+  "description": "Consumer-owned manifest for the prover-enabled plonk-bn254-migration C ABI staticlib. The Rust staticlib is self-contained, so it is the single method-specific archive for this Nim consumer; the prebuilt core archive is not linked a second time. Target selection is compile-time fail-closed. This is NOT the core rustcrypto-ffi archives.json and is not installed into src/rustcrypto.",
+  "targets": {
+    "linux-x86_64": {
+      "archive": "../target/release/libplonk_bn254_migration.a",
+      "systemLinkFlags": ["-lm", "-lrt", "-lpthread", "-lgcc_s", "-lutil", "-ldl"]
+    },
+    "wasm32-wasip1": {
+      "archive": "../target/wasm32-wasip1/release/libplonk_bn254_migration.a",
+      "systemLinkFlags": []
+    }
+  }
+}

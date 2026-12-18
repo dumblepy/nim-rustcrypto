@@ -172,6 +172,15 @@ task benchGroth16Bls12381NimHash, "Run the Nim BLS PRF and native Poseidon/Merkl
 task testMigrationPriority, "Run the ADR-0114 BN254 boundary / preferred-profile gate":
   exec "bash ci/test_migration_priority.sh"
 
+task testPlonkBn254Legacy, "Run the fail-closed PlonkBn254/genshi KZG legacy isolation and hardening gate":
+  exec "bash ci/test_plonk_bn254_legacy.sh"
+
+task testPlonkBn254Migration, "Run the opt-in PLONK/BN254 -> Pasta IPA / Plonky3 FRI migration example gate":
+  exec "bash ci/test_plonk_bn254_migration.sh"
+
+task benchPlonkBn254Migration, "Run the PLONK/BN254 migration Native/WASI benchmark (runs>=20, warmup>=2)":
+  exec "bash ci/bench_plonk_bn254_migration.sh"
+
 task buildRustFfiGroth16Bls12381, "Build and sync the opt-in Groth16/BLS12-381 native/wasm bundle (overwrites the default vendor bundle)":
   exec "rustup target add wasm32-unknown-unknown wasm32-wasip1"
   exec "cd rustcrypto-ffi && cargo build --locked --release --lib --features full,groth16-bls12381-prover"

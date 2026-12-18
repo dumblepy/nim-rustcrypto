@@ -55,7 +55,7 @@ profiles/APIs, not replacements for the existing KZG/Groth16 verifiers.
 | `chacha20` | 0.9.1 | MIT OR Apache-2.0 | Prover RNG / zeroizing entropy path (`groth16-bls12381-prover` only) | native / wasm32 (optional prover) |
 | `generic-array` | 0.14.9 | MIT | `neptune` arity typenum re-export (`groth16-bls12381-prover` only) | native / wasm32 (optional prover) |
 | `light-poseidon` | 0.4.1 | Apache-2.0 | Poseidon/BN254 (bn254_x5) (`bn254-legacy` / `bn254-field-only` opt-in only; not default/full) | opt-in legacy / field-only |
-| `genshi-core` / `genshi-math` | 0.3.0 | MIT OR Apache-2.0 | fixed PLONKish/KZG/BN254 verifier (`bn254-legacy` opt-in only; not default/full) | opt-in legacy |
+| `genshi-core` / `genshi-math` | 0.3.0 | MIT OR Apache-2.0 | fixed PLONKish/KZG/BN254 verifier (`bn254-legacy` opt-in only; not default/full; legacy-only under #120 / ADR-0131, abolished for new use; no new KZG backend) | opt-in legacy |
 | `qp-plonky2` (crate name `plonky2`) | 1.6.0 | MIT OR Apache-2.0 | Plonky2/Goldilocks verifier | all |
 | `qp-plonky2-verifier` | 1.6.0 | MIT OR Apache-2.0 | Plonky2 verifier-side types/serializer | all |
 | `snark-verifier` | 0.2.7 | MIT | Halo2/PSE-Axiom KZG verifier (`bn254-legacy` opt-in only; not default/full) | opt-in legacy |
@@ -122,7 +122,11 @@ Web Crypto, or ICP host API execution. The #121 migration examples (Pasta IPA mu
 and Plonky3 FRI AIR `(10,2)` rev2) use only the existing `zakura-halo2-*` / `p3-*` pins
 with no Cargo.toml/lock change; their current Native/WASI execution and Bare link-only
 results are in `docs/engineering/halo2-kzg-migration-evidence.md` §7 (local container only;
-macOS/ICP/Browser runtime not measured).
+macOS/ICP/Browser runtime not measured). The #120 PLONK/BN254 migration examples (Pasta IPA
+`0x2_2001`–`0x2_2003` and Plonky3 Hiding FRI AIR `(11,1)`–`(13,1)`) likewise use only the
+existing Zakura / Plonky3 pins and remain consumer-owned / experimental / production-blocked;
+local results are recorded in `docs/engineering/plonk-bn254-migration-evidence.md` and the
+branch rule after gate execution (unrun checks are not claimed as PASS).
 
 ## Per-algorithm archive ownership (Branch 97)
 
@@ -141,7 +145,7 @@ roots in `rustcrypto-ffi/tools/archives.json` and validated by
 | `field_profile` (Branch 123) | Multi-field canonical length/validate roots (BN254, Pasta, BLS12-381 scalar, Goldilocks) | **Standard bundle.** Pure codec with no curve/proof root. Supports BN254 legacy profile ID 1 for codec validation only; not a proof/curve/hash backend and does not require BN254 archives. |
 | `groth16` | Groth16/BN254 verifier (`verify`, `vk_validate`, `proof_validate`) | **Optional (`optional: true` since 0.4.0; legacy opt-in only).** Owns **only** verifier-side symbols. `rustcrypto_groth16_bn254_prove` and `_setup` are forbidden in this archive. |
 | `groth16_prover` | Groth16/BN254 setup and prover | **Optional (`optional: true` since 0.4.0; legacy opt-in only).** Separate archive for `rustcrypto_groth16_bn254_setup` / `_prove`. The verifier archive does not own these symbols. |
-| `plonk_bn254` | Fixed PLONK/BN254 verifier | **Optional (`optional: true` since 0.4.0; legacy opt-in only).** Depends on `bn254`; no prover roots. |
+| `plonk_bn254` | Fixed PLONK/BN254 verifier (`genshi-core` / KZG / `RCPLK1`) | **Optional (`optional: true` since 0.4.0; legacy opt-in only; abolished for new use by #120 / ADR-0131).** Depends on `bn254`; no prover roots. Legacy verification is historical-only; standard/default builds must contain no genshi / KZG / plonk symbols. New KZG backend is NOT ADOPTED / unsupported. |
 | `plonky2` | Plonky2/Goldilocks verifier | **Standard bundle** (non-BN254). Depends on `common`; the verifier is the public profile. |
 | `halo2_kzg` | Halo2 KZG/BN254 verifier | **Optional (`optional: true` since 0.4.0; legacy opt-in only; abolished for new use by #121 / ADR-0130).** Depends on `bn254`; KZG-specific verify/validate roots. |
 | `halo2_ipa` | Halo2 IPA/BN254 prepare/prove/verify and validate roots | **Optional (`optional: true` since 0.4.0; legacy opt-in only).** Also owns the Poseidon2 Halo2 circuit entry points registered under the `halo2_ipa` roots. The `halo2-ipa-verify-only` feature produces a **separate bundle/profile** of this same archive ID without `prepare` / `prove`; it is not a separate archive ID. |
@@ -329,6 +333,44 @@ NOT ADOPTED / unsupported** とする。BN254 への rollback は禁止する。
 | `halo2curves-axiom` | 0.7.3 | `276d6c463e0e8e70c1a221baae62b670453f6ef851dd1c73f0764e5215fda64d` |
 | `bincode` | 1.3.3 | `b1f45e9417d87227c7a56d22e471c6206462cba514c7590c09aff4cf6d1ddcad` |
 | `zakura-halo2-proofs` / `-gadgets` / `-poseidon` | 4.0.0 | 既存 checksum は [docs/zakura.md](zakura.md) §upstream pin を参照 |
+
+## #120: PLONK/BN254（genshi KZG / RCPLK1）廃止と Pasta IPA / Goldilocks FRI 移行
+
+[ADR-0131](adr/ADR-0131-plonk-bn254-genshi-kzg-abolition-pasta-fri-migration.md) により、
+fixed PLONK/BN254 verifier（`genshi-core` / `genshi-math` 0.3.0、KZG SRS、Keccak
+transcript、`RCPLK1` v1）は新規用途で廃止（legacy opt-in の履歴検証のみ）とし、移行先を
+Pasta / Zakura IPA と Goldilocks / Plonky3 Hiding FRI とする。`genshi-core` /
+`genshi-math` の依存・version と legacy opt-in 範囲は変更しない。`plonk_bn254` は
+`optional: true` のまま標準 bundle / `full` に含めず（標準 bundle は 25 archives / 129 roots
+で BN254 archive なしを維持）、新規の推奨 default build に genshi / KZG / plonk symbol を
+含めない。旧 fixture `tests/fixtures/plonk_bn254_v1.hex` と opt-in 時の既存 API / wire の
+意味は不変であり、旧 proof の検証成功は歴史的互換のみで新規資産認可に使わない。
+移行例は `examples/plonk-bn254-migration`（Pasta IPA `0x2_2001`–`0x2_2003`）と
+`examples/plonky3-external-air/src/plonk_bn254_migration.rs`（AIR `(11,1)`–`(13,1)`）で、
+いずれも consumer-owned であり標準 bundle や library 固定 registry には追加しない。新規
+依存・曲線 crate・ライセンスは追加しない。2026-12-18 再監査 T09–T14 で FRI public-only
+fixtures/pin、Native↔WASI fresh proof exchange、verify-only Native/WASI 9-case suite、
+verify-only Bare final link 2,492,749 B（link-only）、Native/WASI benchmark v2 12 records
+（IPA 6 + FRI 6、validator PASS、旧 v1 不変）を検証し、T06–T08 を再判定した。依存の
+upstream pin/version/license は不変（genshi 0.3.0 / zakura-halo2 4.0.0 / p3 0.8.0 等）。
+独立監査・本番承認・公開 release・Browser/JS/ICP/macOS/GitHub Actions は対象外・未実施・
+PASS ではない。
+
+### P2: 新 BLS12-381 KZG は NOT ADOPTED / unsupported
+
+リポジトリ内の既存 consumer / example / gate に KZG / SRS / gnark 相互運用を必須とする
+evidence がないため、本 Issue では BLS12-381 KZG backend / PoC / 新 SRS / 新 archive を
+実装しない。genshi の BN254 / KZG は BN254 の field / group / pairing / KZG types・
+transcript・serialization に結合しており、curve だけの単純 swap はできない。BLS12-381 は
+従来型の pairing 候補であり PQ / AI-safe ではない。将来 KZG 採用が必要になれば別 ADR の
+adoption gate として、upstream generic backend レビュー、新 trusted SRS ceremony、
+codec / 外部 producer の相互運用、subgroup / identity / transcript / serialization の
+監査、独立監査、Native / WASI 実行と Bare Wasm final link の実証を要求する。旧 `RCPLK1`
+SRS / VK / proof の再利用と BN254 への rollback は禁止する。詳細・negative matrix・
+ローカル検証結果は [`plonk-bn254-migration-guide.md`](engineering/plonk-bn254-migration-guide.md)、
+[`plonk-bn254-migration-evidence.md`](engineering/plonk-bn254-migration-evidence.md) を
+参照する（移行例も experimental / 未監査 / production-blocked、macOS 実機・
+Browser/JS/ICP/mobile runtime は対象外・未実施）。
 
 ## Branch 91: Plonky3 transparent STARK (2026-11-29)
 

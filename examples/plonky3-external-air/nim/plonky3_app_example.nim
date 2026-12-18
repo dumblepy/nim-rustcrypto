@@ -31,6 +31,10 @@ const
   Plonky3AppAirSpendU128Prf* = 8'u32
   ## The single-AIR Goldilocks multi-context PRF unit (revision 1 only).
   Plonky3AppAirPrfUnit* = 9'u32
+  ## Legacy PLONK/BN254 migration AIRs (revision 1 only).
+  Plonky3AppAirPlonkBn254Add* = 11'u32
+  Plonky3AppAirPlonkBn254MulAdd* = 12'u32
+  Plonky3AppAirPlonkBn254U128* = 13'u32
   ## AIR revision 1 (also see `Plonky3AppRevisionV2`); not the profile revision.
   Plonky3AppAirRevision* = 1'u32
   ## AIR revision 2 (also see `Plonky3AppAirRevision`); not the profile revision.
@@ -54,6 +58,12 @@ const
   ## PrfUnit: the four Goldilocks digest limbs = 4.
   ## `src/prf_unit.rs` pins the same count.
   Plonky3PrfUnitPublicFieldCount* = 4
+  ## PlonkBn254Add: one public field `c`.
+  Plonky3PlonkBn254AddPublicFieldCount* = 1
+  ## PlonkBn254MulAdd: one public field `c`.
+  Plonky3PlonkBn254MulAddPublicFieldCount* = 1
+  ## PlonkBn254U128: two U128 totals = 16 limbs.
+  Plonky3PlonkBn254U128PublicFieldCount* = 16
 
   ## Exact canonical witness lengths from the same Rust descriptors.
   ## DepositLike: key + nonce + amount, each as eight LE u16 limbs.
@@ -70,6 +80,12 @@ const
   ## PrfUnit: 3 key limbs + 1 domain + 4 context limbs, each 8 bytes.
   ## `src/prf_unit.rs` pins the same exact 64-byte witness.
   Plonky3PrfUnitWitnessLen* = 8 * 8
+  ## PlonkBn254Add: two canonical little-endian Goldilocks fields a, b.
+  Plonky3PlonkBn254AddWitnessLen* = 2 * 8
+  ## PlonkBn254MulAdd: two canonical little-endian Goldilocks fields a, b.
+  Plonky3PlonkBn254MulAddWitnessLen* = 2 * 8
+  ## PlonkBn254U128: four U128 amounts (eight u16 limbs each).
+  Plonky3PlonkBn254U128WitnessLen* = 4 * 8 * 2
 
   ## Offsets of the only non-field public schema items.
   DepositAmountFirst = 1
