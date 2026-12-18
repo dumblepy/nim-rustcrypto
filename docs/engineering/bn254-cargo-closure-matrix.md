@@ -47,3 +47,17 @@ done
 done
 cargo test --locked --target "$host" --no-default-features --features full,bn254 --lib
 ```
+
+## 最終再監査結果（2026-12-18、HEAD `7cb6643`）
+
+- `bash ci/test_migration_priority.sh`（`RUN_PROFILE_TESTS=1`、`zkp-b` 内）: **PASS**。
+  18 profiles × 3 targets × 2 edge sets = 108 graph cells を `build/ci-cargo-closure/` に
+  記録し、逆依存 graph は `ark-bn254` と root package のみ、非 BN254 行と退役 backend は
+  禁止 package を含まない。self-test 53 checks と `ci/test_cargo_closure.py` 7 tests も PASS。
+- `cargo check --locked --target <target> --no-default-features --features <features> --lib`
+  （host / `wasm32-wasip1` / `wasm32-unknown-unknown` × `minimal,bn254` / `full,bn254`）:
+  6 組すべて exit 0（R02.4、Rust source 不変の既存証跡 `/tmp/r129-checks/`）。
+- host `cargo test --locked --target x86_64-unknown-linux-gnu --no-default-features
+  --features full,bn254 --lib`: 168 passed / 0 failed / 0 ignored（同証跡）。
+- Contract phase 4 `ci/test_feature_contract.sh`: 36 checks / 0 failures PASS。
+- 最終ログ: `/tmp/r03-verify2/native-zkpb.log`、`/tmp/r03-verify2/contract.log`。
