@@ -257,7 +257,7 @@ jobs:
   # Release/feature/archive/consumer/staging contract gate consolidated into
   # one helper (R10.4/R10.7). The helper also runs the independent BN254
   # standalone and retired BN254 rejection gates
-  # (ci/test_bn254_standalone.sh, ci/test_retired_bn254_rejection.sh), the
+  # (ci/test_bn254_standalone.sh in contract scope, ci/test_retired_bn254_rejection.sh), the
   # synthetic and real release archive staging checks, and the isolated release
   # consumer for all three standard Linux bundles.
   contract:

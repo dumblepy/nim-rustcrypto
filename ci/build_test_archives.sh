@@ -341,17 +341,7 @@ fi
 tmp_output=""
 
 if [[ "$sync_bundle" -eq 1 ]]; then
-  if [[ "$target" == "linux-x86_64" || "$target" == "macos-arm64" ]]; then
-    echo "==> syncing bundle via src/rustcrypto/tools/sync_local_rustcrypto_ffi.nim"
-    (cd "$repo_root" && nim r --hints:off --warnings:off \
-      src/rustcrypto/tools/sync_local_rustcrypto_ffi.nim \
-      --profile="$profile_label")
-  else
-    # sync_local_rustcrypto_ffi.nim has no target selector and always requires
-    # the host target bundle.  On a clean WASI-only workspace that would try to
-    # rebuild the host target or fail before installing the requested target.
-    # Use the same shared bundle validation/install module for a target-scoped
-    # atomic install instead.
+  # Install only the validated target; other target bundles are prepared independently.
     echo "==> syncing $target/$profile_label via shared bundle install helpers"
     sync_helper="$work_root/sync_target.nim"
     if [[ "$repo_root" == *'"'* ]]; then
@@ -390,7 +380,6 @@ NIM
         "$sync_helper" "$repo_root" "$target" "$profile_label" "$final_output"); then
       die "target-scoped bundle sync failed for $target/$profile_label"
     fi
-  fi
 fi
 
 # Record the prepared-bundle identity only after the bundle has been fully

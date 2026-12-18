@@ -1075,6 +1075,7 @@ PY
 
 if [[ "$mode" == "self-test" ]]; then
   run_checker self-test
+  python3 "$repo_root/ci/test_cargo_closure.py"
   echo "PASS: migration priority synthetic self-test"
   exit 0
 fi
@@ -1098,6 +1099,7 @@ run_checker static
 
 echo "==> 2. Synthetic negative self-test of this gate"
 run_checker self-test
+python3 "$repo_root/ci/test_cargo_closure.py"
 
 crate_dir="$repo_root/rustcrypto-ffi"
 cargo_target_dir="${CARGO_TARGET_DIR:-$crate_dir/target}"
@@ -1167,11 +1169,34 @@ run_tree_closure() {
   if [[ "$mode_arg" == "no-default" ]]; then
     args+=(--no-default-features --features "$features")
   fi
-  if ! (cd "$crate_dir" && cargo "${args[@]}" -e normal,build) >"$tree_file" 2>"$tmp/tree.err"; then
+  local host target edges validation=non-bn254
+  local graph_log_dir="${CARGO_CLOSURE_LOG_DIR:-$repo_root/build/ci-cargo-closure}"
+  mkdir -p "$graph_log_dir"
+  host="$(rustc -vV | sed -n 's/^host: //p')"
+  [[ -n "$host" ]] || { echo 'FAIL: missing Rust host triple' >&2; exit 1; }
+  [[ "$features" == *bn254* ]] && validation=standalone
+  for target in "$host" wasm32-wasip1 wasm32-unknown-unknown; do
+    for edges in normal,build,features normal,build,dev,features; do
+  if ! (cd "$crate_dir" && python3 "$repo_root/ci/cargo_graph.py" "$tree_file" cargo "${args[@]}" --target "$target" -e "$edges") 2>"$tmp/tree.err"; then
     cat "$tmp/tree.err" >&2
     echo "FAIL: cargo tree failed for closure: $label" >&2
     exit 1
   fi
+  if ! python3 "$repo_root/ci/cargo_closure.py" "$validation" "$tree_file"; then
+    echo "FAIL: graph validation: $label $target $edges" >&2
+    exit 1
+  fi
+  cp "$tree_file" "$graph_log_dir/$safe_label-$target-${edges//,/_}.txt"
+  echo "PASS: graph $label $target $edges"
+  if [[ "$validation" == standalone ]]; then
+    if ! (cd "$crate_dir" && cargo "${args[@]}" --target "$target" -e normal,build,dev -i ark-bn254) >"$tmp/inverse.txt" 2>"$tmp/tree.err"; then
+      cat "$tmp/tree.err" >&2
+      exit 1
+    fi
+    python3 "$repo_root/ci/cargo_closure.py" inverse "$tmp/inverse.txt" || exit 1
+  fi
+    done
+  done
   assert_tree_absent "$tree_file" "$label" "$forbidden"
   echo "PASS: feature closure '$label' excludes forbidden BN254/retired packages"
   TREE_LAST_FILE="$tree_file"
@@ -1195,11 +1220,15 @@ run_tree_closure "minimal,zakura" no-default "minimal,zakura" "$NON_BN254_FORBID
 run_tree_closure "minimal,groth16-bls12381" no-default "minimal,groth16-bls12381" "$NON_BN254_FORBIDDEN"
 run_tree_closure "minimal,groth16-bls12381-prover" no-default "minimal,groth16-bls12381-prover" "$NON_BN254_FORBIDDEN"
 assert_tree_present "$TREE_LAST_FILE" "minimal,groth16-bls12381-prover" "ark-bls12-381"
+for profile in full,plonky3 full,plonky3-verify-only full,zakura full,zakura-verify-only full,groth16-bls12381 full,groth16-bls12381-prover full,bulletproofs-r1cs-poc full,lean-vm full,lean-vm-verify-only; do
+  run_tree_closure "$profile" no-default "$profile" "$NON_BN254_FORBIDDEN"
+done
 echo "PASS: BLS prover closure retains ark-bls12-381"
 
 echo "==> 4. Standalone bn254 cargo closure and check"
 run_tree_closure "minimal,bn254" no-default "minimal,bn254" "$BN254_FORBIDDEN"
 assert_tree_present "$TREE_LAST_FILE" "minimal,bn254" "ark-bn254 ark-ff ark-ec"
+run_tree_closure "full,bn254" no-default "full,bn254" "$BN254_FORBIDDEN"
 if ! (cd "$crate_dir" && cargo check --locked --no-default-features \
     --features minimal,bn254 --lib) >"$tmp/check-bn254.log" 2>&1; then
   tail -n 60 "$tmp/check-bn254.log" >&2

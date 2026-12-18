@@ -165,7 +165,7 @@ jobs:
 
       # Consolidated contract gate (archive split, field profiles, C header,
       # feature contract, independent BN254 standalone and retired BN254
-      # rejection gates (ci/test_bn254_standalone.sh,
+      # rejection gates (ci/test_bn254_standalone.sh in contract scope,
       # ci/test_retired_bn254_rejection.sh), Plonky3 boundary compat, isolated
       # release consumer, and real staging for all 3 targets).
       # Reuse the standard Linux bundles just built by S1/S2/S3.

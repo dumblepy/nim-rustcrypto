@@ -120,3 +120,32 @@ wasm32-unknown-unknown wasm32-wasip1" --policy standard|bn254` が両 policy で
 - **性能・監査・PQC**: 本変更は性能を主張せず、独立監査・128-bit security・
   PQ-safe・production 採用を主張しない。BN254 は安全性保証ではなく、独立 opt-in
   の単体 codec / curve validation のみを提供する。
+
+## 追加再監査 R01〜R03 の途中証跡（2026-12-18 UTC）
+
+再監査開始時 HEAD は `2a03b07656fa7fed77af28a88c9618bad14ed4ab`。以下は作業途中の異なる working tree で取得した結果であり、修正後の最終 tree に対する PASS ではない。時刻はログの最終更新時刻（UTC、分単位）であり、厳密な実行開始・終了時刻ではない。ログはローカルの一時ファイルで、配布 artifact ではない。
+
+| 実行・条件 | 結果とローカルログ |
+| --- | --- |
+| `bash ci/test_bn254_standalone.sh`（固定 WASI toolchain 指定） | 10:28 PASS、Native/WASI 各35 cases、full scope。`/tmp/bn254-rereview-logs/standalone.log`。後続同期修正前。 |
+| `bash ci/test_bn254_standalone.sh --contract-only` | 10:28 PASS、Native 35 cases、direct/umbrella consumer。`/tmp/bn254-rereview-logs/contract-only.log`。後続同期修正前。 |
+| 無効 WASI SDK、無効 standalone 引数 | 10:27 / 10:59 にそれぞれ期待する非zero診断。`invalid-wasi.log` / `invalid-args.log`。 |
+| Cargo check | 10:29、`cargo check --locked --target <target> --no-default-features --features <features> --lib`、host `x86_64-unknown-linux-gnu` / `wasm32-wasip1` / `wasm32-unknown-unknown` × `full,bn254` / `minimal,bn254` の6件すべて exit 0。ログ `/tmp/r129-checks/<target>-<features>.log`。 |
+| Cargo test | 10:30、host `cargo test --locked --target x86_64-unknown-linux-gnu --no-default-features --features full,bn254 --lib` exit 0、168 passed / 0 failed / 0 ignored。`/tmp/r129-checks/host-test.log`。 |
+| target限定同期 | 10:51、Native `minimal,bn254` build/split/validate/sync exit 0、4 archives / 8 roots。`/tmp/r129-target-sync.log`。10:54、隔離 clone で別 target の不正 staging を残した実行回帰および静的回帰は2件 PASS（54.257秒）。`/tmp/r129-sync-regression.log`。初回は隔離 tree に git revision がなく identity 記録に失敗し、clone へ修正後に再実行。 |
+| 軽量検査 | 2026-12-18、Python contract tests 7件・15件 PASS、entrypoint inventory 58 modules / 484 cases、`bash -n` と当時の `git diff --check` PASS。実行時刻・個別ログは未記録。toolchain contract PASS は担当者報告でありログ未保存。 |
+| Contract 初回 | 10:44 FAIL、Plonky3 boundary compatibility T12 の fixture symlink が既存のため作成失敗、14 pass / 1 fail / 0 skip。`/tmp/bn254-rereview-logs/contract-unset.log`。その後の同時実行は shared archive lock 待ちで中断し、全 phase の PASS は未確認。 |
+| S2 / S3 | 旧同期経路での S2 は中断、`/tmp/bn254-rereview-logs/wasi-profiles.log`。最終修正後の S2 は lock 待ちを含め全 profile 完了未確認。S3 は `/tmp/bn254-rereview-logs/bare-final.log` に途中結果があるが全 profile 完了未確認。 |
+
+R01/R02 の残 gate、R03 の Native 全グループ、Contract、S2/S3 全 profile、Nimble 入口と最終監査は最終変更状態で実行・証跡確認が必要。上記以外の未実行・実行中の結果を成功として扱わない。
+
+### 後続の競合是正と再実行（途中記録）
+
+時刻は下記ログの更新時刻（2026-12-18 UTC）で、最終監査の完了を意味しない。
+
+- 11:50 の `/tmp/bn254-rereview-logs/contract-lock-final.log` は phase 6 で `nm` が共有 standard archive の欠落を検出して失敗した。並行 publish と読み取りの競合に対し、Contract と retired gate 全体を既存の再入可能な共有ロックで保護し、standalone / retired gate の cleanup による共有 bundle・identity 削除を廃止した。共有ロック待ち・bundle 保持の回帰を追加した。
+- 11:47 の `/tmp/r129-standalone-lock.log` は contract-only PASS、Native inventory 35 cases、consumer・staging PASS。11:49 の `/tmp/bn254-rereview-logs/standalone-lock-final.log` は full PASS、WASI 35 cases、Wasmer exit 0。11:52 の `/tmp/r129-retired-lock.log` は退役拒否 gate PASS。
+- 12:07 の `/tmp/bn254-rereview-logs/contract-serialized.log` は全 Contract phase PASS、実 bundle staging 3 targets PASS。上記競合修正後の実行である。
+- 12:09 の `/tmp/r02-migration-final4.log` は migration priority gate exit 0、Cargo graph 108 cells のログは `build/ci-cargo-closure/`。任意 profile KAT はこの gate 内で skip と明示されており、この結果だけで必須 Native KAT または S2/S3 を代替しない。
+
+これらは個別の実行証跡であり、R03 の全 profile・Nimble 入口・最終差分監査は未完了。後続の実装変更が該当 gate に影響する場合は再実行が必要。

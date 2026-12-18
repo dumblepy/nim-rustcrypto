@@ -180,7 +180,7 @@ def audit(root=ROOT):
         if ("validate_test_cases.py" not in text and
                 "test_wasi.sh" not in text and script_rel != "ci/test_native.sh"):
             errors.append(f"formal runner does not invoke strict validator or WASI runner: {script_rel}")
-        if script_rel != "ci/test_wasi.sh" and "--contract-only" in text:
+        if script_rel not in {"ci/test_wasi.sh", "ci/test_bn254_standalone.sh"} and "--contract-only" in text:
             errors.append(f"formal runner must not use --contract-only: {script_rel}")
 
         literal_entries = set(LITERAL_ENTRY_RE.findall(text))

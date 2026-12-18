@@ -24,12 +24,21 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$repo_root/ci/lib/shared_archive_lock.sh"
 cd "$repo_root"
 
 fail() {
   printf 'test_contract: ERROR: %s\n' "$*" >&2
   exit 1
 }
+
+cleanup() {
+  local status=$?
+  shared_archive_lock_release || status=1
+  exit "$status"
+}
+trap cleanup EXIT
+shared_archive_lock_acquire "$repo_root" || fail "failed to acquire shared archive lock"
 
 artifact_dir="${CONTRACT_ARTIFACT_DIR:-$repo_root/build/ci-contract}"
 mkdir -p "$artifact_dir" || fail "cannot create CONTRACT_ARTIFACT_DIR: $artifact_dir"
@@ -112,8 +121,8 @@ bash "$repo_root/ci/test_field_profiles_c_header.sh"
 phase "4/9 feature contract"
 bash "$repo_root/ci/test_feature_contract.sh"
 
-phase "5/9 standalone BN254 positive (S1/S2/S3)"
-bash "$repo_root/ci/test_bn254_standalone.sh"
+phase "5/9 standalone BN254 positive (contract-only)"
+bash "$repo_root/ci/test_bn254_standalone.sh" --contract-only
 
 phase "6/9 retired BN254 feature/define/module/archive rejection"
 bash "$repo_root/ci/test_retired_bn254_rejection.sh"

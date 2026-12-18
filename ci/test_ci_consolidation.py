@@ -348,7 +348,7 @@ class ConsolidationContract(unittest.TestCase):
             "RUSTCRYPTO_STAGE_POLICY",
         ):
             self.assertIn(marker, source, f"missing marker in test_contract.sh: {marker}")
-        self.assertNotIn("--contract-only", source)
+        self.assertIn('test_bn254_standalone.sh" --contract-only', source)
 
         job = self.pr["contract"]
         commands = joined_runs(job)
@@ -634,7 +634,8 @@ class ConsolidationContract(unittest.TestCase):
             "ci/test_contract.sh",
         )
         for driver in formal_drivers:
-            self.assertNotIn("--contract-only", self.read_text(driver))
+            if driver != "ci/test_contract.sh":
+                self.assertNotIn("--contract-only", self.read_text(driver))
         for workflow in (self.pr_text, self.release_text):
             self.assertNotIn("--contract-only", workflow)
         js_runtime = re.compile(

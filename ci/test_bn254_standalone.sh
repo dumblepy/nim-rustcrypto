@@ -14,13 +14,11 @@
 #
 # Environment:
 #   CARGO_TARGET_DIR                 shared Cargo target directory
-#   WASI_SDK_PATH                    default /tmp/opencode/wasi-sdk
-#   WASMER                           default /tmp/opencode/wasmer-extract/bin/wasmer
-#   RUSTCRYPTO_BN254_SKIP_WASI=1     explicit local native/S3-only skip (default
-#                                    fail-closed: WASI tools and suite are required)
+#   WASI_SDK_PATH, WASMER             resolved by ci/test_wasi.sh
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$repo_root/ci/lib/shared_archive_lock.sh"
 host_os="$(uname -s)"
 host_arch="$(uname -m)"
 
@@ -44,11 +42,13 @@ done
 command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 || \
   fail "sha256sum or shasum is required"
 
-skip_wasi="${RUSTCRYPTO_BN254_SKIP_WASI:-0}"
-case "$skip_wasi" in
-  0|1) ;;
-  *) fail "RUSTCRYPTO_BN254_SKIP_WASI must be 0 or 1 (got: $skip_wasi)" ;;
-esac
+scope=full
+if (( $# > 1 )); then fail "expected at most --contract-only"; fi
+if (( $# == 1 )); then
+  [[ "$1" == "--contract-only" ]] || fail "unknown argument: $1"
+  scope=contract-only
+fi
+[[ -z "${RUSTCRYPTO_BN254_SKIP_WASI+x}" ]] || fail "RUSTCRYPTO_BN254_SKIP_WASI is no longer supported"
 
 crate_dir="$repo_root/rustcrypto-ffi"
 cargo_target_dir="${CARGO_TARGET_DIR:-$crate_dir/target}"
@@ -68,14 +68,12 @@ bare_bundle="$crate_dir/dist/wasm32-unknown-unknown/bn254"
 wasi_bundle="$crate_dir/dist/wasm32-wasip1/bn254"
 cleanup() {
   local status=$?
-  rm -rf -- "$work_root"
-  rm -rf -- "$native_bundle" "$bare_bundle" "$wasi_bundle"
-  rm -f -- "$crate_dir/dist/.build-identity/linux-x86_64/bn254.json" \
-    "$crate_dir/dist/.build-identity/wasm32-unknown-unknown/bn254.json" \
-    "$crate_dir/dist/.build-identity/wasm32-wasip1/bn254.json"
+  rm -rf -- "$work_root" || status=1
+  shared_archive_lock_release || status=1
   exit "$status"
 }
 trap cleanup EXIT
+shared_archive_lock_acquire "$repo_root" || fail "failed to acquire shared archive lock"
 
 find_nm() {
   if command -v nm >/dev/null 2>&1; then
@@ -311,6 +309,7 @@ for symbol in rustcrypto_bn254_g1_validate rustcrypto_bn254_field_fr_validate ru
 done
 pass "direct-module and umbrella consumers compile/run with expected runtime symbols"
 
+if [[ "$scope" == "full" ]]; then
 echo "==> 5. Bare Wasm wasm32-unknown-unknown build-only final link/static validation"
 bash "$repo_root/ci/build_test_archives.sh" \
   --target wasm32-unknown-unknown \
@@ -345,15 +344,6 @@ python3 "$repo_root/ci/wasm/verify_report.py" \
 pass "Bare Wasm bn254 final link/static validation OK (build-only, never executed)"
 
 echo "==> 6. WASI wasm32-wasip1 functional suite"
-if [[ "$skip_wasi" == "1" ]]; then
-  echo "NOTE: RUSTCRYPTO_BN254_SKIP_WASI=1: WASI bn254_suite intentionally skipped (local native/S3-only evidence)"
-else
-  if [[ -z "${WASI_SDK_PATH:-}" ]]; then
-    export WASI_SDK_PATH=/tmp/opencode/wasi-sdk
-  fi
-  if [[ -z "${WASMER:-}" ]]; then
-    export WASMER=/tmp/opencode/wasmer-extract/bin/wasmer
-  fi
   bash "$repo_root/ci/build_test_archives.sh" \
     --target wasm32-wasip1 \
     --no-default-features --features minimal,bn254 \
@@ -374,4 +364,4 @@ else
   pass "WASI bn254_suite passed under Wasmer with case inventory validation"
 fi
 
-echo "PASS: BN254 standalone gate passed"
+echo "PASS: BN254 standalone gate passed (scope: $scope)"

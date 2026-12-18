@@ -21,6 +21,7 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$repo_root/ci/lib/shared_archive_lock.sh"
 crate_dir="$repo_root/rustcrypto-ffi"
 validator="$repo_root/ci/validate_rustcrypto_ffi_bundle.sh"
 allowlist="$repo_root/ci/bn254_legacy_files.txt"
@@ -53,17 +54,14 @@ mkdir -p "$tmp_base"
 work_root="$(mktemp -d "$tmp_base/retired-bn254-rejection.XXXXXX")"
 
 bn254_dir="$crate_dir/dist/linux-x86_64/bn254"
-bn254_created=0
 cleanup() {
   local status=$?
-  rm -rf -- "$work_root"
-  if [[ "$bn254_created" == "1" ]]; then
-    rm -rf -- "$bn254_dir"
-    rm -f -- "$crate_dir/dist/.build-identity/linux-x86_64/bn254.json"
-  fi
+  rm -rf -- "$work_root" || status=1
+  shared_archive_lock_release || status=1
   exit "$status"
 }
 trap cleanup EXIT
+shared_archive_lock_acquire "$repo_root" || fail "failed to acquire shared archive lock"
 
 RETIRED_ARCHIVE_IDS=(
   poseidon poseidon2 groth16 groth16_prover plonk_bn254 halo2_kzg halo2_ipa
@@ -203,7 +201,6 @@ bash "$validator" "$standard_dir" linux-x86_64 "$version" release standard
 
 if [[ ! -f "$bn254_dir/manifest.json" ]] \
     || ! bash "$validator" "$bn254_dir" linux-x86_64 "$version" bn254 bn254 >/dev/null 2>&1; then
-  bn254_created=1
   bash "$repo_root/ci/build_test_archives.sh" \
     --target linux-x86_64 --no-default-features --features minimal,bn254 \
     --profile-label bn254 --policy bn254 --no-sync

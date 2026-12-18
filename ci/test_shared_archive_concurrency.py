@@ -989,5 +989,97 @@ shared_archive_lock_release
         self.assertIn("shared_archive_publish_dir", helper)
 
 
+class TargetScopedSyncContract(unittest.TestCase):
+    def test_contract_and_retired_gate_hold_shared_lock(self):
+        for name in ("ci/test_contract.sh", "ci/test_retired_bn254_rejection.sh"):
+            script = (ROOT / name).read_text(encoding="utf-8")
+            with self.subTest(script=name):
+                self.assertIn('shared_archive_lock_acquire "$repo_root"', script)
+                self.assertIn('shared_archive_lock_release', script)
+                self.assertLess(script.index('shared_archive_lock_acquire "$repo_root"'),
+                                script.index('ci/test_bn254_standalone.sh') if name.endswith('test_contract.sh')
+                                else script.index('echo "==>'))
+
+    def test_standalone_waits_for_lock_before_touching_shared_bundle(self):
+        with tempfile.TemporaryDirectory(prefix="standalone-lock-") as tmp:
+            root = Path(tmp)
+            (root / "ci/lib").mkdir(parents=True)
+            (root / "rustcrypto-ffi").mkdir()
+            shutil.copy2(ROOT / "ci/test_bn254_standalone.sh", root / "ci")
+            shutil.copy2(LOCK_HELPER, root / "ci/lib")
+            (root / "rustcrypto-ffi/Cargo.toml").write_text('version = "0.4.0"\n')
+            bundle = root / "rustcrypto-ffi/dist/linux-x86_64/bn254"
+            bundle.mkdir(parents=True)
+            sentinel = bundle / "sentinel"
+            sentinel.write_text("preserve")
+            ready = root / "ready"
+            holder = subprocess.Popen(
+                ["bash", "-c", 'source "$1"; shared_archive_lock_acquire "$2"; touch "$3"; sleep 30',
+                 "bash", str(root / "ci/lib/shared_archive_lock.sh"), str(root), str(ready)],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+            )
+            contender = None
+            try:
+                for _ in range(100):
+                    if ready.exists():
+                        break
+                    time.sleep(0.05)
+                self.assertTrue(ready.exists())
+                contender = subprocess.Popen(
+                    ["bash", str(root / "ci/test_bn254_standalone.sh"), "--contract-only"],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+                )
+                time.sleep(1)
+                self.assertIsNone(contender.poll(), "standalone must wait for the shared lock")
+                self.assertEqual(sentinel.read_text(), "preserve")
+            finally:
+                import signal
+                if contender is not None and contender.poll() is None:
+                    os.killpg(contender.pid, signal.SIGTERM)
+                    contender.wait(timeout=10)
+                if holder.poll() is None:
+                    os.killpg(holder.pid, signal.SIGTERM)
+                holder.wait(timeout=10)
+            self.assertEqual(sentinel.read_text(), "preserve")
+
+    def test_native_build_ignores_stale_other_target(self):
+        with tempfile.TemporaryDirectory(prefix="rustcrypto-target-sync-") as tmp:
+            root = Path(tmp) / "repo"
+            subprocess.run(
+                ["git", "clone", "--shared", "--quiet", str(ROOT), str(root)], check=True
+            )
+            shutil.copy2(ROOT / "ci/build_test_archives.sh", root / "ci/build_test_archives.sh")
+            staging = root / "rustcrypto-ffi/target/wasm32-unknown-unknown/release/librust_crypto_ffi.a"
+            staging.parent.mkdir(parents=True)
+            staging.write_bytes(b"stale and invalid wasm staging archive\n")
+            before = hashlib.sha256(staging.read_bytes()).digest()
+            env = os.environ.copy()
+            env["CARGO_TARGET_DIR"] = str(root / "rustcrypto-ffi/target")
+            env["XDG_CACHE_HOME"] = str(Path(tmp) / "cache")
+            result = subprocess.run(
+                ["bash", "ci/build_test_archives.sh", "--target", "linux-x86_64",
+                 "--no-default-features", "--features", "minimal,bn254",
+                 "--profile-label", "bn254", "--policy", "bn254"],
+                cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, timeout=900,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertNotIn("optional target", result.stdout)
+            self.assertEqual(before, hashlib.sha256(staging.read_bytes()).digest())
+            self.assertFalse((root / "rustcrypto-ffi/dist/wasm32-unknown-unknown/bn254").exists())
+            self.assertTrue((root / "src/rustcrypto/vendor/rustcrypto-ffi/linux-x86_64/bn254/manifest.json").is_file())
+            self.assertTrue((Path(tmp) / "cache/rustcrypto/ffi/v0.4.0/linux-x86_64/bn254/manifest.json").is_file())
+
+    def test_archive_builder_syncs_only_the_requested_target(self):
+        script = (ROOT / "ci/build_test_archives.sh").read_text(encoding="utf-8")
+        sync = script.split('if [[ "$sync_bundle" -eq 1 ]]; then', 1)[1].split(
+            '# Record the prepared-bundle identity', 1
+        )[0]
+        self.assertNotIn('src/rustcrypto/tools/sync_local_rustcrypto_ffi.nim', sync)
+        self.assertIn('"$sync_helper" "$repo_root" "$target" "$profile_label" "$final_output"', sync)
+        self.assertIn('moduleVendorBundleDir(rootPath, targetId, profileLabel)', sync)
+        self.assertIn('cacheBundleDir(version, targetId, profileLabel)', sync)
+
+
 if __name__ == "__main__":
     unittest.main()

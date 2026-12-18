@@ -71,7 +71,7 @@ class ContractCleanupTests(unittest.TestCase):
             ("field profiles", "ci/test_field_profiles.sh"),
             ("field profiles C header", "ci/test_field_profiles_c_header.sh"),
             ("feature contract", "ci/test_feature_contract.sh"),
-            ("standalone BN254 positive (S1/S2/S3)", "ci/test_bn254_standalone.sh"),
+            ("standalone BN254 positive (contract-only)", "ci/test_bn254_standalone.sh"),
             ("retired BN254 feature/define/module/archive rejection", "ci/test_retired_bn254_rejection.sh"),
             ("Plonky3 framework boundary compatibility",
              "ci/test_plonky3_framework_boundary_compat.sh"),
@@ -173,6 +173,22 @@ class ContractCleanupTests(unittest.TestCase):
             "BN254 standalone gate passed",
         ):
             self.assertIn(marker, bn254)
+
+        self.assertIn('test_bn254_standalone.sh" --contract-only', read("ci/test_contract.sh"))
+        self.assertIn('if [[ "$scope" == "full" ]]; then', bn254)
+        self.assertNotIn('export WASI_SDK_PATH=/tmp/opencode', bn254)
+        self.assertIn('RUSTCRYPTO_BN254_SKIP_WASI is no longer supported', bn254)
+        self.assertIn('--require-archive-id bn254', bn254)
+        self.assertIn('--require-symbol rustcrypto_bn254_g1_validate', bn254)
+
+        wasi = read("ci/test_wasi_profiles.sh")
+        bare = read("ci/build_bare_wasm_profiles.sh")
+        for marker in ("tests/wasi/bn254_suite.nim", "--features minimal,bn254", "--policy bn254", "--nim-define rustcryptoBn254", "--require-symbol rustcrypto_bn254_g1_validate", "--no-prepare-archives"):
+            self.assertIn(marker, wasi)
+        for marker in ("ci/wasm/bn254_probe.nim", "--export nim_probe_bn254", "--require-archive-id bn254_field", "--require-archive-id field_profile", "--require-archive-id common", "ci/wasm/verify_report.py", "--require-symbol rustcrypto_bn254_g1_validate"):
+            self.assertIn(marker, bare)
+        self.assertLess(bn254.index('if [[ "$scope" == "full" ]]; then'), bn254.index('ci/build_wasm.sh'))
+        self.assertLess(bn254.index('if [[ "$scope" == "full" ]]; then'), bn254.index('ci/test_wasi.sh" \\'))
 
         retired = read("ci/test_retired_bn254_rejection.sh")
         for marker in (

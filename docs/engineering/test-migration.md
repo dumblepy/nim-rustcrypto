@@ -775,3 +775,7 @@ copy / gate / transition / 16-bit range（boolean + recomposition）/ public bin
   [bn254-stage-d-evidence.md](bn254-stage-d-evidence.md) と
   [wasi-capability-table.md](wasi-capability-table.md) を参照する（本改訂では未実行の
   結果を主張しない）。Browser / JS / Node / PocketIC 実行は現在の保証ではない。
+
+## BN254 実行責務
+
+Contract の `ci/test_bn254_standalone.sh --contract-only` は Native suite、4 archive と ABI、tarball、direct/umbrella consumer を検証する。引数なしの standalone は加えて WASI 実行と Bare final link を検証する。正規 S2 は `ci/test_wasi_profiles.sh` の BN254 suite、S3 は `ci/build_bare_wasm_profiles.sh` の BN254 probe と report 検証であり、Contract から runtime を実行しない。
