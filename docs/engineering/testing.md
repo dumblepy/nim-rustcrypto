@@ -12,7 +12,23 @@
 | S1 Native | Nim公開APIをNativeで実行 | 同一suiteの必須caseが全件PASS。Rust unit/integration testと内部契約gateも維持 |
 | S2 WASI | 同じNim suiteを `wasm32-wasip1` + Wasmer で実行 | compile/link/run/assertが成功。S1とsuite、fixture、期待値を共有 |
 | S3 Bare | `wasm32-unknown-unknown` consumer | 各profileの archive coverage、manifest、実APIを参照するfinal link、Wasm静的検査。実行PASSを主張しない |
-| Release contract | 配布物と隔離consumer | checksum、manifest、archive identity、feature/symbol closure、実際のinstall/consumerを検証 |
+| Release build | 4 target matrix | 方式別archiveを一度build/splitし、manifest、product identity、feature/symbol closure、tar/checksumを検品 |
+
+機能・回帰・consumer・contract suite は PR CI と開発時 runner で実行する。
+release workflow は suite を再実行せず、Linux x86_64、Bare Wasm、WASI、macOS arm64
+の4 targetを並列に build / split / validate / stage し、検品済み asset を単一 publish
+jobへ渡す。release固有だった検証の対応関係は次のとおり。
+
+| 検証 | 正規実行場所 |
+|---|---|
+| Rust unit/integration と S1/S2/S3 | PR の S1/S2/S3 job。releaseから実行を削除 |
+| Plonky3 公開 Git SHA consumer | `plonky3-published-git-consumer` PR job。PR head SHAを検証し、dispatchは明示SHA必須 |
+| macOS removed Nim API / install consumer / staging regression | `macos-arm64-smoke` と共通 contract gate |
+| archive split、BN254 standalone / retired rejection、Zakura/feature contract | PR contract / S1 job |
+| release bundleの実物、target/version/product identity、tar/checksum、asset集合 | target別 release build job と publish前collector |
+
+PR側のsuiteは `.github/workflows/test.yml`、release build-only経路は
+`.github/workflows/release.yml` と `ci/build_release_assets.sh` を参照する。
 
 Nim公開APIから観測できる機能の合否はNative/WASI NimからFFI経由で判定する。Rust側には
 Nimから見えない raw pointer/FFI panic 安全性、zeroization、lifecycle、codec/property/fuzz、

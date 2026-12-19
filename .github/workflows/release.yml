@@ -12,684 +12,197 @@ on:
         default: "0.1.0"
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.inputs.version || github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
-  build-release-asset-linux:
+  resolve-release:
     runs-on: ubuntu-latest
-    env:
-      CC_wasm32_unknown_unknown: clang
-      CC_wasm32_wasip1: clang
-      PLONKY3_EXTERNAL_GIT_SHA: ${{ github.sha }}
-
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      commit: ${{ steps.resolve.outputs.commit }}
+      tag: ${{ steps.resolve.outputs.tag }}
     steps:
-      # runner context is available only after the job has been assigned a runner.
-      - name: Configure diagnostic artifact directories
-        shell: bash
-        run: |
-          printf '%s\n' "WASI_ARTIFACT_DIR=$RUNNER_TEMP/wasi-artifacts" >> "$GITHUB_ENV"
-          printf '%s\n' "NATIVE_ARTIFACT_DIR=$RUNNER_TEMP/native-artifacts-release-linux" >> "$GITHUB_ENV"
-          printf '%s\n' "S1_PROFILE_ARTIFACT_DIR=$RUNNER_TEMP/ci-profile-artifacts-release-linux" >> "$GITHUB_ENV"
-          printf '%s\n' "CONTRACT_ARTIFACT_DIR=$RUNNER_TEMP/ci-contract-release-linux" >> "$GITHUB_ENV"
-          printf '%s\n' "CARGO_TARGET_DIR=$RUNNER_TEMP/release-cargo-target" >> "$GITHUB_ENV"
-          printf '%s\n' "BARE_ARTIFACT_DIR=$RUNNER_TEMP/bare-artifacts-release-linux" >> "$GITHUB_ENV"
-          printf '%s\n' "PROOF_INTEROP_ARTIFACT_DIR=$RUNNER_TEMP/interop-artifacts-release-linux" >> "$GITHUB_ENV"
-
-      # ソースと履歴を取得し、タグ由来のリリース作成に必要な情報を揃える。
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - id: resolve
+        name: Resolve and pin protected-main release source
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_REF: ${{ github.ref }}
+          EVENT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main
+          main_ref="$(git rev-parse origin/main^{commit})"
+          if [[ "$EVENT_NAME" == workflow_dispatch ]]; then
+            version="$INPUT_VERSION"
+            commit="$(git rev-parse "$EVENT_SHA^{commit}")"
+            tag="v$version"
+            git merge-base --is-ancestor "$commit" "$main_ref"
+          else
+            tag="${EVENT_REF#refs/tags/}"
+            [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]
+            version="${tag#v}"
+            commit="$(git rev-parse "$EVENT_REF^{commit}")"
+            git merge-base --is-ancestor "$commit" "$main_ref"
+            if git show-ref --verify --quiet "refs/tags/$tag"; then
+              test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$commit"
+            fi
+          fi
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$commit"
+          fi
+          test "$(awk -F'"' '/^[[:space:]]*version[[:space:]]*=/{print $2; exit}' rustcrypto-ffi/Cargo.toml)" = "$version"
+          test "$(awk -F'"' '/^[[:space:]]*version[[:space:]]*=/{print $2; exit}' rustcrypto.nimble)" = "$version"
+          printf 'version=%s\ncommit=%s\ntag=%s\n' "$version" "$commit" "$tag" >> "$GITHUB_OUTPUT"
+          git checkout --detach "$commit"
 
-      # Rust FFI をビルドするための toolchain と wasm targets を入れる。
-      - name: Install Rust toolchain
+  build:
+    needs: resolve-release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x86_64
+            runner: ubuntu-latest
+          - target: wasm32-unknown-unknown
+            runner: ubuntu-latest
+          - target: wasm32-wasip1
+            runner: ubuntu-latest
+          - target: macos-arm64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve-release.outputs.commit }}
+          fetch-depth: 0
+      - name: Verify pinned release source
+        shell: bash
+        env:
+          EXPECTED_COMMIT: ${{ needs.resolve-release.outputs.commit }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
+          test -z "$(git status --porcelain)"
+      - name: Install pinned Rust toolchain and target
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.99.1"
           targets: wasm32-unknown-unknown, wasm32-wasip1
-
-      # Nim パッケージのテストとインストール検証に必要な Nim/Nimble を入れる。
-      - name: Install Nim toolchain
-        uses: jiro4989/setup-nim-action@v2
-        with:
-          nim-version: "2.2.12"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      # runner 側の PATH 問題を早期に検出できるよう、利用する Nim/Nimble をログに残す。
-      - name: Print Nim versions
-        run: |
-          nim -v
-          nimble -v
-
-      # タグ push と workflow_dispatch の両方で使える version を決める。
-      - name: Resolve version
-        id: version
-        shell: bash
-        env:
-          INPUT_VERSION: ${{ github.event.inputs.version }}
-        run: |
-          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ -n "${INPUT_VERSION:-}" ]; then
-            VERSION="$INPUT_VERSION"
-          else
-            VERSION="${GITHUB_REF_NAME#v}"
-          fi
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-
-      # wasm の object 分割と Bare Wasm 検証には llvm-nm / llvm-ar が必要。
-      - name: Install LLVM tools for per-algorithm archive splitting
+      - name: Install archive inspection tools
+        if: startsWith(matrix.target, 'wasm32-')
         shell: bash
         run: |
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y llvm
-          llvm_bindir="$(llvm-config --bindir 2>/dev/null || true)"
-          if [ -z "$llvm_bindir" ]; then
-            llvm_nm="$(command -v llvm-nm || find /usr/lib/llvm-*/bin -type f -name llvm-nm | sort -V | tail -n 1)"
-            llvm_bindir="$(dirname "$llvm_nm")"
-          fi
-          test -x "$llvm_bindir/llvm-nm"
-          test -x "$llvm_bindir/llvm-ar"
-          echo "LLVM_BINDIR=$llvm_bindir" >> "$GITHUB_ENV"
-          echo "$llvm_bindir" >> "$GITHUB_PATH"
-
-      - name: Install pinned WASI SDK 35
+          bindir="$(llvm-config --bindir)"
+          echo "$bindir" >> "$GITHUB_PATH"
+      - name: Install Rust-matched LLVM tools on macOS
+        if: matrix.target == 'macos-arm64'
+        shell: bash
         run: |
           set -euo pipefail
-          curl -fsSL -o "$RUNNER_TEMP/wasi-sdk.tar.gz" \
-            https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-35/wasi-sdk-35.0-x86_64-linux.tar.gz
-          echo "92848e3c1e3ba924d88489232ab916af7e7ff143ae9dd5f0e437ee0ba4e88d72  $RUNNER_TEMP/wasi-sdk.tar.gz" \
-            | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/wasi-sdk"
-          tar -xzf "$RUNNER_TEMP/wasi-sdk.tar.gz" -C "$RUNNER_TEMP/wasi-sdk" --strip-components=1
-          rm -f "$RUNNER_TEMP/wasi-sdk.tar.gz"
-          echo "WASI_SDK_PATH=$RUNNER_TEMP/wasi-sdk" >> "$GITHUB_ENV"
-          "$RUNNER_TEMP/wasi-sdk/bin/clang" --version
-
-      - name: Install pinned Wasmer 7.6.0
-        run: |
-          set -euo pipefail
-          curl -fsSL -o "$RUNNER_TEMP/wasmer.tar.gz" \
-            https://github.com/wasmerio/wasmer/releases/download/v7.6.0/wasmer-linux-amd64.tar.gz
-          echo "82f7efcd2af16a79498d2edde4ea1b6588440c88e7ec82560feea92f6fd5c417  $RUNNER_TEMP/wasmer.tar.gz" \
-            | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/wasmer"
-          tar -xzf "$RUNNER_TEMP/wasmer.tar.gz" -C "$RUNNER_TEMP/wasmer"
-          rm -f "$RUNNER_TEMP/wasmer.tar.gz"
-          echo "WASMER=$RUNNER_TEMP/wasmer/bin/wasmer" >> "$GITHUB_ENV"
-          "$RUNNER_TEMP/wasmer/bin/wasmer" --version
-
-      - name: Cache Cargo registry
+          rustup component add llvm-tools-preview
+          host="$(rustc -vV | sed -n 's/^host: //p')"
+          echo "$(rustc --print sysroot)/lib/rustlib/$host/bin" >> "$GITHUB_PATH"
+      - name: Restore Cargo registry cache
         uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-build-release-asset-linux-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-bn254-lean-zakura-plonky3-bulletproofs-bls-features-standard-bn254-lean-sphincs-lean-xmss-lean-vm-zakura-groth16-bls12381-groth16-bls12381-prover-plonky3-app-bulletproofs-r1cs-poc-lock-${{ hashFiles('rustcrypto-ffi/Cargo.lock') }}
+          key: cargo-registry-${{ runner.os }}-rust-1.99.1-job-build-target-${{ matrix.target }}-profile-release-features-release-lock-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env', 'rustcrypto-ffi/Cargo.lock') }}
           restore-keys: |
-            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-build-release-asset-linux-target-linux-x86_64-wasm32-unknown-unknown-wasm32-wasip1-profile-release-bn254-lean-zakura-plonky3-bulletproofs-bls-features-standard-bn254-lean-sphincs-lean-xmss-lean-vm-zakura-groth16-bls12381-groth16-bls12381-prover-plonky3-app-bulletproofs-r1cs-poc-lock-
-
-      # まず Rust 側のユニットテストを回して、リリース前提の健全性を確認する。
-      - name: Run Rust tests
-        run: |
-          cd rustcrypto-ffi
-          cargo test --locked
-
-      # Opt-in S1 native profiles run before the final standard S1/S2/S3
-      # builds because they overwrite dist/linux-x86_64/release and the vendor
-      # tree with their own profile bundles.
-      - name: "Run S1 native opt-in profiles (zkp-a: lean/zakura)"
-        run: bash ci/test_native_profiles.sh zkp-a
-
-      - name: "Run S1 native opt-in profiles (zkp-b: plonky3/bulletproofs/bls)"
-        run: bash ci/test_native_profiles.sh zkp-b
-
-      # S1 Native functional: standard release + independent bn254
-      # profiles. The standard release dist/vendor bundle is built last here
-      # (after all opt-in scripts have finished overwriting dist/vendor).
-      - name: "Run S1 Native profiles (core: release, bn254)"
-        run: bash ci/test_native_profiles.sh core
-
-      # S2 WASI functional: same shared Nim tests on wasm32-wasip1 + Wasmer.
-      - name: Run S2 WASI functional profiles and proof interop
-        run: bash ci/test_wasi_profiles.sh
-
-      - name: Run S3 Bare Wasm build/link and archive coverage profiles
-        run: bash ci/build_bare_wasm_profiles.sh
-
-      - name: Run proof interop runner contract checks
-        run: bash ci/test_proof_interop_contract.sh
-
-      - name: Run fail-closed contract tests
-        run: bash ci/test_fail_closed_contract.sh
-
-      # Consolidated contract gate (archive split, field profiles, C header,
-      # feature contract, independent BN254 standalone and retired BN254
-      # rejection gates (ci/test_bn254_standalone.sh in contract scope,
-      # ci/test_retired_bn254_rejection.sh), Plonky3 boundary compat, isolated
-      # release consumer, and real staging for all 3 targets).
-      # Reuse the standard Linux bundles just built by S1/S2/S3.
-      - name: Run consolidated contract gate (reuse standard bundles)
-        run: RUSTCRYPTO_CONTRACT_REUSE_STANDARD=1 bash ci/test_contract.sh
-
-      # 標準 release manifest に Plonky3 の固定 AIR / example / consumer archive が
-      # 混入していないことを、staging 前に全 target で検査する。
-      - name: Enforce standard Plonky3 release inventory
-        env:
-          PLONKY3_RELEASE_DIST: rustcrypto-ffi/dist
-        run: bash ci/test_plonky3_framework_boundary.sh "$RUNNER_TEMP/plonky3-release-boundary"
-
-      # lean PQ は opt-in の別 bundle として公開する。標準 bundle には含めない。
-      - name: Build opt-in leanPQ archives (linux-x86_64)
+            cargo-registry-${{ runner.os }}-rust-1.99.1-toolchain-${{ hashFiles('rust-toolchain.toml', 'ci/toolchain.env') }}-job-build-target-${{ matrix.target }}-profile-release-features-release-lock-
+      - name: Build, split, validate and stage release bundles
         shell: bash
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          RELEASE_VERSION: ${{ needs.resolve-release.outputs.version }}
+          RELEASE_COMMIT: ${{ needs.resolve-release.outputs.commit }}
+          RELEASE_OUTPUT: ${{ runner.temp }}/release-assets/${{ matrix.target }}
+          CARGO_TARGET_DIR: ${{ runner.temp }}/cargo-target-${{ matrix.target }}
         run: |
           set -euo pipefail
-          cd rustcrypto-ffi
-          CARGO_TARGET_DIR=target/lean cargo build --locked --release --lib \
-            --features full,lean-sphincs,lean-xmss,lean-vm
-          rm -rf "dist/lean/linux-x86_64"
-          python3 tools/build_archives.py \
-            --target linux-x86_64 \
-            --profile release \
-            --staging target/lean/release/librust_crypto_ffi.a \
-            --output dist/lean/linux-x86_64/release
-          cd ..
-          bash ci/validate_rustcrypto_ffi_bundle.sh \
-            "rustcrypto-ffi/dist/lean/linux-x86_64/release" \
-            linux-x86_64 "$VERSION" release
-          tar -C rustcrypto-ffi/dist/lean -czf \
-            "rustcrypto-ffi/dist/rustcrypto-ffi-lean-v${VERSION}-linux-x86_64.tar.gz" \
-            linux-x86_64/release
-          (
-            cd rustcrypto-ffi/dist
-            sha256sum "rustcrypto-ffi-lean-v${VERSION}-linux-x86_64.tar.gz" \
-              > "rustcrypto-ffi-lean-v${VERSION}-linux-x86_64.tar.gz.sha256"
-          )
-
-      # Zakura も opt-in の別 bundle として公開する。標準 bundle には含めない。
-      - name: Build opt-in Zakura archives (native + wasm)
-        shell: bash
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -euo pipefail
-          cd rustcrypto-ffi
-          export NM="$LLVM_BINDIR/llvm-nm"
-          export AR="$LLVM_BINDIR/llvm-ar"
-          for target in linux-x86_64 wasm32-unknown-unknown wasm32-wasip1; do
-            target_dir="target/zakura-$target"
-            if [ "$target" = "linux-x86_64" ]; then
-              CARGO_TARGET_DIR="$target_dir" cargo build --locked --release --lib \
-                --features full,zakura
-              staging="$target_dir/release/librust_crypto_ffi.a"
-            else
-              CARGO_TARGET_DIR="$target_dir" cargo build --locked --release --lib \
-                --target "$target" --features full,zakura
-              staging="$target_dir/$target/release/librust_crypto_ffi.a"
-            fi
-            test -s "$staging"
-            rm -rf "dist/zakura/$target/release"
-            python3 tools/build_archives.py \
-              --target "$target" \
-              --profile release \
-              --staging "$staging" \
-              --output "dist/zakura/$target/release"
-          done
-          cd ..
-          for target in linux-x86_64 wasm32-unknown-unknown wasm32-wasip1; do
-            bash ci/validate_rustcrypto_ffi_bundle.sh \
-              "rustcrypto-ffi/dist/zakura/$target/release" \
-              "$target" "$VERSION" release
-            tar -C rustcrypto-ffi/dist/zakura -czf \
-              "rustcrypto-ffi/dist/rustcrypto-ffi-zakura-v${VERSION}-${target}.tar.gz" \
-              "$target/release"
-            (
-              cd rustcrypto-ffi/dist
-              sha256sum "rustcrypto-ffi-zakura-v${VERSION}-${target}.tar.gz" \
-                > "rustcrypto-ffi-zakura-v${VERSION}-${target}.tar.gz.sha256"
-            )
-          done
-
-      # manifest の schema / version / checksum / symbol ownership / 旧集約 .a の不在と、
-      # 標準 bundle に BN254 archive / root が含まれないことを検証する。
-      - name: Validate per-algorithm manifests
-        shell: bash
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -euo pipefail
-          for target in linux-x86_64 wasm32-unknown-unknown wasm32-wasip1; do
-            bash ci/validate_rustcrypto_ffi_bundle.sh \
-              "rustcrypto-ffi/dist/$target/release" "$target" "$VERSION" release standard
-          done
-
-      # 独立 BN254 は明示 opt-in の別 bundle として公開する（標準 bundle には含めない）。
-      - name: Build independent BN254 archives (native + wasm)
-        shell: bash
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -euo pipefail
-          export NM="$LLVM_BINDIR/llvm-nm"
-          export AR="$LLVM_BINDIR/llvm-ar"
-          for target in linux-x86_64 wasm32-unknown-unknown wasm32-wasip1; do
-            bash ci/build_test_archives.sh \
-              --target "$target" \
-              --profile release \
-              --no-default-features --features minimal,bn254 \
-              --profile-label bn254 \
-              --policy bn254 \
-              --no-sync
-            bash ci/validate_rustcrypto_ffi_bundle.sh \
-              "rustcrypto-ffi/dist/$target/bn254" \
-              "$target" "$VERSION" bn254 bn254
-            bash ci/stage_rustcrypto_ffi_release.sh \
-              rustcrypto-ffi/dist "$target" "$VERSION" bn254
-          done
-
-      # 生成物を Nim パッケージの vendor 配置へ同期し、同封物としても利用できることを確認する。
-      - name: Sync Rust archive bundles to Nim vendor tree
-        shell: bash
-        run: |
-          set -euo pipefail
-          for target in linux-x86_64 wasm32-unknown-unknown wasm32-wasip1; do
-            src="rustcrypto-ffi/dist/$target/release"
-            dst="src/rustcrypto/vendor/rustcrypto-ffi/$target/release"
-            rm -rf "$dst"
-            mkdir -p "$(dirname "$dst")"
-            cp -a "$src" "$dst"
-            rm -f "src/rustcrypto/vendor/rustcrypto-ffi/$target/librust_crypto_ffi.a"
-            find "src/rustcrypto/vendor/rustcrypto-ffi/$target" -maxdepth 1 -type f \
-              -name 'librust_crypto_ffi-*.a' -delete
-          done
-
-      # 追加で必要になるネイティブ静的ライブラリをログに残す。
-      - name: Print native static libs
-        run: |
-          cd rustcrypto-ffi
-          cargo rustc --release --lib -- --print native-static-libs | tee native-static-libs.txt
-
-      # 配布用 tar.gz は <target>/release/{manifest.json,*.a} だけを含める。
-      - name: Stage release archives
-        shell: bash
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -euo pipefail
-          for target in linux-x86_64 wasm32-unknown-unknown wasm32-wasip1; do
-            bash ci/stage_rustcrypto_ffi_release.sh \
-              rustcrypto-ffi/dist "$target" "$VERSION" standard
-          done
-
-      # Fail closed if the distribution assets do not match the verified
-      # standard bundles for all three release targets.
-      - name: Verify release distribution identity
-        shell: bash
-        run: |
-          set -euo pipefail
-          bash ci/verify_release_dist_identity.sh --dist rustcrypto-ffi/dist --version "${{ steps.version.outputs.version }}" --targets "linux-x86_64 wasm32-unknown-unknown wasm32-wasip1"
-          bash ci/verify_release_dist_identity.sh --dist rustcrypto-ffi/dist --version "${{ steps.version.outputs.version }}" --targets "linux-x86_64 wasm32-unknown-unknown wasm32-wasip1" --policy bn254
-
-      # 生成した tar.gz と sha256 を GitHub Release asset として公開する。
-      - name: Upload GitHub Release asset
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ steps.version.outputs.version }}
-          target_commitish: ${{ github.sha }}
-          name: v${{ steps.version.outputs.version }}
-          files: |
-            rustcrypto-ffi/dist/rustcrypto-ffi-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz
-            rustcrypto-ffi/dist/rustcrypto-ffi-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz.sha256
-            rustcrypto-ffi/dist/rustcrypto-ffi-v${{ steps.version.outputs.version }}-wasm32-unknown-unknown.tar.gz
-            rustcrypto-ffi/dist/rustcrypto-ffi-v${{ steps.version.outputs.version }}-wasm32-unknown-unknown.tar.gz.sha256
-            rustcrypto-ffi/dist/rustcrypto-ffi-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz
-            rustcrypto-ffi/dist/rustcrypto-ffi-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz.sha256
-            rustcrypto-ffi/dist/rustcrypto-ffi-lean-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz
-            rustcrypto-ffi/dist/rustcrypto-ffi-lean-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz.sha256
-            rustcrypto-ffi/dist/rustcrypto-ffi-zakura-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz
-            rustcrypto-ffi/dist/rustcrypto-ffi-zakura-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz.sha256
-            rustcrypto-ffi/dist/rustcrypto-ffi-zakura-v${{ steps.version.outputs.version }}-wasm32-unknown-unknown.tar.gz
-            rustcrypto-ffi/dist/rustcrypto-ffi-zakura-v${{ steps.version.outputs.version }}-wasm32-unknown-unknown.tar.gz.sha256
-            rustcrypto-ffi/dist/rustcrypto-ffi-zakura-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz
-            rustcrypto-ffi/dist/rustcrypto-ffi-zakura-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz.sha256
-            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz
-            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz.sha256
-            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-v${{ steps.version.outputs.version }}-wasm32-unknown-unknown.tar.gz
-            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-v${{ steps.version.outputs.version }}-wasm32-unknown-unknown.tar.gz.sha256
-            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz
-            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz.sha256
-          generate_release_notes: true
-
-      - name: Upload WASI artifacts (release)
-        if: always()
+          bash ci/build_release_assets.sh \
+            --target "${{ matrix.target }}" \
+            --version "$RELEASE_VERSION" \
+            --commit "$RELEASE_COMMIT" \
+            --output "$RELEASE_OUTPUT"
+      - name: Upload verified target assets
         uses: actions/upload-artifact@v4
         with:
-          name: release-wasi-artifacts
-          if-no-files-found: ignore
-          path: ${{ runner.temp }}/wasi-artifacts/**
+          name: release-${{ matrix.target }}-${{ needs.resolve-release.outputs.version }}-${{ needs.resolve-release.outputs.commit }}
+          if-no-files-found: error
+          path: ${{ runner.temp }}/release-assets/**
 
-      - name: Upload S1 Native diagnostic artifacts (release, linux, always)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-native-artifacts-linux
-          if-no-files-found: ignore
-          path: |
-            ${{ runner.temp }}/ci-profile-artifacts-release-linux/**
-            ${{ runner.temp }}/native-artifacts-release-linux/**
-
-      - name: Upload contract artifacts (release, linux, always)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-contract-artifacts-linux
-          if-no-files-found: ignore
-          path: |
-            ${{ runner.temp }}/ci-contract-release-linux/**
-            build/ci-contract/**
-
-      - name: Upload S3 Bare diagnostic artifacts (release, linux, always)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-bare-artifacts-linux
-          if-no-files-found: ignore
-          path: ${{ runner.temp }}/bare-artifacts-release-linux/**
-
-      - name: Upload proof interop diagnostic artifacts (release, linux, always)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-interop-artifacts-linux
-          if-no-files-found: ignore
-          path: ${{ runner.temp }}/interop-artifacts-release-linux/**
-
-      - name: Upload Bare Wasm report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-bare-wasm-report
-          if-no-files-found: ignore
-          path: |
-            build/wasm/wasm32-unknown-unknown/**
-            build/wasm/archive-coverage/**
-
-      # 失敗時にも release 前 boundary audit のレポート/ログを取得できるようにする。
-      - name: Upload Plonky3 boundary logs (release, linux, always)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: plonky3-boundary-logs-release-linux
-          if-no-files-found: ignore
-          path: |
-            ${{ runner.temp }}/plonky3-boundary/**
-            ${{ runner.temp }}/plonky3-release-boundary/**
-
-  build-release-macos-arm64:
-    runs-on: macos-15
-
+  publish:
+    needs: [resolve-release, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
     steps:
-      # runner context is available only after the job has been assigned a runner.
-      - name: Configure diagnostic artifact directories
-        shell: bash
-        run: |
-          printf '%s\n' "NATIVE_ARTIFACT_DIR=$RUNNER_TEMP/native-artifacts-release-macos" >> "$GITHUB_ENV"
-
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.resolve-release.outputs.commit }}
           fetch-depth: 0
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@master
+      - name: Download artifacts from this workflow run
+        uses: actions/download-artifact@v4
         with:
-          toolchain: "1.99.1"
-
-      - name: Install Nim toolchain
-        uses: jiro4989/setup-nim-action@v2
-        with:
-          nim-version: "2.2.12"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Print Nim versions
-        run: |
-          nim -v
-          nimble -v
-
-      - name: Resolve version
-        id: version
+          pattern: release-*-${{ needs.resolve-release.outputs.version }}-${{ needs.resolve-release.outputs.commit }}
+          path: ${{ runner.temp }}/release-inputs
+          merge-multiple: true
+      - name: Verify complete asset inventory and prepare immutable publish set
         shell: bash
         env:
-          INPUT_VERSION: ${{ github.event.inputs.version }}
-        run: |
-          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ -n "${INPUT_VERSION:-}" ]; then
-            VERSION="$INPUT_VERSION"
-          else
-            VERSION="${GITHUB_REF_NAME#v}"
-          fi
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-
-      - name: Run Rust tests
-        run: |
-          cd rustcrypto-ffi
-          cargo test --locked
-
-      # Xcode 同梱の nm/ar は rustc が出力する新しい Mach-O object を読めない
-      # ことがあるため、rustup の llvm-tools-preview（同一 LLVM 版）を入れる。
-      - name: Install LLVM tools matching rustc
-        run: |
-          rustup component add llvm-tools-preview
-          host="$(rustc -vV | sed -n 's/^host: //p')"
-          bindir="$(rustc --print sysroot)/lib/rustlib/$host/bin"
-          test -x "$bindir/llvm-nm"
-          test -x "$bindir/llvm-ar"
-          echo "NM=$bindir/llvm-nm" >> "$GITHUB_ENV"
-          echo "AR=$bindir/llvm-ar" >> "$GITHUB_ENV"
-
-      # S1 Native functional gate: macOS arm64 archive build/validate + shared Nim suite.
-      - name: Run S1 Native gate (ci/test_native.sh)
-        run: bash ci/test_native.sh
-
-      - name: Audit Plonky3 framework boundary (macos-arm64)
-        shell: bash
-        env:
-          PLONKY3_RELEASE_DIST: rustcrypto-ffi/dist
+          RELEASE_VERSION: ${{ needs.resolve-release.outputs.version }}
+          RELEASE_COMMIT: ${{ needs.resolve-release.outputs.commit }}
+          RELEASE_TAG: ${{ needs.resolve-release.outputs.tag }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          echo "bash path: $(command -v bash)"
-          bash --version
-          if [ -x /bin/bash ]; then
-            /bin/bash --version
-          fi
-          echo "BASH_VERSION=${BASH_VERSION:-<unset>}"
-          uname -s
-          uname -m
-          bash ci/test_plonky3_framework_boundary.sh "$RUNNER_TEMP/plonky3-boundary-macos"
-
-      - name: Audit removed Plonky3 Nim application API (macos-arm64)
-        run: bash ci/test_plonky3_removed_nim_api.sh "$RUNNER_TEMP/plonky3-removed-nim-api-macos"
-
-      - name: Validate per-algorithm manifest (macos-arm64)
-        shell: bash
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          bash ci/validate_rustcrypto_ffi_bundle.sh \
-            rustcrypto-ffi/dist/macos-arm64/release macos-arm64 "$VERSION" release standard
-
-      - name: Verify per-algorithm archives (macos-arm64)
-        run: |
-          cd rustcrypto-ffi
-          python3 tools/build_archives.py --target macos-arm64 --verify
-
-      - name: Run release archive staging gate (macOS, standard policy)
-        env:
-          RUSTCRYPTO_STAGE_REAL_TARGETS: macos-arm64
-          RUSTCRYPTO_STAGE_REQUIRE_REAL: "1"
-          RUSTCRYPTO_STAGE_POLICY: standard
-        run: bash ci/test_release_archive_staging.sh
-
-      - name: Verify Nimble consumer install (macOS arm64)
-        shell: bash
-        run: |
-          set -eu
-          consumer_dir="$(mktemp -d)"
-          package_dir="$GITHUB_WORKSPACE"
-          export NIMBLE_DIR="$consumer_dir/.nimble"
-          mkdir -p "$consumer_dir/app"
-          cd "$consumer_dir/app"
-          cat > consumer.nimble <<EOF
-          version = "0.1.0"
-          author = "CI"
-          description = "rustcrypto consumer smoke test"
-          license = "MIT"
-          srcDir = "."
-          bin = @["main"]
-          requires "nim >= 2.0.0"
-          EOF
-          cat > main.nim <<EOF
-          import rustcrypto/algorithm/sha256
-          import rustcrypto/algorithm/field_profile
-          import rustcrypto/algorithm/ffi
-
-          doAssert sha256Hex("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-
-          let zero: array[32, byte] = default(array[32, byte])
-          doAssert FieldProfile.validate(fpBn254FrLegacy, zero)
-          let goldilocks = [1'u8, 0, 0, 0, 0, 0, 0, 0]
-          doAssert FieldProfile.validate(fpGoldilocks, goldilocks)
-          doAssert FieldProfile.statusRaw(99'u32, zero) == fpsUnsupportedProfile
-
-          echo "verification: true"
-          EOF
-
-          if grep -Eq -- '(--passL|passL|rustCrypto[A-Za-z]*Archive|librust_crypto_ffi)' main.nim; then
-            echo "consumer must not use manual passL or a raw archive name" >&2
+          if git ls-remote --exit-code origin "refs/tags/$RELEASE_TAG" >/dev/null; then
+            git fetch --no-tags origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
+            test "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" = "$RELEASE_COMMIT"
+          elif [[ "$EVENT_NAME" != workflow_dispatch ]]; then
+            echo "release tag disappeared before publish: $RELEASE_TAG" >&2
             exit 1
           fi
-
-          (cd "$package_dir" && nimble install -y)
-          printf '%s\n' 'requires "rustcrypto >= 0.1.0"' >> consumer.nimble
-          nimble c -y --hints:off --warnings:off -o:consumer main.nim
-          ./consumer | tee "$consumer_dir/consumer.out"
-          grep -qx 'verification: true' "$consumer_dir/consumer.out"
-
-          installed_dir="$(nimble path rustcrypto | tail -n 1)"
-          installed_bundle="$installed_dir/rustcrypto/vendor/rustcrypto-ffi/macos-arm64/release"
-          test -s "$installed_bundle/manifest.json"
-          for archive in \
-            librust_crypto_ffi_sha256.a \
-            librust_crypto_ffi_field_profile.a \
-            librust_crypto_ffi_common.a; do
-            test -s "$installed_bundle/$archive"
-          done
-          for forbidden_archive in \
-            librust_crypto_ffi_bn254.a \
-            librust_crypto_ffi_bn254_field.a \
-            librust_crypto_ffi_poseidon.a \
-            librust_crypto_ffi_poseidon2.a \
-            librust_crypto_ffi_groth16.a \
-            librust_crypto_ffi_groth16_prover.a \
-            librust_crypto_ffi_plonk_bn254.a \
-            librust_crypto_ffi_halo2_kzg.a \
-            librust_crypto_ffi_halo2_ipa.a; do
-            test ! -e "$installed_bundle/$forbidden_archive"
-          done
-          python3 - "$installed_bundle/manifest.json" <<'PY'
-          import json
-          import pathlib
-          import sys
-
-          manifest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-          archives = set(manifest.get("archives", {}))
-          algorithms = set(manifest.get("algorithms", []))
-          forbidden = {
-              "bn254", "bn254_field", "poseidon", "poseidon2", "groth16",
-              "groth16_prover", "plonk_bn254", "halo2_kzg", "halo2_ipa",
-          }
-          bad = sorted(forbidden & (archives | algorithms))
-          if bad:
-              raise SystemExit(f"installed standard manifest contains forbidden BN254/retired archives: {bad}")
-          missing = sorted({"sha256", "field_profile", "common"} - archives)
-          if missing:
-              raise SystemExit(f"installed standard manifest is missing archives: {missing}")
-          PY
-          test ! -e "$installed_dir/rustcrypto/vendor/rustcrypto-ffi/macos-arm64/librust_crypto_ffi.a"
-          test ! -e "$installed_dir/rustcrypto/vendor/rustcrypto-ffi/macos-arm64/librust_crypto_ffi-macos-arm64.a"
-
-      - name: Print native static libs (macOS arm64)
-        run: |
-          cd rustcrypto-ffi
-          cargo rustc --release --lib -- --print native-static-libs | tee native-static-libs.txt
-
-      # Independent BN254 opt-in bundle (macos-arm64). A separate
-      # CARGO_TARGET_DIR and dist/macos-arm64/bn254 output keep the standard
-      # dist/macos-arm64/release bundle and vendor tree untouched.
-      - name: Build independent BN254 archives (macos-arm64)
-        shell: bash
+          python3 ci/collect_release_assets.py \
+            --input "$RUNNER_TEMP/release-inputs" \
+            --output "$RUNNER_TEMP/release-publish" \
+            --version "$RELEASE_VERSION" \
+            --commit "$RELEASE_COMMIT" \
+            --tag "$RELEASE_TAG"
+      - name: Publish one verified release set
         env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -euo pipefail
-          bash ci/build_test_archives.sh \
-            --target macos-arm64 \
-            --profile release \
-            --no-default-features --features minimal,bn254 \
-            --profile-label bn254 \
-            --policy bn254 \
-            --no-sync
-          bash ci/validate_rustcrypto_ffi_bundle.sh \
-            "rustcrypto-ffi/dist/macos-arm64/bn254" \
-            macos-arm64 "$VERSION" bn254 bn254
-          bash ci/stage_rustcrypto_ffi_release.sh \
-            rustcrypto-ffi/dist macos-arm64 "$VERSION" bn254
-
-      - name: Stage macOS arm64 release archive
-        shell: bash
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -euo pipefail
-          bash ci/stage_rustcrypto_ffi_release.sh rustcrypto-ffi/dist macos-arm64 "$VERSION" standard
-
-      # Fail closed if the distribution asset does not match the verified
-      # standard bundle for macOS arm64.
-      - name: Verify release distribution identity (macOS arm64)
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.resolve-release.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.resolve-release.outputs.version }}
         shell: bash
         run: |
           set -euo pipefail
-          bash ci/verify_release_dist_identity.sh --dist rustcrypto-ffi/dist --version "${{ steps.version.outputs.version }}" --targets "macos-arm64"
-          bash ci/verify_release_dist_identity.sh --dist rustcrypto-ffi/dist --version "${{ steps.version.outputs.version }}" --targets "macos-arm64" --policy bn254
-
-      - name: Upload GitHub Release asset (macOS arm64)
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ steps.version.outputs.version }}
-          target_commitish: ${{ github.sha }}
-          name: v${{ steps.version.outputs.version }}
-          files: |
-            rustcrypto-ffi/dist/rustcrypto-ffi-v${{ steps.version.outputs.version }}-macos-arm64.tar.gz
-            rustcrypto-ffi/dist/rustcrypto-ffi-v${{ steps.version.outputs.version }}-macos-arm64.tar.gz.sha256
-            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-v${{ steps.version.outputs.version }}-macos-arm64.tar.gz
-            rustcrypto-ffi/dist/rustcrypto-ffi-bn254-v${{ steps.version.outputs.version }}-macos-arm64.tar.gz.sha256
-          generate_release_notes: false
-
-      # 失敗時にも macOS release boundary audit のレポート/ログを取得できるようにする。
-      - name: Upload Plonky3 boundary logs (release, macOS, always)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: plonky3-boundary-logs-release-macos
-          if-no-files-found: ignore
-          path: |
-            ${{ runner.temp }}/plonky3-boundary-macos/**
-
-      - name: Upload S1 Native diagnostic artifacts (release, macOS, always)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-native-artifacts-macos
-          if-no-files-found: ignore
-          path: ${{ runner.temp }}/native-artifacts-release-macos/**
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "release $RELEASE_TAG already exists; refusing to overwrite" >&2
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" "$RUNNER_TEMP"/release-publish/* \
+            --target "${{ needs.resolve-release.outputs.commit }}" \
+            --title "$RELEASE_TAG" --generate-notes --draft
+          find "$RUNNER_TEMP/release-publish" -maxdepth 1 -type f -printf '%f\n' | sort \
+            > "$RUNNER_TEMP/release-expected-assets.txt"
+          gh release view "$RELEASE_TAG" --json assets --jq '[.assets[].name] | sort | .[]' \
+            > "$RUNNER_TEMP/release-uploaded-assets.txt"
+          diff -u "$RUNNER_TEMP/release-expected-assets.txt" "$RUNNER_TEMP/release-uploaded-assets.txt"
+          gh release edit "$RELEASE_TAG" --draft=false

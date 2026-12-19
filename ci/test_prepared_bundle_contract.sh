@@ -339,11 +339,11 @@ pass_case "wrong target rejected (expected and sidecar)"
 
 new_case wrong-profile
 record_case_identity
-assert_verify_fails "wrong-profile" "profileLabel mismatch" "$work_root/wrong-profile.stderr" \
+assert_verify_fails "wrong-profile" "profileLabel mismatch|requires profile/features/defaults" "$work_root/wrong-profile.stderr" \
   verify_case "$case_target" other-profile "" standard "$fixture_version" \
     "$case_bundle" "$case_identity"
 python3 "$fixture_tool" mutate-identity "$case_identity" profileLabel other-profile
-assert_verify_fails "wrong-profile-sidecar" "profileLabel mismatch" \
+assert_verify_fails "wrong-profile-sidecar" "profileLabel mismatch|requires profile/features/defaults" \
   "$work_root/wrong-profile-sidecar.stderr" \
   verify_case "$case_target" release "" standard "$fixture_version" "$case_bundle" "$case_identity"
 pass_case "wrong profile label rejected (expected and sidecar)"
@@ -356,12 +356,12 @@ pass_case "wrong policy rejected"
 
 new_case wrong-features
 record_case_identity
-assert_verify_fails "wrong-features-expected" "featureIdentity mismatch" \
+assert_verify_fails "wrong-features-expected" "featureIdentity mismatch|requires profile/features/defaults" \
   "$work_root/wrong-features-expected.stderr" \
   verify_case "$case_target" release "full" standard "$fixture_version" \
     "$case_bundle" "$case_identity"
 python3 "$fixture_tool" mutate-identity "$case_identity" featureIdentity "full"
-assert_verify_fails "wrong-features-sidecar" "featureIdentity mismatch" \
+assert_verify_fails "wrong-features-sidecar" "featureIdentity mismatch|requires profile/features/defaults" \
   "$work_root/wrong-features-sidecar.stderr" \
   verify_case "$case_target" release "" standard "$fixture_version" "$case_bundle" "$case_identity"
 pass_case "wrong feature set rejected (expected and sidecar)"

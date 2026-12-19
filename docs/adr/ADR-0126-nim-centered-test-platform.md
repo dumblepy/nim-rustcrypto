@@ -34,7 +34,7 @@
 | S1 Native functional | Linux x86_64 / macOS arm64 | Nim unittest、FFI、KAT、異常系、必要な Rust 内部テスト | MUST |
 | S2 WASI functional | wasm32-wasip1 + Wasmer | S1 と同じ Nim テストの compile/link/run/assert | MUST |
 | S3 Bare Wasm build | wasm32-unknown-unknown | 方式別 archive 分割、manifest、Nim consumer final link、Wasm validation（実行しない） | MUST |
-| Release contract | 配布対象 | tarball、checksum、manifest、隔離 Nimble install、consumer、feature/symbol closure | MUST |
+| Release build | 配布対象 | tarball、checksum、manifest、product identity、feature/symbol closure、asset inventory | MUST |
 | Bench/fuzz long-run | Native または WASI | 非日常の手動タスク | MAY |
 
 - S2 の runner は **Wasmer** とし、バージョンを固定する。Node WASI は使用しない。
@@ -45,6 +45,12 @@
 - Rust 固有の内部不変条件、FFI raw pointer 安全性、panic 境界、secret
   zeroization、codec/property/fuzz、feature/symbol closure は Rust テストまたは
   build-time gate として維持する。
+- Rust/Nim の機能、consumer、contract suite は PR CI で実行する。release workflow は
+  それらを再実行せず、4 target の配布物を build / split / validate / stage して、
+  同じ検品済み asset を単一 publish job に渡す。
+- release-only の公開 Git consumer と macOS removed API 検査は PR CI に移し、
+  release 側の重複実行をなくす。配布物自身の checksum、manifest、identity、
+  feature/symbol closure は release build の製品検品として維持する。
 - Node.js、npm/npx、Playwright、Chromium、JS/TS テスト、wasm-bindgen CLI、
   PocketIC 実行を PR/release/手動 workflow/Nimble task/shell のテスト実行経路から
   除去する。別 workflow への退避は認めない。

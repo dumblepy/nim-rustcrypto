@@ -339,7 +339,15 @@ def parse_workflow(path: Path) -> dict[str, dict]:
     return jobs
 
 
-def _check_cache_text(text: str, env: dict[str, str], result: Result, context: str, *, is_key: bool) -> None:
+def _check_cache_text(
+    text: str,
+    env: dict[str, str],
+    result: Result,
+    context: str,
+    *,
+    is_key: bool,
+    matrix_targets: set[str] | None = None,
+) -> None:
     if not text.strip():
         result.add(f"{context}: empty cache key/restore-key")
         return
@@ -356,7 +364,10 @@ def _check_cache_text(text: str, env: dict[str, str], result: Result, context: s
         target_part, profile_part, features_part = (part.strip() for part in match.groups())
         if not target_part:
             result.add(f"{context}: cache token target segment is empty")
-        if not any(target in target_part for target in KNOWN_TARGETS):
+        dynamic_target_ok = "${{ matrix.target }}" in target_part and bool(matrix_targets)
+        if dynamic_target_ok:
+            dynamic_target_ok = all(target in KNOWN_TARGETS for target in matrix_targets or set())
+        if not dynamic_target_ok and not any(target in target_part for target in KNOWN_TARGETS):
             result.add(f"{context}: cache token target segment has no known target: {target_part!r}")
         if not profile_part:
             result.add(f"{context}: cache token profile segment is empty")
@@ -406,10 +417,14 @@ def check_workflows(root: Path, env: dict[str, str], result: Result) -> None:
         for job_id, job in jobs.items():
             steps = job["steps"]
             job_text = job["text"]
+            matrix_targets = set(re.findall(r"^\s+- target: ([A-Za-z0-9_-]+)\s*$", job_text, re.MULTILINE))
             is_docker_job = "docker compose" in job_text
+            is_release_control_job = (
+                path.name == "release.yml" and job_id in {"resolve-release", "publish"}
+            )
             rust_steps = [s for s in steps if "dtolnay/rust-toolchain" in s.get("uses", "")]
             nim_steps = [s for s in steps if "setup-nim-action" in s.get("uses", "")]
-            if not is_docker_job:
+            if not is_docker_job and not is_release_control_job:
                 if not rust_steps:
                     result.add(f"{rel}: job {job_id} has no dtolnay/rust-toolchain step")
                 if re.search(r"\bnim\b|\bnimble\b", job_text, re.IGNORECASE) and not nim_steps:
@@ -440,14 +455,22 @@ def check_workflows(root: Path, env: dict[str, str], result: Result) -> None:
                     saw_cache = True
                     with_data = step.get("with", {})
                     key = with_data.get("key", "")
-                    _check_cache_text(key, env, result, f"{rel}: job {job_id} cache key", is_key=True)
+                    _check_cache_text(
+                        key, env, result, f"{rel}: job {job_id} cache key",
+                        is_key=True, matrix_targets=matrix_targets,
+                    )
                     restore = with_data.get("restore-keys", "")
                     restore_lines = [line.strip() for line in restore.splitlines() if line.strip()]
                     if not restore_lines:
                         result.add(f"{rel}: job {job_id} cache restore-keys is empty")
                     for restore_line in restore_lines:
                         _check_cache_text(
-                            restore_line, env, result, f"{rel}: job {job_id} cache restore-key", is_key=False
+                            restore_line,
+                            env,
+                            result,
+                            f"{rel}: job {job_id} cache restore-key",
+                            is_key=False,
+                            matrix_targets=matrix_targets,
                         )
                 run_text = step.get("run", "")
                 if "github.com/WebAssembly/wasi-sdk/releases/download/" in run_text:

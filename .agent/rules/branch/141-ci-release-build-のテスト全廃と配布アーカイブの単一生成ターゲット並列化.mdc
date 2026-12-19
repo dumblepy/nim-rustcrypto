@@ -129,26 +129,35 @@ v* tag / workflow_dispatch (main 上の確定 commit)
 
 ## 7. 実装タスク
 
-- [ ] T01: 最新 main、project/branch rules、既存 ADR、test/release workflow、test runner、archive helper の棚卸し。release-only coverage の PR 対応表と現行 12 bundle inventory を確定。
-- [ ] T02: PR CI に欠落している検証だけを移行し、既存必須 gate を保持。published Git consumer の扱いを整理。release にしか存在しない重要な assertion を失わない。
-- [ ] T03: build-only 共通 helper 抽出と profile/product/target の厳格な mapping、--no-sync、共有 Cargo target dir、private dist/identity ルート、locked build、artifact provenance を実装。既存 test runner の互換性を保持。
-- [ ] T04: standard/bn254/lean/zakura の staging/identity validation を共通化し、既存 tar/asset 名と正規 inventory を維持。生成物の不正・混入時に fail closed。
-- [ ] T05: release.yml を resolve -> 4 target parallel build -> publish に置換。全 test driver、テスト用 runtime/toolchain/diagnostic upload、不要な vendor sync と再 build を除去。
-- [ ] T06: publish job の source/version/tag の固定、期待 asset 集合検証、hash 照合、単一公開・権限・再実行時安全性を実装。失敗・不完全な artifact では公開しない。
-- [ ] T07: ci/test_ci_consolidation.py の旧 release 直列実行・必須テスト assertion を新責務へ更新。PR coverage の維持、release に test 呼出がない、matrix/needs/権限/asset inventory/禁止 fallback、破損判定を検証する。既存の archive staging、prepared bundle、release consumer、feature/BN254 rejection の regression tests を拡張・実行。
-- [ ] T08: docs/engineering/testing.md、build.md、docs/release-artifacts.md、該当 ADR/索引/プロジェクトルールで PR と release の現行責務を短く更新。旧記述は現行文書から除去（#139 の方針）。操作手順/権限/対応 target/既存利用者の変更なしを確認。
-- [ ] T09: Docker Ubuntu 開発環境でローカル検証、タイミング計測方法、残件/制約を記録。GitHub hosted runner や macOS/実公開が必要な測定・動作確認は参考フォローアップとして明記し、Issue の完了条件に外部実行を要求しない。
+- [x] T01: 最新 main、project/branch rules、既存 ADR、test/release workflow、test runner、archive helper の棚卸し。release-only coverage の PR 対応表と現行 12 bundle inventory を確定。
+- [x] T02: PR CI に欠落している検証だけを移行し、既存必須 gate を保持。published Git consumer の扱いを整理。release にしか存在しない重要な assertion を失わない。
+- [x] T03: build-only 共通 helper 抽出と profile/product/target の厳格な mapping、--no-sync、共有 Cargo target dir、private dist/identity ルート、locked build、artifact provenance を実装。既存 test runner の互換性を保持。
+- [x] T04: standard/bn254/lean/zakura の staging/identity validation を共通化し、既存 tar/asset 名と正規 inventory を維持。生成物の不正・混入時に fail closed。
+- [x] T05: release.yml を resolve -> 4 target parallel build -> publish に置換。全 test driver、テスト用 runtime/toolchain/diagnostic upload、不要な vendor sync と再 build を除去。
+- [x] T06: publish job の source/version/tag の固定、期待 asset 集合検証、hash 照合、単一公開・権限・再実行時安全性を実装。失敗・不完全な artifact では公開しない。
+- [x] T07: ci/test_ci_consolidation.py の旧 release 直列実行・必須テスト assertion を新責務へ更新。PR coverage の維持、release に test 呼出がない、matrix/needs/権限/asset inventory/禁止 fallback、破損判定を検証する。既存の archive staging、prepared bundle、release consumer、feature/BN254 rejection の regression tests を拡張・実行。
+- [x] T08: docs/engineering/testing.md、build.md、docs/release-artifacts.md、該当 ADR/索引/プロジェクトルールで PR と release の現行責務を短く更新。旧記述は現行文書から除去（#139 の方針）。操作手順/権限/対応 target/既存利用者の変更なしを確認。
+- [x] T09: Docker Ubuntu 開発環境でローカル検証、タイミング計測方法、残件/制約を記録。GitHub hosted runner や macOS/実公開が必要な測定・動作確認は参考フォローアップとして明記し、Issue の完了条件に外部実行を要求しない。
 
 ## 8. 受け入れ条件（現在の Ubuntu Docker 開発環境で検証可能な範囲）
 
-- [ ] release.yml に Rust/Nim tests、S1/S2/S3 driver、interop、contract suite、consumer test の直接・間接起動がない。テストは test.yml / 開発時 runner に残り、必要 coverage を消していない。
-- [ ] release matrix は 4 target を定義し、正確に 12 product/target combinations（24 asset names）、各 target の feature/flags が上表と一致する。macOS/Linux/Wasm の既存配布形式・名前・最低互換要件を変更していない。
-- [ ] build-only helper は Linux/Wasm の対応全 product を一度ずつ Cargo build + split + stage し、Nim/Wasmer/機能テスト不要で動作する。各 profile の最終 archive を別 profile から上書きしない。
-- [ ] 生成済み dist と staged tar の manifest、archive inventory、各 digest が一致し、opt-in/BN254/退役 root の不正混入、identity/feature/version/target/commit 不一致、破損・欠落・過剰 asset を拒否する。negative fixtures はローカルで再現可能。
-- [ ] publish job が全 build job 成功後にだけ実行され、同一 run、同一 commit/version の検品済み asset だけを受理する。欠落/不一致/失敗で公開できない。mock/構造テストで検証可能にする（実際の GitHub Release upload は必須ではない）。
-- [ ] test.yml の既存 required coverage（#128/Nim 中心、BN254 独立、Plonky3/Zakura/proof/consumer/fail-closed）と権限を維持。追加 gate と削除した release gate の対応表がある。
-- [ ] bash -n、Python regression tests（ci/test_ci_consolidation.py 等）、既存 local archive/identity/staging/feature contract・関連 Nim/Rust テストを実行し結果を記録。対象 Docker Ubuntu 内で Rust/Nim/必要クロス環境が使える場合は build-only 実物を確認。macOS や GitHub hosted runner でしか検証できない動作は未実測として明記。
-- [ ] 比較可能なタイミング情報を記録し、ビルド回数と重複削減を静的/ローカルに確認する。実リリース時間の実測は次回リリース時の参考とし、外部環境での成功をこの Issue の完了条件にしない。
+- [x] release.yml に Rust/Nim tests、S1/S2/S3 driver、interop、contract suite、consumer test の直接・間接起動がない。テストは test.yml / 開発時 runner に残り、必要 coverage を消していない。
+- [x] release matrix は 4 target を定義し、正確に 12 product/target combinations（24 asset names）、各 target の feature/flags が上表と一致する。macOS/Linux/Wasm の既存配布形式・名前・最低互換要件を変更していない。
+- [x] build-only helper は Linux/Wasm の対応全 product を一度ずつ Cargo build + split + stage し、Nim/Wasmer/機能テスト不要で動作する。各 profile の最終 archive を別 profile から上書きしない。
+- [x] 生成済み dist と staged tar の manifest、archive inventory、各 digest が一致し、opt-in/BN254/退役 root の不正混入、identity/feature/version/target/commit 不一致、破損・欠落・過剰 asset を拒否する。negative fixtures はローカルで再現可能。
+- [x] publish job が全 build job 成功後にだけ実行され、同一 run、同一 commit/version の検品済み asset だけを受理する。欠落/不一致/失敗で公開できない。mock/構造テストで検証可能にする（実際の GitHub Release upload は必須ではない）。
+- [x] test.yml の既存 required coverage（#128/Nim 中心、BN254 独立、Plonky3/Zakura/proof/consumer/fail-closed）と権限を維持。追加 gate と削除した release gate の対応表がある。
+- [x] bash -n、Python regression tests（ci/test_ci_consolidation.py 等）、既存 local archive/identity/staging/feature contract・関連 Nim/Rust テストを実行し結果を記録。対象 Docker Ubuntu 内で Rust/Nim/必要クロス環境が使える場合は build-only 実物を確認。macOS や GitHub hosted runner でしか検証できない動作は未実測として明記。
+- [x] 比較可能なタイミング情報を記録し、ビルド回数と重複削減を静的/ローカルに確認する。実リリース時間の実測は次回リリース時の参考とし、外部環境での成功をこの Issue の完了条件にしない。
+
+## 進捗・検証記録（2026-12-19）
+
+- T01–T09 と受け入れ条件を完了。main 基準 SHA は `4775fa1f5aec01c0a8c781a35f61182df5634e9a`、全 12 bundle / 24 asset の inventory を helper と構造テストで固定した。
+- PR 側に標準 `cargo test --locked` と必須 published Plonky3 Git consumer を配置し、macOS removed API gate を保持した。coverage 対応表は `docs/engineering/testing.md` に記録。
+- 統合検証: `ci/test_ci_consolidation.py` 17 tests、`ci/test_release_asset_collection.py` 3 tests、`ci/test_prepared_bundle_contract.sh` 30 cases、`ci/test_release_archive_staging.sh`、`ci/audit_test_entrypoints.py`（58 modules / 484 cases / 28 entries）、`ci/check_toolchain.py`、変更 shell scripts の `bash -n`、`git diff --check` が成功。
+- Rust `cargo test --locked` と feature contract 36 checks、retired BN254 rejection が成功。BN254 standalone は native/Nim consumer/Bare Wasm final-link 検証まで成功。
+- release build-only 実物は Linux 4 products、Bare Wasm 3 products、WASI 3 products で生成・split・検品・staging に成功。local build timings は [engineering/build.md](../../../docs/engineering/build.md) に記録。計測時の worktree は dirty なので、その証跡は publish collector により release artifact として拒否される。
+- ローカルに pinned WASI SDK 35 / Wasmer 7.6.0 がなく、BN254 standalone の WASI 実行部分は未実行。macOS hosted runner、GitHub Actions 実行・実公開も未実測。これらはローカル Docker の利用可能環境外であり、Issue の完了条件には含めない。
 
 ## 非目標
 

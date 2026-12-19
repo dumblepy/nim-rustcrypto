@@ -5,8 +5,8 @@ on:
   workflow_dispatch:
     inputs:
       git_consumer_sha:
-        description: "公開済み full commit SHA for the external Git consumer gate (optional)"
-        required: false
+        description: "公開済み full commit SHA for the external Git consumer gate"
+        required: true
         default: ""
 
 permissions:
@@ -27,7 +27,6 @@ jobs:
       CC_wasm32_unknown_unknown: clang
       CC_wasm32_wasip1: clang
       ZKP_RUST_WASM_TARGETS_INSTALLED: "1"
-      PLONKY3_EXTERNAL_GIT_SHA: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.git_consumer_sha || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -79,6 +78,12 @@ jobs:
 
       - name: Run consolidated S1 native profile group
         run: bash ci/test_native_profiles.sh ${{ matrix.group }}
+
+      - name: Run standard Rust unit tests once
+        if: matrix.group == 'core'
+        run: |
+          cd rustcrypto-ffi
+          cargo test --locked
 
       - name: Upload S1 Native profile artifacts (always)
         if: always()
@@ -325,6 +330,36 @@ jobs:
             ${{ runner.temp }}/ci-contract/**
             build/ci-contract/**
 
+  # Release tags previously exercised the immutable public Git consumer using
+  # the tagged commit. Keep that contract in PR CI, where the actual PR head
+  # SHA is tested and must be fetchable from its public repository. Dispatch
+  # runs require an explicit published SHA. This job is read-only and never
+  # publishes artifacts or releases.
+  plonky3-published-git-consumer:
+    name: Plonky3 published Git consumer
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    env:
+      PLONKY3_EXTERNAL_GIT_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.event.inputs.git_consumer_sha }}
+      PLONKY3_GIT_URL: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.clone_url || 'https://github.com/dumblepy/nim-rustcrypto.git' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.99.1"
+
+      - name: Install Nim toolchain
+        uses: jiro4989/setup-nim-action@v2
+        with:
+          nim-version: "2.2.12"
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run immutable published Git consumer
+        run: bash ci/test_plonky3_external_git_consumer.sh "$PLONKY3_EXTERNAL_GIT_SHA"
+
   # 測定専用ジョブ。合否判定を持たないため PR ゲートでは実行しない。
   # Docker 固有の build/start/toolchain/FFI smoke のみ。全 suite は S1/S2/S3 が担当。
   linux-x86_64-docker-compose:
@@ -427,6 +462,9 @@ jobs:
           echo "bash path: $(command -v bash)"
           /bin/bash -c 'echo "BASH_VERSION=$BASH_VERSION"'
           /bin/bash ci/test_plonky3_framework_boundary_compat.sh "$RUNNER_TEMP/plonky3-boundary-compat-macos"
+
+      - name: Audit removed Plonky3 Nim application API (macOS)
+        run: bash ci/test_plonky3_removed_nim_api.sh "$RUNNER_TEMP/plonky3-removed-nim-api-macos"
 
       - name: Run release archive staging gate (macOS, standard policy)
         env:

@@ -125,7 +125,7 @@ Nim公開APIは、`ptr uint8`や`csize_t`を直接使う低水準procと、`stri
 | S1 Native functional | Linux x86_64 / macOS arm64 | Nim unittest、FFI、KAT、異常系、必要なRust内部テスト | MUST |
 | S2 WASI functional | wasm32-wasip1 + Wasmer | 同一Nimテストのcompile/link/run/assert | MUST |
 | S3 Bare Wasm build | wasm32-unknown-unknown | 方式別archive分割/manifest/consumer final link/Wasm検証（実行しない） | MUST |
-| Release contract | 配布対象 | tarball、checksum、manifest、隔離Nimble install、consumer、feature/symbol closure | MUST |
+| Release build | 配布対象 | tarball、checksum、manifest、product identity、feature/symbol closure、asset inventory | MUST |
 | Bench/fuzz long-run | NativeまたはWASI | 手動タスク。日常gateではない | MAY |
 
 S3はBare Wasmの機能実行PASSを意味しない。S2はWASI Preview 1の実行結果であり、Browser、`wasm32-unknown-unknown`、ICPの実行保証ではない。Native/WASIの必須範囲を縮小する場合は、理由とサポート範囲の変更をADR・README・本ルールに明記する。
@@ -182,7 +182,7 @@ Native/WASI/Bare の実行範囲と非対応を区別し、未監査・非保証
 
 [SYW-TEST-009][MUST][config] 開発者向けの検証入口は`nimble test -y`、`nimble testWasi`、`nimble buildWasm`とする。`nimble test`は準備済みnative archiveに対する既存単体テストの入口とし、CIでは`ci/test_native.sh`が必要なarchive buildとprofile別検証を行う。`nimble testWasi`/`buildWasm`は`ci/`の正規scriptを呼び、ローカルとCIで実装を共有する。Nimble task内から同名taskを再帰呼出ししない。
 
-CIはS1 native、S2 WASI、S3 Bare Wasmを中心に構成し、archive/feature/security契約を適切なjobへ統合する。required checkは安定した名称と集約fail-closed判定を持たせる。releaseも同一のbuild/test helperと配布archiveを使い、tag/release前にS1/S2/S3とパッケージ契約を確認する。benchmark/fuzz等の非日常タスクはNative/WASIのみで維持してよいが、既存必須のregressionやrelease検証を任意化しない。
+CIはS1 native、S2 WASI、S3 Bare Wasmを中心に構成し、archive/feature/security契約を適切なjobへ統合する。required checkは安定した名称と集約fail-closed判定を持たせる。PR CIがRust/Nim suite、consumer、contract回帰を実行する。release workflowは suite を再実行せず、4 targetを並列に配布 build/split/validate/stage し、同じ検品済みassetを単一publish jobへ渡す。benchmark/fuzz等の非日常タスクはNative/WASIのみで維持してよいが、既存必須のregressionやrelease検品を任意化しない。
 
 ## 7. 参考資料
 

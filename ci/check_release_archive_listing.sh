@@ -5,7 +5,7 @@
 #   bash ci/check_release_archive_listing.sh <tarball> <target> <bundle-dir> \
 #     [expected-version] [expected-profile] [policy]
 #
-# policy (optional, default "any"): any | standard | bn254.
+# policy (optional, default "any"): any | standard | lean | zakura | bn254.
 # In addition to the manifest/checksum validation, the listing itself is
 # checked against the policy:
 #   * standard forbids the independent BN254 archives and the retired 7
@@ -41,13 +41,13 @@ expected_profile="${5:-release}"
 policy="${6:-any}"
 
 case "$policy" in
-  any|standard|bn254) ;;
+  any|standard|lean|zakura|bn254) ;;
   legacy|field-only)
     echo "retired policy is no longer supported: $policy (use bn254)" >&2
     usage
     ;;
   *)
-    echo "invalid policy: $policy (expected any, standard, or bn254)" >&2
+    echo "invalid policy: $policy (expected any, standard, lean, zakura, or bn254)" >&2
     usage
     ;;
 esac
@@ -68,6 +68,14 @@ if [ "$policy" = "bn254" ] && [ "$expected_profile" != "bn254" ]; then
 fi
 if [ "$policy" = "standard" ] && [ "$expected_profile" != "release" ]; then
   echo "standard policy requires expected profile release (got: $expected_profile)" >&2
+  exit 2
+fi
+if { [ "$policy" = "lean" ] || [ "$policy" = "zakura" ]; } && [ "$expected_profile" != "release" ]; then
+  echo "$policy policy requires expected profile release (got: $expected_profile)" >&2
+  exit 2
+fi
+if [ "$policy" = "lean" ] && [ "$target" != "linux-x86_64" ]; then
+  echo "lean policy is supported only for linux-x86_64" >&2
   exit 2
 fi
 
@@ -297,6 +305,17 @@ elif policy == "bn254":
     bad = sorted(listed_archive_ids - BN254_ARCHIVES)
     if bad:
         errors.append(f"bn254 policy forbids extra archives in tarball: {bad}")
+elif policy == "lean":
+    missing = {"lean_sphincs", "lean_xmss", "lean_vm"} - listed_archive_ids
+    if missing:
+        errors.append(f"lean policy is missing product archives: {sorted(missing)}")
+    if "zakura" in listed_archive_ids:
+        errors.append("lean policy forbids the Zakura archive")
+elif policy == "zakura":
+    if "zakura" not in listed_archive_ids:
+        errors.append("zakura policy requires the zakura archive")
+    if {"lean_sphincs", "lean_xmss", "lean_vm"} & listed_archive_ids:
+        errors.append("zakura policy forbids lean PQ archives")
 
 # Validate member types before extraction.  A name-only listing cannot tell a
 # regular file from a symlink directory; extracting a symlinked

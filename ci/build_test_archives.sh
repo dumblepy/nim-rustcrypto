@@ -18,6 +18,7 @@
 #   --allow-missing-roots  pass --allow-missing-roots to build_archives.py
 #   --extra-config FILE    pass an extra trusted archives config (repeatable)
 #   --no-sync              stop after validation without installing to vendor
+#   --product ID           isolate a release product under dist/products/ID
 #
 # Environment:
 #   CARGO_TARGET_DIR       Cargo target directory (relative paths resolve
@@ -43,14 +44,15 @@ profile_label=""
 policy="standard"
 allow_missing_roots=0
 sync_bundle=1
+product=""
 extra_configs=()
 
 usage() {
   cat >&2 <<'USAGE'
 usage: bash ci/build_test_archives.sh [--target TARGET] [--profile release|debug]
        [--features LIST] [--no-default-features] [--profile-label LABEL]
-       [--policy any|standard|bn254] [--allow-missing-roots]
-       [--extra-config FILE]... [--no-sync]
+       [--policy any|standard|lean|zakura|bn254] [--allow-missing-roots]
+       [--extra-config FILE]... [--no-sync] [--product ID]
 USAGE
 }
 
@@ -85,6 +87,9 @@ while [[ $# -gt 0 ]]; do
       extra_configs+=("$2"); shift 2 ;;
     --no-sync)
       sync_bundle=0; shift ;;
+    --product)
+      [[ $# -ge 2 ]] || { usage; die "--product requires a value"; }
+      product="$2"; shift 2 ;;
     -h|--help)
       usage; exit 0 ;;
     *)
@@ -101,9 +106,15 @@ case "$profile" in
   *) usage; die "unsupported profile: $profile (expected release or debug)" ;;
 esac
 case "$policy" in
-  any|standard|bn254) ;;
+  any|standard|lean|zakura|bn254) ;;
   *) usage; die "invalid policy: $policy" ;;
 esac
+if [[ -n "$product" ]] && ! [[ "$product" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
+  die "invalid --product: $product"
+fi
+if [[ -n "$product" && "$sync_bundle" -eq 1 ]]; then
+  die "--product is release-only and requires --no-sync"
+fi
 
 if [[ -z "$profile_label" ]]; then
   profile_label="$profile"
@@ -115,11 +126,11 @@ if [[ -n "$features" ]]; then
   if ! [[ "$features" =~ ^[A-Za-z0-9_][A-Za-z0-9_,.+/-]*$ ]]; then
     die "invalid --features value: $features"
   fi
-  if [[ "$features" != "full" && "$profile_label" == "$profile" ]]; then
+  if [[ "$features" != "full" && "$profile_label" == "$profile" && -z "$product" ]]; then
     die "opt-in --features requires a distinct --profile-label (refusing to overwrite $target/$profile bundle)"
   fi
 fi
-if [[ "$no_default_features" -eq 1 && "$profile_label" == "$profile" ]]; then
+if [[ "$no_default_features" -eq 1 && "$profile_label" == "$profile" && -z "$product" ]]; then
   die "--no-default-features requires a distinct --profile-label (refusing to overwrite $target/$profile bundle)"
 fi
 if [[ "$no_default_features" -eq 1 && "$features" == "full" ]]; then
@@ -127,7 +138,9 @@ if [[ "$no_default_features" -eq 1 && "$features" == "full" ]]; then
 fi
 
 # Toolchain prerequisites: fail before touching outputs.
-for tool in cargo rustc python3 nim; do
+required_tools=(cargo rustc python3)
+if [[ "$sync_bundle" -eq 1 ]]; then required_tools+=(nim); fi
+for tool in "${required_tools[@]}"; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     die "required tool not found on PATH: $tool"
   fi
@@ -191,16 +204,26 @@ nimble_version="$(awk -F'"' '/^[[:space:]]*version[[:space:]]*=/{print $2; exit}
 [[ -n "$cargo_version" ]] || die "failed to read package version from $cargo_toml"
 [[ -n "$nimble_version" ]] || die "failed to read package version from $nimble_file"
 
-dist_parent="$repo_root/rustcrypto-ffi/dist/$target"
+if [[ -n "$product" ]]; then
+  dist_parent="$repo_root/rustcrypto-ffi/dist/products/$product/$target"
+else
+  dist_parent="$repo_root/rustcrypto-ffi/dist/$target"
+fi
 final_output="$dist_parent/$profile_label"
 vendor_dir="$repo_root/src/rustcrypto/vendor/rustcrypto-ffi/$target/$profile_label"
 cache_base="${XDG_CACHE_HOME:-$HOME/.cache}/rustcrypto/ffi/v$nimble_version"
 cache_dir="$cache_base/$target/$profile_label"
 prepared_helper="$repo_root/ci/lib/prepared_bundle.py"
 [[ -f "$prepared_helper" ]] || die "prepared bundle helper is missing: $prepared_helper"
+identity_root=""
+if [[ -n "$product" ]]; then
+  identity_root="$repo_root/rustcrypto-ffi/dist/.build-identity/products/$product"
+fi
+identity_args=()
+if [[ -n "$identity_root" ]]; then identity_args+=(--identity-root "$identity_root"); fi
 identity_file="$(
   python3 "$prepared_helper" identity-path --repo-root "$repo_root" \
-    --target "$target" --profile-label "$profile_label"
+    --target "$target" --profile-label "$profile_label" "${identity_args[@]}"
 )" || die "failed to resolve prepared bundle identity path"
 
 staging_archive=""
