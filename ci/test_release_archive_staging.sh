@@ -42,7 +42,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 stage_policy="${RUSTCRYPTO_STAGE_POLICY:-any}"
 case "$stage_policy" in
-  any|standard|bn254) ;;
+  any|standard|lean|zakura|bn254) ;;
   legacy|field-only)
     echo "release archive staging tests: retired RUSTCRYPTO_STAGE_POLICY is not supported: $stage_policy (use bn254)" >&2
     exit 1
@@ -897,6 +897,8 @@ case_real_bundle_smoke() {
   local real_asset_kind=""
   if [[ "$stage_policy" == "bn254" || "$real_profile" == "bn254" ]]; then
     real_asset_kind="bn254"
+  elif [[ "$stage_policy" == "lean" || "$stage_policy" == "zakura" ]]; then
+    real_asset_kind="$stage_policy"
   fi
   for target in $targets; do
     if [[ ! -f "$dist_root/$target/$real_profile/manifest.json" ]]; then
@@ -977,6 +979,58 @@ case_policy_staging() {
   fi
   verify_staged_artifact "$case_name-bn254" "$bn254_dist" \
     "$fixture_target" "$fixture_version" bn254 bn254 bn254
+
+  local base_ids
+  base_ids="$(python3 - "$repo_root/rustcrypto-ffi/tools/archives.json" <<'PY'
+import json
+import sys
+config = json.load(open(sys.argv[1], encoding="utf-8"))
+ids = [item["id"] for item in config["algorithms"] if not item.get("optional", False)]
+print(",".join(ids))
+PY
+)"
+  local zakura_ids="$base_ids,zakura"
+  local zakura_dist="$work_root/$case_name-zakura/dist"
+  python3 "$fixture_tool" make-policy-bundle \
+    "$zakura_dist/$fixture_target/release" "$fixture_target" "$fixture_version" \
+    "$zakura_ids"
+  local zakura_tar="$work_root/$case_name-zakura.tar.gz"
+  pack_tar "$zakura_dist" "$zakura_tar" "$fixture_target"
+  assert_helper_succeeds "$case_name-zakura-exact-inventory" \
+    "$zakura_tar" "$fixture_target" "$zakura_dist/$fixture_target/release" \
+    "$fixture_version" release zakura
+
+  if [[ "$fixture_target" == linux-x86_64 ]]; then
+    local lean_ids="$base_ids,lean_sphincs,lean_xmss,lean_vm"
+    local lean_dist="$work_root/$case_name-lean/dist"
+    python3 "$fixture_tool" make-policy-bundle \
+      "$lean_dist/$fixture_target/release" "$fixture_target" "$fixture_version" \
+      "$lean_ids"
+    local lean_tar="$work_root/$case_name-lean.tar.gz"
+    pack_tar "$lean_dist" "$lean_tar" "$fixture_target"
+    assert_helper_succeeds "$case_name-lean-exact-inventory" \
+      "$lean_tar" "$fixture_target" "$lean_dist/$fixture_target/release" \
+      "$fixture_version" release lean
+    local lean_missing="$work_root/$case_name-lean-missing/dist"
+    python3 "$fixture_tool" make-policy-bundle \
+      "$lean_missing/$fixture_target/release" "$fixture_target" "$fixture_version" \
+      "$base_ids,lean_sphincs,lean_xmss"
+    local lean_missing_tar="$work_root/$case_name-lean-missing.tar.gz"
+    pack_tar "$lean_missing" "$lean_missing_tar" "$fixture_target"
+    assert_helper_fails "$case_name-lean-missing-product-archive" "missing product archives|exact archive inventory" \
+      "$lean_missing_tar" "$fixture_target" "$lean_missing/$fixture_target/release" \
+      "$fixture_version" release lean
+  fi
+
+  local zakura_extra="$work_root/$case_name-zakura-extra/dist"
+  python3 "$fixture_tool" make-policy-bundle \
+    "$zakura_extra/$fixture_target/release" "$fixture_target" "$fixture_version" \
+    "$base_ids,zakura,lean_sphincs"
+  local zakura_extra_tar="$work_root/$case_name-zakura-extra.tar.gz"
+  pack_tar "$zakura_extra" "$zakura_extra_tar" "$fixture_target"
+  assert_helper_fails "$case_name-zakura-rejects-lean-archive" "forbids lean PQ archives|exact archive inventory" \
+    "$zakura_extra_tar" "$fixture_target" "$zakura_extra/$fixture_target/release" \
+    "$fixture_version" release zakura
 
   # A standard-layout bundle carrying BN254/retired archives must be rejected.
   local polluted_dist="$work_root/$case_name-polluted/dist"

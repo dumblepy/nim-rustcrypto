@@ -19,6 +19,7 @@ NORMAL_PR_JOBS = {
     "s3-bare-wasm",
     "contract",
     "linux-x86_64-docker-compose",
+    "plonky3-published-git-consumer",
 }
 REMOVED_JOB_IDS = {
     "archive-split-native",
@@ -102,7 +103,7 @@ class ConsolidationContract(unittest.TestCase):
     def read_text(self, relative):
         return (ROOT / relative).read_text(encoding="utf-8")
 
-    def test_pr_normal_job_set_is_six_logical_jobs(self):
+    def test_pr_normal_job_set_includes_published_git_consumer_gate(self):
         keys = set(self.pr)
         self.assertEqual(keys, NORMAL_PR_JOBS)
         # The legacy backends (and their benchmark-only job) were removed in
@@ -128,8 +129,9 @@ class ConsolidationContract(unittest.TestCase):
         self.assertEqual(
             commands.count("bash ci/test_native_profiles.sh ${{ matrix.group }}"), 1
         )
-        self.assertIn("PLONKY3_EXTERNAL_GIT_SHA", text)
-        self.assertIn("github.event.inputs.git_consumer_sha", text)
+        self.assertNotIn("PLONKY3_EXTERNAL_GIT_SHA", text)
+        self.assertIn("if: matrix.group == 'core'", text)
+        self.assertIn("cargo test --locked", commands)
         rust_steps = [
             step
             for step in job["steps"]
@@ -214,6 +216,17 @@ class ConsolidationContract(unittest.TestCase):
             "test_plonky3_minimal_deps.sh",
         ):
             self.assertIn(marker, app)
+
+    def test_published_plonky3_git_consumer_is_required_pr_gate(self):
+        job = self.pr["plonky3-published-git-consumer"]
+        commands = joined_runs(job)
+        self.assertIn("ci/test_plonky3_external_git_consumer.sh", commands)
+        self.assertIn("github.event.pull_request.head.sha", job["text"])
+        self.assertIn("github.event.inputs.git_consumer_sha", job["text"])
+        self.assertNotIn("continue-on-error", job["text"])
+        self.assertIn("contents: read", self.pr_text)
+        self.assertIn("git_consumer_sha:", self.pr_text)
+        self.assertIn("required: true", self.pr_text)
 
     def test_zakura_core_targets_and_parser_regression_are_wired(self):
         script = self.read_text("ci/test_zakura.sh")
@@ -389,139 +402,74 @@ class ConsolidationContract(unittest.TestCase):
         self.assertIn("build/ci-contract/**", paths)
 
     def test_shared_scenario_drivers_and_release_ordering(self):
-        pr_wasi = runs(self.pr["s2-wasi"])
-        pr_bare = runs(self.pr["s3-bare-wasm"])
-        release = runs(self.release["build-release-asset-linux"])
-        release_text = "\n".join(release)
-        for command, pr in (
-            ("bash ci/test_wasi_profiles.sh", pr_wasi),
-            ("bash ci/build_bare_wasm_profiles.sh", pr_bare),
-        ):
-            self.assertEqual(pr.count(command), 1)
-            self.assertEqual(release.count(command), 1)
-        self.assertLess(
-            release.index("bash ci/test_wasi_profiles.sh"),
-            release.index("bash ci/build_bare_wasm_profiles.sh"),
+        self.assertIn("bash ci/test_wasi_profiles.sh", joined_runs(self.pr["s2-wasi"]))
+        self.assertIn("bash ci/build_bare_wasm_profiles.sh", joined_runs(self.pr["s3-bare-wasm"]))
+        self.assertIn("bash ci/test_proof_interop_contract.sh", joined_runs(self.pr["s2-wasi"]))
+        self.assertIn("bash ci/test_fail_closed_contract.sh", joined_runs(self.pr["s2-wasi"]))
+        release_runs = "\n".join(
+            joined_runs(job) for job in self.release.values()
         )
-        for command in (
-            "bash ci/test_native_profiles.sh zkp-a",
-            "bash ci/test_native_profiles.sh zkp-b",
-            "bash ci/test_native_profiles.sh core",
+        for forbidden in (
+            "cargo test", "nimble test", "nim c", "ci/test_", "ci/build_bare_wasm_profiles.sh",
+            "Wasmer", "Nim toolchain", "PLONKY3_EXTERNAL_GIT_SHA",
         ):
-            self.assertEqual(release.count(command), 1)
-            self.assertIn(command, release)
-        order = [
-            release.index("bash ci/test_native_profiles.sh zkp-a"),
-            release.index("bash ci/test_native_profiles.sh zkp-b"),
-            release.index("bash ci/test_native_profiles.sh core"),
-            release.index("bash ci/test_wasi_profiles.sh"),
-            release.index("bash ci/build_bare_wasm_profiles.sh"),
-            release.index("RUSTCRYPTO_CONTRACT_REUSE_STANDARD=1 bash ci/test_contract.sh"),
-        ]
-        self.assertEqual(order, sorted(order))
+            self.assertNotIn(forbidden.lower(), release_runs.lower())
+        self.assertIn("ci/build_release_assets.sh", release_runs)
+
+    def test_release_is_four_target_build_only_matrix(self):
+        self.assertEqual(set(self.release), {"resolve-release", "build", "publish"})
+        build = self.release["build"]
+        targets = dict(
+            re.findall(r"^          - target: ([^\n]+)\n            runner: ([^\n]+)", build["text"], re.M)
+        )
         self.assertEqual(
-            release.count("RUSTCRYPTO_CONTRACT_REUSE_STANDARD=1 bash ci/test_contract.sh"),
-            1,
+            targets,
+            {
+                "linux-x86_64": "ubuntu-latest",
+                "wasm32-unknown-unknown": "ubuntu-latest",
+                "wasm32-wasip1": "ubuntu-latest",
+                "macos-arm64": "macos-15",
+            },
         )
-        self.assertIn("PLONKY3_RELEASE_DIST: rustcrypto-ffi/dist", self.release_text)
-        self.assertEqual(
-            release_text.count("ci/test_plonky3_framework_boundary.sh"), 1
+        self.assertIn("needs: resolve-release", build["text"])
+        self.assertIn("needs: [resolve-release, build]", self.release["publish"]["text"])
+        self.assertIn("contents: read", self.release_text)
+        self.assertIn("contents: write", self.release["publish"]["text"])
+        self.assertNotIn("contents: write", self.release["build"]["text"])
+        self.assertTrue(
+            any(
+                step.get("uses", "").startswith("actions/download-artifact@v4")
+                for step in self.release["publish"]["steps"]
+            )
         )
-        self.assertIn(
-            "bash ci/test_plonky3_framework_boundary.sh \"$RUNNER_TEMP/plonky3-release-boundary\"",
-            release_text,
-        )
-        # Release keeps its shared/legacy assertions.
-        s2 = self.pr["s2-wasi"]
-        self.assertIn("bash ci/test_proof_interop_contract.sh", joined_runs(s2))
-        self.assertIn("bash ci/test_fail_closed_contract.sh", joined_runs(s2))
-        for command in (
-            "bash ci/test_proof_interop_contract.sh",
-            "bash ci/test_fail_closed_contract.sh",
-        ):
-            self.assertIn(command, release_text)
+        self.assertIn("collect_release_assets.py", joined_runs(self.release["publish"]))
 
     def test_release_identity_cli_and_asset_publication(self):
-        job = self.release["build-release-asset-linux"]
-        identity_steps = [
-            step for step in job["steps"] if "verify_release_dist_identity.sh" in step.get("run", "")
-        ]
-        self.assertEqual(len(identity_steps), 1)
-        run_text = identity_steps[0]["run"]
-        expected_line = (
-            'bash ci/verify_release_dist_identity.sh --dist rustcrypto-ffi/dist '
-            '--version "${{ steps.version.outputs.version }}" '
-            '--targets "linux-x86_64 wasm32-unknown-unknown wasm32-wasip1"'
-        )
-        self.assertIn(expected_line, run_text)
-        self.assertNotIn("|| true", run_text)
+        expected_targets = {
+            "linux-x86_64", "wasm32-unknown-unknown", "wasm32-wasip1", "macos-arm64"
+        }
+        driver = self.read_text("ci/build_release_assets.sh")
+        self.assertIn("--locked", self.read_text("ci/build_test_archives.sh"))
+        self.assertIn("--no-sync", driver)
+        self.assertIn("standard", driver)
+        self.assertIn("lean", driver)
+        self.assertIn("zakura", driver)
+        self.assertIn("bn254", driver)
         raw = self.release_text
-        self.assertLess(raw.index("Stage release archives"), raw.index("bash ci/verify_release_dist_identity.sh"))
-        self.assertLess(raw.index("bash ci/verify_release_dist_identity.sh"), raw.index("Upload GitHub Release asset"))
-        for asset in (
-            "rustcrypto-ffi-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz",
-            "rustcrypto-ffi-v${{ steps.version.outputs.version }}-wasm32-unknown-unknown.tar.gz",
-            "rustcrypto-ffi-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz",
-            "rustcrypto-ffi-lean-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz",
-            "rustcrypto-ffi-zakura-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz",
-            "rustcrypto-ffi-zakura-v${{ steps.version.outputs.version }}-wasm32-unknown-unknown.tar.gz",
-            "rustcrypto-ffi-zakura-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz",
-            "rustcrypto-ffi-bn254-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz",
-            "rustcrypto-ffi-bn254-v${{ steps.version.outputs.version }}-wasm32-unknown-unknown.tar.gz",
-            "rustcrypto-ffi-bn254-v${{ steps.version.outputs.version }}-wasm32-wasip1.tar.gz",
-        ):
-            self.assertIn(asset, raw)
-            self.assertIn(asset + ".sha256", raw)
-        for retired_asset in (
-            "rustcrypto-ffi-bn254-legacy-",
-            "rustcrypto-ffi-bn254-field-only-",
-        ):
-            self.assertNotIn(retired_asset, raw)
-        self.assertIn(
-            "rustcrypto-ffi-bn254-v${{ steps.version.outputs.version }}-macos-arm64.tar.gz",
-            raw,
-        )
-        # macOS release job preserves S1/Bash 3.2/staging/consumer/BN254/upload.
-        macos = self.release["build-release-macos-arm64"]
-        macos_runs = joined_runs(macos)
-        for marker in (
-            "bash ci/test_native.sh",
-            "ci/test_plonky3_framework_boundary.sh",
-            "ci/test_plonky3_removed_nim_api.sh",
-            "bash ci/test_release_archive_staging.sh",
-            "nimble install -y",
-            "minimal,bn254",
-            "--profile-label bn254",
-            "Stage macOS arm64 release archive",
-        ):
-            self.assertIn(marker, macos_runs + "\n" + macos["text"])
-        macos_uploads = upload_steps(macos)
-        self.assertGreaterEqual(len(macos_uploads), 2)
-        for step in macos_uploads:
-            self.assertIn("if: always()", step["raw"])
-        macos_identity_steps = [
-            step
-            for step in macos["steps"]
-            if "verify_release_dist_identity.sh" in step.get("run", "")
-        ]
-        self.assertEqual(len(macos_identity_steps), 1)
-        macos_identity_run = macos_identity_steps[0]["run"]
-        macos_expected_line = (
-            'bash ci/verify_release_dist_identity.sh --dist rustcrypto-ffi/dist '
-            '--version "${{ steps.version.outputs.version }}" '
-            '--targets "macos-arm64"'
-        )
-        self.assertIn(macos_expected_line, macos_identity_run)
-        self.assertNotIn("|| true", macos_identity_run)
-        macos_text = macos["text"]
-        self.assertLess(
-            macos_text.index("Stage macOS arm64 release archive"),
-            macos_text.index("bash ci/verify_release_dist_identity.sh"),
-        )
-        self.assertLess(
-            macos_text.index("bash ci/verify_release_dist_identity.sh"),
-            macos_text.index("Upload GitHub Release asset (macOS arm64)"),
-        )
+        self.assertIn("--target \"${{ matrix.target }}\"", raw)
+        for target in expected_targets:
+            self.assertIn(target, raw)
+        self.assertIn('name="rustcrypto-ffi-${kind:+$kind-}v${version}-${target}.tar.gz"', driver)
+        self.assertIn('linux-x86_64) products=(standard lean zakura bn254)', driver)
+        self.assertIn('macos-arm64) products=(standard bn254)', driver)
+        self.assertIn("gh release create", joined_runs(self.release["publish"]))
+        self.assertIn("--draft", joined_runs(self.release["publish"]))
+        self.assertIn("diff -u", joined_runs(self.release["publish"]))
+        publish_text = joined_runs(self.release["publish"])
+        self.assertLess(publish_text.index("diff -u"), publish_text.index("gh release edit"))
+        self.assertIn("refusing to overwrite", joined_runs(self.release["publish"]))
+        self.assertIn("git merge-base --is-ancestor", joined_runs(self.release["resolve-release"]))
+        self.assertIn("RELEASE_COMMIT", self.release_text)
 
     def test_wasi_driver_keeps_formal_suites_and_interop(self):
         source = self.read_text("ci/test_wasi_profiles.sh")
@@ -588,8 +536,10 @@ class ConsolidationContract(unittest.TestCase):
             "macos-arm64-smoke": {
                 "./test.sh",
                 "ci/test_plonky3_framework_boundary_compat.sh",
+                "ci/test_plonky3_removed_nim_api.sh",
                 "ci/test_release_archive_staging.sh",
-            }
+            },
+            "plonky3-published-git-consumer": {"ci/test_plonky3_external_git_consumer.sh"},
         }
         for job_id, job in self.pr.items():
             text = joined_runs(job)
@@ -601,30 +551,11 @@ class ConsolidationContract(unittest.TestCase):
                     text,
                     f"PR job {job_id} directly invokes retired gate {script}",
                 )
-        linux_release = joined_runs(self.release["build-release-asset-linux"])
+        release_commands = "\n".join(joined_runs(job) for job in self.release.values())
         for script in RETIRED_DIRECT_SCRIPTS:
-            if script == "ci/test_plonky3_framework_boundary.sh":
-                self.assertEqual(linux_release.count(script), 1)
-                continue
-            self.assertNotIn(
-                script,
-                linux_release,
-                f"release Linux job directly invokes retired gate {script}",
-            )
-        macos_release = joined_runs(self.release["build-release-macos-arm64"])
-        allowed_release_macos = {
-            "ci/test_plonky3_framework_boundary.sh",
-            "ci/test_plonky3_removed_nim_api.sh",
-            "ci/test_release_archive_staging.sh",
-        }
-        for script in RETIRED_DIRECT_SCRIPTS:
-            if script in allowed_release_macos:
-                continue
-            self.assertNotIn(
-                script,
-                macos_release,
-                f"release macOS job directly invokes retired gate {script}",
-            )
+            self.assertNotIn(script, release_commands, f"release invokes test gate {script}")
+        for marker in ("cargo test", "nimble test", "ci/test_", "build_bare_wasm_profiles.sh"):
+            self.assertNotIn(marker, release_commands)
 
     def test_no_contract_only_bypass_or_js_runtime(self):
         formal_drivers = (
@@ -673,8 +604,8 @@ class ConsolidationContract(unittest.TestCase):
         for key, job in pr_normal.items():
             for step in upload_steps(job):
                 self.assertIn("if: always()", step["raw"], f"{key} upload is not always()")
-        for step in upload_steps(self.release["build-release-asset-linux"]):
-            self.assertIn("if: always()", step["raw"])
+        self.assertEqual(len(upload_steps(self.release["build"])), 1)
+        self.assertEqual(len(upload_steps(self.release["publish"])), 0)
         self.assertGreaterEqual(len(upload_steps(self.pr["s2-wasi"])), 2)
         self.assertGreaterEqual(len(upload_steps(self.pr["s3-bare-wasm"])), 2)
         self.assertEqual(len(upload_steps(self.pr["contract"])), 1)

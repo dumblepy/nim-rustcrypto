@@ -24,8 +24,10 @@ production 承認・独立監査完了ではない。
 > [testing.md](engineering/testing.md) の
 > `nimble test -y` / `nimble testWasi`（`ci/test_wasi.sh`）/
 > `nimble buildWasm`（`ci/build_wasm.sh`）と `ci/build_test_archives.sh` を使う。
-> release consumer/archive 契約の script は引き続き契約検証として扱うが、WASI の
-> 成功を Browser / Web Crypto / ICP host API の保証として主張しない。
+> release consumer/archive 契約の script は PR CI / 開発時回帰検証で実行する。
+> release workflow は機能suiteを再実行せず、製品アーカイブの build / split /
+> validate / stage / publish のみを行う。WASI の成功を Browser / Web Crypto /
+> ICP host API の保証として主張しない。
 
 ## 1. 対象成果物とレイアウト
 
@@ -213,8 +215,9 @@ consumer は prover archive をリンクせず、prover module を import しな
 
 標準 release に固定 AIR / example archive が混入していないことは、
 `ci/test_plonky3_framework_boundary.sh` が `PLONKY3_RELEASE_DIST` の全
-`<target>/release/manifest.json` を検査する。release workflow は archive
-staging 前にこの gate を実行し、tag commit の external Git consumer も検証する。
+`<target>/release/manifest.json` を検査する。これは PR CI / 開発時の回帰gateで
+あり、公開 Git consumer も `.github/workflows/test.yml` の専用PR jobで検証する。
+release buildは各 product identity と manifest/archive inventoryを検品する。
 
 leanEthereum の post-quantum 方式 `lean_sphincs` / `lean_xmss` / `lean_vm`
 も optional であり、標準 bundle には含めない。`full,lean-sphincs,lean-xmss,lean-vm`
@@ -603,33 +606,13 @@ ELF / wasm では循環参照を解消するため
 `-Wl,-dead_strip` を付け、依存順と逆順の 2 パスでリンクする。旧集約 archive を
 併せてリンクしてはならない。
 
-### 3.6 Plonky3 framework boundary release gate
+### 3.6 Plonky3 distribution boundary
 
-Plonky3 を含む release では、標準 archive の生成前後に次を実行する。
-
-```sh
-# library package / feature graph / static v1 identity / standard archives / Nim inventory
-bash ci/test_plonky3_framework_boundary.sh <out>
-
-# 旧 Nim application API の不存在と verify-only の hook / symbol 不在
-bash ci/test_plonky3_removed_nim_api.sh <out-nim-api>
-
-# 生成済みの標準 release manifest を全 target で検査
-PLONKY3_RELEASE_DIST=rustcrypto-ffi/dist \
-  bash ci/test_plonky3_framework_boundary.sh <out-release>
-
-# 公開済み commit を Git 依存として解決する out-of-tree consumer
-bash ci/test_plonky3_external_git_consumer.sh <full-sha> <out-git>
-
-# fresh AIR の real WASM と verify-only artifact（historical / superseded by ADR-0126）
-bash ci/test_plonky3_fresh_consumer_web.sh <out-wasm>
-```
-
-`plonky3_legacy` / `plonky3_app` / `plonky3_fresh_consumer` archive と
-`rustcrypto_plonky3_*` / `rustcrypto_plonky3_app_*` / `rustcrypto_fresh_air_*`
-symbol が標準 release manifest に現れた場合、gate は fail-closed で停止する。
-実行結果、対象 SHA、SKIP 理由は [ADR-0091](adr/ADR-0091-plonky3.md)
-に記録する。
+Plonky3 package/API boundary、removed Nim API、published Git consumer は PR CI の
+S1 / `plonky3-published-git-consumer` job で検証する。release buildでは各製品の
+prepared identity と archive/manifest inventoryを検査し、Plonky3固定AIRや
+consumer archiveを含まないことを検品する。CI workflowは機能suiteを起動しない。
+境界仕様は [ADR-0091](adr/ADR-0091-plonky3.md) を参照する。
 
 ## 4. Halo2 IPA / Poseidon2 の canonical envelope（REMOVED in 0.4.0）
 
@@ -840,12 +823,11 @@ bash ci/check_release_archive_listing.sh \
   linux-x86_64 rustcrypto-ffi/dist/linux-x86_64/release 0.4.0 release
 ```
 
-### 7.4 4 target の実 staging
+### 7.4 4 target のローカル staging
 
-release workflow では、Linux ジョブが linux-x86_64 と 2 つの wasm target を、
-macOS ジョブが macos-arm64 を staging する。各 target の bundle は、その
-target をビルドできるホストで `build_archives.py` により生成済みであること
-が必要である。
+release workflow は `ci/build_release_assets.sh` を4 target matrixで実行し、各
+target jobが配布対象を build / split / validate / stage する。ローカルで
+staging helper を確認する場合は、その target をビルドできるホストを使う。
 
 ```sh
 cd /application
@@ -867,10 +849,11 @@ BN254 archive が無いこと、独立 tarball に `bn254`, `bn254_field`, `fiel
 `rustcrypto-ffi-bn254-v<version>-<target>.tar.gz`（+ `.sha256`、profile label
 `bn254`）。旧 `rustcrypto-ffi-bn254-legacy-*` / `-field-only-*` asset は削除された。
 
-`.github/workflows/release.yml` の Linux Stage release archives と macOS
-Stage macOS arm64 release archive は、本ブランチでこの共通スクリプトを呼ぶ
-形に置き換えている。upload 対象のパス、事前テスト、bundle validator は従来
-どおりである。
+`.github/workflows/release.yml` は `resolve-release` → 4 target build matrix →
+単一 `publish` job の構成である。build jobはtest driverを実行せず、tarball、
+checksum、provenance、product identityを同じartifactに載せる。publish前に
+`ci/collect_release_assets.py` が12 bundleと12 checksumの完全性を照合する。
+PR CI がRust/Nim suite、consumer、contract回帰の正規実行場所である。
 
 PR CI の `.github/workflows/test.yml` には、native gate、Linux Docker
 （linux-x86_64 / wasm32-unknown-unknown / wasm32-wasip1 の 3 target）、

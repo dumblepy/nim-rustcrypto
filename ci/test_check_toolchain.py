@@ -65,7 +65,7 @@ class ToolchainContractTests(unittest.TestCase):
     def test_workflow_toolchain_and_nim_mismatch(self) -> None:
         self.mutate(".github/workflows/test.yml", 'toolchain: "1.99.1"', 'toolchain: "1.98.0"')
         self.assert_error("Rust toolchain")
-        self.mutate(".github/workflows/release.yml", 'nim-version: "2.2.12"', 'nim-version: "2.2.10"')
+        self.mutate(".github/workflows/test.yml", 'nim-version: "2.2.12"', 'nim-version: "2.2.10"')
         self.assert_error("Nim version")
 
     def test_workflow_floating_pin(self) -> None:

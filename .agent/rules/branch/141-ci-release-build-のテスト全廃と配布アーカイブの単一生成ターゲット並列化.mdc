@@ -1,0 +1,167 @@
+---
+description: 141-ci-release-build-のテスト全廃と配布アーカイブの単一生成ターゲット並列化 ブランチでの開発時に読み込む
+alwaysApply: false
+---
+## 目的・決定事項
+
+`main` は必須テストに成功した PR だけをマージする運用である。したがって、**release build で機能・回帰・consumer・contract のテスト suite を再実行しない。** 検証責務を PR CI に一本化し、リリース workflow を配布用 Rust FFI の build / split / validate / stage / publish 専用に再設計する。
+
+配布対象と feature 契約を削減せず、同じ target/feature のアーカイブを何度も生成する処理を廃止し、独立ターゲットを並列化する。既存の fail-closed な配布物検証は、テスト suite ではなく公開前の製品検品として維持する。
+
+本 Issue は実装方針・設計書を兼ねる。実装エージェントは AGENTS.md、.agent/rules/project.mdc、.agent/rules/branch.mdc、対象作業ブランチのルールを読んで着手し、タスクの進捗・検証結果・残件を作業ブランチルールで管理する。#128、#129、#139 の現行設計を引き継ぐ。
+
+## 1. 現状と根拠
+
+基準: main commit [4775fa1f5aec01c0a8c781a35f61182df5634e9a](https://github.com/dumblepy/nim-rustcrypto/commit/4775fa1f5aec01c0a8c781a35f61182df5634e9a)（v0.4.0、2026-12-19）。着手時には最新 main の状態を再確認する。
+
+- [Linux release job](https://github.com/dumblepy/nim-rustcrypto/actions/runs/50425999139/job/155587609862): S1 zkp-a 10分38秒、S1 zkp-b 22分46秒、S1 core 27秒、S2 WASI 14分23秒。S3 開始まで 49分19秒。調査時点では S3 実行中のため最終所要時間は未確定。
+- [直前の PR CI](https://github.com/dumblepy/nim-rustcrypto/actions/runs/50420622104): S1/S2/S3/contract 等を並列実行し全体 38分06秒で成功。PR head e6c834f97cc4063c78ac8ae737771ce4e63ecfea とタグの Git tree は同一（e69bd2282ade7cffc28dd4e9cea1a7e97e972021）。ただし release 固有の gate もあり、単に削除して coverage を落としてはならない。
+- release.yml では通常 CI と同等の重い suite を Linux 単一 job で直列実行した後、leanPQ / Zakura / BN254 を再 build・split する。特に lean/Zakura の配布 build は別の CARGO_TARGET_DIR を使っている。
+- macOS でも Rust tests、S1、Nimble consumer、staging test 等を再実行しており、同じ責務分離の対象とする。
+- registry cache は依存ファイルのキャッシュであり、コンパイル済み target の再利用ではない。
+
+参照: [.github/workflows/release.yml](https://github.com/dumblepy/nim-rustcrypto/blob/4775fa1f5aec01c0a8c781a35f61182df5634e9a/.github/workflows/release.yml)、[test.yml](https://github.com/dumblepy/nim-rustcrypto/blob/4775fa1f5aec01c0a8c781a35f61182df5634e9a/.github/workflows/test.yml)。
+
+## 2. 責務境界（MUST）
+
+| 処理 | PR CI / 開発時テスト | release build |
+| --- | --- | --- |
+| Rust unit/integration、Nim 機能・KAT・negative tests | 実行 | 実行しない |
+| S1 Native（core、zkp-a、zkp-b）、S2 WASI、S3 Bare Wasm link/coverage | 実行 | 実行しない |
+| Native/WASI proof interop、fail-closed regression、feature closure/retired rejection | 実行 | 実行しない |
+| 外部 Git/Path consumer、isolated Nimble consumer、synthetic tarball regression | 実行 | 実行しない |
+| 配布用 Rust staticlib を locked release build、方式別 archive split | テストに必要な範囲 | 実行 |
+| 生成した実物の target/version/profile/features/manifest/symbol inventory/sha256/内容検証 | 必要に応じ実行 | 必須 |
+| 実物を tar.gz + sha256 に staging、配布物集合・同一性検証、公開 | テスト用 staging のみ | 必須 |
+
+### PR CI の責務移行
+
+- .github/workflows/test.yml の既存 S1/S2/S3/contract/Docker/macOS の並列構成・必須テスト inventory・#128 の Nim 中心テスト方針を維持する。release 側から削除する処理と PR 側既存 coverage の対応表を作り、既に同等の検証がある場合は重複を追加しない。
+- release 固有で PR にない検証は、既存の対応 job に移設する。例: `cargo test --locked` の標準 Rust unit tests、macOS の removed API / isolated Nimble consumer / 独立 BN254 consumer/配布 contract、Plonky3 の published Git SHA consumer、必要な実物の lean/Zakura staging regression。実装前に呼出グラフと実行 inventory を確認すること。
+- Plonky3 外部 Git consumer は現状 release の PLONKY3_EXTERNAL_GIT_SHA によって実行され、通常 PR では optional になっている。公開済み PR head SHA 等を対象に PR gate で実行可能にする。未公開・取得不能な SHA、fork、merge ref の扱いを明示し、実際の公開 commit を検証する方法を確立する。必須検証を無条件 SKIP / continue-on-error にせず、PR で必要な coverage を成立させてから release 側を除去する。PR 実行権限は read-only、公開権限を持たせない。
+- macOS 固有機能の coverage を Linux の成功で代替したと主張しない。
+- release workflow から `cargo test`、Nim/Nimble の test/consumer 実行、`ci/test_*.sh`、`ci/build_bare_wasm_profiles.sh` 等のテスト driver（間接呼び出し含む）を除去する。機能テストの別名での再導入は不可。実物の検品に必要な validator/split/staging/identity ヘルパは残す。
+
+## 3. 目標アーキテクチャ
+
+```text
+PR -- test.yml (既存並列 CI + release-only coverage の移設)
+   -- 全必須 gate 成功 --> main
+
+v* tag / workflow_dispatch (main 上の確定 commit)
+   --> resolve-release (commit / version / target matrix / asset inventory)
+         |-- build linux-x86_64        [standard, lean, zakura, bn254]
+         |-- build wasm32-unknown-unknown [standard, zakura, bn254]
+         |-- build wasm32-wasip1       [standard, zakura, bn254]
+         |-- build macos-arm64         [standard, bn254]
+         |     各 job: locked build -> split -> manifest/identity 検証
+         |              -> stage -> tar/sha256 検証 -> Actions artifacts
+         +-- publish (全 job 成功後、全件照合 -> 一括 Release 公開)
+```
+
+- matrix は target 単位、各 target の runner で profile を順次 build してコンパイル済み依存を共有する。Linux native と両 Wasm、macOS は別 runner / workspace で並列化する。共通 CARGO_TARGET_DIR を同時書き込みしない。
+- 同一 target の profile が Cargo features の違いで別 build を必要とすることは許容する。各 (target, product/feature) の最終 staging staticlib は一度だけ build、split、stage。別の test 用 build を作らない。標準と opt-in を feature union で一度に build して標準へ混入させることは禁止。
+- build job で配布物を直接生成し、その**同一バイト列**を publish job に渡す。publish では Cargo/Rust/Nim の再 build、split、別 tarball への詰め直しを行わない。
+- release build は PR artifact への無条件依存を持たせない。PR head と squash/merge commit の SHA が異なりうるため、Git tree 一致だけで PR binary を採用しない。
+- 主経路は tag からの build-only matrix。追加の事前生成を導入する場合は、保護された main の確定 SHA に対する build-only prepare-release で同じ builder を利用し、同一 SHA/version/feature/toolchain の成功 artifact を明示的に再利用する別経路に限定する（PR artifact や latest artifact は不可）。有効な準備済み artifact がなくても通常の build-only release が可能な構造にする。事前生成 workflow 自体は本 Issue の必須条件とせず、通常経路の簡素化・計測後に必要性を判断する。
+
+### リリース対象の固定
+
+- tag の指す commit を解決（annotated tag は commit に peel）し、取得した protected main に含まれる commit であることを確認して checkout/build/publish の全 job でその SHA を使用する。手動 dispatch も main 上の確定 commit に制限し、同一 SHA に束縛する。
+- version は既存 v* tag / dispatch 入力から解決し、Cargo.toml、rustcrypto.nimble、manifest の version と一致させる。既存 tag の強制移動や異なる commit と同一 version の混同を禁止。
+- build/aggregation は contents: read、publish のみ contents: write。version/tag ごとの concurrency を設け、同一リリースの並行 publication を防ぐ。
+
+## 4. 配布マトリクス（変更禁止）
+
+| Product | Cargo arguments（全て --locked --release --lib） | manifest/profile | 対象 |
+| --- | --- | --- | --- |
+| standard | default (= full) | release | Linux, Bare, WASI, macOS |
+| lean | --features full,lean-sphincs,lean-xmss,lean-vm | release | Linux のみ |
+| zakura | --features full,zakura | release | Linux, Bare, WASI |
+| bn254 | --no-default-features --features minimal,bn254 | bn254 | Linux, Bare, WASI, macOS |
+
+全 12 bundles + 12 checksum sidecars = 24 公開 assets。ターゲット名・filename・tarball 内のパス・manifest schema・公開契約は現状維持:
+
+- standard: rustcrypto-ffi-v<VERSION>-<TARGET>.tar.gz
+- lean: rustcrypto-ffi-lean-v<VERSION>-linux-x86_64.tar.gz
+- zakura: rustcrypto-ffi-zakura-v<VERSION>-<TARGET>.tar.gz
+- bn254: rustcrypto-ffi-bn254-v<VERSION>-<TARGET>.tar.gz
+- 各 .sha256、standard/lean/zakura は tar 内 <TARGET>/release/、BN254 は <TARGET>/bn254/ の manifest.json と方式別 .a のみ。
+
+標準 bundle は BN254 backend、lean/Zakura opt-in、Plonky3 固定 AIR / application consumer、廃止済み archive/root の混入を禁止。BN254 は #129 の standalone 4 archives（bn254, bn254_field, field_profile, common）に限定。lean / Zakura も正しい product 固有の inventory/feature closure と標準以外の不要な opt-in がないことを検査する。暗号仕様・ABI・公開 Nim API・wire format・feature 名・asset 名を変更しない。
+
+## 5. 共通 build/staging 実装設計
+
+既存コードを優先して再利用し、release.yml に長大な shell を再記述しない。
+
+### 5.1 Build-only helper
+
+- `ci/build_test_archives.sh` には build、split、validate、atomic publish、prepared identity、Nim vendor sync が含まれる。共通の純粋な build-only 処理を抽出（例: ci/build_ffi_bundle.sh）、既存 test runner の CLI/挙動を維持する薄い wrapper と、release 専用 target/product driver（例: ci/build_release_assets.sh --target ... --version ...）の両方から呼べる構造にする。既存スクリプトの内部共通化でも可だが、テスト実行・vendor sync に依存しないこと。
+- `--no-sync` に相当する release path では Nim/Nimble を必要ツールにしない。Wasmer、WASI SDK 等、テスト専用 toolchain を release から除く。Cargo の cross build に必要な C compiler/LLVM tools は残す（現行の pinned Rust、target、platform ABI と互換性維持）。
+- 明示的な product/target allowlist。workspace の dist を product ごとに隔離した private root（例: dist/products/<product>/<target>/<profile>）を使用。lean/Zakura の公開 manifest profile は release のまま。既存 consumer の正式なパス/asset を変更しない。product を内部で区別し、同名 profile の identity を上書きしない。
+- target ごとの Cargo target dir を profile 間で共有。Cargo staging archive は次の feature build に上書きされる前に処理する。split policy、object/symbol provenance、shared archive lock、atomic publish、清掃処理は維持する。
+- 標準で `--features full` の有無を変える場合も canonical feature identity が既存標準と同一かを検証する。BN254 は no-default flag の identity を保持。aggregate `librust_crypto_ffi.a` は生成入力専用、配布禁止。
+- `rustcrypto-ffi/tools/build_archives.py` の split/verify を唯一の方式別 archive 実装として維持。Cargo.toml の FFI facade codegen-units=1024 は object provenance に必要な既存仕様のため、時間短縮を理由に変更しない。
+- native-static-libs のログのためだけに独立した `cargo rustc` 再 compilation を行わない。必要な場合は正規 build のログ/既存 metadata と一致する手法に置換する。
+
+### 5.2 配布物の検品
+
+- `ci/validate_rustcrypto_ffi_bundle.sh`、`ci/stage_rustcrypto_ffi_release.sh`、`ci/check_release_archive_listing.sh`、`ci/verify_release_dist_identity.sh`、`ci/lib/prepared_bundle.py` を再利用・必要なら拡張する。
+- 既存 staging helper は asset kind/profile の設定を持つが、identity verifier は現状 standard/bn254 政策中心。lean/zakura についても明示的 product と exact feature identity を検証できるように拡張する。任意の policy=any のみで許可しない。既存 schema/CLI の互換性を維持する。
+- 検証する情報: source commit SHA、清浄 tree（生成物による tracked file 改変なし）、version、target/triple、Cargo profile/release manifest profile、canonical feature set/no-default flag、Cargo.lock SHA256、toolchain pin/実使用 toolchain、manifest と archive の file set・サイズ・checksum、symbol ownership、禁止/必須 archive/root、staged tar + checksum。
+- prepared identity は配布 tar の外側に保存し、product ごとの root で衝突を防ぐ。検証後の file 改変、別 source/target/feature の identity、欠落や余分な archive、危険な tar entry は nonzero で拒否。古い cache/dist への fallback を禁止。
+- tar は既存正規 path と regular files のみ。余分なファイル、symlink、path traversal、重複 entry を拒否。stage helper は失敗時に stale output を残さない。全 target/products で同一性検証する。
+
+### 5.3 集約・公開
+
+- Actions artifact の名前に target と source SHA/version を含めて衝突させない。各 job は tar + sha256 と内部 provenance/asset inventory（全て検品成功したもののみ）を upload。内部 identity は GitHub Release assets に含めない。
+- publish は全 matrix cells の成功を `needs` で要求し、同一 workflow run の artifact のみ download。独立した期待 inventory で 12 tar + 12 sha256 の過不足、重複、version/target/product/source SHA、checksum、identity report を再検査する。証跡の self-claim だけで許可せず tar digest と結びつける。
+- 公開は一つの job に集約し、既存 tag/release notes の挙動を維持。Linux/macOS 個別の release API 書込を廃止。全件検証前に公開せず、upload の失敗を成功扱いしない。必要なら draft を用いて全 asset upload 後に公開。既存公開 release を破壊する再実行や予期しない overwrite は避け、明示的な安全な再試行方針を実装する。
+- diagnostic artifact は失敗解析に必要な build/split/validation/staging timings/log のみ。テスト診断 upload は test.yml 側に維持。配布 asset や proof/witness/secret を診断ログに混ぜない。
+
+## 6. 時間短縮・キャッシュ
+
+1. 最優先は release suite の全廃、同一 product/target の重複 build を廃止、4 target jobs の並列化。
+2. target/profile 間で CARGO_TARGET_DIR を共有して依存 compile を再利用。job 間で live target dir を共有しない。
+3. 既存 registry cache を適切な key で維持/統合。必要性が計測で判明した場合のみ sccache または Cargo compile cache を導入し、OS/arch/target/toolchain/Cargo.lock/features/RUSTFLAGS/LTO 等を考慮した key を設計する。タグ間の cache scope と restore/upload 時間を考慮。cache miss から正常に build できること、cache を provenance/信頼の根拠にしないこと。最終 dist/tar/identity を汎用 cache から復元して検証省略しない。
+4. 各 target/product の Cargo build、split、validation、stage、artifact upload/download の実行時間を記録し、今後のボトルネックを可視化。並列化は経過時間と runner 合計時間の両面で評価する。
+5. 目標: release から既に計測済み約 48 分の重複 S1/S2 機能処理を除去する。build-only の暫定目標は release 開始から公開まで 10–20 分程度（未計測・runner/cache/queue に依存する目標であり、閾値を満たすために validation を省略しない）。本 Issue の完了を外部 runner 実測値だけに依存させない。
+
+## 7. 実装タスク
+
+- [x] T01: 最新 main、project/branch rules、既存 ADR、test/release workflow、test runner、archive helper の棚卸し。release-only coverage の PR 対応表と現行 12 bundle inventory を確定。
+- [x] T02: PR CI に欠落している検証だけを移行し、既存必須 gate を保持。published Git consumer の扱いを整理。release にしか存在しない重要な assertion を失わない。
+- [x] T03: build-only 共通 helper 抽出と profile/product/target の厳格な mapping、--no-sync、共有 Cargo target dir、private dist/identity ルート、locked build、artifact provenance を実装。既存 test runner の互換性を保持。
+- [x] T04: standard/bn254/lean/zakura の staging/identity validation を共通化し、既存 tar/asset 名と正規 inventory を維持。生成物の不正・混入時に fail closed。
+- [x] T05: release.yml を resolve -> 4 target parallel build -> publish に置換。全 test driver、テスト用 runtime/toolchain/diagnostic upload、不要な vendor sync と再 build を除去。
+- [x] T06: publish job の source/version/tag の固定、期待 asset 集合検証、hash 照合、単一公開・権限・再実行時安全性を実装。失敗・不完全な artifact では公開しない。
+- [x] T07: ci/test_ci_consolidation.py の旧 release 直列実行・必須テスト assertion を新責務へ更新。PR coverage の維持、release に test 呼出がない、matrix/needs/権限/asset inventory/禁止 fallback、破損判定を検証する。既存の archive staging、prepared bundle、release consumer、feature/BN254 rejection の regression tests を拡張・実行。
+- [x] T08: docs/engineering/testing.md、build.md、docs/release-artifacts.md、該当 ADR/索引/プロジェクトルールで PR と release の現行責務を短く更新。旧記述は現行文書から除去（#139 の方針）。操作手順/権限/対応 target/既存利用者の変更なしを確認。
+- [x] T09: Docker Ubuntu 開発環境でローカル検証、タイミング計測方法、残件/制約を記録。GitHub hosted runner や macOS/実公開が必要な測定・動作確認は参考フォローアップとして明記し、Issue の完了条件に外部実行を要求しない。
+
+## 8. 受け入れ条件（現在の Ubuntu Docker 開発環境で検証可能な範囲）
+
+- [x] release.yml に Rust/Nim tests、S1/S2/S3 driver、interop、contract suite、consumer test の直接・間接起動がない。テストは test.yml / 開発時 runner に残り、必要 coverage を消していない。
+- [x] release matrix は 4 target を定義し、正確に 12 product/target combinations（24 asset names）、各 target の feature/flags が上表と一致する。macOS/Linux/Wasm の既存配布形式・名前・最低互換要件を変更していない。
+- [x] build-only helper は Linux/Wasm の対応全 product を一度ずつ Cargo build + split + stage し、Nim/Wasmer/機能テスト不要で動作する。各 profile の最終 archive を別 profile から上書きしない。
+- [x] 生成済み dist と staged tar の manifest、archive inventory、各 digest が一致し、opt-in/BN254/退役 root の不正混入、identity/feature/version/target/commit 不一致、破損・欠落・過剰 asset を拒否する。negative fixtures はローカルで再現可能。
+- [x] publish job が全 build job 成功後にだけ実行され、同一 run、同一 commit/version の検品済み asset だけを受理する。欠落/不一致/失敗で公開できない。mock/構造テストで検証可能にする（実際の GitHub Release upload は必須ではない）。
+- [x] test.yml の既存 required coverage（#128/Nim 中心、BN254 独立、Plonky3/Zakura/proof/consumer/fail-closed）と権限を維持。追加 gate と削除した release gate の対応表がある。
+- [x] bash -n、Python regression tests（ci/test_ci_consolidation.py 等）、既存 local archive/identity/staging/feature contract・関連 Nim/Rust テストを実行し結果を記録。対象 Docker Ubuntu 内で Rust/Nim/必要クロス環境が使える場合は build-only 実物を確認。macOS や GitHub hosted runner でしか検証できない動作は未実測として明記。
+- [x] 比較可能なタイミング情報を記録し、ビルド回数と重複削減を静的/ローカルに確認する。実リリース時間の実測は次回リリース時の参考とし、外部環境での成功をこの Issue の完了条件にしない。
+
+## 進捗・検証記録（2026-12-19）
+
+- T01–T09 と受け入れ条件を完了。main 基準 SHA は `4775fa1f5aec01c0a8c781a35f61182df5634e9a`、全 12 bundle / 24 asset の inventory を helper と構造テストで固定した。
+- PR 側に標準 `cargo test --locked` と必須 published Plonky3 Git consumer を配置し、macOS removed API gate を保持した。coverage 対応表は `docs/engineering/testing.md` に記録。
+- 統合検証: `ci/test_ci_consolidation.py` 17 tests、`ci/test_release_asset_collection.py` 3 tests、`ci/test_prepared_bundle_contract.sh` 30 cases、`ci/test_release_archive_staging.sh`、`ci/audit_test_entrypoints.py`（58 modules / 484 cases / 28 entries）、`ci/check_toolchain.py`、変更 shell scripts の `bash -n`、`git diff --check` が成功。
+- Rust `cargo test --locked` と feature contract 36 checks、retired BN254 rejection が成功。BN254 standalone は native/Nim consumer/Bare Wasm final-link 検証まで成功。
+- release build-only 実物は Linux 4 products、Bare Wasm 3 products、WASI 3 products で生成・split・検品・staging に成功。local build timings は [engineering/build.md](../../../docs/engineering/build.md) に記録。計測時の worktree は dirty なので、その証跡は publish collector により release artifact として拒否される。
+- ローカルに pinned WASI SDK 35 / Wasmer 7.6.0 がなく、BN254 standalone の WASI 実行部分は未実行。macOS hosted runner、GitHub Actions 実行・実公開も未実測。これらはローカル Docker の利用可能環境外であり、Issue の完了条件には含めない。
+
+## 非目標
+
+- テストの削除・品質基準の緩和、暗号実装・feature 対応範囲・公開 API/ABI の変更。
+- 暗号の unsafe 化、optimizer/LTO/CGU の無根拠な変更、symbol/archive inventory の緩和、既存サポート対象の削減。
+- main に未マージの任意の commit や未検証 PR artifact からの release、キャッシュの無条件信頼、失敗の黙殺。
+- 既存 v0.4.0 のタグ/公開済み asset の変更や再公開。改修は将来のリリースに適用する。

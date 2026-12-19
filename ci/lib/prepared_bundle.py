@@ -266,7 +266,7 @@ def build_identity_document(
     validate_target_label(profile_label, "profile-label")
     if profile not in {"release", "debug"}:
         fail(f"unsupported cargo profile: {profile}")
-    if policy not in {"any", "standard", "bn254"}:
+    if policy not in {"any", "standard", "bn254", "lean", "zakura"}:
         fail(f"invalid policy: {policy}")
 
     features = canonical_features(features_raw)
@@ -398,6 +398,17 @@ def cmd_record(args: argparse.Namespace) -> int:
 
 def expected_identity_fields(args: argparse.Namespace, repo_root: Path) -> dict:
     features = canonical_features(args.features)
+    expected_product = {
+        "standard": ("release", [], False),
+        "lean": ("release", ["full", "lean-sphincs", "lean-vm", "lean-xmss"], False),
+        "zakura": ("release", ["full", "zakura"], False),
+        "bn254": ("bn254", ["bn254", "minimal"], True),
+    }.get(args.policy)
+    if expected_product and (args.profile_label, features, bool(args.no_default_features)) != expected_product:
+        fail(
+            f"{args.policy} policy requires profile/features/defaults "
+            f"{expected_product!r}; got {(args.profile_label, features, bool(args.no_default_features))!r}"
+        )
     return {
         "target": args.target,
         "profile": args.profile,

@@ -70,7 +70,7 @@ done
 [[ -n "$version" ]] || die_usage "--version is required"
 [[ -n "$targets_raw" ]] || die_usage "--targets is required"
 case "$policy" in
-  any|standard|bn254) ;;
+  any|standard|bn254|lean|zakura) ;;
   legacy|field-only)
     die_usage "retired policy is not supported: $policy (use bn254)" ;;
   *) die_usage "invalid policy: $policy" ;;
@@ -84,6 +84,12 @@ if [[ "$policy" == "bn254" ]]; then
   asset_kind="bn254"
   features="minimal,bn254"
   no_default_features=1
+elif [[ "$policy" == "lean" ]]; then
+  asset_kind="lean"
+  features="full,lean-sphincs,lean-xmss,lean-vm"
+elif [[ "$policy" == "zakura" ]]; then
+  asset_kind="zakura"
+  features="full,zakura"
 fi
 case "$version" in
   ''|-*|*/*|*\\*|*' '*|*$'\t'*|*..*)
@@ -108,14 +114,22 @@ for target in $targets_raw; do
     linux-x86_64|wasm32-unknown-unknown|wasm32-wasip1|macos-arm64) ;;
     *) die_usage "unsupported target: $target" ;;
   esac
+  if [[ "$policy" == "lean" && "$target" != "linux-x86_64" ]]; then
+    die_usage "lean release is supported only for linux-x86_64"
+  fi
   targets+=("$target")
 done
 [[ ${#targets[@]} -gt 0 ]] || die_usage "--targets must list at least one target"
 
 for target in "${targets[@]}"; do
   echo "==> Verify release dist identity for $target (version=$version policy=$policy)"
-  bundle="$dist_abs/$target/$profile_label"
-  identity="$dist_abs/.build-identity/$target/$profile_label.json"
+  if [[ "$policy" == "lean" || "$policy" == "zakura" ]]; then
+    bundle="$dist_abs/products/$policy/$target/$profile_label"
+    identity="$dist_abs/.build-identity/products/$policy/$target/$profile_label.json"
+  else
+    bundle="$dist_abs/$target/$profile_label"
+    identity="$dist_abs/.build-identity/$target/$profile_label.json"
+  fi
   if [[ -n "$asset_kind" ]]; then
     tarball_name="rustcrypto-ffi-${asset_kind}-v${version}-${target}.tar.gz"
   else

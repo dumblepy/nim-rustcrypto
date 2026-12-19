@@ -34,16 +34,17 @@ target_id="$2"
 expected_version="${3:-}"
 expected_profile="${4:-}"
 policy="${5:-any}"
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 case "$policy" in
-  any|standard|bn254) ;;
+  any|standard|lean|zakura|bn254) ;;
   *)
-    echo "invalid policy: $policy (expected any, standard, or bn254)" >&2
+    echo "invalid policy: $policy (expected any, standard, lean, zakura, or bn254)" >&2
     exit 2
     ;;
 esac
 
-python3 - "$bundle_dir" "$target_id" "$expected_version" "$expected_profile" "$policy" <<'PY'
+python3 - "$bundle_dir" "$target_id" "$expected_version" "$expected_profile" "$policy" "$repo_root" <<'PY'
 import hashlib
 import json
 import pathlib
@@ -55,6 +56,7 @@ target = sys.argv[2]
 expected_version = sys.argv[3]
 expected_profile = sys.argv[4]
 policy = sys.argv[5]
+repo_root = pathlib.Path(sys.argv[6])
 
 BN254_ARCHIVES = {"bn254", "bn254_field"}
 RETIRED_ARCHIVE_IDS = {
@@ -373,6 +375,32 @@ elif policy == "bn254":
         fail(
             "bn254 policy forbids non-BN254/non-field_profile C ABI roots: "
             f"{unexpected_roots[:12]}"
+        )
+elif policy in {"lean", "zakura"}:
+    archive_config = json.loads(
+        (repo_root / "rustcrypto-ffi/tools/archives.json").read_text(encoding="utf-8")
+    )
+    expected_ids = {
+        item["id"]
+        for item in archive_config["algorithms"]
+        if not item.get("optional", False)
+    }
+    expected_ids.add(archive_config.get("commonArchive", "common"))
+    if policy == "lean":
+        expected_ids.update({"lean_sphincs", "lean_xmss", "lean_vm"})
+    else:
+        expected_ids.add("zakura")
+    if all_archive_ids != expected_ids:
+        fail(
+            f"{policy} policy requires exact archive inventory; "
+            f"missing={sorted(expected_ids - all_archive_ids)}, "
+            f"extra={sorted(all_archive_ids - expected_ids)}"
+        )
+    expected_algorithms = expected_ids - {archive_config.get("commonArchive", "common")}
+    if set(algorithms) != expected_algorithms:
+        fail(
+            f"{policy} policy requires exact algorithms {sorted(expected_algorithms)}, "
+            f"found {sorted(set(algorithms))}"
         )
 
 if errors:

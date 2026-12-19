@@ -4,7 +4,7 @@
 # Usage:
 #   bash ci/stage_rustcrypto_ffi_release.sh <dist-dir> <target> <version> [policy]
 #
-# policy (optional, default "any"): any | standard | bn254.
+# policy (optional, default "any"): any | standard | lean | zakura | bn254.
 # It is forwarded to the validator and the archive listing checker.  The
 # retired legacy/field-only profiles are rejected.
 #
@@ -47,7 +47,7 @@ usage: bash ci/stage_rustcrypto_ffi_release.sh <dist-dir> <target> <version> [po
     wasm32-wasip1
     macos-arm64
   <version> must match ^[0-9A-Za-z][0-9A-Za-z._+-]*$ (max 128 chars)
-  [policy] is one of: any (default), standard, bn254
+  [policy] is one of: any (default), standard, lean, zakura, bn254
 USAGE
 }
 
@@ -62,7 +62,7 @@ target="$2"
 version="$3"
 policy="${4:-any}"
 case "$policy" in
-  any|standard|bn254)
+  any|standard|bn254|lean|zakura)
     ;;
   legacy|field-only)
     echo "stage_rustcrypto_ffi_release: retired policy is no longer supported: $policy (use bn254)" >&2
@@ -87,6 +87,9 @@ if [ -z "$release_profile" ]; then
 fi
 if [ -z "$asset_kind" ] && [ "$policy" = "bn254" ]; then
   asset_kind="bn254"
+fi
+if [ -z "$asset_kind" ] && { [ "$policy" = "lean" ] || [ "$policy" = "zakura" ]; }; then
+  asset_kind="$policy"
 fi
 
 case "$asset_kind" in
@@ -120,6 +123,14 @@ elif [ "$policy" = "standard" ]; then
     exit 2
   fi
 fi
+if [ "$policy" = "lean" ] && { [ "$release_profile" != "release" ] || [ "$asset_kind" != "lean" ]; }; then
+  echo "stage_rustcrypto_ffi_release: lean policy requires profile=release and asset kind=lean" >&2
+  exit 2
+fi
+if [ "$policy" = "zakura" ] && { [ "$release_profile" != "release" ] || [ "$asset_kind" != "zakura" ]; }; then
+  echo "stage_rustcrypto_ffi_release: zakura policy requires profile=release and asset kind=zakura" >&2
+  exit 2
+fi
 
 case "$target" in
   linux-x86_64|wasm32-unknown-unknown|wasm32-wasip1|macos-arm64)
@@ -130,6 +141,10 @@ case "$target" in
     exit 2
     ;;
 esac
+if [ "$policy" = "lean" ] && [ "$target" != "linux-x86_64" ]; then
+  echo "stage_rustcrypto_ffi_release: lean release is supported only for linux-x86_64" >&2
+  exit 2
+fi
 
 # Validate the version before it is used in any path.  The character class
 # already rejects path separators, whitespace, and a leading '-'; the extra
