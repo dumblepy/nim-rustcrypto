@@ -11,7 +11,7 @@
 //! production helper agrees with the independent reference.
 //!
 //! The fixed vectors are the eight self-generated regression vectors already
-//! published in `docs/engineering/goldilocks-prf.md` and asserted in
+//! published in `docs/engineering/crypto-safety.md` and asserted in
 //! `tests/plonky3_prf.rs`. They are **not** third-party KATs. The additional
 //! edge cases (each key limb and each of domain/context at `0`, `1`, `p - 1`)
 //! are checked as an independent-implementation equality, not as new pinned
@@ -36,7 +36,7 @@ struct Kat {
     digest: [u64; DIGEST_ELEMS],
 }
 
-/// The eight fixed regression vectors from `docs/engineering/goldilocks-prf.md`
+/// The eight fixed regression vectors from `docs/engineering/crypto-safety.md`
 /// (identical to the table in `tests/plonky3_prf.rs`). Quoted, not regenerated.
 const DOCUMENTED_KATS: [Kat; 8] = [
     Kat {
@@ -334,7 +334,7 @@ struct MultiKat {
     digest: [u64; DIGEST_ELEMS],
 }
 
-/// The ten revision 3 vectors published in `docs/engineering/goldilocks-prf.md`
+/// The ten revision 3 vectors published in `docs/engineering/crypto-safety.md`
 /// and pinned in `tests/plonky3_prf.rs`. Cases 0..=2 vary the first key limb,
 /// case 3 is the base vector, 4..=7 mutate one context limb each, and 8/9 are
 /// the removed linear-context collision pair.

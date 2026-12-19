@@ -16,9 +16,7 @@
 > [v0.4.0 release notes](releases/v0.4.0.md)、
 > [migration guide](migration-bn254-field-profiles.md)、
 > [ADR-0114](adr/ADR-0114-migration-priority.md)、
-> [Stage C–D plan](engineering/bn254-stage-c-d-plan.md)、
-> [Stage D inventory](engineering/bn254-stage-d-inventory.md)、
-> [Stage D evidence](engineering/bn254-stage-d-evidence.md)。
+> [証明方式の現行境界](engineering/proof-systems.md)。
 
 `docs/` は暗号プリミティブ／プロトコルごとに 1 ファイルを基本とする。
 BN254 の Halo2 KZG / Halo2 IPA / Groth16 / PLONK / Poseidon / Poseidon2 は 0.4.0 で
@@ -28,36 +26,20 @@ Plonky2 である。
 
 ## テスト基盤 / 開発
 
-- [Nim 中心のテスト基盤 ADR-0126（Native + Wasmer/WASI + Bare Wasm build、JS テスト廃止）](adr/ADR-0126-nim-centered-test-platform.md)
-- [テストプラットフォーム runbook（固定ツールチェーン、ローカル実行、profile、fixture、障害診断、fail-closed）](engineering/test-platform-runbook.md)
-- [WASI capability table（Native / WASI / Bare の対応・非対応・代替検証）](engineering/wasi-capability-table.md)
-- [テスト移行表（T01 coverage mapping）](engineering/test-migration.md)
-- [テスト実行棚卸し（T01 inventory）](engineering/test-execution-inventory.md)
-- #121 Halo2 KZG migration opt-in tasks: `nimble testHalo2KzgMigration` / `nimble testHalo2KzgMigrationFri` / `nimble benchHalo2KzgMigration`（standard `nimble test` / bundle 外。Native/WASI 実行 + Bare link-only、experimental / production-blocked。[evidence §7](engineering/halo2-kzg-migration-evidence.md)）
+- [ADR-0126](adr/ADR-0126-nim-centered-test-platform.md)
+- [現行テスト・検証契約](engineering/testing.md)
+- [Native / WASI / Bare の対応と非対応](engineering/capabilities.md)
 
-正規のローカル入口は `nimble test -y`（Native、準備済み archive）、
-`nimble testWasi`（WASI。`ci/test_wasi.sh` を呼ぶ）、
-`nimble buildWasm`（Bare Wasm build/link 検証のみ。`ci/build_wasm.sh` を呼ぶ）である。
-CI の Native 入口は `ci/test_native.sh`、方式別 archive の
-生成・検証は `ci/build_test_archives.sh` を使う。WASI は Wasmer 7.6.0 + WASI SDK 35 を
-固定し、Node WASI は使わない。Wasmer/WASI の成功は Browser、Web Crypto、ICP host API、
-PocketIC の実行保証ではない（ADR-0126）。既存の experimental / NOT PRODUCTION /
-未監査の注意は維持される。
+入口は `nimble test -y`、`nimble testWasi`、`nimble buildWasm`。CI とローカルは同一の `ci/` runner を使用する。S1 Native と S2 Wasmer/WASI は同一 Nim suite を実行し、S3 Bare は final link と静的検査までで実行しない。WASI は Browser/Web Crypto/ICP の保証ではない。詳細は現行検証契約を参照する。
 
 ## リリース / 移行
 
-- [v0.4.0 release notes（breaking: independent BN254 opt-in / backend removal）](releases/v0.4.0.md)
-- [BN254 移行ガイド（REMOVED API・field/hash profile・consumer checklist）](migration-bn254-field-profiles.md)
-- [ADR-0114: 移行優先順位（BN254 廃止 → Goldilocks / Pasta → BLS fallback）](adr/ADR-0114-migration-priority.md)
-- [ADR-0130: Halo2 KZG/BN254 SHPLONK の廃止と Pasta IPA / Goldilocks FRI 移行](adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md)（backend は 0.4.0 で削除済み、experimental / production-blocked）
-- [Halo2 KZG/BN254 外部 producer 移行ガイド](engineering/halo2-kzg-migration-guide.md)（移行例 IPA multi v2 / FRI AIR `(10,2)` rev2。旧 legacy 手順は historical）
-- [Halo2 KZG/BN254 移行 evidence（設計調査 + 履歴 + 最終検証）](engineering/halo2-kzg-migration-evidence.md)
-- [ADR-0131: PLONK/BN254（genshi KZG / RCPLK1）の廃止と Pasta IPA / Goldilocks FRI 移行](adr/ADR-0131-plonk-bn254-genshi-kzg-abolition-pasta-fri-migration.md)（backend は 0.4.0 で削除済み、新 BLS12-381 KZG は NOT ADOPTED / unsupported、experimental / production-blocked）
-- [PLONK/BN254 移行ガイド（Pasta IPA `0x2_2001`–`0x2_2003` / Plonky3 AIR `(11,1)`–`(13,1)`）](engineering/plonk-bn254-migration-guide.md)（consumer-owned example、旧 legacy 手順は historical）
-- [PLONK/BN254 移行 evidence（P0 固定仕様 + P2 KZG 判断 + 最終検証 §7–§10）](engineering/plonk-bn254-migration-evidence.md)（experimental / production-blocked）
-- [BN254 Stage C–D migration plan（Stage D implemented in 0.4.0 per #129）](engineering/bn254-stage-c-d-plan.md)
-- [BN254 Stage D inventory（0.4.0 契約）](engineering/bn254-stage-d-inventory.md) / [Stage D evidence](engineering/bn254-stage-d-evidence.md)
-- [Migration priority evidence（Stage A/B/C、historical）](engineering/migration-priority-evidence.md)（Stage D は #129 / Stage D evidence を参照）
+- [v0.4.0 release notes](releases/v0.4.0.md)
+- [BN254 移行ガイド](migration-bn254-field-profiles.md)
+- [証明方式の現行境界と retired backend の拒否](engineering/proof-systems.md)
+- [ADR-0114](adr/ADR-0114-migration-priority.md)
+
+BN254 standalone は field codec と G1/G2 validation のみで、Groth16/PLONK/Halo2/Poseidon 系 backend は削除済み。旧 proof・key・params の変換や再利用はない。
 
 ## ハッシュ / MAC
 
@@ -109,37 +91,13 @@ PocketIC の実行保証ではない（ADR-0126）。既存の experimental / NO
 
 ## ゼロ知識証明
 
-- [BN254 standalone module (independent opt-in)](bn254.md)（Fr codec + G1/G2 validation のみ。REMOVED proof/hash への移行リンクあり）
-- [Field profiles（canonical codec / profile ID）](field-profiles.md)（`field_profile` は標準の pure codec。BN254 profile ID 1 は validation のみ）
-- [Hash profiles（HP-3 Pasta / HP-4 Goldilocks canonical、HP-1/HP-2 REMOVED）](hash-profiles.md)
-- [BN254 field/hash profile 移行ガイド（0.4.0 REMOVED API と移行先）](migration-bn254-field-profiles.md)
-- [ADR-0111: BN254 field-only（REMOVED）と hash profile registry（ID=1 pure codec は保持）](adr/ADR-0111-bn254-field-only-and-hash-profiles.md)
-- [ADR-0112: FRI external hash separation PoC（research BLOCKED）](adr/ADR-0112-fri-external-hash-separation.md)
-- [ADR-0113: BLS12-381 hash gadget 旧 blocked 判断（ADR-0115 で置換）](adr/ADR-0113-bls12381-hash-gadget-blocked.md)
-- [ADR-0114: 移行優先順位（BN254 廃止 → Goldilocks / Pasta → BLS fallback）](adr/ADR-0114-migration-priority.md)
-- [ADR-0115: BLS12-381 hash/PRF experimental 実装方針（着手許可）](adr/ADR-0115-bls12381-hash-profile-review.md)
-- [ADR-0116: Neptune / Filecoin Poseidon の experimental profile 選定と H-FRI composites](adr/ADR-0116-experimental-hash-profile-selection.md)（H1/H2 の実装先は ADR-0118 の v2 正規面）
-- [ADR-0117: H3 HMAC-SHA-256 の constraint cap と統合方針（BLOCKED）](adr/ADR-0117-h3-hmac-constraint-cap.md)
-- [ADR-0118: Groth16/BLS12-381 v2 cutover（v2-only 正規化・v1 廃止）](adr/ADR-0118-groth16-bls12381-v2-cutover.md)
-- [ADR-0119: H3 field-native PRF（Poseidon keyed sponge, secret capacity / rate 2）](adr/ADR-0119-h3-poseidon-keyed-sponge-prf.md)
-- [ADR-0120: Groth16/BLS12-381 prepared-key cache / parallel MSM（Rust-only, constraint-invariant）](adr/ADR-0120-groth16-prepared-key-cache.md)
-- [ADR-0121: Groth16/BLS12-381 v2 prepared-key C ABI（lifecycle / cap / concurrency）](adr/ADR-0121-groth16-prepared-key-c-abi.md)
-- [ADR-0122: Goldilocks/Plonky3 PRF key space v2（3-element typed key, revision 2）](adr/ADR-0122-goldilocks-prf-key-space-v2.md)
-- [ADR-0123: Groth16/BLS12-381 prepared-key memory budget（estimated reservation）](adr/ADR-0123-groth16-prepared-key-memory-budget.md)
-- [ADR-0124: Goldilocks PRF full-digest multi-context profile（revision 3 / AIR 8）](adr/ADR-0124-goldilocks-full-digest-prf-context.md)
-- [ADR-0125: P2 ICP verify-only の代表経路（`0x2_0004`）と `0x2_0003` の後続分離](adr/ADR-0125-p2-icp-verify-only-scope.md)
-- [Groth16 / BN254 verifier](groth16-bn254.md)（REMOVED in 0.4.0）
-- [Groth16 / BN254 prover](groth16-prover.md)（REMOVED in 0.4.0）
-- [Groth16 / BLS12-381 verifier (experimental, opt-in)](groth16-bls12381.md) — [ADR-0110](adr/ADR-0110-groth16-bls12381.md), [ADR-0118](adr/ADR-0118-groth16-bls12381-v2-cutover.md), [C header](groth16-bls12381.h)
-- [Groth16 / BLS12-381 prover / circuit IR RCCIRB2 (experimental, opt-in, v2-only)](groth16-bls12381-prover.md) — 旧 revision 1 は廃止: [ADR-0118](adr/ADR-0118-groth16-bls12381-v2-cutover.md), [v2 cutover guide](engineering/v2-cutover.md)
-- [PLONK / BN254](plonk-bn254.md)（REMOVED in 0.4.0。[ADR-0131](adr/ADR-0131-plonk-bn254-genshi-kzg-abolition-pasta-fri-migration.md)、移行先は [PLONK/BN254 migration guide](engineering/plonk-bn254-migration-guide.md) の Pasta IPA / Plonky3 AIR 例。新 KZG は NOT ADOPTED、experimental / production-blocked）
-- [Plonky2 / Goldilocks / FRI verifier](plonky2.md)
-- [Halo2 KZG / BN254](halo2-kzg.md)（REMOVED in 0.4.0。[ADR-0130](adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md)。移行先は Pasta IPA v2 / Plonky3 FRI AIR `(10,2)` rev2、移行例は experimental / production-blocked）
-- [Halo2 IPA / BN254](halo2-ipa.md)（REMOVED in 0.4.0）
-- [Zakura / Pasta transparent namespace (opt-in; Vesta IPA)](zakura.md) — [ADR-0105](adr/ADR-0105-zakura.md), [ADR-0127 migration](adr/ADR-0127-zakura-pasta-migration.md), [ADR-0128 hardening/u128](adr/ADR-0128-zakura-hardening-and-u128-conservation.md), [ADR-0129 high-load opt-in](adr/ADR-0129-zakura-highload-optin-profile.md), [C header](zakura.h)
-- [Bulletproofs R1CS / Ristretto255](bulletproofs-r1cs.md)
-- [Spartan+WHIR / BN254 Phase 0 調査](spartan-whir.md)
-- [ZKP verifier dependencies / licenses / targets](zkp-dependencies.md)
+- [BN254 standalone module](bn254.md)
+- [Field profiles](field-profiles.md) / [Hash profiles](hash-profiles.md)
+- [Groth16 / BLS12-381](groth16-bls12381.md) / [prover](groth16-bls12381-prover.md)
+- [Plonky3](plonky3.md) / [Zakura](zakura.md) / [Bulletproofs R1CS](bulletproofs-r1cs.md) / [Spartan + WHIR](spartan-whir.md)
+- Removed backend notices: [Groth16/BN254](groth16-bn254.md), [PLONK/BN254](plonk-bn254.md), [Halo2 KZG/BN254](halo2-kzg.md), [Halo2 IPA/BN254](halo2-ipa.md), [Poseidon/BN254](poseidon-bn254.md), [Poseidon2/BN254](poseidon2-bn254.md)
+- [ZKP verifier dependencies](zkp-dependencies.md)
+- [設計判断の一覧](adr/README.md) / [安全性境界と検証 provenance](engineering/README.md)
 
 ## 高レベルプロトコル
 
@@ -153,105 +111,10 @@ PocketIC の実行保証ではない（ADR-0126）。既存の experimental / NO
 - [Low-level `algorithm/ffi`](ffi-low-level.md)
 - [Release artifacts / consumer install](release-artifacts.md)
 
-## 設計記録 / 監査 / ベンチマーク
+## 設計記録 / engineering / benchmarks
 
-旧 Browser/Node/ICP テストの実行記録は履歴として保持し、現在のテスト手順は
-[test-platform-runbook.md](engineering/test-platform-runbook.md) を参照する。
+- [ADR 索引](adr/README.md): 現行の設計判断と統合済み番号の対応。
+- [Engineering 索引](engineering/README.md): 現行のテスト契約、capability、安全性境界、proof system 内部設計、性能資料。
+- [性能資料一覧](engineering/README.md#再現可能な性能資料): 各 benchmark は記録された revision・環境・profile・単位・母数に限る。旧結果を現行 HEAD の PASS と扱わない。
 
-実装時の最終計測・考察・監査記録は [`engineering/`](engineering) に置く。
-公開 API の正規ドキュメントではない。
-
-> **テスト基盤の履歴注記:** `engineering/` 配下の旧い JavaScript / Node WASI /
-> Chromium Worker / wasm-bindgen / PocketIC 実行記録・コマンド・件数は、記録時点の
-> 歴史的証跡であり、[ADR-0126](adr/ADR-0126-nim-centered-test-platform.md) により
-> 現在のテスト実行経路・継続保証としては superseded である。測定値は改変せず残す。
-> 現在の検証手順は [test-platform-runbook.md](engineering/test-platform-runbook.md)、
-> 対応範囲は [wasi-capability-table.md](engineering/wasi-capability-table.md) を参照する。
-> Wasmer/WASI は Browser / Web Crypto / ICP host API の実行を保証しない。
-
-- [Halo2 IPA / Poseidon2 最終性能結果](engineering/halo2-ipa-performance.md)
-- [Zakura native measurement probe](engineering/zakura-performance.md) / [cold/warm/k matrix](engineering/zakura-benchmark-matrix.md) / [dependency pin/SBOM note](engineering/zakura-dependencies.md)
-- [Zakura capability audit](engineering/zakura-capability-audit.md) / [security review](engineering/zakura-security-review.md) / [migration guide](engineering/zakura-migration-guide.md) / [evidence 122](engineering/zakura-evidence-122.md)（§1–§9 は基準履歴、§10 が T13–T20）
-- [Zakura verify-only / Bare coverage](engineering/zakura-verifyonly-coverage-122.md) / [Native execution modes](engineering/zakura-native-execution-modes.md) / [high-load profiling](engineering/zakura-profiling-optimization-122.md) / [resource admission](engineering/zakura-resource-admission.md)
-- [Zakura Udon FFT/MSM/field PoC](engineering/zakura-udon-poc.md)
-- [Zakura Sinsemilla native evaluation](engineering/zakura-sinsemilla-evaluation.md)
-- [Zakura Bento Pod layout/embedding PoC](engineering/zakura-bento-poc.md)
-- [ICP 実測結果](engineering/ic-performance.md)
-- [セキュリティレビュー・非回帰監査](engineering/security-and-regression.md)
-- [Groth16 prover 検証記録](engineering/misc/groth16-prover-validation.md)
-- [Groth16/BLS12-381 dependency / ABI / fixture inventory](engineering/groth16-bls12381-inventory.md)
-- [Groth16/BLS12-381 native development benchmark](engineering/groth16-bls12381-benchmark.md)
-- [Groth16/BLS12-381 browser/ICP target benchmark（historical / superseded by ADR-0126）](engineering/groth16-bls12381-target-benchmark.md)
-- [Groth16/BLS12-381 security review checklist（未実施）](engineering/groth16-bls12381-security-review.md)
-- [Groth16/BLS12-381 snarkjs/Circom 外部実装ベクトル](engineering/groth16-bls12381-snarkjs-vector.md)
-- [Groth16/R1CS → Plonky3 external AIR statement 移行ガイド](engineering/groth16-to-plonky3-migration.md)
-- [Halo2 KZG/BN254 → Pasta IPA / Plonky3 AIR 移行ガイド](engineering/halo2-kzg-migration-guide.md) / [evidence](engineering/halo2-kzg-migration-evidence.md) / [Pasta IPA example](../examples/halo2-kzg-migration)
-- [PLONK/BN254（genshi KZG）→ Pasta IPA / Plonky3 AIR 移行ガイド](engineering/plonk-bn254-migration-guide.md) / [evidence](engineering/plonk-bn254-migration-evidence.md) / [ADR-0131](adr/ADR-0131-plonk-bn254-genshi-kzg-abolition-pasta-fri-migration.md) / [migration example](../examples/plonk-bn254-migration) / [benchmark v2](engineering/plonk-bn254-migration-benchmark-v2.jsonl)（experimental / production-blocked）
-- [R1CS→Plonky3 移行の性能比較](engineering/groth16-to-plonky3-performance.md)
-- [BN254 field/hash inventory（Historical / superseded H0 棚卸し）](engineering/bn254-field-hash-inventory.md)
-- [Hash profile KAT schema / 実行状態](engineering/hash-profile-kat.md)
-- [BN254 field-only / hash profile evidence（Historical / superseded、HP-1/2 は REMOVED）](engineering/bn254-field-only-evidence.md)
-- [BLS12-381 hash gadget evidence（#124 blocked）](engineering/bls12381-hash-gadget-evidence.md)
-- [H0a: Goldilocks / Pasta hash-bearing statement 評価](engineering/h0a-goldilocks-pasta-evaluation.md)
-- [H0b: BLS12-381 scalar hash 候補比較](engineering/h0b-bls-hash-candidates.md)
-- [H0d: Neptune / Filecoin Poseidon 隔離 PoC（bridge evidence）](engineering/h0d-neptune-poc.md)
-- [H0d: Neptune 独立参照 KAT（Grain LFSR / MDS / 7 vectors）](engineering/h0d-independent-kat.md)
-- [H0d: Neptune 独立 KAT・監査 mapping・残リスク](engineering/h0d-neptune-kat-audit.md)
-- [H3: PRF / keyed construction 評価（実装方針は ADR-0115）](engineering/h3-prf-construction-evaluation.md)
-- [H3: HMAC-SHA-256 PRF PoC（native + R1CS、別 profile）](engineering/h3-hmac-sha256-poc.md)
-- [H3: Poseidon keyed sponge PRF（BLS12-381 Fr、ADR-0119、実装済み・experimental）](engineering/h3-poseidon-prf.md)
-- [H3: PRF/T10 native p50/p95 benchmark](engineering/h3-prf-benchmarks.md)
-- [H3: T10 actual constraints evidence](engineering/h3-t10-constraints.md)
-- [H3: RCCIRB2/PRF fuzz and robustness evidence](engineering/h3-fuzz-robustness.md)
-- [H3: T10/PRF cross-runtime verification matrix](engineering/h3-cross-runtime-matrix.md)
-- [P1: Goldilocks/Plonky3 field-native PRF（keyed sponge, Poseidon2）](engineering/goldilocks-prf.md)
-- [P1: Goldilocks SpendU128 + PRF×2 composite（single AIR）](engineering/goldilocks-spend-u128-prf.md)
-- [P2: Pasta/Zakura field-native PRF（keyed sponge, P128Pow5T3）](engineering/pasta-prf.md)
-- [P2: Pasta TwoPathU128 + PRF×2 composite（single circuit）](engineering/pasta-prf-composite.md)
-- [P1/P2/P3: independent reference KATs and classification](engineering/prf-independent-kat.md)
-- [P1/P2: PRF real proof / negative matrix（R04）](engineering/p1-p2-prf-real-proof-matrix.md)
-- [P1/P2: PRF target suitability matrix（native/Nim/FFI/WASM/ICP, R08 + S03–S09b 統合）](engineering/p1-p2-prf-target-matrix.md)
-- [P1: PRF consumer runtime integration（S04: AIR 6/8、Node/Worker/WASI/ICP）](engineering/p1-prf-target-runtime.md)
-- [P2: external circuit runtime matrix（S05: 0x2_0003、ICP composite BLOCKED）](engineering/pasta-prf-target-runtime.md)
-- [P1/P2: PRF 単体 real proof（S09a: AIR 9 / 0x2_0004）](engineering/prf-unit-real-proof.md)
-- [P1/P2/P3: PRF secret handling（S02: key policy / entropy / zeroization）](engineering/prf-secret-handling.md)
-- [T01: Groth16/BLS12-381 cross-runtime KAT（Rust/Nim/WASM/gadget）](engineering/t01-cross-runtime-kat.md)
-- [Groth16/BLS12-381 PK cache / parallel MSM / synthesis allocation optimization](engineering/groth16-optimization.md)
-- [Groth16/BLS12-381 PK decode profiling（cold/warm, decode share, R09）](engineering/groth16-pk-decode-profiling.md)
-- [Groth16/BLS12-381 prepared-key C ABI（handles / memory cap / concurrency）](engineering/groth16-prepared-key-ffi.md)
-- [Groth16/BLS12-381 prepared-key memory budget（estimated reservation）](engineering/groth16-prepared-key-memory.md)
-- [Groth16/BLS12-381 prepared-key Nim wrapper](engineering/groth16-prepared-key-nim.md)
-- [Browser Worker PK cache（historical / superseded by ADR-0126; WASM lifecycle / memory cap / timings）](engineering/browser-pk-cache.md)
-- [Browser / WASM prepared-key cache profiling（historical / superseded by ADR-0126; prepare / prove / linear memory, R10）](engineering/browser-pk-cache-profiling.md)
-- [H1/H2: BLS Poseidon / Merkle32 R1CS gadget core](engineering/h1-bls-poseidon-gadget.md)
-- [H1/H2: RCCIRB2 experimental circuit IR / setup-prove integration](engineering/h1-h2-rccirb2-experimental.md)
-- [H1/H2: RCCIRB2 C ABI / archive ownership](engineering/h1-h2-rccirb2-c-abi.md)
-- [H1/H2: RCCIRB2 Nim wrapper](engineering/h1-h2-rccirb2-nim.md)
-- [Groth16/BLS12-381 v2 cutover: 実装・移行・再生成手順](engineering/v2-cutover.md)
-- [H5: Groth16/BLS12-381 v2 の制約数・サイズ・性能計測](engineering/h5-v2-benchmarks.md)
-- [H6: Groth16/BLS12-381 v2 の T01–T14 evidence](engineering/h6-t01-t14-evidence.md)
-- [S09b: BLS PRF 7 vector / Poseidon / Merkle32 cross-runtime KAT](engineering/s09b-bls-kat.md)
-- [S09b: P1 AIR 9 / P2 0x2_0004 cross-runtime KAT](engineering/s09b-p1-p2-kat.md)
-- [BN254 Stage C/D migration plan（#115、Stage A/B/C は歴史 / Stage D は 0.4.0 #129 で実装済み）](engineering/bn254-stage-c-d-plan.md)
-- [Migration priority evidence（Stage A/B/C の歴史記録）](engineering/migration-priority-evidence.md)
-- [P1 / P2 composite native benchmark](engineering/p1-p2-composite-benchmark.md)
-- [R11 performance matrix（BLS/P1/P2/Browser/WASI/ICP）](engineering/r11-performance-matrix.md)
-- [S06: BLS12-381 性能収束（PK decode 内訳 / prepared 推奨）](engineering/s06-performance-convergence.md)
-- [S08: 統計的性能計測の不足補完（BLS Nim / Browser / P1・P2 / WASI・ICP）](engineering/s08-statistical-gaps.md)
-- [PR 説明案（#124、S10a/S10b、PR READY）](engineering/pr-description.md)
-- [S10b: 最終 candidate gate 検証記録（PASS/FAIL/SKIP/BLOCKED）](engineering/s10-final-verification.md)
-- [S10c T-A01: CI fail-closed / strict runtime contract](engineering/s10c-ci-fail-closed.md)
-- [S10c T-A02: 未接続テストの gate 統合](engineering/s10c-test-integration.md)
-- [S10c T-A03/A04: u128 / Merkle direction の制約レベル負例](engineering/s10c-constraint-negatives.md)
-- [S10c T-A05: G2 subgroup / parallel PK decode](engineering/s10c-g2-decode.md)
-- [S10c T-A06: 限定 mutation testing（7 不変条件、survived 0）](engineering/s10c-mutation-testing.md)
-- [S10c T-A07: strict 最終回帰 / T01–T14 matrix / PR READY](engineering/s10c-final-verification.md)
-- [M01: Zakura test execution guard（ANSI/CRLF 非依存）](engineering/m01-zakura-test-guard.md)
-- [M02/M03: Poseidon1 field-only / BLS hash bench feature contracts](engineering/m02-m03-feature-contracts.md)
-- [M04: feature contract regression / CI false-green audit](engineering/m04-ci-contract.md)
-- [M05: local affected regression / T01–T14 matrix](engineering/m05-local-regression.md)
-- [M03d: test.sh local package/staging and Bash 3.2 preparation](engineering/m03d-package-macos-prep.md)
-- [PR #127 merge verification（local fixes / M06 CI pending）](engineering/pr127-merge-verification.md)
-- [FRI external hash separation PoC 調査（BLOCKED）](engineering/fri-external-hash-poc.md)
-
-設計判断は [`adr/`](adr) を参照する。
+完了済みタスク、旧実装の詳細、置換済み測定は Git 履歴と固定 commit を参照する。

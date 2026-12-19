@@ -318,8 +318,8 @@ function amountBytes(value) {
 > `ci/wasm/bulletproofs_probe.nim` で final link PASS、imports 0、
 > `rustcrypto_bulletproofs_r1cs_validate` 到達。実行 PASS ではない）である。
 > Wasmer/WASI は Browser / Web Crypto / ICP host API の実行を保証しない。手順は
-> [test-platform-runbook.md](engineering/test-platform-runbook.md)、対応は
-> [wasi-capability-table.md](engineering/wasi-capability-table.md) を参照する。
+> [testing.md](engineering/testing.md)、対応は
+> [capabilities.md](engineering/capabilities.md) を参照する。
 
 | 対象 | 現行サポート範囲 | 旧テスト基盤の記録（historical） |
 | --- | --- | --- |
@@ -383,7 +383,7 @@ composite の WASM smoke は Node prover 936.6 ms / verifier 120.6 ms、Chromium
 Worker prover 793.4 ms / verifier 150.1 ms、WASI verifier 130.7 ms（起動込み）、
 linear memory 8,716,288 bytes（WASI は 6,094,848 bytes）。Node / Worker / WASI が
 生成した proof は native verifier で受理された。詳細と SHA-256 は
-[`docs/engineering/benchmarks-bulletproofs-r1cs.md`](engineering/benchmarks-bulletproofs-r1cs.md)
+[benchmarks-bulletproofs-r1cs.md](engineering/benchmarks-bulletproofs-r1cs.md)
 に記録する。
 
 ICP は PocketIC / 実 canister が環境になく **未達（not_run）**。Node WASI 成功を

@@ -12,8 +12,8 @@
 > 実行経路・継続保証としては superseded である。現在の検証は Native Nim tests、
 > Wasmer/WASI（対応範囲は capability table）、Bare Wasm build/link validation only
 > で行う。Wasmer/WASI は Browser / Web Crypto / ICP host API の実行を保証しない。
-> 現在の手順は [test-platform-runbook.md](engineering/test-platform-runbook.md)、
-> 対応は [wasi-capability-table.md](engineering/wasi-capability-table.md) を参照する。
+> 現在の手順は [testing.md](engineering/testing.md)、
+> 対応は [capabilities.md](engineering/capabilities.md) を参照する。
 
 Plonky3 0.8.0 の `p3-uni-stark` と `p3-fri::HidingFriPcs` を使う透明 STARK。
 Trusted setup、SRS、秘密 PK は不要。既存の Groth16 / PLONK / Halo2 /
@@ -24,14 +24,14 @@ wire format の互換性はない。
 [ADR-0091](adr/ADR-0091-plonky3.md)、実測は
 [benchmarks-plonky3](engineering/benchmarks-plonky3.md) を参照。
 Halo2 KZG/BN254 からの AIR 移行は
-[ADR-0130](adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md) と
-[Halo2 KZG migration guide](engineering/halo2-kzg-migration-guide.md) を参照する。
+[ADR-0114](adr/ADR-0114-migration-priority.md) と
+[Halo2 KZG migration guide](engineering/proof-systems.md) を参照する。
 
-## 0. Feature と責務境界（Branch 107 / ADR-0108）
+## 0. Feature と責務境界（Branch 107 / ADR-0091）
 
 nim-rustcrypto の Plonky3 実装は、完成 AIR の集合ではなく、AIR を構築・証明・
 検証する汎用フレームワークである。決定は
-[ADR-0108](adr/ADR-0108-plonky3-air-framework-boundary.md) を参照する。
+[ADR-0091](adr/ADR-0091-plonky3.md) を参照する。
 
 | 区分 | 内容 | 固定 AIR registry |
 |---|---|---|
@@ -54,8 +54,8 @@ nim-rustcrypto の Plonky3 実装は、完成 AIR の集合ではなく、AIR �
   case 分岐追加、example bundle の再配布を要求しない。必要な再コンパイルは
   consumer の prover / verifier に限定される。
 - 独立 consumer（別 AIR ID / revision / schema）の native / Nim verify-only は
-  ADR-0108 Phase B で実装し、F4 の headless Chromium / 公開 Git commit gate で
-  real WASM と再現性を検査する。実行結果は ADR-0109 の Verification status に
+  ADR-0091 Phase B で実装し、F4 の headless Chromium / 公開 Git commit gate で
+  real WASM と再現性を検査する。実行結果は ADR-0091 の Verification status に
   記録し、未実行の項目を成功として扱わない。
 
 ## 1. Profile パラメータ（固定 v1 / application 共通基盤）
@@ -353,12 +353,12 @@ nim c -r --path:src \
 ## 8. Application AIR profile（experimental）
 
 旧 v1 profile とは別の、外部 AIR 登録用 profile。仕様は
-[plonky3-application-spec](engineering/plonky3-application-spec.md)、制約被覆は
-[plonky3-application-coverage](engineering/plonky3-application-coverage.md)、
+[plonky3-application-spec](engineering/proof-systems.md)、制約被覆は
+[plonky3-application-coverage](engineering/proof-systems.md)、
 実測は [benchmarks-plonky3-application](engineering/benchmarks-plonky3-application.md)、
-配布/引き渡しは [plonky3-application-release](engineering/plonky3-application-release.md)、
-feature/依存は [plonky3-application-dependencies](engineering/plonky3-application-dependencies.md)、
-実装状況は [ADR-0101](adr/ADR-0101-plonky3-application.md) を参照する。
+配布/引き渡しは [plonky3-application-release](engineering/proof-systems.md)、
+feature/依存は [plonky3-application-dependencies](engineering/proof-systems.md)、
+実装状況は [ADR-0091](adr/ADR-0091-plonky3.md) を参照する。
 
 | 項目 | 値 |
 |---|---|
@@ -380,7 +380,7 @@ cutover 注意: 現行 `0x50330003` / revision 1 は Pad10Sponge ベース実装
 decode 前に拒否し、互換 fallback・migration・multi-profile registry を持たない。
 固定 legacy `0x50330001` / 1 は変更しない。example AIR の revision 1/2 は
 profile revision と独立して維持する。詳細は
-[ADR-0107](adr/ADR-0107-plonky3-application-profile-r1-cutover.md) を参照する。
+[ADR-0091](adr/ADR-0091-plonky3.md) を参照する。
 
 ### 8.1 配布（example / consumer bundle）
 
@@ -514,7 +514,7 @@ multi-target の評価、実 Chromium と PocketIC の記録、Wallet 実 6 AIR 
 `examples/plonky3-external-air/src/halo2_kzg_migration.rs` は、legacy Halo2 KZG/BN254
 multi instance fixture の論理関係を Goldilocks / Hiding FRI の application AIR
 （`0x5033_0003` / revision 1）上の **AIR id 10 / revision 2** として再記述する例です
-（2026-12-17 実測は [Halo2 KZG migration evidence](engineering/halo2-kzg-migration-evidence.md)
+（2026-12-17 実測は [Halo2 KZG migration evidence](engineering/proof-systems.md)
 §7、旧 2026-12-16 rev1 は §6.3 の履歴）。**experimental / 未監査 / production-blocked**。
 
 - shape / limits: 256 logical rows、`committed_degree_bits = 9`、width 21、
@@ -556,17 +556,17 @@ multi instance fixture の論理関係を Goldilocks / Hiding FRI の applicatio
 - 旧 BN254 `Fr` / KZG proof / VK / params は再利用せず、新規 witness / public / proof を
   生成する。従来 2026-12-16 rev1（128 rows、Rust 11 / verify-only 4 tests）は履歴。
   境界の詳細は
-  [Groth16 → Plonky3 migration guide](engineering/groth16-to-plonky3-migration.md)、
-  [Plonky3 application AIR spec](engineering/plonky3-application-spec.md)、
-  [ADR-0130](adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md) を参照。
+  [Groth16 → Plonky3 migration guide](engineering/proof-systems.md)、
+  [Plonky3 application AIR spec](engineering/proof-systems.md)、
+  [ADR-0114](adr/ADR-0114-migration-priority.md) を参照。
 
 ## 9. Upstream First リファクタリング（Issue 103）
 
 Branch 103 の設計判断を追記する。固定 v1 profile は維持し、application
 profile の Pad10Sponge 化を行った（現行 identity は §9.4 のとおり）。
 詳細は
-[ADR-0103](adr/ADR-0103-plonky3-upstream-first.md) と
-[engineering/plonky3-upstream-refactor.md](engineering/plonky3-upstream-refactor.md)
+[ADR-0091](adr/ADR-0091-plonky3.md) と
+[proof-systems.md](engineering/proof-systems.md)
 を参照する。§1–§8 の profile パラメータ、AIR の意味、wire の説明は
 本節の対象外であり、変更しない。
 
@@ -674,8 +674,8 @@ Branch 103 は後方互換性を設計制約にしない。
   あり、実行していない検証を成功扱いしない。
 - 上記のテスト件数・CI 結果は Branch 103 時点の履歴であり、Branch 107 の
   identity cutover 後に再実行した結果ではない。cutover 後の release gate は
-  [application release](engineering/plonky3-application-release.md) §4 と
-  [ADR-0107](adr/ADR-0107-plonky3-application-profile-r1-cutover.md) に従う。
+  [application release](engineering/proof-systems.md) §4 と
+  [ADR-0091](adr/ADR-0091-plonky3.md) に従う。
 
 ## 10. AIR framework boundary 追補（Branch 107 F4）
 
@@ -703,8 +703,8 @@ Branch 103 は後方互換性を設計制約にしない。
   generic / example provider の正の compile、missing archive の fail closed、
   verify-only の prove hook / symbol 不在を compile-negative/positive で検査する。
 - 実行結果と未確定項目は
-  [ADR-0109](adr/ADR-0109-plonky3-air-framework-ownership.md) の Verification
+  [ADR-0091](adr/ADR-0091-plonky3.md) の Verification
   status に記録する。実行していない検証を成功扱いしない。
 - 決定の詳細は
-  [ADR-0108](adr/ADR-0108-plonky3-air-framework-boundary.md) と
-  [ADR-0109](adr/ADR-0109-plonky3-air-framework-ownership.md) を参照する。
+  [ADR-0091](adr/ADR-0091-plonky3.md) と
+  [ADR-0091](adr/ADR-0091-plonky3.md) を参照する。

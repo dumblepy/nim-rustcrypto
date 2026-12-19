@@ -5,7 +5,7 @@
 - Status: Accepted（#128 PR scope、experimental）
 - Date: 2026-12-15
 - Related: ADR-0097, ADR-0110, ADR-0118, ADR-0125,
-  `docs/engineering/test-migration.md`,
+  `docs/engineering/testing.md`,
   `.agent/rules/project.mdc` 6章
 
 ## Context
@@ -66,7 +66,7 @@
 
 Nim 2.2.12 は `--os:wasi` を持たないため、S2 は `--os:linux --cpu:wasm32`、
 WASI SDK の clang/sysroot、`-d:rustcryptoWasi` を使ってビルドする。正確な
-flags は `ci/test_wasi.sh` と `docs/engineering/test-migration.md` に記録する。
+flags は `ci/test_wasi.sh` と `docs/engineering/testing.md` に記録する。
 
 ## Support matrix
 
@@ -79,7 +79,7 @@ flags は `ci/test_wasi.sh` と `docs/engineering/test-migration.md` に記録�
 | Zakura / Pasta | MUST | capability table に従う | MUST（link のみ） | 既存 native を維持 |
 | leanSPHINCS / XMSS / VM | MUST | 非対応を明示 | 非対応を明示 | Native-only を維持 |
 
-WASI で実行不能な機能は `docs/engineering/wasi-capability-table.md` に理由と
+WASI で実行不能な機能は `docs/engineering/capabilities.md` に理由と
 代替検証を明記する。既存 supported 機能の失敗を skip で回避しない。
 
 ## Consequences
@@ -147,46 +147,11 @@ rollback に限定し、恒久的な二重運用にしない。
   - 必須 symbol 欠落、想定外 import、対象外 target はすべて nonzero。
   - verify-only profile で prover symbol 混入 0 を確認。
 - T03/T04/T05/T07/T08/T09 の実測結果は進行に合わせて
-  `docs/engineering/test-migration.md` と
-  `docs/engineering/wasi-capability-table.md` に追記する。
-
-## R10 CI consolidation（2026-12-16）
-
-R10 では CI の重複 build/実行を削減するため、通常 PR の論理 job を 6 に集約した。
-`test.yml` の通常 PR logical jobs は `s1-native-linux`（matrix `core` / `zkp-a` /
-`zkp-b`）、`macos-arm64-smoke`、`s2-wasi`、`s3-bare-wasm`、`contract`、
-`linux-x86_64-docker-compose` の 6 つ。旧 `zkp-benchmarks` job は退役 backend とともに 0.4.0 #129 で削除し、保持する benchmark は明示 opt-in Nimble task として維持する。
-S3 Bare Wasm は従来どおり Build-only であり実行しない。
-
-- 旧独立 job（`archive-split-native`, `release-consumer`, `lean-pq`, `zakura`,
-  `zkp-halo2`, `zkp-poseidon2`, `zkp-plonky3`, `zkp-plonky3-application`,
-  `zkp-bulletproofs`, `zkp-groth16-bls12381`, `zkp-halo2-axiom-lint` 等）は
-  `ci/test_native_profiles.sh` と `ci/test_contract.sh` へ移管した。
-- S2/S3 は PR/release 共通の driver `ci/test_wasi_profiles.sh` /
-  `ci/build_bare_wasm_profiles.sh` で同じ profile 列を実行する。
-- R10.5 profile delta suite: release standard は Native 240 / WASI 240 cases
-  （WASI は `algorithm` 220 + `roots` 20）を実行し、BN254 field-only delta は
-  Native/WASI とも 40 tests、BN254 legacy delta は Native 114 / WASI 110 tests
-  （Native-only prover 4 tests を wasm で除外）。未変更の共通 assertion は
-  release standard 240 cases の実行を代替証跡とし、共有 source を再実装しない。
-- R10.6 build reuse: prepared-bundle identity を bundle 外の sidecar に記録し、
-  `ci/test_release_consumer.sh --no-prepare-archives` は source revision/target/
-  profile/features/policy/version/checksum を厳格検証して再利用する（欠落・stale・
-  wrong-profile・tamper は fallback なしで fail closed）。
-- Docker job は image build/start、Native/WASI SHA-256 smoke、cleanup に最小化し、
-  フル S1/S2/S3・fail-closed・staging の再実行を除去した。3 Linux target の実 staging
-  は standard bundle を生成する Contract/release 経路へ移した。
-- release standard tarball は `ci/verify_release_dist_identity.sh` により、Linux 3 target
-  （`linux-x86_64`, `wasm32-unknown-unknown`, `wasm32-wasip1`）と macOS arm64 の
-  検証済み archive との identity を hash で確認する。
-- 詳細な coverage 対応・実測値・未測定/外部 blocker（GitHub Actions 実実行、Docker、
-  actionlint、branch protection/ruleset）は
-  [`docs/engineering/ci-consolidation-ledger.md`](../engineering/ci-consolidation-ledger.md)
-  を参照する。未測定・未実施項目を PASS として扱わない。
+  `docs/engineering/testing.md` と
+  `docs/engineering/capabilities.md` に追記する。
 
 ## Status of this ADR
 
-本 ADR はテスト基盤の移行方針を確定するものであり、暗号アルゴリズム、回路、
-パラメータ、Proof wire format、FFI ABI、Nim 公開 API の再設計ではない。
-実装途中の gate を PASS 済みと表示しない。未実装・未検証の項目は
-ブランチルールと移行表に残す。
+Accepted。Native/WASI の実行と Bare の build/link 検証を維持する。
+CI の契約は [runbook](../engineering/testing.md) と
+[CI 契約](../engineering/testing.md) を参照する。

@@ -258,7 +258,7 @@ fn non_canonical_fq_bytes() -> [u8; 48] {
 
 /// Deterministic arkworks-only derivation of the G2 non-subgroup fixture.
 ///
-/// Rule (documented in `docs/engineering/s10c-g2-decode.md`): take the smallest
+/// Rule (documented in `docs/engineering/README.md`): take the smallest
 /// `c >= 1` such that `x = (c0 = c, c1 = 0)` lifts to a curve point with the
 /// non-lexicographically-largest `y`. `Fq2::new(c0, c1)` matches the ordering
 /// used by `ark-bls12-381`'s `read_g2_compressed`. The point is then required to

@@ -93,5 +93,5 @@ Measured on this workspace (`cargo test --locked`, optimized dev profile):
 * Profile (32-byte key/domain, 16-byte context): 200,368 constraints,
   198,809 witness variables.
 
-See `../../docs/engineering/h3-hmac-sha256-poc.md` for the evidence report,
+See `../../docs/engineering/README.md` for the evidence report,
 credits/versions, limitations, and remaining H3 gates.

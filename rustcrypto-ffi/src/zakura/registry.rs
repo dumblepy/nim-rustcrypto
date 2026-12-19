@@ -87,7 +87,7 @@ pub const MAX_CONCURRENT_KEYGEN: usize = 1;
 /// in-flight verify `1x`.  At the default 1024 units, 64 low-`k` (k=8)
 /// prover handles cost 256 units, a single high-`k` (k=14/15) prepare or
 /// prove fits, and excess concurrent high-`k` holdings fail early with
-/// `ResourceLimit`.  See `docs/engineering/zakura-resource-admission.md`.
+/// `ResourceLimit`.  See `docs/engineering/proof-systems.md`.
 pub const DEFAULT_RESOURCE_BUDGET_UNITS: usize = 1024;
 
 /// Snapshot of the bounded deterministic params cache.

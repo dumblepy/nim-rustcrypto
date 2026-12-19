@@ -22,6 +22,24 @@ Plonky3 0.8.0（stable 系列）を固定し、`p3-uni-stark` + `p3-fri::HidingF
 - 性能目標（raw proof ≤32/128 KiB、ICP verify ≤200M/500M instructions）は
   本プロファイルでは未達。詳細は `docs/engineering/benchmarks-plonky3.md`。
 
+### Application profile and ownership
+
+Plonky3 application proofs use the separate `plonky3_application` capability and
+versioned profile/envelope defined by `docs/plonky3.md`. The application profile
+does not alter the generic STARK API, existing proof formats, or default bundle.
+Consumer AIRs own their statement semantics and public-input binding; the library
+does not infer wallet policy or accept caller-selected hash parameters. The
+application AIR framework is an adapter boundary, not a second owner of the
+upstream proof system. Keep the upstream `p3-*` crates pinned together and use
+the supported primitives directly; do not introduce a fork or a local
+replacement for an upstream primitive without a new decision.
+
+The hiding FRI construction and its current hash/profile choice remain
+experimental. Lookup, recursion, aggregation, and batch-STARK paths are outside
+the accepted profile. Security-advisory remediation, independent review, and
+production approval are not implied by local implementation or test results.
+The public application profile specification and current implementation remain the source for the operative envelope and supported AIR set.
+
 ## Context
 
 Halo2 IPA（#85/#87/#88）は BN254 上で trusted setup 不要の検証を実現したが、

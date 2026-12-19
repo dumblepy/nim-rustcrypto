@@ -15,9 +15,9 @@ production / 実資産利用は未承認。
   single-context revision 2。本 ADR は revision 2 を置き換えず併存させる）
 - [ADR-0119](ADR-0119-h3-poseidon-keyed-sponge-prf.md)（keyed sponge with
   secret capacity の構成参考。BLS12-381 `Fr` profile であり互換でない）
-- [Goldilocks PRF engineering](../engineering/goldilocks-prf.md)
-- [Goldilocks spend_u128 + PRF×2](../engineering/goldilocks-spend-u128-prf.md)
-- [PRF secret handling](../engineering/prf-secret-handling.md)
+- [Goldilocks PRF engineering](../engineering/crypto-safety.md)
+- [Goldilocks spend_u128 + PRF×2](../engineering/crypto-safety.md)
+- [PRF secret handling](../engineering/crypto-safety.md)
 
 ## Context
 

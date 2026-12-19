@@ -23,7 +23,7 @@ Zakura/Pasta profile の性能・メモリ・lifecycle 観測結果であり、�
     Rust FFI probe 12 records（Native-only、schema `zakura-bench-122-v1` 互換の
     既存フィールド + T08 metadata）
 - メモリ / lifecycle 詳細:
-  [`zakura-memory-lifecycle-measurement.md`](zakura-memory-lifecycle-measurement.md)
+  [`proof-systems.md`](proof-systems.md)
 
 ## 1. 手法・再現コマンド
 
@@ -155,7 +155,7 @@ params/VK/PK digest、prepare scope、invalid rejection が完全一致した。
 サンプリングした最大 page 数であり、`pages * 65536` が guest linear memory
 capacity である（allocator 使用量や host RSS ではない）。WASI 全体の
 sampled max は `628 pages = 41,156,608 B`。詳細は
-[`zakura-memory-lifecycle-measurement.md`](zakura-memory-lifecycle-measurement.md)。
+[`proof-systems.md`](proof-systems.md)。
 
 ## 3. External 3 profile 結果（同一 Nim source Native/WASI）
 
@@ -231,7 +231,7 @@ metadata は `halo2_CircuitGates` の custom constraint polynomials / gate 数�
     sequence として記録し、実際の内部 entry 状態を捏造していない。
     T03 の 16 MiB は serialized params body の管理上限であり、RSS/PK/VK/Arc
     の実メモリ上限ではない。詳細と全 22×2 lifecycle records は
-    [`zakura-memory-lifecycle-measurement.md`](zakura-memory-lifecycle-measurement.md)。
+    [`proof-systems.md`](proof-systems.md)。
 - External Native peak RSS `555,056 KiB`、Wasmer peak RSS `690,840 KiB`、
   WASI sampled linear max `8465 pages = 554,762,240 B`（k=14 の 2 profile が
   支配的）。k=14 の一時 allocation が大きく、host RSS と guest capacity は
@@ -272,8 +272,8 @@ Built-in 12 回路は Native/WASI とも warm prove/verify p95 が 5 s 未満で
   限定されるため、`docs/adr/` への新規 ADR は作成していない。これは未完了の
   フォローアップとして明記する。
   - **現行注記（2026-12-16、T18/T20c 追補）:** 上記の「ADR 未作成フォローアップ」は
-    [`ADR-0129-zakura-highload-optin-profile.md`](../adr/ADR-0129-zakura-highload-optin-profile.md)
-    および [`zakura-profiling-optimization-122.md`](zakura-profiling-optimization-122.md) /
+    [統合済み ADR-0105 の履歴](https://github.com/dumblepy/nim-rustcrypto/tree/129c1ddc1e2452efe2ff759bfdbbc36b8484af47/docs/adr)
+    および [`proof-systems.md`](proof-systems.md) /
     [`zakura-highload-profiling-122.jsonl`](zakura-highload-profiling-122.jsonl) の
     T18 profiling 記録で解消した。k=14 external 2 profile は重い opt-in profile として
     維持し、T18 formal candidate は Native default multicore で prove p50/p95
@@ -281,7 +281,7 @@ Built-in 12 回路は Native/WASI とも warm prove/verify p95 が 5 s 未満で
     7,767/8,474 ms から短縮）、WASI/single-worker は 5s 参考目標を超過するが安全性・制約・
     k は弱めない。5s は SLO ではなく、本節の履歴数値は上書きしない。
   - **T19 after measurement ポインタ:** T19 weighted budget 実装後の lifecycle 計測は
-    [`zakura-resource-admission.md`](zakura-resource-admission.md) に記録した（after Native
+    [`proof-systems.md`](proof-systems.md) に記録した（after Native
     peak 49,044 KiB / Wasmer 191,108 KiB / 629 pages、68 records exit 0）。before
     （本節/T09 の `efbaa2b` 計測）と after は scope が異なるため、RSS 差分として主張しない。
     budget units は RSS 保証ではない。
@@ -319,3 +319,5 @@ Built-in 12 回路は Native/WASI とも warm prove/verify p95 が 5 s 未満で
   mobile、MT/JIT の性能主張は行わない。Bare Wasm は build-only の別 gate。
 - 本証跡は独立監査・production approval ではない。experimental /
   production-blocked を維持する。
+
+現在の安全性境界と未解決事項は [proof-systems.md](proof-systems.md) を参照。

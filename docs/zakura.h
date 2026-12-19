@@ -17,13 +17,11 @@
  *
  * Prover entropy failure (OS/WASI CSPRNG unavailable) fails closed with
  * RUSTCRYPTO_ERR_RANDOM_FAILED (19); no fixed-seed/clock fallback is used.
- * Verify-only calls do not require entropy.  T15 executes the Native and
- * wasm32-wasip1 cfg(test) seed-failure seam (3 entropy tests + 3 verify-only
- * tests) and verifies no test-only fault-injection symbol is present in the
- * product/verify-only archives.  No production backdoor or environment toggle
- * is exposed.
+ * Verify-only calls do not require entropy.  Dedicated Native and wasm32-wasip1 fault-injection checks verify that seed
+ * failure is fail-closed and no test-only fault-injection symbol is present in
+ * product archives.  No production backdoor or environment toggle is exposed.
  *
- * T19 weighted admission: a process-wide deterministic budget of 1024 units
+ * Weighted admission: a process-wide deterministic budget of 1024 units
  * (k_weight(k)=1<<(k-8), prepared prover 4x / verify-only 1x, transient params
  * work 1x, in-flight prove 2x / verify 1x) rejects over-budget requests with
  * RUSTCRYPTO_ERR_RESOURCE_LIMIT (28).  The 64-handle bound and the 4-entry /
@@ -33,7 +31,7 @@
  * traps.  The limit and cost model are trusted build constants and cannot be
  * changed through this C ABI.
  *
- * T14 transcript canonicality: verification consumes the complete upstream
+ * Transcript canonicality: verification consumes the complete upstream
  * transcript payload (`CountingReader`).  A structurally valid envelope whose
  * internal transcript has trailing bytes (even with a correctly updated
  * proof_len) is rejected as invalid proof (VERIFICATION_FAILED, 8); malformed
@@ -41,11 +39,11 @@
  * checks envelope structure only and does not perform cryptographic transcript
  * verification or full-consumption enforcement.
  *
- * T17-Native default uses the upstream multicore/rayon pool; the
+ * Native default uses the upstream multicore/rayon pool; the
  * single-worker control is `RAYON_NUM_THREADS=1` in a fresh process.  WASI is
  * a serial build executed by Wasmer; Bare wasm32-unknown-unknown is build/link
- * validation only and is never an execution PASS.  T18 external k=14 profiles
- * (`0x2_0002` / `0x2_0003`) are heavy opt-in profiles (ADR-0129); the 5 s warm
+ * validation only and is never an execution PASS.  External k=14 profiles
+ * (`0x2_0002` / `0x2_0003`) are heavy opt-in profiles; the 5 s warm
  * p95 reference is not an SLO and is exceeded by single-worker/WASI paths.
  *
  * See docs/zakura.md for the profile, wire format and lifecycle rules.

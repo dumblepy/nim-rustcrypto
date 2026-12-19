@@ -7,7 +7,7 @@
 //!
 //! Profile revision 2 uses a typed three-element key (three key columns).
 //! The construction is experimental and self-generated regression only; see
-//! `docs/engineering/goldilocks-prf.md`.
+//! `docs/engineering/crypto-safety.md`.
 
 use p3_air::{Air, AirBuilder, BaseAir, WindowAccess, check_all_constraints};
 use p3_field::{PrimeCharacteristicRing, PrimeField64};

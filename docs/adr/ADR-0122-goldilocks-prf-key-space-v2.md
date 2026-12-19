@@ -13,9 +13,9 @@ native/AIR/consumer 実装・内部回帰を完了した。第三者 KAT・外�
 - [ADR-0119](ADR-0119-h3-poseidon-keyed-sponge-prf.md)（keyed sponge with
   secret capacity の構成参考。BLS12-381 `Fr` / `RCCIRB2` の profile であり、
   本 ADR の Goldilocks/Plonky3 profile とは互換でない）
-- [ADR-0116](ADR-0116-experimental-hash-profile-selection.md)（experimental
+- [ADR-0110](ADR-0110-groth16-bls12381.md)（experimental
   hash profile の位置づけ）
-- [Goldilocks PRF engineering](../engineering/goldilocks-prf.md)
+- [Goldilocks PRF engineering](../engineering/crypto-safety.md)
 
 ## Context
 

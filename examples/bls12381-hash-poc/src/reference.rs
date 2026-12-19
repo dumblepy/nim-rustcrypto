@@ -31,7 +31,7 @@
 //!   (two independent code paths agreeing), but it is **not** a third-party KAT
 //!   published by someone other than this repository, and it does **not** make
 //!   the round-constant values independent of Neptune's generator. See
-//!   `docs/engineering/h0d-independent-kat.md` for the exact claim.
+//!   `docs/engineering/README.md` for the exact claim.
 //!
 //! The public API is evidence-only; it is not a product API.
 

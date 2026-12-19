@@ -22,8 +22,8 @@ before/after は §T10 追補に記録し、§1–§6 の T07 baseline 値は履
 > archive 17,450,842 B `47de5a10...` / FRI app 3,901,316 B `7b5ade40...`・common 11,724,928 B
 > `9bf322b7...`）、helper / local distribution 13 gates 全 exit 0、source/fixture 不変（baseline
 > 1,288 files・FRI 9 paths）・lock 正常。詳細は
-> [evidence §10](halo2-kzg-migration-evidence.md) と
-> [ADR-0130 §8](../adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md) を参照。
+> [evidence §10](proof-systems.md) と
+> [ADR-0114](../adr/ADR-0114-migration-priority.md) を参照。
 > §9 の候補 snapshot 検証値（IPA Bare 1,301,945 B / FRI Bare 1,922,114 B 等）は履歴であり、
 > 正式値に置き換えない。候補 snapshot 検証 PASS と正式 clean checkout PASS の区別は解消済み。
 
@@ -160,8 +160,8 @@ HALO2_KZG_BENCH_WARMUP=2 \
   checkout 検証が **PASS** した（T12a–T12d / T12 完了、#121 最終ローカル受入完了、Gate A–D
   最終ローカル完了。T12 正式検証でも benchmark は未再実行で、性能値は引き続き dirty-worktree
   参考値）。正式 T12 の key values（IPA/FRI Bare final、S3 hashes/audit、helper 13 gates、
-  source integrity/lock）と証跡は [evidence §10](halo2-kzg-migration-evidence.md)、
-  [ADR-0130 §8](../adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md) を
+  source integrity/lock）と証跡は [evidence §10](proof-systems.md)、
+  [ADR-0114](../adr/ADR-0114-migration-priority.md) を
   参照する。
 
 ## 1. 実行コマンド・結果・環境（2026-12-17）
@@ -336,7 +336,7 @@ Bare Wasm（wasm32-unknown-unknown）は T06 の build-only 証跡で扱い、�
 - **warm p95 >= 5 s の記録**: FRI rev2 は Native prove p95 `11,713.828 ms`、WASI prove p95
   `18,959.847 ms` で 5 s 設計参考値を超過した（`warm_p95_over_5s_count = 2`）。原因は
   主に上記 typed consumer 境界の buffer doubling による繰り返し full proving（~7 回分）と、
-  Native single-thread / WASI serial 実行である。ADR-0130 / evidence への follow-up 記録が
+  Native single-thread / WASI serial 実行である。ADR-0114 / evidence への follow-up 記録が
   必要（本 T07 では API/制約/blinding/security を変更しない）。5 s は SLO ではないが、
   原因と数値は隠さず記録する。
 

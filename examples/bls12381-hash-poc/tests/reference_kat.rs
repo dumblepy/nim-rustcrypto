@@ -11,7 +11,7 @@
 //! The canonical hex table below is produced by the reference implementation
 //! and cross-checked against Neptune. It is an *independent implementation*
 //! KAT, **not** a third-party published KAT. See
-//! `docs/engineering/h0d-independent-kat.md` for the exact claim.
+//! `docs/engineering/README.md` for the exact claim.
 
 use bellpepper_core::ConstraintSystem;
 use bellpepper_core::num::AllocatedNum;

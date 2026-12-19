@@ -210,7 +210,7 @@ Nim 層の代表例:
 v2 の prover は `RCCIRB2` の Poseidon（2 入力）と Merkle32（固定 depth 32）を
 experimental で提供する。verifier 自体は circuit opcode を解釈せず、proof/VK の
 digest binding のみを行う。PRF は product IR に含まれず、未知 tag として
-fail closed で拒否される（[ADR-0117](adr/ADR-0117-h3-hmac-constraint-cap.md)）。
+fail closed で拒否される（[ADR-0119](adr/ADR-0119-h3-poseidon-keyed-sponge-prf.md)）。
 旧 revision 1 の互換経路は
 [ADR-0118](adr/ADR-0118-groth16-bls12381-v2-cutover.md) で廃止された。
 
@@ -233,7 +233,7 @@ fail closed で拒否される（[ADR-0117](adr/ADR-0117-h3-hmac-constraint-cap.
   は `ci/test_groth16_bls12381.sh` で検証済み（`_prove` / `_setup` と legacy
   BN254 root の不在）。これは Native の archive/build 契約検証であり、WASI/Browser/
   ICP 実行保証ではない。current WASI/Bare status は
-  [`docs/engineering/wasi-capability-table.md`](engineering/wasi-capability-table.md)
+  [capabilities.md](engineering/capabilities.md)
   を参照する。default `full` bundle は本 profile を含まない。
 - **性能・監査の非主張。** 性能値は
   [benchmark doc](engineering/groth16-bls12381-benchmark.md) に記録した
@@ -242,8 +242,8 @@ fail closed で拒否される（[ADR-0117](adr/ADR-0117-h3-hmac-constraint-cap.
 
 ## 関連
 
-- [ADR-0110: Groth16/BLS12-381 experimental profile](adr/ADR-0110-groth16-bls12381.md)
-- [ADR-0113: BLS12-381 hash gadget blocked（#124）](adr/ADR-0113-bls12381-hash-gadget-blocked.md)
+- [ADR-0110](adr/ADR-0110-groth16-bls12381.md)
+- [ADR-0110](adr/ADR-0110-groth16-bls12381.md)
 - [Groth16/BLS12-381 prover / circuit IR](groth16-bls12381-prover.md)
 - [legacy Groth16/BN254 verifier（deprecated）](groth16-bn254.md)
 - [ZKP dependencies / licenses / targets](zkp-dependencies.md)

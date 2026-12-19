@@ -7,7 +7,7 @@
 //! `cargo fuzz`/libFuzzer is not assumed to be installed in this repository's
 //! CI, so the corpus is a **deterministic xorshift64 corpus with a fixed seed**.
 //! It is reproducible byte-for-byte and needs no external dependency. It is not
-//! coverage-guided; see `docs/engineering/h3-fuzz-robustness.md` for the exact
+//! coverage-guided; see `docs/engineering/README.md` for the exact
 //! numbers, seed, and the explicit non-claims. A dedicated `cargo fuzz` target is
 //! deliberately not added (CI reproducibility and dependency footprint).
 //!

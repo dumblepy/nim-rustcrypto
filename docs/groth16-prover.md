@@ -41,6 +41,6 @@ setup・鍵・proof を独立に生成する。
 - [migration-bn254-field-profiles.md](migration-bn254-field-profiles.md)、
   [ADR-0114](adr/ADR-0114-migration-priority.md)、
   [ADR-0110](adr/ADR-0110-groth16-bls12381.md)。
-- 旧設計の記録は [ADR-0070](adr/0070-groth16-prover.md) と
-  [groth16-prover-validation.md](engineering/misc/groth16-prover-validation.md) に
+- 旧設計の記録は [ADR-0118](adr/ADR-0118-groth16-bls12381-v2-cutover.md) と
+  [proof-systems.md](engineering/proof-systems.md) に
   historical として残る。

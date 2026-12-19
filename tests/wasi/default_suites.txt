@@ -1,6 +1,6 @@
 # Suites required from the default Native test run (`nimble test -y`).
 # WASI executes the same suite modules; capabilities that are explicitly
-# unsupported/partial on WASI are listed in docs/engineering/wasi-capability-table.md
+# unsupported/partial on WASI are listed in docs/engineering/capabilities.md
 # and in tests/wasi/inventory.nim.
 aes-gcm
 aes-gcm-siv

@@ -26,7 +26,7 @@
 //!
 //! This is an independent local reference KAT, not a third-party KAT and not
 //! an audit or production approval. See
-//! `docs/engineering/zakura-poseidon-verification.md`.
+//! `docs/engineering/crypto-safety.md`.
 
 use halo2_proofs::arithmetic::Field;
 use halo2_proofs::circuit::Value;

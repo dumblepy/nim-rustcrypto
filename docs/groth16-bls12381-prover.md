@@ -5,7 +5,7 @@
 > revision 1（`RCCIRB1` / `RCG16B1K` / `RCG16B1P` / `RCG16B1V`）は廃止し、
 > すべての入口で fail closed に拒否する。互換 alias / shim / fallback / 自動変換はない。
 > 設計判断は [ADR-0118](adr/ADR-0118-groth16-bls12381-v2-cutover.md)、
-> 移行・再生成・未完了は [v2 cutover](engineering/v2-cutover.md) を参照する。
+> 移行・再生成・未完了は [v2 cutover](engineering/README.md) を参照する。
 
 > **旧 consumer への破壊的変更:** 再ビルド、v2 circuit からの fresh setup
 > （新しい PK / VK）、全 statement の再証明、circuit / VK / manifest / fixture の
@@ -19,7 +19,7 @@ Module: `rustcrypto/algorithm/groth16_bls12381_prover`
 > **実装同期の状態（2026-12-11 スナップショット）:** Rust 実装、C header、
 > archives、CI は v2 名へ更新されている（build / test は未検証）。Nim wrapper、
 > fixture、verifier 公開 doc は未同期の箇所が残る。実行結果と残作業は
-> [v2 cutover](engineering/v2-cutover.md) を参照する。
+> [v2 cutover](engineering/README.md) を参照する。
 
 > **Development single-party setup only.** ここで生成する PK / VK は本番
 > ceremony の成果物ではない。参加者・transcript・key provenance を持たない。
@@ -54,7 +54,7 @@ cargo build --locked --release --lib --no-default-features \
 python3 tools/build_archives.py --target linux-x86_64 --profile release
 ```
 
-（コマンド例。v2-only 統合後の実行結果は [v2 cutover](engineering/v2-cutover.md) に
+（コマンド例。v2-only 統合後の実行結果は [v2 cutover](engineering/README.md) に
 記録する。本稿執筆時点は NOT MEASURED。）
 
 ## Nim の使用例
@@ -154,7 +154,7 @@ revision 2 は hash capability を持つ。
   constraints**（`(R_F*t + R_P)*t`、lane 0 が key 依存のため folding なし）。
   T07/T08 PASS、T10 は estimated 21,808 / actual 21,212 の単一 proof（<= 32,768）。
   詳細は [ADR-0119](adr/ADR-0119-h3-poseidon-keyed-sponge-prf.md) と
-  [h3-poseidon-prf.md](engineering/h3-poseidon-prf.md)。
+  [crypto-safety.md](engineering/crypto-safety.md)。
 - `aux` は pinned profile selector `1` のみ。round 数・定数・profile を witness /
   proof から選ばせない。未知 profile / 異なる selector の混在は
   `UNSUPPORTED_PROFILE`（27）。
@@ -358,7 +358,7 @@ nim c -r tests/algorithm/test_groth16_bls12381_prover.nim
 nim c -r tests/algorithm/test_groth16_bls12381.nim
 
 # Historical / superseded（ADR-0126）: 旧 gate は現在の wasm / WASI / ICP / browser
-# 実行保証ではない。現在の入口は test-platform-runbook.md を参照。
+# 実行保証ではない。現在の入口は testing.md を参照。
 bash ci/test_groth16_bls12381.sh
 ```
 
@@ -369,7 +369,7 @@ bash ci/test_groth16_bls12381.sh
 > fail closed）。WASI verifier は `tests/wasi/groth16_bls12381_suite.nim` が
 > 15 tests PASS。Bare は prover が `wasm32-unknown-unknown` の CSPRNG 不在により
 > Unsupported、verifier が Build-only PASS（455,558 bytes、imports 0、必須 5 symbols、
-> forbidden 0、実行しない）である（`docs/engineering/wasi-capability-table.md`）。
+> forbidden 0、実行しない）である（`docs/engineering/capabilities.md`）。
 > Wasmer/WASI は Browser / Web Crypto / ICP host API の実行を保証しない。
 
 ```sh
@@ -397,18 +397,18 @@ bash ci/test_wasi.sh --source tests/wasi/groth16_bls12381_suite.nim \
 | 独立監査 | **NONE** |
 
 過去の additive 実装（v1/v2 並存時）の測定値は
-[H1/H2 RCCIRB2](engineering/h1-h2-rccirb2-experimental.md) と
+[H1/H2 RCCIRB2](engineering/README.md) と
 [benchmark](engineering/groth16-bls12381-benchmark.md) に履歴として残る。
 v1-only の benchmark と prepared-key の数値は、v2-only 統合後の性能を代表しない。
 
 ## 関連
 
-- [ADR-0110: Groth16/BLS12-381 experimental profile](adr/ADR-0110-groth16-bls12381.md)
-- [ADR-0118: v2 cutover（v1 廃止）](adr/ADR-0118-groth16-bls12381-v2-cutover.md)
-- [ADR-0116: Neptune / Filecoin Poseidon の experimental profile](adr/ADR-0116-experimental-hash-profile-selection.md)
-- [ADR-0117: H3 HMAC-SHA-256 の constraint cap](adr/ADR-0117-h3-hmac-constraint-cap.md)
-- [v2 cutover: 実装・移行・再生成手順](engineering/v2-cutover.md)
-- [H1/H2: RCCIRB2 IR / setup-prove](engineering/h1-h2-rccirb2-experimental.md)
+- [ADR-0110](adr/ADR-0110-groth16-bls12381.md)
+- [ADR-0118](adr/ADR-0118-groth16-bls12381-v2-cutover.md)
+- [ADR-0110](adr/ADR-0110-groth16-bls12381.md)
+- [ADR-0119](adr/ADR-0119-h3-poseidon-keyed-sponge-prf.md)
+- [v2 cutover: 実装・移行・再生成手順](engineering/README.md)
+- [H1/H2: RCCIRB2 IR / setup-prove](engineering/README.md)
 - [Groth16/BLS12-381 verifier](groth16-bls12381.md)
 - [legacy Groth16/BN254 prover（deprecated）](groth16-prover.md)
 - [dependencies / licenses / targets](zkp-dependencies.md)

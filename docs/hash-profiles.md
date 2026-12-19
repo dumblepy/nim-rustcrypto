@@ -45,7 +45,7 @@ BN254 廃止を最優先とし、hash-dependent / transparent な新規 statemen
 2. **Pasta / Zakura（HP-3）** — Pasta `Fp` Poseidon `P128Pow5T3`。実装済み（opt-in
    `zakura`）。BN254 非依存。
 3. **BLS12-381（HP-5）** — Groth16 fallback。experimental / provisional として
-   Neptune / Filecoin Poseidon を選定（ADR-0116）。runtime API は限定的で、hash gadget
+   Neptune / Filecoin Poseidon を選定（ADR-0110）。runtime API は限定的で、hash gadget
    は experimental。Goldilocks / Pasta を優先する。
 
 優先順位は無条件の採用ではない。statement、field、hash、proof size、target、監査・
@@ -54,35 +54,28 @@ BN254 廃止を最優先とし、hash-dependent / transparent な新規 statemen
 
 ## 1. Matrix
 
-`HP-n` の `n` は [KAT schema](engineering/hash-profile-kat.md) の `profile_id` と
-一致する。`revision` は既存実装では `1` である。HP-1/HP-2 の設計値は historical
-registry として残すが、0.4.0 の実装・API は存在しない。
+`HP-n` の `n` は [KAT provenance](engineering/crypto-safety.md) の `profile_id` と一致する。`revision` は現行実装では `1` である。
 
 ### 1.1 identity / parameters
 
-| ID / rev | profile | field modulus | upstream origin（repo/tag/commit/checksum） | permutation | width / rate / capacity | output | exponent / rounds |
-|---|---|---|---|---|---|---|---|
-| HP-1 / rev 1（**REMOVED in 0.4.0**） | Poseidon BN254（Circom-compatible） | BN254 `Fr`<br>`0x30644e72...f0000001` | historical: `light-poseidon` 0.4.1 `bn254_x5` | Poseidon（x^5） | width = `arity + 1`、rate = `arity`、capacity = 1（arity 1..12） | 32 byte BE `Fr` | `x^5`、full 8、partial は width ごとの upstream 定義 |
-| HP-2 / rev 1（**REMOVED in 0.4.0**） | Poseidon2 BN254（Noir / Barretenberg） | BN254 `Fr`<br>`0x30644e72...f0000001` | historical: `pso-poseidon` 0.5.0 / Noir `v1.0.0-beta.22` constants | Poseidon2（x^5、external/internal linear layer） | width 4 / rate 3 / capacity 1 | 32 byte BE `Fr` | `x^5`、`R_F = 8`、`R_P = 56` |
-| HP-3 / rev 1 | Poseidon Pasta `P128Pow5T3`（Zakura upstream） | Pasta `Fp`<br>`0x40000000...00000001` | `zakura-halo2-poseidon` 4.0.0、lock checksum `dd0834743e66872b7d4fb793eec6e04792fa4bf8820247ba2a074827dd9e081b`。upstream `P128Pow5T3` / `ConstantLength`。git commit は固定していない | Poseidon（P128Pow5T3、x^5） | width 3 / rate 2 / capacity 1 | 32 byte BE `Fp`（単一 field element） | `x^5`、upstream round（8 full + 56 partial） |
-| HP-4 / rev 1 | Poseidon2 Goldilocks（Plonky3 p3 0.8.0） | Goldilocks `2^64 - 2^32 + 1`<br>`0xffffffff00000001` | `p3-poseidon2` 0.8.0、lock checksum `3950061c69b220c60f76c72e6de54be97e2e5dc169a5374e9b57d6118114c8cf`；`p3-goldilocks` 0.8.0、checksum `325a854e1232dd1ce270245d9c978b71897c286f072d2fa31740956a800e70c5`。crates.io checksum で固定 | Poseidon2 width 12（p3 `default_goldilocks_poseidon2_12`） | width 12 / rate 8 / capacity 4 | 4 × Goldilocks element = 32 byte（各 8B LE） | 8 external + 22 internal（合計 30 round） |
-| HP-5 | BLS12-381 `Fr` hash | BLS12-381 scalar<br>`0x73eda753...00000001` | Neptune / Filecoin Poseidon（experimental / provisional、L2） | Poseidon（t=3） | width 3 / R_F=8 / R_P=55 / domain tag 3 | 32B BE `Fr` | experimental / provisional。runtime API は限定、独立 KAT・audit mapping 未了 |
+| ID / rev | profile | field modulus | upstream origin (version/checksum) | permutation | width / rate / capacity | output |
+|---|---|---|---|---|---|---|
+| HP-3 / rev 1 | Poseidon Pasta `P128Pow5T3` | Pasta `Fp`; full modulus in [field profiles](field-profiles.md) | `zakura-halo2-poseidon` 4.0.0, Cargo.lock checksum `dd0834743e66872b7d4fb793eec6e04792fa4bf8820247ba2a074827dd9e081b` | Poseidon (`x^5`) | width 3 / rate 2 / capacity 1 | 32 byte BE `Fp` |
+| HP-4 / rev 1 | Poseidon2 Goldilocks | Goldilocks `2^64 - 2^32 + 1` | Plonky3 p3 0.8.0; `p3-poseidon2` checksum `3950061c69b220c60f76c72e6de54be97e2e5dc169a5374e9b57d6118114c8cf`; `p3-goldilocks` checksum `325a854e1232dd1ce270245d9c978b71897c286f072d2fa31740956a800e70c5` | Poseidon2 `default_goldilocks_poseidon2_12` | width 12 / rate 8 / capacity 4 | 4 × Goldilocks element, each 8B LE |
+| HP-5 | BLS12-381 `Fr` hash | BLS12-381 scalar; full modulus in [field profiles](field-profiles.md) | Neptune / Filecoin Poseidon, experimental / provisional | Poseidon (t=3) | width 3 / `R_F=8` / `R_P=55` / domain tag 3 | 32B BE `Fr` |
 
-Field modulus の完全値（表の略記の展開）:
+### Retired profile identifiers
 
-```text
-BN254 Fr         0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001
-Pasta Fp         0x40000000000000000000000000000000224698fc094cf91b992d30ed00000001
-BLS12-381 scalar 0x73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001
-Goldilocks       0xffffffff00000001  (2^64 - 2^32 + 1)
-```
+HP-1 and HP-2 are retired. Their implementations, modules, archives, C ABI roots, gadgets,
+features, defines, fetch tasks, and distributable assets are absent. No legacy shim or
+fallback exists, and the identifiers will not be reassigned. Consumers must reject their
+artifacts; details required for migration are limited to the explicit refusal contract in
+[BN254 migration](migration-bn254-field-profiles.md) and the [0.4.0 release notes](releases/v0.4.0.md).
 
 ### 1.2 framing / security / adapters / status
 
 | ID | constants provenance | padding / arity / domain separation | byte → field injectivity | security assumption（主張しないことを含む） | native / circuit adapter | 実装状態 |
 |---|---|---|---|---|---|---|
-| HP-1 | historical: `light-poseidon` 0.4.1 `bn254_x5`、Circom `Poseidon` | domain tag なし、exact arity 1..12、padding なし | 各入力 canonical 32B BE で単射。任意長 byte 列の単射は主張しない | Poseidon / BN254 `Fr`、capacity 1。generic collision 約 127.5-bit。監査なし | **削除済み** | **REMOVED in 0.4.0**。実装・API・archive なし |
-| HP-2 | historical: `pso-poseidon` 0.5.0 / Noir `v1.0.0-beta.22` | historical: Noir/Barretenberg sponge、`iv = Fr(len) * Fr(1 << 64)`、state `[0,0,0,iv]`、rate 3、len が rate の非ゼロ倍数なら最終 permutation なし、入力 0..12 | 各入力 canonical 32B BE で単射。任意長 byte 列の単射は主張しない | Poseidon2 / BN254 `Fr`、capacity 1。generic collision 約 127.5-bit。監査なし | **削除済み**（R1CS/Halo2 含む） | **REMOVED in 0.4.0**。実装・API・archive なし |
 | HP-3 | upstream `P128Pow5T3` / `zakura-halo2-poseidon` 4.0.0。定数を独自生成しない | `ConstantLength<2>` による固定 arity 2 の preimage circuit。upstream length padding を使いアプリ domain tag は付加しない。note/nullifier 用 `<3>` / `<4>` は別 circuit で混同しない | 各入力 canonical 32B BE `Fp` で単射。arity は `ConstantLength` で固定。任意長 byte 列の単射は主張しない | Pasta `Fp` 上の Poseidon `P128Pow5T3`、capacity 1。generic collision 約 127.5-bit。Pasta IPA の security は別評価。監査なし | native Rust `Zakura.poseidonPreimageDigest`、Halo2 circuit（upstream Poseidon chip）、Nim FFI digest。opt-in `zakura` | **implemented（opt-in canonical candidate）**。未監査 |
 | HP-4 | Plonky3 p3 0.8.0 `default_goldilocks_poseidon2_12`。定数を独自生成しない | 用途で framing が異なる。(a) application sponge: upstream `Pad10Sponge` + per-domain `Increment`（normal domain `d` は `d + 1`）。(b) Merkle: sentinel `p - 1` の ordered binary compression。(c) preimage: `state = [input[0..8], domain, 0, 0, 0]`、`digest = permute(state)[0..4]`、capacity IV なし | 各 Goldilocks element は canonical 8B LE で単射。digest は 4 element 固定長。任意長 byte 列の吸収は framing に従う | Goldilocks（64-bit field）上の Poseidon2。4 element = 256-bit output でも collision/preimage bound は permutation・framing・algebraic attack を含め個別評価。STARK/PCS 評価を hash 監査に流用しない。128-bit を自動主張しない | native Rust `plonky3/hash.rs`、constraint core `plonky3/poseidon2_constraints.rs`、sponge/Merkle `plonky3/application_hash.rs`、Nim `Plonky3Backend[P]` digest。opt-in `plonky3` | **implemented（opt-in canonical candidate）**。未監査 |
 | HP-5 | Neptune / Filecoin Poseidon（BLS12-381 Fr、t=3、R_F=8、R_P=55、domain tag 3、experimental / provisional L2）。BN254 定数は変換しない | MerkleTree tag 3、padding なし、arity 2 | 32B BE `Fr` | experimental / provisional。runtime API は限定的、独立 KAT・audit mapping 未了。PQ-safe ではない（BLS pairing/DLP 依存） | v2 BLS prover の experimental gadget | **experimental / provisional**（無条件利用不可） |
@@ -91,8 +84,6 @@ Goldilocks       0xffffffff00000001  (2^64 - 2^32 + 1)
 
 | ID | field element encoding | digest encoding | 入力数 | 出力長 | 相互運用 |
 |---|---|---|---:|---:|---|
-| HP-1 | 32B BE、`value < p` | 32B BE `Fr` | —（削除） | 32B | 削除済み。新 profile と非互換 |
-| HP-2 | 32B BE、`value < p` | 32B BE `Fr` | —（削除） | 32B | 削除済み。新 profile と非互換 |
 | HP-3 | 32B BE、`value < p` | 32B BE `Fp` | 2（fixed preimage circuit） | 32B | 他 profile と非互換 |
 | HP-4 | 8B LE、`value < p` | 4 × 8B LE = 32B | profile 依存（sponge/Merkle/preimage） | 32B | 他 profile と非互換 |
 | HP-5 | 32B BE `Fr` | 32B BE | 2 | 32B | experimental / provisional。他 profile と非互換 |
@@ -108,11 +99,7 @@ Goldilocks       0xffffffff00000001  (2^64 - 2^32 + 1)
   `rustcryptoBn254Legacy` / `rustcryptoBn254FieldOnly`、fetch task / asset は削除済み。
 - 旧 module import は removed 診断で compile fail。旧 define は warning + compile-time
   error。旧 C ABI root の link は失敗する。旧 digest の再現・変換・fallback は提供しない。
-- 旧設計・KAT・evidence は
-  [engineering/bn254-field-only-evidence.md](engineering/bn254-field-only-evidence.md)、
-  [engineering/bn254-field-hash-inventory.md](engineering/bn254-field-hash-inventory.md)、
-  [engineering/hash-profile-kat.md](engineering/hash-profile-kat.md) に historical として
-  のみ残る。現行 API ではない。
+- HP-1/HP-2 は retired ID であり、現行 API・KAT・evidence を持たない。
 - 移行先は HP-4（第一候補）または HP-3（第二候補）。旧 digest を別 profile へ変換
   しない。詳細は [poseidon-bn254.md](poseidon-bn254.md) /
   [poseidon2-bn254.md](poseidon2-bn254.md)。
@@ -129,7 +116,7 @@ Goldilocks       0xffffffff00000001  (2^64 - 2^32 + 1)
   使い、HP-3 の fixed-arity preimage API と混同しない。
 - Pasta IPA の採否・security は #122 と別評価であり、本 profile の実装が Pasta IPA の
   安全性を保証しない。Pasta IPA / BLS12-381 は古典的暗号仮定に依存し PQ-safe ではない。
-- 詳細は [zakura.md](zakura.md) / [zakura-migration-guide.md](engineering/zakura-migration-guide.md)。
+- 詳細は [zakura.md](zakura.md) / [proof-systems.md](engineering/proof-systems.md)。
 
 ### HP-4 — Poseidon2 Goldilocks / Plonky3
 
@@ -153,7 +140,7 @@ Goldilocks       0xffffffff00000001  (2^64 - 2^32 + 1)
 
 ### HP-5 — BLS12-381 Fr hash（experimental / provisional）
 
-- [ADR-0115](adr/ADR-0115-bls12381-hash-profile-review.md) に従い選定・experimental
+- [ADR-0110](adr/ADR-0110-groth16-bls12381.md) に従い選定・experimental
   実装を進める。現行 runtime の制約は実装禁止ではなく、未検証・未監査を監査済みと
   表示しない。
 - Neptune/Filecoin PoC の 238 constraints、wrong-output rejection は既存 evidence。
@@ -214,10 +201,10 @@ Goldilocks       0xffffffff00000001  (2^64 - 2^32 + 1)
 - [v0.4.0 release notes](releases/v0.4.0.md)
 - [ADR-0114](adr/ADR-0114-migration-priority.md)
 - [ADR-0111](adr/ADR-0111-bn254-field-only-and-hash-profiles.md)
-- [ADR-0113](adr/ADR-0113-bls12381-hash-gadget-blocked.md)
+- [ADR-0110](adr/ADR-0110-groth16-bls12381.md)
 - [field-profiles.md](field-profiles.md)
 - [migration-bn254-field-profiles.md](migration-bn254-field-profiles.md)
-- [engineering/hash-profile-kat.md](engineering/hash-profile-kat.md)
+- [crypto-safety.md](engineering/crypto-safety.md)
 - [poseidon-bn254.md](poseidon-bn254.md) / [poseidon2-bn254.md](poseidon2-bn254.md)（REMOVED）
 - [plonky3.md](plonky3.md) / [zakura.md](zakura.md)
 - [zkp-dependencies.md](zkp-dependencies.md)

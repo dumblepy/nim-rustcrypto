@@ -97,7 +97,7 @@ seal/open/publicKey の入力と出力の重なりは許す。すべての非空
 単発 API のため sequence number 1 以降のレコードは対象外。
 
 現在のテスト入口（[ADR-0126](adr/ADR-0126-nim-centered-test-platform.md)、
-[test-platform-runbook.md](engineering/test-platform-runbook.md)）:
+[testing.md](engineering/testing.md)）:
 
 ```sh
 # Rust 内部テスト

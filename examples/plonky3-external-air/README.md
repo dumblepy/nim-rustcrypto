@@ -24,7 +24,7 @@ leaf digest in canonical order (`leaf[0..4]`); no linear compression, truncation
 or reordering is applied. The removed linear-compression composite `7 / 1` is
 not registered and is rejected explicitly.
 
-See `../../docs/engineering/goldilocks-spend-u128-prf.md` for the statement,
+See `../../docs/engineering/crypto-safety.md` for the statement,
 layouts, row schedule, measured proof/constraint figures and the experimental
 security caveats.
 

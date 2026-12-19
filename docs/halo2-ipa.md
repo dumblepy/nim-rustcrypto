@@ -35,8 +35,8 @@
 | Goldilocks / FRI | `Plonky3Backend[P]` external AIR。`examples/plonky3-external-air` | 必要に応じて statement を AIR へ再記述 |
 | hash / Merkle / PRF gadget | HP-4 Plonky3 / HP-3 Zakura の正規 API、または必要時のみ BLS12-381 v2 experimental gadget | 成立しない capability は明示非対応。BN254 fallback なし |
 
-- 詳細は [zakura.md](zakura.md)、[zakura-migration-guide.md](engineering/zakura-migration-guide.md)、
-  [ADR-0127](adr/ADR-0127-zakura-pasta-migration.md)、
+- 詳細は [zakura.md](zakura.md)、[proof-systems.md](engineering/proof-systems.md)、
+  [ADR-0105](adr/ADR-0105-zakura.md)、
   [migration-bn254-field-profiles.md](migration-bn254-field-profiles.md)。
 - 旧設計・測定・評価の記録は [ADR-0126](adr/ADR-0126-nim-centered-test-platform.md) /
   [halo2-ipa-performance.md](engineering/halo2-ipa-performance.md) 等に historical として
