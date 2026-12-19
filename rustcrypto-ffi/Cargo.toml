@@ -42,7 +42,7 @@ k256 = { version = "0.14.0", default-features = false, features = ["alloc", "ecd
 merlin = { version = "=3.0.0", optional = true }
 # Experimental H1/H2 hash core: Neptune / Filecoin Poseidon constants over the
 # BLS12-381 scalar field. Opt-in only; not part of `full`. The pinned upstream
-# version is the provenance recorded in docs/engineering/crypto-safety.md.
+# version is the provenance recorded in docs/engineering/h1-bls-poseidon-gadget.md.
 neptune = { version = "=13.0.0", default-features = false, features = ["arity2"], optional = true }
 p256 = { version = "0.14.0", default-features = false, features = ["alloc", "ecdsa", "pem", "pkcs8"], optional = true }
 p384 = { version = "0.14.0", default-features = false, features = ["alloc", "ecdsa", "pem", "pkcs8"], optional = true }

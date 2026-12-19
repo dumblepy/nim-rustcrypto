@@ -1,7 +1,7 @@
 //! Synthetic cubic statement `y = x^3 + x + 5` over the Plonky3 example field.
 //!
 //! This is the smallest end-to-end demonstration of the R1CS -> external AIR
-//! migration described in `docs/engineering/proof-systems.md`.
+//! migration described in `docs/engineering/groth16-to-plonky3-migration.md`.
 //! The statement has one private witness (`input`) and one public value
 //! (`output`). The Groth16/BLS12-381 circuit built for the same equation in
 //! `groth16_circuit.rs` cannot be reused directly: the AIR proves the equation

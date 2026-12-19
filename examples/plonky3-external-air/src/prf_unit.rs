@@ -36,7 +36,7 @@
 //!
 //! Experimental only. The statement is a single self-generated PRF unit
 //! evaluation; it is not a third-party KAT, not an audit and not a production
-//! or strict-128-bit claim. See `docs/engineering/crypto-safety.md`.
+//! or strict-128-bit claim. See `docs/engineering/prf-unit-real-proof.md`.
 //! The composite AIR 8 remains the only PRF composite: this unit AIR is a
 //! protocol-neutral consumer example.
 
