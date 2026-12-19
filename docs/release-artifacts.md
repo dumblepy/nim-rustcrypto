@@ -892,3 +892,52 @@ RUSTCRYPTO_STAGE_REQUIRE_REAL=1 \
 - checksum 生成の失敗、および古い最終出力が成功扱いされないことを確認する
 - 実 bundle の smoke で tarball と checksum が生成され、展開後の validator と
   checksum 照合が通る
+
+## 8. GitHub Release への添付（release workflow）
+
+静的アーカイブは、GitHub の画面で新しいバージョンの Release を公開したことを
+起点に、`.github/workflows/release.yml` が自動で生成して **その Release に添付**
+する。workflow は Release の作成・本文の編集・公開状態の変更・削除を行わない。
+
+### 手順
+
+1. `rustcrypto-ffi/Cargo.toml` と `rustcrypto.nimble` の `version` を新しい
+   バージョンにした commit を main にマージする。
+2. GitHub の画面で Release を作成し、main 上のその commit に `v<version>` の
+   タグを作って **Publish release** する。
+3. `release: published` で workflow が 1 回発火し、次を行う。
+   - `resolve-release`: Release が存在すること、タグの commit が main の祖先で
+     あること、タグの tree の Cargo/Nimble version がタグと一致することを確認する。
+   - `build`: 4 target（`linux-x86_64` / `wasm32-unknown-unknown` /
+     `wasm32-wasip1` / `macos-arm64`）を並列に `ci/build_release_assets.sh` で
+     build / split / validate / stage する。
+   - `publish`: `ci/collect_release_assets.py` で 12 tarball と 12 `.sha256` の
+     provenance と inventory を検証し、`ci/publish_release_assets.py` で既存の
+     Release に添付する。
+
+### 上書き防止（アセット単位）
+
+`ci/publish_release_assets.py` は `gh release upload` を `--clobber` なしで使い、
+次の規則で fail-closed に動く。
+
+| Release 上の状態 | 動作 |
+| --- | --- |
+| Release が存在しない | 失敗 |
+| 検証済みセット以外の名前のアセットがある | 失敗（何もアップロードしない） |
+| 同名で SHA-256 が同じアセットがある | そのまま残す（同じ run の再実行を冪等にする） |
+| 同名で SHA-256 が違うアセットがある | 失敗（何もアップロードしない） |
+| アップロード後に Release のアセットが検証済みセットと完全一致しない | 失敗 |
+
+この動作は `ci/test_publish_release_assets.py`（`gh` をスタブした単体テスト）と
+`ci/test_ci_consolidation.py` の静的契約で、PR CI の Contract phase 10 として検証する。
+
+### 失敗したときの再実行
+
+- publish だけが失敗した場合は、同じ run の **Re-run failed jobs** で再実行できる
+  （同じ SHA-256 のアセットはスキップされる）。
+- 新しい run で作り直す場合は、Actions の `release` workflow を
+  **Run workflow**（`workflow_dispatch`、`version` に `v` なしのバージョン）で実行する。
+  対象の Release が公開済みであることが前提で、build 対象はタグの commit になる。
+  ただし build / publish はタグの commit の `ci/` を使うので、release workflow の
+  修正より前の commit を指すタグには、修正後の動作は適用されない。その場合は
+  Release とタグを作り直す。

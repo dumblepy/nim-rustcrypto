@@ -1,0 +1,99 @@
+---
+description: 145-release-画面で作成した-release-に静的アーカイブを添付できないpublish-が既存-release-を拒否する ブランチでの開発時に読み込む
+alwaysApply: false
+---
+## 概要
+
+`v0.4.0` の release ワークフロー（[run 50457115674](https://github.com/dumblepy/nim-rustcrypto/actions/runs/50457115674/job/155689212847)、commit `b921e9f`）は、#143 の修正で build とアセット集約までは通るようになった。しかし、最後の publish ステップで次のエラーで止まる。
+
+```
+release v0.4.0 already exists; refusing to overwrite
+```
+
+このリポジトリの運用は「**GitHub の画面で新しいバージョンの Release を作る → それをきっかけに Actions が動き、静的アーカイブを生成して Release に添付する**」である。#142 で書き直した publish ステップは「Release はワークフロー自身が新規作成する」前提になっていて、この運用では **必ず失敗する** 作りになっている。
+
+## 原因
+
+- Release を画面で作ると、同時にタグが作られる。そのタグの push で `on: push: tags: v*` が発火する。この時点で Release は **すでに存在する**（今回の v0.4.0 は 06:56 作成・06:57 公開、run は 06:57 開始）。
+- `publish` ステップは `gh release view "$RELEASE_TAG"` が成功すると `refusing to overwrite` で exit 1 する。そのあと `gh release create ... --draft` で新規作成する作りになっている。
+- #142 より前の release.yml は `softprops/action-gh-release@v2` を使っていた。これは既存の Release にアセットを追加するので、v0.3.2 までは同じ運用で動いていた（v0.3.2 は手動作成した Release に 16 アセットが付いている）。#142 の書き直しで「既存の Release に添付する」動作が失われた。リグレッションである。
+
+## 修正方針
+
+### 1. トリガーを Release の公開に合わせる
+
+```yaml
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version: ...
+```
+
+- `push: tags` をやめ、`release: published` にする。運用（画面で Release を作る）とトリガーが 1 対 1 に対応し、「Release がまだ無いのにタグだけ push された」ケースを考えなくて済む。
+- `resolve-release` では `github.event.release.tag_name` からタグを取り、`refs/tags/$tag^{commit}` から commit を解決する。main の祖先であることの確認、Cargo.toml と nimble のバージョン一致の確認は、今のまま残す。
+- `concurrency.group` は `release-${{ github.event.release.tag_name || inputs.version }}` にする。
+- （`push: tags` を残す案もあるが、画面で Release を作るとタグ push と release published の両方が発火して二重に実行されるので、片方に絞る。）
+
+### 2. publish は「既存の Release にアセットを添付する」
+
+`gh release create` をやめ、既存の Release に upload する。
+
+```bash
+gh release view "$RELEASE_TAG" --json tagName,isDraft,assets >/dev/null   # 無ければ失敗
+# 既存アセットとの衝突チェック
+existing=$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name')
+#  - 今回の 24 ファイル（12 tarball + 12 .sha256）以外の名前があれば失敗
+#  - 同名がすでにあれば、digest が一致すればスキップ、違えば失敗（--clobber はしない）
+gh release upload "$RELEASE_TAG" "$RUNNER_TEMP"/release-publish/*
+# アップロード後の一覧と期待一覧を diff（今と同じ）
+```
+
+- 「上書きしない」という今の安全性の方針は、**アセット単位**で守る。Release そのものがあることは正常な状態として扱う。
+- Release 本文や公開状態（draft / published）はユーザーが画面で決めたものなので、ワークフローからは変更しない（`gh release edit --draft=false` と `--generate-notes` を削除）。
+- 同じ run の再実行（publish だけ失敗した場合など）で同じアセットがすでにある場合に通るよう、digest が一致するものはスキップする。
+
+### 3. `workflow_dispatch` の扱い
+
+手動実行も「対象の Release がすでに存在すること」を前提にそろえる。`version` 入力からタグ `v$version` を引き、Release が無ければ失敗させる。今の「ワークフローが draft Release を新規作成する」経路はなくす。
+
+### 4. テストを運用に合わせる
+
+- `ci/test_ci_consolidation.py` の release ワークフローの静的契約を次のとおり更新する。
+  - トリガーが `release: published` であること
+  - `gh release create` / `gh release edit` が無いこと
+  - `gh release upload` があり、`--clobber` が無いこと
+- 既存 Release への添付ロジック（衝突判定、digest が一致したらスキップ、余分なアセットがあれば失敗）をシェルから小さいスクリプト（例: `ci/publish_release_assets.py`）に切り出し、`gh` をスタブしたユニットテストを `test_contract.sh` から実行する。#143 のように「生成側と検証側の前提のずれ」を PR の段階で検出するため。
+- `docs/release-artifacts.md` に「画面で Release を作る → 自動で添付される」手順を明記する。
+
+### 5. v0.4.0 の再実行
+
+修正を main にマージしたあと、次のどちらかを行う。
+
+- 既存の `v0.4.0` Release（アセット 0 件）はそのまま残し、修正後のワークフローを `workflow_dispatch`（version=0.4.0）で実行してアセットを添付する。ただし、タグ `v0.4.0` が指す `b921e9f` には修正前の release.yml が入っているため、**dispatch で使うワークフロー定義は main 側、ビルド対象はタグの commit** という分離が必要（`resolve-release` が dispatch 時もタグから commit を解決するようにすれば実現できる）。
+- または、Release とタグを削除し、修正後の main に v0.4.0 を作り直す（画面で Release を作り直せば、修正後のワークフローが自動で発火する）。
+
+運用どおりの経路で動くことを確認できるので、後者（作り直し）を推奨する。
+
+## 完了条件
+
+- [ ] GitHub の画面で Release を公開すると release ワークフローが 1 回だけ発火する
+- [ ] build → 集約 → 既存の Release へのアセット添付まで成功し、12 tarball と 12 `.sha256` が付く
+- [ ] Release の本文と公開状態はワークフローから変更されない
+- [ ] 同じ run の再実行で、同一 digest のアセットがすでにあっても成功し、digest が違う場合は失敗する
+- [ ] 上記を検証する静的契約テストとユニットテストが PR の CI で実行される
+- [ ] v0.4.0 にアセットが添付される
+
+
+
+## 進捗
+
+- [x] `release.yml` のトリガーを `release: published`（+ 既存 Release 向け `workflow_dispatch`）に変更し、`push: tags` を削除
+- [x] `resolve-release` を Release のタグから commit を解決する形に変更（Release の存在確認、main 祖先確認、タグ tree での version 確認）
+- [x] `ci/publish_release_assets.py` を追加し、publish を既存 Release への `gh release upload`（`--clobber` なし、アセット単位の上書き防止、アップロード後の完全一致確認）に変更。`gh release create` / `edit` を削除
+- [x] `ci/test_publish_release_assets.py`（`gh` スタブで 9 ケース）を追加し、`ci/test_contract.sh` の phase 10 から実行
+- [x] `ci/test_ci_consolidation.py` の release 静的契約を新しい運用に合わせて更新
+- [x] `docs/release-artifacts.md` に「画面で Release を公開 → 自動添付」の手順と再実行方法を追記
+- [ ] PR の CI がすべて成功する
+- [ ] main マージ後、v0.4.0 の Release とタグを作り直してアセット添付まで成功することを確認する（ユーザー操作）

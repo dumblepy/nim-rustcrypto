@@ -1,21 +1,24 @@
 name: release
 
+# The release flow starts when a maintainer publishes a new Release in the
+# GitHub UI. This workflow builds the static archives for that Release's tag
+# and attaches them to the existing Release. It never creates, edits,
+# publishes or deletes the Release itself. workflow_dispatch re-runs the same
+# flow for a Release that already exists (for example after a failed run).
 on:
-  push:
-    tags:
-      - "v*"
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version without leading v"
+        description: "Version of an existing Release, without leading v"
         required: true
-        default: "0.1.0"
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.event.inputs.version || github.ref_name }}
+  group: release-${{ github.event.release.tag_name || format('v{0}', github.event.inputs.version) }}
   cancel-in-progress: false
 
 jobs:
@@ -33,37 +36,35 @@ jobs:
         name: Resolve and pin protected-main release source
         shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           INPUT_VERSION: ${{ inputs.version }}
           EVENT_NAME: ${{ github.event_name }}
-          EVENT_REF: ${{ github.ref }}
-          EVENT_SHA: ${{ github.sha }}
+          EVENT_RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
-          git fetch --no-tags origin main
-          main_ref="$(git rev-parse origin/main^{commit})"
-          if [[ "$EVENT_NAME" == workflow_dispatch ]]; then
-            version="$INPUT_VERSION"
-            commit="$(git rev-parse "$EVENT_SHA^{commit}")"
-            tag="v$version"
-            git merge-base --is-ancestor "$commit" "$main_ref"
+          if [[ "$EVENT_NAME" == release ]]; then
+            tag="$EVENT_RELEASE_TAG"
+          elif [[ "$EVENT_NAME" == workflow_dispatch ]]; then
+            tag="v$INPUT_VERSION"
           else
-            tag="${EVENT_REF#refs/tags/}"
-            [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]
-            version="${tag#v}"
-            commit="$(git rev-parse "$EVENT_REF^{commit}")"
-            git merge-base --is-ancestor "$commit" "$main_ref"
-            if git show-ref --verify --quiet "refs/tags/$tag"; then
-              test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$commit"
-            fi
+            echo "unsupported release trigger: $EVENT_NAME" >&2
+            exit 1
           fi
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]
-          if git show-ref --verify --quiet "refs/tags/$tag"; then
-            test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$commit"
-          fi
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]
+          version="${tag#v}"
+          # The Release must already exist: it is created in the GitHub UI.
+          gh release view "$tag" --json tagName --jq .tagName | grep -Fxq "$tag" \
+            || { echo "release $tag does not exist; publish it in the GitHub UI first" >&2; exit 1; }
+          git fetch --no-tags origin main "refs/tags/$tag:refs/tags/$tag"
+          main_ref="$(git rev-parse origin/main^{commit})"
+          commit="$(git rev-parse "refs/tags/$tag^{commit}")"
+          git merge-base --is-ancestor "$commit" "$main_ref"
+          # Check versions against the tagged tree, not the workflow ref.
+          git checkout --detach "$commit"
           test "$(awk -F'"' '/^[[:space:]]*version[[:space:]]*=/{print $2; exit}' rustcrypto-ffi/Cargo.toml)" = "$version"
           test "$(awk -F'"' '/^[[:space:]]*version[[:space:]]*=/{print $2; exit}' rustcrypto.nimble)" = "$version"
           printf 'version=%s\ncommit=%s\ntag=%s\n' "$version" "$commit" "$tag" >> "$GITHUB_OUTPUT"
-          git checkout --detach "$commit"
 
   build:
     needs: resolve-release
@@ -169,40 +170,25 @@ jobs:
           RELEASE_VERSION: ${{ needs.resolve-release.outputs.version }}
           RELEASE_COMMIT: ${{ needs.resolve-release.outputs.commit }}
           RELEASE_TAG: ${{ needs.resolve-release.outputs.tag }}
-          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          if git ls-remote --exit-code origin "refs/tags/$RELEASE_TAG" >/dev/null; then
-            git fetch --no-tags origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
-            test "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" = "$RELEASE_COMMIT"
-          elif [[ "$EVENT_NAME" != workflow_dispatch ]]; then
-            echo "release tag disappeared before publish: $RELEASE_TAG" >&2
-            exit 1
-          fi
+          git fetch --no-tags origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG" \
+            || { echo "release tag disappeared before publish: $RELEASE_TAG" >&2; exit 1; }
+          test "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" = "$RELEASE_COMMIT"
           python3 ci/collect_release_assets.py \
             --input "$RUNNER_TEMP/release-inputs" \
             --output "$RUNNER_TEMP/release-publish" \
             --version "$RELEASE_VERSION" \
             --commit "$RELEASE_COMMIT" \
             --tag "$RELEASE_TAG"
-      - name: Publish one verified release set
+      - name: Attach verified assets to the existing Release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.resolve-release.outputs.tag }}
-          RELEASE_VERSION: ${{ needs.resolve-release.outputs.version }}
         shell: bash
         run: |
           set -euo pipefail
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            echo "release $RELEASE_TAG already exists; refusing to overwrite" >&2
-            exit 1
-          fi
-          gh release create "$RELEASE_TAG" "$RUNNER_TEMP"/release-publish/* \
-            --target "${{ needs.resolve-release.outputs.commit }}" \
-            --title "$RELEASE_TAG" --generate-notes --draft
-          find "$RUNNER_TEMP/release-publish" -maxdepth 1 -type f -printf '%f\n' | sort \
-            > "$RUNNER_TEMP/release-expected-assets.txt"
-          gh release view "$RELEASE_TAG" --json assets --jq '[.assets[].name] | sort | .[]' \
-            > "$RUNNER_TEMP/release-uploaded-assets.txt"
-          diff -u "$RUNNER_TEMP/release-expected-assets.txt" "$RUNNER_TEMP/release-uploaded-assets.txt"
-          gh release edit "$RELEASE_TAG" --draft=false
+          python3 ci/publish_release_assets.py \
+            --repo "${{ github.repository }}" \
+            --tag "$RELEASE_TAG" \
+            --assets "$RUNNER_TEMP/release-publish"
