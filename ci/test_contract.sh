@@ -71,7 +71,8 @@ for script in \
   ci/test_retired_bn254_rejection.sh \
   ci/test_plonky3_framework_boundary_compat.sh \
   ci/test_release_consumer.sh \
-  ci/test_release_archive_staging.sh; do
+  ci/test_release_archive_staging.sh \
+  ci/test_release_asset_collection.py; do
   [[ -f "$repo_root/$script" ]] || fail "required contract script is missing: $script"
 done
 
@@ -109,7 +110,7 @@ phase() {
   printf '\n==> [contract] PHASE %s\n' "$*"
 }
 
-phase "1/9 archive split"
+phase "1/10 archive split"
 if [[ "$reuse_standard" == "1" ]]; then
   # Release reuse mode validates the same-workspace standard bundles prepared
   # by the S1/S2/S3 jobs; do not rebuild or invalidate their identities.
@@ -121,22 +122,22 @@ else
   RUSTCRYPTO_ARCHIVE_SPLIT_REBUILD=1 bash "$repo_root/ci/test_archive_split.sh"
 fi
 
-phase "2/9 field profiles"
+phase "2/10 field profiles"
 bash "$repo_root/ci/test_field_profiles.sh"
 
-phase "3/9 field profiles C header"
+phase "3/10 field profiles C header"
 bash "$repo_root/ci/test_field_profiles_c_header.sh"
 
-phase "4/9 feature contract"
+phase "4/10 feature contract"
 bash "$repo_root/ci/test_feature_contract.sh"
 
-phase "5/9 standalone BN254 positive (contract-only)"
+phase "5/10 standalone BN254 positive (contract-only)"
 bash "$repo_root/ci/test_bn254_standalone.sh" --contract-only
 
-phase "6/9 retired BN254 feature/define/module/archive rejection"
+phase "6/10 retired BN254 feature/define/module/archive rejection"
 bash "$repo_root/ci/test_retired_bn254_rejection.sh"
 
-phase "7/9 Plonky3 framework boundary compatibility"
+phase "7/10 Plonky3 framework boundary compatibility"
 bash_path="$(command -v bash)"
 echo "bash path: $bash_path"
 "$bash_path" --version | head -n 1
@@ -147,7 +148,7 @@ PLONKY3_BOUNDARY_BASH="$bash_path" \
   bash "$repo_root/ci/test_plonky3_framework_boundary_compat.sh" \
     "$artifact_dir/plonky3-boundary-compat"
 
-phase "8/9 release consumer"
+phase "8/10 release consumer"
 if [[ "$reuse_standard" == "1" ]]; then
   echo "release consumer: reuse same-workspace standard bundles (--no-prepare-archives, strict validation, no fallback)"
   bash "$repo_root/ci/test_release_consumer.sh" --no-prepare-archives
@@ -156,11 +157,14 @@ else
   bash "$repo_root/ci/test_release_consumer.sh"
 fi
 
-phase "9/9 release archive staging (real targets: $stage_targets)"
+phase "9/10 release archive staging (real targets: $stage_targets)"
 RUSTCRYPTO_STAGE_REAL_TARGETS="$stage_targets" \
 RUSTCRYPTO_STAGE_REQUIRE_REAL=1 \
 RUSTCRYPTO_STAGE_POLICY=standard \
   bash "$repo_root/ci/test_release_archive_staging.sh"
+
+phase "10/10 release asset collection provenance contract"
+python3 "$repo_root/ci/test_release_asset_collection.py"
 
 echo
 echo "test_contract: all contract phases passed"
