@@ -201,7 +201,7 @@ def validate_target(root: Path, target: str, version: str, commit: str) -> list[
         expected_assets[name] = digest
         expected_assets[f"{name}.sha256"] = sha256(checksum_path)
 
-    if set(provenance.get("assets", {})) != {name for name in expected_assets if name.endswith(".tar.gz")}:
+    if provenance.get("assets", {}) != expected_assets:
         raise ContractError(f"asset provenance inventory mismatch for {target}")
     actual_paths = set()
     for path in target_root.rglob("*"):
