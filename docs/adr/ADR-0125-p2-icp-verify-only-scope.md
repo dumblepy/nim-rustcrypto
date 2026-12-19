@@ -2,7 +2,7 @@
 
 - Status: Accepted（#124 PR scope、experimental）
 - Date: 2026-12-13
-- Related: ADR-0105, ADR-0114, ADR-0118, `docs/engineering/pasta-prf-target-runtime.md`
+- Related: ADR-0105, ADR-0114, ADR-0118, `docs/engineering/crypto-safety.md`
 
 ## Context
 

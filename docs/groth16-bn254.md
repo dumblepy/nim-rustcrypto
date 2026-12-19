@@ -35,7 +35,7 @@ PK / proof / domain separation を独立に生成・pin する。
   [ADR-0114](adr/ADR-0114-migration-priority.md)。
 - 移行例: `examples/plonky3-external-air`、`examples/zakura-external-circuit`、
   `examples/groth16-bls12381-ic-verifier`。
-- 旧設計の記録は [ADR-0070](adr/0070-groth16-prover.md) 等に historical として残るが、
+- 旧設計の記録は [ADR-0118](adr/ADR-0118-groth16-bls12381-v2-cutover.md) 等に historical として残るが、
   現行 API ではない。
 
 ## Security

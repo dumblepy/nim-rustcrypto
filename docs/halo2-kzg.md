@@ -16,7 +16,7 @@
   `RCH2V1` / `RCH2I1` / Blake2b SHPLONK wire は受理されず、別方式へ再割当しない。
 - 旧 `params_validate` / `vk_validate` / `instances_validate` / `verify` API は存在しない。
 
-## 移行先（#121 / ADR-0130）
+## 移行先（#121 / ADR-0114）
 
 data-only KZG VK/SRS/SHPLONK 互換は提供しない。lookup / copy / selector / gate /
 public instance の意味を新回路で満たし、circuit / VK / params / AIR descriptor を
@@ -29,9 +29,9 @@ public instance の意味を新回路で満たし、circuit / VK / params / AIR 
 
 - 旧 proof / VK / params / instances / SRS の再利用・変換・cast・再解釈・再帰ラップは
   禁止する。旧 profile と新 profile は相互に proof を受理しない。
-- 詳細は [ADR-0130](adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md)、
-  [Halo2 KZG migration guide](engineering/halo2-kzg-migration-guide.md)、
-  [migration evidence](engineering/halo2-kzg-migration-evidence.md)、
+- 詳細は [ADR-0114](adr/ADR-0114-migration-priority.md)、
+  [Halo2 KZG migration guide](engineering/proof-systems.md)、
+  [migration evidence](engineering/proof-systems.md)、
   [migration-bn254-field-profiles.md](migration-bn254-field-profiles.md)。
 - 移行例は consumer-owned で標準 bundle に含まれず、experimental / 未監査 /
   production-blocked。Native/WASI 実行と Bare は build/link-only で、Browser / JS /

@@ -73,7 +73,7 @@
 //! limbs or wrong recomposition through that API.  This prototype keeps the
 //! upstream running-sum/short-lookup math while exposing an explicit Pasta
 //! `Fp`, 4/8-bit table configuration and raw columns for constraint-level
-//! testing.  See `docs/engineering/zakura-range-lookup-evaluation.md`.
+//! testing.  See `docs/engineering/proof-systems.md`.
 //!
 //! # Limitations
 //!

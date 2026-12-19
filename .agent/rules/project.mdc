@@ -51,6 +51,10 @@ Lint可能化のため、規範ルールは **Rule ID** を持つ。
 | SYW-TEST-007 | MUST | manual | fail closed | runner/toolchain/target/archive/fixture欠落、0 tests、skip、timeoutを成功扱いしない |
 | SYW-TEST-008 | MUST | manual | coverage/契約 | 現行 coverage と明示非対応表を維持し、未置換の必須 gate を削除しない |
 | SYW-TEST-009 | MUST | config | 実行入口 | nimble test / testWasi / buildWasmを入口とし、CIとローカルで同一のci/ scriptを使う |
+| SYW-DOC-001 | MUST | manual | 正規文書 | 現行契約は単一の正規文書を更新し、重複本文を作らない |
+| SYW-DOC-002 | MUST | manual | 文書保守 | 仕様変更時に旧記述を置換・削除し、廃止仕様を現行文書に残さない |
+| SYW-DOC-003 | MUST | manual | 証跡・安全性 | 有効な安全性根拠、非対応、未解決リスク、検証 provenance を維持する |
+| SYW-DOC-004 | MUST NOT | manual | タスク文書 | 完了タスクや実行ログごとの ADR / engineering 文書を作らない |
 
 ## 1. 目的・スコープ
 このプロジェクトでは、RustCryptoをRust側で利用し、C言語FFI向けの静的アーカイブとしてビルドし、NimからFFI経由で安全に呼び出せるラッパーライブラリを作る。
@@ -112,7 +116,7 @@ Nim公開APIは、`ptr uint8`や`csize_t`を直接使う低水準procと、`stri
 
 ## 6. 検証方針
 
-検証の正規面はNim公開APIである。NativeとWasmer上のWASIが同じNimテストを実行し、RustはNimから観測できない内部不変条件だけを検証する。JavaScript実行基盤はテスト実行経路に含めない。現行方針は ADR-0126 を参照する。旧方針は Git 履歴で参照する。
+検証の正規面はNim公開APIである。NativeとWasmer上のWASIが同じNimテストを実行し、RustはNimから観測できない内部不変条件だけを検証する。JavaScript実行基盤はテスト実行経路に含めない。現行方針は [ADR 索引](../../docs/adr/README.md) と [engineering 索引](../../docs/engineering/README.md) から参照する。旧方針は Git 履歴で参照する。
 
 ### 6.1 検証マトリクス
 
@@ -172,6 +176,7 @@ JS adapterが純粋なテスト専用品であることを確認できた場合�
 未置換の必須検証を削除しない。公開 API は Nim、内部不変条件は Rust、
 feature/ABI/archive は build-time gate で検証する。
 Native/WASI/Bare の実行範囲と非対応を区別し、未監査・非保証を維持する。
+古い移行台帳や完了時点のケース件数を恒久的な現行 coverage として複製しない。
 
 ### 6.10 [SYW-TEST-009] 実行入口とCI
 
@@ -189,8 +194,10 @@ CIはS1 native、S2 WASI、S3 Bare Wasmを中心に構成し、archive/feature/s
 
 ## 8. ドキュメント管理
 
-- **MUST** 現行仕様を正規文書一か所で管理し、他の文書から参照する。
-- **MUST** 設計変更時は本文を更新し、置換済みの記述を削除する。
-- **MUST** 安全性の根拠、非対応、未解決リスク、検証の provenance を維持する。
-- **MUST NOT** 完了タスクの進捗や実行ログを ADR・engineering に追記し続ける。
-- **SHOULD** 既存文書を更新し、過去の詳細は固定 commit を参照する。
+[SYW-DOC-001][MUST][manual] 共通規則は本ファイル、設計判断は `docs/adr/`、内部設計・保守手順は `docs/engineering/`、公開契約は `docs/*.md` の正規資料で管理する。同じ仕様本文や表を複製せず、正規資料へリンクする。ソース・テストと文書に矛盾を見つけた場合、文書だけで仕様を変更せず、正しい契約の根拠を確認して双方を同期する。
+
+[SYW-DOC-002][MUST][manual] 現行設計の変更時は正規文書を更新し、置換された仕様、旧コマンド、完了済みの作業経緯を現行資料から削除する。完全に置換された ADR / engineering 資料を archive や historical ディレクトリへ移してはならない。過去の設計・実装・測定・作業履歴は固定 commit、終了済み Issue / PR、必要な release note で参照する。
+
+[SYW-DOC-003][MUST][manual] 現在有効な安全性根拠、非対応、未解決リスク、検証 provenance、KAT 出典と profile identity を保持する。過去 commit の実行結果を現行 HEAD の PASS として扱わず、未実施の検証を実施済みと記さない。
+
+[SYW-DOC-004][MUST NOT][manual] 完了タスク、実行ログ、PR、フェーズごとに ADR / engineering 文書を作成したり、既存資料へ進捗記録を追記し続けたりしない。既存の現行文書を更新し、情報が現在も有効かを確認してから残す。

@@ -27,13 +27,13 @@
 > テスト実行経路・継続保証ではない。現在は Native Nim tests、Wasmer/WASI 実行
 > （対応範囲は capability table）、Bare Wasm の build/link-only 検証。Browser /
 > Web Crypto / ICP host API の実行を保証しない。詳細は
-> [test-platform-runbook.md](engineering/test-platform-runbook.md) と
-> [wasi-capability-table.md](engineering/wasi-capability-table.md)。
+> [testing.md](engineering/testing.md) と
+> [capabilities.md](engineering/capabilities.md)。
 >
 > **安全性:** すべての profile は未監査・production 未承認。FRI は自動的に PQ-safe
 > ではなく、Pasta IPA / BLS12-381 は古典的暗号仮定に依存する。単一 field element
 > digest の generic collision は約 127.5-bit。AI-proof / PQ-safe / 128-bit security を
-> 無条件に主張しない。実行結果は [bn254-stage-d-evidence.md](engineering/bn254-stage-d-evidence.md)
+> 無条件に主張しない。実行結果は [proof-systems.md](engineering/proof-systems.md)
 > を参照する。
 
 ## 1. Current dependency matrix
@@ -101,8 +101,8 @@ own threat model.
 ## 3. Target matrix（contract / scope）
 
 以下は 0.4.0 の対応範囲契約である。実際のテスト結果・件数・未実行 target は
-[bn254-stage-d-evidence.md](engineering/bn254-stage-d-evidence.md) と
-[wasi-capability-table.md](engineering/wasi-capability-table.md) を参照する。
+[proof-systems.md](engineering/proof-systems.md) と
+[capabilities.md](engineering/capabilities.md) を参照する。
 Browser / JS / Node / PocketIC 実行は現在の test guarantee ではない。
 
 | Backend | Linux x86_64 | macOS arm64 | wasm32-unknown-unknown | wasm32-wasip1 |
@@ -117,8 +117,8 @@ Browser / JS / Node / PocketIC 実行は現在の test guarantee ではない。
 "build/link-only" is S3 and not an execution PASS. Wasmer/WASI does not guarantee
 Browser, Web Crypto, or ICP host API execution. The former #121 / #120 migration
 examples remain consumer-owned, experimental / unaudited / production-blocked; their
-current results are in [halo2-kzg-migration-evidence.md](engineering/halo2-kzg-migration-evidence.md)
-§7 and [plonk-bn254-migration-evidence.md](engineering/plonk-bn254-migration-evidence.md).
+current results are in [proof-systems.md](engineering/proof-systems.md)
+§7 and [proof-systems.md](engineering/proof-systems.md).
 Historical legacy-measurement rows are superseded and are not current support guarantees.
 
 ## 4. Per-algorithm archive ownership（0.4.0）
@@ -156,7 +156,7 @@ Ownership is defined by `rustcrypto-ffi/tools/archives.json` and validated by
   non-BN254 coexistence must preserve dependency direction: no non-BN254 archive/module
   may import/call/depend on BN254. Symbol/archive/dependency enforcement is by the
   repo gates; actual gate results are in
-  [bn254-stage-d-evidence.md](engineering/bn254-stage-d-evidence.md).
+  [proof-systems.md](engineering/proof-systems.md).
 
 ## 5. Migration priority（ADR-0114）
 
@@ -179,11 +179,11 @@ cast, reduced, truncated, or reinterpreted. See
 
 See also [v0.4.0 release notes](releases/v0.4.0.md),
 [ADR-0114](adr/ADR-0114-migration-priority.md),
-[ADR-0115](adr/ADR-0115-bls12381-hash-profile-review.md),
-[ADR-0116](adr/ADR-0116-experimental-hash-profile-selection.md),
+[ADR-0110](adr/ADR-0110-groth16-bls12381.md),
+[ADR-0110](adr/ADR-0110-groth16-bls12381.md),
 [ADR-0118](adr/ADR-0118-groth16-bls12381-v2-cutover.md),
 [hash-profiles.md](hash-profiles.md), [field-profiles.md](field-profiles.md), and
-[bn254-stage-d-inventory.md](engineering/bn254-stage-d-inventory.md).
+[proof-systems.md](engineering/proof-systems.md).
 
 ## 6. Historical notes（superseded）
 
@@ -201,12 +201,12 @@ See also [v0.4.0 release notes](releases/v0.4.0.md),
 - **#121 Halo2 KZG 廃止設計（2026-12-16/17）:** `halo2_kzg` の新規用途廃止と
   Pasta IPA / Goldilocks FRI 移行例の設計・ローカル検証は歴史的記録。現行では
   `halo2_kzg` 自体が削除され、移行例の詳細は
-  [halo2-kzg-migration-guide.md](engineering/halo2-kzg-migration-guide.md) /
-  [halo2-kzg-migration-evidence.md](engineering/halo2-kzg-migration-evidence.md) を参照。
+  [proof-systems.md](engineering/proof-systems.md) /
+  [proof-systems.md](engineering/proof-systems.md) を参照。
 - **#120 PLONK/BN254 廃止設計（2026-12-18）:** `plonk_bn254` / genshi KZG は削除済み。
   移行例の詳細は
-  [plonk-bn254-migration-guide.md](engineering/plonk-bn254-migration-guide.md) /
-  [plonk-bn254-migration-evidence.md](engineering/plonk-bn254-migration-evidence.md) を参照。
+  [proof-systems.md](engineering/proof-systems.md) /
+  [proof-systems.md](engineering/proof-systems.md) を参照。
 - 旧 `halo2-axiom` vendoring / patch 手順、genshi / snark-verifier / light-poseidon の
   利用記録、旧 legacy / field-only target 測定、Node/Chromium/PocketIC 実行結果は
   すべて historical / superseded であり、現行の依存・テスト手順・support guarantee では

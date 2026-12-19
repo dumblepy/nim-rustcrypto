@@ -1,38 +1,36 @@
-# ADR index
+# ADR 索引
 
-設計判断と採用理由を管理する。
+各 ADR は現行の設計判断を記録する。公開 API / wire / profile は個別の公開仕様、内部の検証・保守手順は [README.md](../engineering/README.md) を正とする。
 
-- [0070-groth16-prover](0070-groth16-prover.md)
-- [0106-lean-pq-signatures](0106-lean-pq-signatures.md)
-- [ADR-0085-spartan-whir](ADR-0085-spartan-whir.md)
-- [ADR-0091-plonky3](ADR-0091-plonky3.md)
-- [ADR-0095-bulletproofs-r1cs](ADR-0095-bulletproofs-r1cs.md)
-- [ADR-0097-per-algorithm-ffi-archives](ADR-0097-per-algorithm-ffi-archives.md)
-- [ADR-0101-plonky3-application](ADR-0101-plonky3-application.md)
-- [ADR-0103-plonky3-upstream-first](ADR-0103-plonky3-upstream-first.md)
-- [ADR-0105-zakura](ADR-0105-zakura.md)
-- [ADR-0107-plonky3-application-profile-r1-cutover](ADR-0107-plonky3-application-profile-r1-cutover.md)
-- [ADR-0108-plonky3-air-framework-boundary](ADR-0108-plonky3-air-framework-boundary.md)
-- [ADR-0109-plonky3-air-framework-ownership](ADR-0109-plonky3-air-framework-ownership.md)
-- [ADR-0110-groth16-bls12381](ADR-0110-groth16-bls12381.md)
-- [ADR-0111-bn254-field-only-and-hash-profiles](ADR-0111-bn254-field-only-and-hash-profiles.md)
-- [ADR-0112-fri-external-hash-separation](ADR-0112-fri-external-hash-separation.md)
-- [ADR-0113-bls12381-hash-gadget-blocked](ADR-0113-bls12381-hash-gadget-blocked.md)
-- [ADR-0114-migration-priority](ADR-0114-migration-priority.md)
-- [ADR-0115-bls12381-hash-profile-review](ADR-0115-bls12381-hash-profile-review.md)
-- [ADR-0116-experimental-hash-profile-selection](ADR-0116-experimental-hash-profile-selection.md)
-- [ADR-0117-h3-hmac-constraint-cap](ADR-0117-h3-hmac-constraint-cap.md)
-- [ADR-0118-groth16-bls12381-v2-cutover](ADR-0118-groth16-bls12381-v2-cutover.md)
-- [ADR-0119-h3-poseidon-keyed-sponge-prf](ADR-0119-h3-poseidon-keyed-sponge-prf.md)
-- [ADR-0120-groth16-prepared-key-cache](ADR-0120-groth16-prepared-key-cache.md)
-- [ADR-0121-groth16-prepared-key-c-abi](ADR-0121-groth16-prepared-key-c-abi.md)
-- [ADR-0122-goldilocks-prf-key-space-v2](ADR-0122-goldilocks-prf-key-space-v2.md)
-- [ADR-0123-groth16-prepared-key-memory-budget](ADR-0123-groth16-prepared-key-memory-budget.md)
-- [ADR-0124-goldilocks-full-digest-prf-context](ADR-0124-goldilocks-full-digest-prf-context.md)
-- [ADR-0125-p2-icp-verify-only-scope](ADR-0125-p2-icp-verify-only-scope.md)
-- [ADR-0126-nim-centered-test-platform](ADR-0126-nim-centered-test-platform.md)
-- [ADR-0127-zakura-pasta-migration](ADR-0127-zakura-pasta-migration.md)
-- [ADR-0128-zakura-hardening-and-u128-conservation](ADR-0128-zakura-hardening-and-u128-conservation.md)
-- [ADR-0129-zakura-highload-optin-profile](ADR-0129-zakura-highload-optin-profile.md)
-- [ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration](ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md)
-- [ADR-0131-plonk-bn254-genshi-kzg-abolition-pasta-fri-migration](ADR-0131-plonk-bn254-genshi-kzg-abolition-pasta-fri-migration.md)
+## 現行 ADR
+
+- [ADR-0085](ADR-0085-spartan-whir.md)
+- [ADR-0091](ADR-0091-plonky3.md)
+- [ADR-0095](ADR-0095-bulletproofs-r1cs.md)
+- [ADR-0097](ADR-0097-per-algorithm-ffi-archives.md)
+- [ADR-0105](ADR-0105-zakura.md)
+- [ADR-0106: lean PQ signatures](0106-lean-pq-signatures.md)
+- [ADR-0110](ADR-0110-groth16-bls12381.md)
+- [ADR-0111](ADR-0111-bn254-field-only-and-hash-profiles.md)
+- [ADR-0112](ADR-0112-fri-external-hash-separation.md)
+- [ADR-0114](ADR-0114-migration-priority.md)
+- [ADR-0118](ADR-0118-groth16-bls12381-v2-cutover.md)
+- [ADR-0119](ADR-0119-h3-poseidon-keyed-sponge-prf.md)
+- [ADR-0122](ADR-0122-goldilocks-prf-key-space-v2.md)
+- [ADR-0124](ADR-0124-goldilocks-full-digest-prf-context.md)
+- [ADR-0125](ADR-0125-p2-icp-verify-only-scope.md)
+- [ADR-0126](ADR-0126-nim-centered-test-platform.md)
+
+## 統合済み番号
+
+番号は再利用しない。下記の旧判断は後継 ADR に有効な判断だけを統合した。置換済みの旧本文・作業履歴は [基準 commit `129c1dd`](https://github.com/dumblepy/nim-rustcrypto/tree/129c1ddc1e2452efe2ff759bfdbbc36b8484af47/docs/adr) と Git 履歴を参照する。
+
+| 旧 ADR | 現行の参照先 |
+|---|---|
+| 0070 | [0118](ADR-0118-groth16-bls12381-v2-cutover.md)（Groth16 v2-only）、[0114](ADR-0114-migration-priority.md)（BN254 retired 境界） |
+| 0101, 0103, 0107–0109 | [0091](ADR-0091-plonky3.md) |
+| 0113, 0115, 0116 | [0110](ADR-0110-groth16-bls12381.md) |
+| 0117 | [0119](ADR-0119-h3-poseidon-keyed-sponge-prf.md) |
+| 0120, 0121, 0123 | [0118](ADR-0118-groth16-bls12381-v2-cutover.md) |
+| 0127–0129 | [0105](ADR-0105-zakura.md) |
+| 0130–0131 | [0114](ADR-0114-migration-priority.md)（退役 backend の現行拒否境界） |

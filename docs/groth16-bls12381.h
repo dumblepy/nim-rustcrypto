@@ -31,8 +31,8 @@
  *
  * See docs/groth16-bls12381.md, docs/groth16-bls12381-prover.md and
  * docs/adr/ADR-0110-groth16-bls12381.md. The prepared-key ABI and its
- * lifecycle/caps are specified by docs/adr/ADR-0121-groth16-prepared-key-c-abi.md
- * and docs/engineering/groth16-prepared-key-ffi.md.
+ * lifecycle/caps are specified by docs/adr/ADR-0118-groth16-bls12381-v2-cutover.md
+ * and docs/engineering/proof-systems.md.
  */
 #include <stddef.h>
 #include <stdint.h>

@@ -15,7 +15,7 @@
 - 退役 archive ID `plonk_bn254` は manifest / 配布物から削除。旧 `RCPLK1` VK / proof /
   public input は受理されず、別 wire へ再割当しない。旧 fixture も tree から削除された。
 
-## 移行先（#120 / ADR-0131）
+## 移行先（#120 / ADR-0114）
 
 旧 proof / VK / SRS / public input の変換ではなく、原 statement を再設計・再証明する。
 cast / reduce / truncate / reinterpret / silent fallback は禁止する。
@@ -27,9 +27,9 @@ cast / reduce / truncate / reinterpret / silent fallback は禁止する。
 
 - 新 profile は旧 `RCPLK1` を受理せず、旧 verifier も存在しない。新 proof / VK / SRS は
   独立に生成・pin する。
-- 詳細は [ADR-0131](adr/ADR-0131-plonk-bn254-genshi-kzg-abolition-pasta-fri-migration.md)、
-  [PLONK/BN254 移行ガイド](engineering/plonk-bn254-migration-guide.md)、
-  [移行 evidence](engineering/plonk-bn254-migration-evidence.md)（historical/current の
+- 詳細は [ADR-0114](adr/ADR-0114-migration-priority.md)、
+  [PLONK/BN254 移行ガイド](engineering/proof-systems.md)、
+  [移行 evidence](engineering/proof-systems.md)（historical/current の
   区分は文書内の注記に従う）、[migration-bn254-field-profiles.md](migration-bn254-field-profiles.md)。
 - 移行例も experimental / 未監査 / production-blocked。Browser / JS / Node / PocketIC は
   現行テスト保証ではない。

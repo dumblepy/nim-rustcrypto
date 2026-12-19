@@ -19,6 +19,11 @@ BN254 依存 backend を新規の資産・proof 用途の安全性前提にし�
 - 移行先は Plonky3、Zakura、experimental BLS12-381 v2。
   旧 proof、root、nullifier、PK/VK、SRS、digest の変換・再利用を禁止する。
   旧 ID を再割当せず、互換 shim と silent fallback を提供しない。
+- Halo2 KZG/BN254 SHPLONK、PLONK/BN254 genshi KZG / RCPLK1 の各 API、
+  ABI、feature、archive、実行 fixture は削除済みで、継続検証を提供しない。
+  consumer 回路は Zakura/Pasta IPA または Plonky3 の現行 profile へ再実装し、
+  statement、public input、descriptor、digest を個別に固定する。BLS12-381 KZG
+  は採用していない。
 
 ## Consequences
 
@@ -28,8 +33,8 @@ PQ-safe や 128-bit security を主張しない。
 
 ## References
 
-- [独立化契約](../engineering/bn254-stage-d-inventory.md)
-- [依存境界](../engineering/bn254-cargo-closure-matrix.md)
 - [移行ガイド](../migration-bn254-field-profiles.md)
-- [検証記録](../engineering/bn254-stage-d-evidence.md)
-- [旧段階計画](https://github.com/dumblepy/nim-rustcrypto/blob/129c1ddc1e2452efe2ff759bfdbbc36b8484af47/docs/adr/ADR-0114-migration-priority.md)
+- [BN254 codec boundary](ADR-0111-bn254-field-only-and-hash-profiles.md)
+- [Plonky3 migration profile](ADR-0091-plonky3.md)
+- [Zakura migration profile](ADR-0105-zakura.md)
+- [BLS12-381 experimental profile](ADR-0110-groth16-bls12381.md)

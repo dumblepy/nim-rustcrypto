@@ -10,7 +10,7 @@ byte encoding** と C ABI / Nim API の契約を固定する。hash / curve / pr
   bundle に含まれ、BN254 非依存である。BN254 Fr codec / G1/G2 は 0.4.0 の独立 opt-in
   `bn254` feature（Nim `-d:rustcryptoBn254`、archive `bn254` / `bn254_field`）で提供
   される。実装・検証結果は
-  [engineering/bn254-stage-d-evidence.md](engineering/bn254-stage-d-evidence.md) を
+  [proof-systems.md](engineering/proof-systems.md) を
   参照する（未実行の結果は主張しない）。
 - **0.4.0 の配布境界:** 標準 default bundle に `bn254` / `bn254_field` archive は
   含まれない。標準に残る `field_profile` archive は複数 field の純粋な canonical codec
@@ -135,9 +135,9 @@ int rustcrypto_field_profile_validate(
   詳細は [bn254.md](bn254.md) と [release-artifacts.md](release-artifacts.md)。
 
 > 実装・検証状態: Rust/Nim tests・fresh consumer・symbol closure・bundle listing の
-> 実行結果は [engineering/bn254-stage-d-evidence.md](engineering/bn254-stage-d-evidence.md)
+> 実行結果は [proof-systems.md](engineering/proof-systems.md)
 > を参照する。旧時点の記録は
-> [engineering/hash-profile-kat.md](engineering/hash-profile-kat.md) に historical として
+> [crypto-safety.md](engineering/crypto-safety.md) に historical として
 > 残る。
 
 ## 4. Nim API
@@ -248,5 +248,5 @@ proc name*(profile: FieldProfileId): string
 - [hash-profiles.md](hash-profiles.md)
 - [migration-bn254-field-profiles.md](migration-bn254-field-profiles.md)
 - [bn254.md](bn254.md)
-- [engineering/bn254-stage-d-inventory.md](engineering/bn254-stage-d-inventory.md)
-- [engineering/bn254-stage-d-evidence.md](engineering/bn254-stage-d-evidence.md)
+- [proof-systems.md](engineering/proof-systems.md)
+- [proof-systems.md](engineering/proof-systems.md)

@@ -11,7 +11,7 @@
 ## Prepared keys live in process-local handles because upstream
 ## `zakura-halo2-proofs` 4.0.0 has no public VK/PK wire format; public params
 ## have a strict `RCZKURPS` artifact.  Browser WASM, Udon/Bento adapters and
-## ICP verifier packaging are tracked in `docs/adr/ADR-0127-zakura-pasta-migration.md`.
+## ICP verifier packaging are tracked in `docs/adr/ADR-0105-zakura.md`.
 ##
 ## **Not the BN254 Halo2 IPA API:** proofs, keys, fields and wire magic are not
 ## interchangeable with `rustcrypto/algorithm/halo2_ipa`.

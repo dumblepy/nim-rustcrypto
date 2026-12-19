@@ -58,7 +58,7 @@ wrong total/fee, u128 overflow/underflow, non-boolean direction, tampered proof
 and stale-handle rejection. The circuit needs `k = 14` because it runs 64
 Poseidon permutations; the profile accepts `k = 14..=15`.
 
-`0x2_0002` and `0x2_0003` are **heavy opt-in external profiles** (ADR-0129).
+`0x2_0002` and `0x2_0003` are **heavy opt-in external profiles** (ADR-0105).
 T08/T17/T18 Native/WASI measurements are recorded in the engineering docs;
 Native default multicore formal candidate prove p50/p95 was 1.40/1.85 s and
 1.56/1.78 s, while T08 single-worker baseline was 7.12/7.71 s and 7.77/8.47 s
@@ -90,7 +90,7 @@ and store self-generated native regression vectors (not third-party KATs).
 cargo test --locked --test prf
 ```
 
-See [docs/engineering/pasta-prf.md](../../docs/engineering/pasta-prf.md).
+See [crypto-safety.md](../../docs/engineering/crypto-safety.md).
 **Experimental, not audited, no production use.**
 
 ## Combined two-path / PRF×2 circuit (experimental)
@@ -129,7 +129,7 @@ mutations, u128 overflow/underflow, non-canonical keys, wrong witness lengths
 A single `Fp` PRF output has a generic bound near `2^-127.5`; this is **not**
 strict 128-bit security, and no multi-element digest is used by this P2
 profile. See
-[docs/engineering/pasta-prf-composite.md](../../docs/engineering/pasta-prf-composite.md).
+[crypto-safety.md](../../docs/engineering/crypto-safety.md).
 **Experimental, not audited, no production use.**
 
 ## Why keys live in handles
@@ -152,144 +152,29 @@ processes or cold starts. See `docs/zakura.md` and ADR-0105 for details.
 - The circuit id and digest are example values; a real application must pick a
   unique id/version and pin the digest out of band.
 
-## Historical target suitability note (S03 2026-12-12, superseded)
+## Supported build and verification scope
 
-The S03 table recorded the state before the consumer-owned adapters existed.
-Its "no C ABI/Nim/WASI path" statements are **historical/superseded** by the
-current gates below: the example now exposes 15 consumer-owned C ABI roots,
-same-source Native/WASI Nim consumers for prover and verify-only paths, and
-external Bare final-link validation (link-only, never executed). Node/Browser/
-ICP runtime adapters are historical records under ADR-0126, not current test
-entrypoints. Current library built-in coverage is 12 circuits; the external
-example remains a separate consumer-owned 3-profile crate.
+The example remains a compile-time, consumer-owned experimental integration. Its
+circuits are not registered in `rustcrypto-ffi`; it owns its C ABI roots and
+links its own static library. Persistent VK/PK artifacts, third-party audit,
+production approval, and security/performance guarantees are out of scope.
 
-| target | historical S03 status | current status (2026-12-16) |
-|---|---|---|
-| native linux-x86_64 | PASS (Rust tests) | Rust tests + Native Nim consumer (`ci/test_zakura_external_nim.sh`) + verify-only consumer |
-| wasm32-unknown-unknown | PASS (compile only) | verify-only/external Bare final link only (`ci/test_zakura_external_verifyonly.sh`); never executed |
-| wasm32-wasip1 | PASS (compile only) | Wasmer 7.6.0 Native/WASI Nim prover and verify-only consumers (63 checks) |
-| Nim / C ABI | NOT SUPPORTED at S03 | **SUPPORTED** via example-local Nim bindings and 15 C ABI roots; S03 "Nim not supported" is historical |
-| Node WASM / Browser Worker | NOT SUPPORTED at S03 | historical adapters only; superseded by ADR-0126, not current gate |
-| ICP verify-only | NOT SUPPORTED at S03 | existing canister examples link-only smoke; ICP/PocketIC runtime out of current gate |
+- Native: Rust tests and the Nim consumer gate run through
+  `ci/test_zakura_external_nim.sh`.
+- WASI: the same Nim consumer source runs under Wasmer through that gate.
+- Bare Wasm: `ci/test_zakura_external_verifyonly.sh` performs final-link and
+  symbol checks only; it does not execute the module.
+- Browser, Node, Web Crypto, ICP, and PocketIC execution are not current test
+  guarantees. Current shared test contracts and support boundaries are in
+  [testing](../../docs/engineering/testing.md) and
+  [capabilities](../../docs/engineering/capabilities.md).
 
-`zakura-halo2-proofs` is now selected per target, mirroring `rustcrypto-ffi`:
-native keeps `features = ["batch", "multicore"]`, wasm32 uses `["batch"]` only
-(see `[target.'cfg(...)'.dependencies]` in `Cargo.toml`). The earlier
-`maybe_rayon` / `current_num_threads` failure was a feature-selection issue, not
-a constraint or witness defect, and no longer reproduces.
-
-**Historical S03 note:** those wasm results were `cargo check`/`cargo build`
-only at the time. The S05 runtime adapters and T06c Native/WASI Nim consumer
-below supersede this for the local C ABI/Nim/WASI path; Browser/Node/ICP
-adapters are not part of the current #128 local gate. See
-[docs/engineering/pasta-wasm-target.md](../../docs/engineering/pasta-wasm-target.md).
-
-The circuit is not linked into the core library or the `plonky3_app` bundle;
-see `docs/engineering/p1-p2-prf-target-matrix.md` for the archive-isolation
-checks and the full P1/P2 matrix.
-
-## Runtime adapters (S05 2026-12-12, current status superseded by T16/T20)
-
-The compile-time `ApprovedCircuit` registration is wrapped by minimal
-consumer-side adapters; `rustcrypto-ffi` still owns no external-circuit root and
-the core archive bundle is unchanged. The S05 table below includes historical
-Node/Browser/Node-WASI/ICP records; under ADR-0126 those are **historical /
-superseded**, not current test instructions or execution guarantees. Current
-official gates are `ci/test_zakura_external_nim.sh` (Native↔WASI prover,
-3 profiles / 15 roots, 9 parser-required external targets),
-`ci/test_zakura_external_verifyonly.sh` (Native/WASI verify-only 63 checks each,
-3 profiles, 15 ABI roots with prove stubs returning status 27, Bare link-only
-with 12 non-prove roots GC'ing prove stubs; k=14 bounded timeout default 600 s),
-`ci/validate_zakura_verifyonly_fixtures.py` (all-12 built-in fixture manifest),
-and `ci/parse_zakura_external_log.py` (21 regression tests). External Bare is
-link-only and is not an execution PASS.
-
-| target | current status | entry point |
-|---|---|---|
-| native C ABI | **PASS** | `src/ffi.rs` → `zakura_external_{two_path_u128,prf,prf_unit}_{prepare,prove,verify,verify_pinned,instances}` in `target/release/libzakura_external_circuit.a` (15 roots) |
-| Nim Native/WASI prover | **PASS** | example-local Nim wrappers + same-source Native and wasm32-wasip1 `nim/external_consumer.nim`; `ci/test_zakura_external_nim.sh` |
-| Nim Native/WASI verify-only | **PASS (63 checks each)** | dedicated `nim/verifyonly_consumer.nim` with `-d:zakuraExternalVerifyOnly` + `nim/zakura_external_verifyonly_manifest.json`; `ci/test_zakura_external_verifyonly.sh` |
-| Bare Wasm | **BUILD/LINK-ONLY** | verify-only staticlib + `bare/verifyonly_probe.rs` final link via rust-lld; 12 non-prove roots, prove stubs GC'd, not executed |
-| Node WASM | **historical / superseded** | old `examples/zakura-external-circuit-wasm` + `web/zakura-external-circuit/smoke.mjs` records; not current gate |
-| Browser Worker | **historical / superseded** | old `web/zakura-external-circuit/worker.mjs` Chromium records; not current gate |
-| ICP verify-only | **historical / link-only** | existing canister examples build/link only; `canister_init` k=14 runtime blocker recorded in ADR-0125; ICP/PocketIC execution out of current gate |
-
-```sh
-cd /application
-WASI_SDK_PATH=/tmp/opencode/wasi-sdk \
-WASMER=/tmp/opencode/wasmer-extract/bin/wasmer \
-  bash ci/test_zakura_external_verifyonly.sh
-```
-
-The S05 single-thread Node/Worker timings (witness 2320 B, public 228 B,
-proof 7744 B, prepare ≈68/75 s, prove ≈41/39 s, linear memory ≈555 MB) are
-historical smoke timings, not current performance evidence. Current Native/WASI
-measurements are in
-[`zakura-benchmark-122-expanded.md`](../../docs/engineering/zakura-benchmark-122-expanded.md)
-and [`zakura-profiling-optimization-122.md`](../../docs/engineering/zakura-profiling-optimization-122.md).
-
-## Native/WASI Nim consumer gate (T06c, 2026-12-16)
-
-The consumer-owned crate now exposes all three external profiles through
-15 C ABI roots (five per profile) in the same `libzakura_external_circuit.a`:
-
-- `0x2_0002` (`two-path-u128`, k=14, 4 public values):
-  `zakura_external_two_path_u128_{prepare,prove,verify,verify_pinned,instances}`
-- `0x2_0003` (`two-path-u128-prf`, k=14, 6 public values):
-  `zakura_external_prf_{prepare,prove,verify,verify_pinned,instances}`
-- `0x2_0004` (`prf`, k=8, 1 public value):
-  `zakura_external_prf_unit_{prepare,prove,verify,verify_pinned,instances}`
-
-These are consumer-owned example symbols, never built-in `rustcrypto_zakura_*`
-external-circuit roots; the core archive bundle contains none of them. The core
-`rustcrypto_zakura_release` / `rustcrypto_zakura_handle_digest` entry points come
-from the normal manifest-linked core archive.
-
-Nim bindings live under `nim/`: `zakura_external_two_path_u128.nim`,
-`zakura_external_prf.nim`, `zakura_external_prf_unit.nim`, and the shared
-type-first consumer `external_consumer.nim`. The same Nim source compiles and
-runs on Native Linux x86_64 and wasm32-wasip1/Wasmer 7.6.0. It staticRead-embeds
-the checked-in public fixtures under `tests/fixtures/zakura/external/` (with an
-independent `manifest.json` pin), constructs deterministic synthetic witnesses
-in memory (never written or logged), verifies fixtures and negatives, proves,
-and exchanges fresh public proof files Native↔WASI in separate processes.
-
-```sh
-export WASI_SDK_PATH=${WASI_SDK_PATH:-/tmp/opencode/wasi-sdk}
-export WASMER=${WASMER:-/tmp/opencode/wasmer-extract/bin/wasmer}
-bash ci/test_zakura_external_nim.sh
-```
-
-The gate validates the fixture manifest and regenerates public fixtures via
-`cargo run --example export_external_circuit_fixtures` to confirm pinned digests
-and shapes, builds both target staticlibs, checks the exact 15-root symbol set,
-checks core-archive isolation, then runs Native and WASI consumer processes and
-the reverse proof-direction verification. `ci/test_zakura.sh` also runs all 9
-required external Rust test targets through `ci/parse_zakura_external_log.py`
-(including `descriptor_binding` for T01/T14 binding regressions); the parser
-has 21 regression tests. It requires the pinned Rust/Nim/WASI toolchain and
-fails closed on missing tools, fixtures, roots or proof checks.
-`ci/test_wasi_profiles.sh` invokes the Native/WASI gates in the S2 environment
-(where WASI SDK/Wasmer are configured), leaving Native-only
-`ci/test_zakura.sh` independent of WASI environment variables.
-
-T16 adds the dedicated **verify-only** consumer for these same 3 profiles:
-`nim/verifyonly_consumer.nim` (same Nim source compiled for Native and
-wasm32-wasip1) verifies public fixtures, pins, tamper/wrong-public/indices/
-length/handle/profile negatives, prove-stub status 27 with unchanged output,
-stale handle, and release. Native and WASI each pass 63 checks. The same
-`ci/test_zakura_external_verifyonly.sh` run also checks the three target
-verify-only archives expose the expected 15 ABI roots (prove stubs only), that
-core archives contain no consumer-owned `zakura_external_*` roots and no
-forbidden prover/secret-RNG symbols, and performs an external Bare
-`wasm32-unknown-unknown` final link (12 non-prove roots retained, prove stubs
-GC'd) without executing it. The library's built-in verify-only coverage is
-separate: all 12 built-in circuits / 60 public fixture files + manifest, 9
-Native/WASI Nim cases, and a 19-root / 1,819,567-byte Bare probe final link
-(see [`zakura-verifyonly-coverage-122.md`](../../docs/engineering/zakura-verifyonly-coverage-122.md)).
-
-Historical Node/Browser/ICP adapter sources and S05 Node/PocketIC measurements
-are superseded by ADR-0126 and are not part of the current test gate. The
-current scope is Native Rust/Nim, wasm32-wasip1/Wasmer execution, and Bare
-link-only validation; experimental / not audited / not production-approved /
-blocked for persistent VK/PK artifacts remains.
+The external consumer gate validates pinned public fixtures, builds target
+archives, checks root ownership and core archive isolation, and exercises proof
+verification and negative cases. Its Rust regression tests run through
+`ci/test_zakura.sh`; verify-only behavior is covered by
+`ci/test_zakura_external_verifyonly.sh`. Run them from `/application` with the
+pinned Rust, Nim, WASI SDK, and Wasmer toolchains configured. Current security
+limits and KAT provenance are summarized in
+[crypto-safety](../../docs/engineering/crypto-safety.md); measurement provenance
+is in the [benchmark index](../../docs/engineering/README.md).

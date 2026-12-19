@@ -5,7 +5,7 @@
 - Status: Accepted（#128 PR scope、experimental）
 - Date: 2026-12-15
 - Related: ADR-0097, ADR-0110, ADR-0118, ADR-0125,
-  `docs/engineering/test-migration.md`,
+  `docs/engineering/testing.md`,
   `.agent/rules/project.mdc` 6章
 
 ## Context
@@ -66,7 +66,7 @@
 
 Nim 2.2.12 は `--os:wasi` を持たないため、S2 は `--os:linux --cpu:wasm32`、
 WASI SDK の clang/sysroot、`-d:rustcryptoWasi` を使ってビルドする。正確な
-flags は `ci/test_wasi.sh` と `docs/engineering/test-migration.md` に記録する。
+flags は `ci/test_wasi.sh` と `docs/engineering/testing.md` に記録する。
 
 ## Support matrix
 
@@ -79,7 +79,7 @@ flags は `ci/test_wasi.sh` と `docs/engineering/test-migration.md` に記録�
 | Zakura / Pasta | MUST | capability table に従う | MUST（link のみ） | 既存 native を維持 |
 | leanSPHINCS / XMSS / VM | MUST | 非対応を明示 | 非対応を明示 | Native-only を維持 |
 
-WASI で実行不能な機能は `docs/engineering/wasi-capability-table.md` に理由と
+WASI で実行不能な機能は `docs/engineering/capabilities.md` に理由と
 代替検証を明記する。既存 supported 機能の失敗を skip で回避しない。
 
 ## Consequences
@@ -147,11 +147,11 @@ rollback に限定し、恒久的な二重運用にしない。
   - 必須 symbol 欠落、想定外 import、対象外 target はすべて nonzero。
   - verify-only profile で prover symbol 混入 0 を確認。
 - T03/T04/T05/T07/T08/T09 の実測結果は進行に合わせて
-  `docs/engineering/test-migration.md` と
-  `docs/engineering/wasi-capability-table.md` に追記する。
+  `docs/engineering/testing.md` と
+  `docs/engineering/capabilities.md` に追記する。
 
 ## Status of this ADR
 
 Accepted。Native/WASI の実行と Bare の build/link 検証を維持する。
-CI の契約は [runbook](../engineering/test-platform-runbook.md) と
-[CI 契約](../engineering/ci-consolidation-ledger.md) を参照する。
+CI の契約は [runbook](../engineering/testing.md) と
+[CI 契約](../engineering/testing.md) を参照する。

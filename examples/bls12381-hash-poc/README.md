@@ -4,7 +4,7 @@ Isolated proof-of-concept for the **Neptune / Filecoin Poseidon** hash profile o
 the BLS12-381 scalar field (`blstrs::Scalar` / `ark_bls12_381::Fr`).
 
 This crate exists only to produce engineering evidence for
-[ADR-0115](../../docs/adr/ADR-0115-bls12381-hash-profile-review.md) (H0d). It is
+[ADR-0110](../../docs/adr/ADR-0110-groth16-bls12381.md) (H0d). It is
 **not** part of `rustcrypto-ffi`, has no product API, no archive/feature wiring,
 and does not change HP-5 status (HP-5 remains `unsupported`).
 
@@ -36,7 +36,7 @@ cargo test --locked
 ```
 
 Expected: 4 integration tests pass (`src/lib.rs` has no unit tests, doc-tests 0).
-See `docs/engineering/h0d-neptune-poc.md` for measured values and the full
+See `docs/engineering/README.md` for measured values and the full
 scope/non-claims.
 
 ## Non-claims

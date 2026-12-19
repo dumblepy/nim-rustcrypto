@@ -2,7 +2,7 @@
 //!
 //! This crate is **evidence only**. It is not a product API, is not built into
 //! `rustcrypto-ffi`, and does not change HP-5 status. See
-//! `docs/engineering/h0d-neptune-poc.md` and ADR-0115.
+//! `docs/engineering/README.md` and ADR-0110.
 //!
 //! Two field types are bridged here:
 //!

@@ -3,7 +3,7 @@
 - Status: Accepted (experimental, opt-in)
 - Date: 2026-12-04
 - Supersedes: none
-- Related: ADR-0097 (per-algorithm FFI archives), ADR-0103 (Plonky3 upstream-first)
+- Related: ADR-0097 (per-algorithm FFI archives), ADR-0091 (Plonky3 upstream-first)
 
 ## Context
 

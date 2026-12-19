@@ -6,7 +6,7 @@
 # This is a fixed-seed deterministic corpus, not coverage-guided libFuzzer.
 # `cargo fuzz` is deliberately not required and no fuzz crate is added, so the
 # gate is reproducible in the normal CI image. See
-# `docs/engineering/h3-fuzz-robustness.md` for corpus sizes, seed and limits.
+# `docs/engineering/README.md` for corpus sizes, seed and limits.
 #
 # Usage: bash ci/test_groth16_bls12381_fuzz.sh [extra cargo test args]
 set -euo pipefail

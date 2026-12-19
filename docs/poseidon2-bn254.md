@@ -37,9 +37,9 @@ endianness 反転は禁止する。
   arity を混同しない（[hash-profiles.md](hash-profiles.md)）。
 - 新しい proof / circuit / VK / params / proof / fixture は独立に生成・pin する。
 - 移行例: `examples/plonky3-external-air`、
-  `examples/zakura-external-circuit`、[zakura-migration-guide.md](engineering/zakura-migration-guide.md)。
+  `examples/zakura-external-circuit`、[proof-systems.md](engineering/proof-systems.md)。
 - 一般原則: [migration-bn254-field-profiles.md](migration-bn254-field-profiles.md)。
-- 旧設計・KAT の記録は [hash-profile-kat.md](engineering/hash-profile-kat.md) 等に
+- 旧設計・KAT の記録は [crypto-safety.md](engineering/crypto-safety.md) 等に
   historical / superseded として残る。
 
 ## 非対応・安全性

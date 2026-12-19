@@ -9,7 +9,7 @@
 //! afterwards as the second code path in the independent-implementation KAT.
 //!
 //! The seven fixed vectors are the self-generated regression vectors already
-//! published in `docs/engineering/pasta-prf.md` and asserted in
+//! published in `docs/engineering/crypto-safety.md` and asserted in
 //! `tests/prf.rs`. They are **not** third-party KATs. The edge cases below
 //! (`0`, `1`, `p - 1` for key/domain/context and the non-canonical 32-byte key
 //! encoding) are additive coverage, not a new third-party claim.
@@ -19,7 +19,7 @@
 //! The profile returns a single `Fp`. Its generic PRF advantage is about
 //! `2^-127.5`, so this implementation **must not** be described as strict
 //! 128-bit security. No test below asserts a strict 128-bit margin; see
-//! `docs/engineering/pasta-prf.md` for the non-claim.
+//! `docs/engineering/crypto-safety.md` for the non-claim.
 
 use halo2_gadgets::poseidon::primitives::{P128Pow5T3, Spec};
 use halo2_proofs::arithmetic::Field;
@@ -152,7 +152,7 @@ fn kat_cases() -> [(Fp, Fp, Fp); 7] {
     ]
 }
 
-/// The seven fixed regression vectors from `docs/engineering/pasta-prf.md`
+/// The seven fixed regression vectors from `docs/engineering/crypto-safety.md`
 /// (identical to `tests/prf.rs::KAT_EXPECTED`). Quoted, not regenerated.
 const DOCUMENTED_KAT_EXPECTED: [&str; 7] = [
     // (0, 0, 0)
@@ -274,5 +274,5 @@ fn output_is_exactly_one_field_element() {
     assert_eq!(output, prf_native(KEY_A, DOMAIN_A, CONTEXT_A));
     assert_eq!(encode_field(output).len(), 32);
     // This test intentionally makes no strict-128-bit claim: the single `Fp`
-    // output has a generic bound near `2^-127.5` (see `docs/engineering/pasta-prf.md`).
+    // output has a generic bound near `2^-127.5` (see `docs/engineering/crypto-safety.md`).
 }

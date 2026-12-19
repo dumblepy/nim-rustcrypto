@@ -1,6 +1,6 @@
 //! S07: prepared proving-key memory/registry stress test.
 //!
-//! ADR-0123 added a conservative **accounting budget** for live prepared keys
+//! ADR-0118 added a conservative **accounting budget** for live prepared keys
 //! (native 8 handles / 64 MiB envelope / 384 MiB estimated memory). These tests
 //! stress the native C ABI registry and reservation accounting:
 //!
@@ -21,7 +21,7 @@
 //!
 //! Linux `VmRSS` / `VmHWM` are printed for evidence. They include the test
 //! harness, the fixture keys and the setup/transient prove memory, so they are
-//! **not** the ADR-0123 reservation and must not be compared as if they were.
+//! **not** the ADR-0118 reservation and must not be compared as if they were.
 //! On non-Linux targets RSS is simply not reported.
 //!
 //! The registry is process-global inside this integration-test binary, so every
@@ -66,11 +66,11 @@ const SEQUENTIAL_CYCLES: usize = 120;
 const STRESS_THREADS: usize = 6;
 /// Iterations per concurrent worker (6 x 40 = 240 lifecycles).
 const STRESS_ITERATIONS: usize = 40;
-/// Representative H3/T10 PK size (see `docs/engineering/h3-t10-constraints.md`).
+/// Representative H3/T10 PK size (see `docs/engineering/README.md`).
 const T10_PK_BYTES: usize = 6_203_284;
 /// Actual T10 constraint count (see the H3/T10 fixture).
 const T10_CONSTRAINTS: usize = 21_212;
-/// Browser cache budget from ADR-0123, restated for the two-T10 cross-check.
+/// Browser cache budget from ADR-0118, restated for the two-T10 cross-check.
 const BROWSER_PREPARED_MEMORY_BYTES: usize = 64 * 1024 * 1024;
 
 unsafe extern "C" fn test_random(output: *mut u8, length: usize) -> i32 {
@@ -378,7 +378,7 @@ struct RssSnapshot {
 }
 
 /// Linux `VmRSS` / `VmHWM` from `/proc/self/status`. Only evidence; it covers
-/// the whole test process, not the ADR-0123 reservation.
+/// the whole test process, not the ADR-0118 reservation.
 fn read_rss() -> Option<RssSnapshot> {
     #[cfg(target_os = "linux")]
     {

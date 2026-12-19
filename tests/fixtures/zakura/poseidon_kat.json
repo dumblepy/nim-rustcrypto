@@ -23,7 +23,7 @@
   "constants_file_sha256": "b19d4e50867e67af232db34f88d2bf8629d6d7ee2496458a8e37ae758772acd5",
   "constants_sha256_encoding": "SHA-256 over 32-byte little-endian field elements: 64*3 ROUND_CONSTANTS row-major then 3*3 MDS row-major",
   "constants_sha256": "a9a13cf048dcb1fdc90989307b50514fc8454fc53853f704d4a5b395b9b98812",
-  "generated_by": "independent local Python reference over Pasta Fp; see docs/engineering/zakura-poseidon-verification.md",
+  "generated_by": "independent local Python reference over Pasta Fp; see docs/engineering/crypto-safety.md",
   "vectors": [
     {
       "name": "zero_zero",

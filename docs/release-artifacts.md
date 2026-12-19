@@ -21,7 +21,7 @@ production 承認・独立監査完了ではない。
 > script を実行する手順（例: `ci/test_plonky3_fresh_consumer_web.sh`、
 > `ci/test_*_wasm.sh` による Node 実行）は historical / superseded であり、現在の
 > 正規テスト入口ではない。現在のテストは
-> [test-platform-runbook.md](engineering/test-platform-runbook.md) の
+> [testing.md](engineering/testing.md) の
 > `nimble test -y` / `nimble testWasi`（`ci/test_wasi.sh`）/
 > `nimble buildWasm`（`ci/build_wasm.sh`）と `ci/build_test_archives.sh` を使う。
 > release consumer/archive 契約の script は引き続き契約検証として扱うが、WASI の
@@ -116,9 +116,9 @@ cargo build --locked --release --lib --no-default-features --features minimal,bn
 `ci/validate_rustcrypto_ffi_bundle.sh` と
 `ci/check_release_archive_listing.sh` で検証する。標準 bundle に BN254 archive がない
 こと、独立 `bn254` asset に上記 4 archive だけが含まれることを確認する。実行結果は
-[BN254 Stage D evidence](engineering/bn254-stage-d-evidence.md) を参照する。
+[BN254 Stage D evidence](engineering/proof-systems.md) を参照する。
 
-### Halo2 KZG / PLONK BN254 移行 example（#120 / #121 / ADR-0130 / ADR-0131、retired backend は削除済み）
+### Halo2 KZG / PLONK BN254 移行 example（#120 / #121 / ADR-0114 / ADR-0114、retired backend は削除済み）
 
 - 0.4.0 で `halo2_kzg` / `plonk_bn254` / `halo2_ipa` / `groth16` /
   `groth16_prover` / `poseidon` / `poseidon2` の archive・C ABI・fixture・feature・
@@ -138,17 +138,17 @@ cargo build --locked --release --lib --no-default-features --features minimal,bn
 - 移行例は experimental / 未監査 / production-blocked。Native/WASI 実行と Bare
   build/link-only が対象で、Browser / JS / Node / ICP / PocketIC 実行は現在の保証では
   ない。実測・negative test・benchmark の詳細は
-  [Halo2 KZG migration evidence](engineering/halo2-kzg-migration-evidence.md) §7 と
-  [PLONK/BN254 migration evidence](engineering/plonk-bn254-migration-evidence.md) §7–§10
+  [Halo2 KZG migration evidence](engineering/proof-systems.md) §7 と
+  [PLONK/BN254 migration evidence](engineering/proof-systems.md) §7–§10
   を参照する（旧 legacy 回帰の記録は historical であり、現行の retired API 証跡には
   流用しない）。旧世代の `test_halo2_kzg_migration_legacy.sh` /
   `test_bn254_legacy_optin.sh` 等に依存する手順は現行手順ではない。
 - 外部 legacy BLS12-381 KZG は **NOT ADOPTED / unsupported** であり、新規 KZG
   archive / asset / 曲線 crate を追加しない。BN254 への rollback は禁止する。
-- 詳細は [ADR-0130](adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md)、
-  [ADR-0131](adr/ADR-0131-plonk-bn254-genshi-kzg-abolition-pasta-fri-migration.md)、
-  [Halo2 KZG migration guide](engineering/halo2-kzg-migration-guide.md)、
-  [PLONK/BN254 migration guide](engineering/plonk-bn254-migration-guide.md) を参照する。
+- 詳細は [ADR-0114](adr/ADR-0114-migration-priority.md)、
+  [ADR-0114](adr/ADR-0114-migration-priority.md)、
+  [Halo2 KZG migration guide](engineering/proof-systems.md)、
+  [PLONK/BN254 migration guide](engineering/proof-systems.md) を参照する。
 
 ### Groth16/BLS12-381（experimental, optional）
 
@@ -208,8 +208,8 @@ consumer は prover archive をリンクせず、prover module を import しな
   重複 Nimble task は P3 で source-breaking に削除した。既存外部利用者はいない
   前提であり、互換 alias / forwarding は置かない（0.3.0）。
 - 詳細は
-  [ADR-0108](adr/ADR-0108-plonky3-air-framework-boundary.md) と
-  [ADR-0109](adr/ADR-0109-plonky3-air-framework-ownership.md) を参照する。
+  [ADR-0091](adr/ADR-0091-plonky3.md) と
+  [ADR-0091](adr/ADR-0091-plonky3.md) を参照する。
 
 標準 release に固定 AIR / example archive が混入していないことは、
 `ci/test_plonky3_framework_boundary.sh` が `PLONKY3_RELEASE_DIST` の全
@@ -628,7 +628,7 @@ bash ci/test_plonky3_fresh_consumer_web.sh <out-wasm>
 `plonky3_legacy` / `plonky3_app` / `plonky3_fresh_consumer` archive と
 `rustcrypto_plonky3_*` / `rustcrypto_plonky3_app_*` / `rustcrypto_fresh_air_*`
 symbol が標準 release manifest に現れた場合、gate は fail-closed で停止する。
-実行結果、対象 SHA、SKIP 理由は [ADR-0109](adr/ADR-0109-plonky3-air-framework-ownership.md)
+実行結果、対象 SHA、SKIP 理由は [ADR-0091](adr/ADR-0091-plonky3.md)
 に記録する。
 
 ## 4. Halo2 IPA / Poseidon2 の canonical envelope（REMOVED in 0.4.0）
@@ -645,8 +645,8 @@ symbol が標準 release manifest に現れた場合、gate は fail-closed で�
 `ApprovedCircuit`）または Goldilocks/Plonky3 external AIR である。詳細は
 [Halo2 IPA / BN254（REMOVED）](halo2-ipa.md)、
 [Halo2 KZG / BN254（REMOVED）](halo2-kzg.md)、
-[ADR-0130](adr/ADR-0130-halo2-kzg-shplonk-abolition-pasta-fri-migration.md)、
-[ADR-0127](adr/ADR-0127-zakura-pasta-migration.md) を参照する。
+[ADR-0114](adr/ADR-0114-migration-priority.md)、
+[ADR-0105](adr/ADR-0105-zakura.md) を参照する。
 
 ## 5. 制約・未完了事項
 
@@ -658,7 +658,7 @@ symbol が標準 release manifest に現れた場合、gate は fail-closed で�
   element digest の generic collision は約 127.5-bit。旧 proof / root / PK / VK / SRS /
   params の再利用・変換・cast は禁止する。
 - 実行した検証・checksum・未実行範囲は
-  [BN254 Stage D evidence](engineering/bn254-stage-d-evidence.md) を参照する。
+  [BN254 Stage D evidence](engineering/proof-systems.md) を参照する。
 - この検証は **mainnet への配備、release asset の公開、package registry への
   公開を行っていない**。ローカルの隔離 Nimble 環境での consumer install のみを
   確認した。

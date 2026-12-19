@@ -36,11 +36,11 @@ fixture を固定する。
 - HP-4 の正規 API・KAT は [hash-profiles.md](hash-profiles.md) と
   [plonky3.md](plonky3.md)、移行例は `examples/plonky3-external-air`。
 - HP-3 の正規 API は `Zakura.poseidonPreimageDigest`（fixed arity 2）等、
-  [zakura.md](zakura.md) と [zakura-migration-guide.md](engineering/zakura-migration-guide.md)。
+  [zakura.md](zakura.md) と [proof-systems.md](engineering/proof-systems.md)。
 - 移行の一般原則・禁止事項は
   [migration-bn254-field-profiles.md](migration-bn254-field-profiles.md)。
-- 旧設計・KAT の記録は [hash-profile-kat.md](engineering/hash-profile-kat.md) と
-  [bn254-field-only-evidence.md](engineering/bn254-field-only-evidence.md) に
+- 旧設計・KAT の記録は [crypto-safety.md](engineering/crypto-safety.md) と
+  [proof-systems.md](engineering/proof-systems.md) に
   historical / superseded としてのみ残る。
 
 ## 非対応・安全性

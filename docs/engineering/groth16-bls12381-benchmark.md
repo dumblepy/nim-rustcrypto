@@ -3,7 +3,7 @@
 > **Historical / superseded（ADR-0126）:** 本書は旧テスト基盤・旧ランタイム時点の記録である。
 > 記載された Node / Node WASI / Chromium Worker / Playwright / wasm-bindgen /
 > PocketIC のコマンド・実行結果・測定値は歴史的証跡として保持し、現在のテスト実行経路や
-> 継続保証ではない。現在の手順は [test-platform-runbook.md](test-platform-runbook.md)、対応範囲は [wasi-capability-table](wasi-capability-table.md) を参照する。
+> 継続保証ではない。現在の手順は [testing.md](testing.md)、対応範囲は [wasi-capability-table](capabilities.md) を参照する。
 > Wasmer/WASI は Browser / Web Crypto / ICP host API / PocketIC の実行を保証しない。
 
 
@@ -231,10 +231,8 @@ cargo run --locked --release --no-default-features \
 
 ## 関連
 
-- [ADR-0110: Groth16/BLS12-381 experimental profile](../adr/ADR-0110-groth16-bls12381.md)
+- [ADR-0110](../adr/ADR-0110-groth16-bls12381.md)
 - [verifier API / wire](../groth16-bls12381.md)
 - [prover / circuit IR](../groth16-bls12381-prover.md)
-- [dependency / ABI / fixture inventory](groth16-bls12381-inventory.md)
-- [security review checklist（未実施）](groth16-bls12381-security-review.md)
-- [snarkjs/Circom 外部実装ベクトル](groth16-bls12381-snarkjs-vector.md)
+- [現在の安全性境界・未監査事項](proof-systems.md)
 - [browser/ICP cold/warm target benchmark](groth16-bls12381-target-benchmark.md)

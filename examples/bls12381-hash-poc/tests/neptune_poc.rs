@@ -1,6 +1,6 @@
 //! H0d isolated PoC tests for Neptune / Filecoin Poseidon on BLS12-381 Fr.
 //!
-//! These tests are evidence for ADR-0115 H0d. They are not a product KAT and
+//! These tests are evidence for ADR-0110 H0d. They are not a product KAT and
 //! not an independent third-party vector.
 
 use bellpepper_core::ConstraintSystem;

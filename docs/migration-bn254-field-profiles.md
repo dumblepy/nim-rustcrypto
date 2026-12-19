@@ -172,7 +172,7 @@ field profile または hash profile を変えると、同じ「入力値」か�
 ### 4.4 検証と fixture
 
 - 新 profile の KAT を
-  [engineering/hash-profile-kat.md](engineering/hash-profile-kat.md) の schema で
+  [crypto-safety.md](engineering/crypto-safety.md) の schema で
   固定する。
 - native 実装と circuit/gadget の一致を、upstream が独立に生成した vector または
   differential test で確認する。自己生成 vector だけに依存しない。
@@ -243,8 +243,8 @@ field profile または hash profile を変えると、同じ「入力値」か�
 - Pasta IPA の採否・security は #122 と別評価であり、古典的暗号仮定に依存して
   PQ-safe ではない。Poseidon `P128Pow5T3` の実装は Pasta IPA 全体の安全性を保証しない。
 - 旧 BN254 Halo2 IPA からの consumer 移行手順・回路対応・params artifact・rollback
-  policy は [Zakura migration guide](engineering/zakura-migration-guide.md) と
-  [ADR-0127](adr/ADR-0127-zakura-pasta-migration.md) を参照する（experimental /
+  policy は [Zakura migration guide](engineering/proof-systems.md) と
+  [ADR-0105](adr/ADR-0105-zakura.md) を参照する（experimental /
   未監査。旧 proof / root / VK / PK / params の cast/reduce/再解釈は禁止）。
 
 ### BLS12-381 scalar（field profile 3）
@@ -308,27 +308,27 @@ BLS12-381 Fr 用に BN254 の round constants を modulus 変換  # 禁止: 独�
 - Stage C–D の設計・経緯は
   [ADR-0114](adr/ADR-0114-migration-priority.md)、
   [ADR-0111](adr/ADR-0111-bn254-field-only-and-hash-profiles.md)、
-  [Stage C–D plan](engineering/bn254-stage-c-d-plan.md)、
-  [Stage D inventory](engineering/bn254-stage-d-inventory.md) を参照する。
+  [Stage C–D plan](engineering/proof-systems.md)、
+  [Stage D inventory](engineering/proof-systems.md) を参照する。
 - 独立 BN254 の実装・検証・制約は
-  [bn254-stage-d-evidence.md](engineering/bn254-stage-d-evidence.md) を参照する。
+  [proof-systems.md](engineering/proof-systems.md) を参照する。
 
 ## 10. 関連
 
 - [v0.4.0 release notes](releases/v0.4.0.md)
 - [release artifacts](release-artifacts.md)
-- [Zakura/Pasta migration guide](engineering/zakura-migration-guide.md) /
-  [ADR-0127](adr/ADR-0127-zakura-pasta-migration.md)
+- [Zakura/Pasta migration guide](engineering/proof-systems.md) /
+  [ADR-0105](adr/ADR-0105-zakura.md)
 - [ADR-0114](adr/ADR-0114-migration-priority.md) /
-  [Stage C–D plan](engineering/bn254-stage-c-d-plan.md) /
-  [Stage D inventory](engineering/bn254-stage-d-inventory.md)
+  [Stage C–D plan](engineering/proof-systems.md) /
+  [Stage D inventory](engineering/proof-systems.md)
 - [ADR-0111](adr/ADR-0111-bn254-field-only-and-hash-profiles.md)
 - [field-profiles.md](field-profiles.md) / [hash-profiles.md](hash-profiles.md)
 - [bn254.md](bn254.md)
 - [poseidon-bn254.md](poseidon-bn254.md) / [poseidon2-bn254.md](poseidon2-bn254.md)
 - [groth16-bn254.md](groth16-bn254.md) / [groth16-prover.md](groth16-prover.md)
 - [plonk-bn254.md](plonk-bn254.md) / [halo2-kzg.md](halo2-kzg.md) /
-  [halo2-ipa.md](halo2-ipa.md) / [plonk-bn254-migration-guide.md](engineering/plonk-bn254-migration-guide.md) /
-  [halo2-kzg-migration-guide.md](engineering/halo2-kzg-migration-guide.md)
-- [engineering/hash-profile-kat.md](engineering/hash-profile-kat.md)
-- [engineering/bn254-stage-d-evidence.md](engineering/bn254-stage-d-evidence.md)
+  [halo2-ipa.md](halo2-ipa.md) / [proof-systems.md](engineering/proof-systems.md) /
+  [proof-systems.md](engineering/proof-systems.md)
+- [crypto-safety.md](engineering/crypto-safety.md)
+- [proof-systems.md](engineering/proof-systems.md)

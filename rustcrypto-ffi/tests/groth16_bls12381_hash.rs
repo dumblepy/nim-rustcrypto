@@ -77,7 +77,7 @@ fn poseidon_gadget(left: Fr, right: Fr) -> (FpVar<Fr>, ConstraintSystemRef<Fr>) 
 #[test]
 fn poseidon_gadget_matches_native_neptune() {
     // Inputs and canonical LE output from the H0d independent-reference KAT
-    // (`docs/engineering/h0d-independent-kat.md`).
+    // (`docs/engineering/README.md`).
     let minus_one = -Fr::from(1u64);
     let cases = [
         (

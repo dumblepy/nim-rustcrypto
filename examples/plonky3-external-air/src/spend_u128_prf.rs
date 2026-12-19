@@ -60,7 +60,7 @@
 //! audit and not a production or strict-128-bit claim. The PRF absorbs the
 //! complete four-element leaf digest in canonical order, so two distinct leaf
 //! digests cannot collide through the removed 4-to-1 linear context map. See
-//! `docs/engineering/goldilocks-spend-u128-prf.md` and
+//! `docs/engineering/crypto-safety.md` and
 //! `docs/adr/ADR-0124-goldilocks-full-digest-prf-context.md` for the recorded
 //! evidence.
 

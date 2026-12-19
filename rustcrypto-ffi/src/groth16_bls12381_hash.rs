@@ -26,7 +26,7 @@
 //!
 //! It does **not** modify the `RCCIRB1` revision 1 parser/semantics, add any
 //! C ABI symbol, or integrate the IR, capability, builder, Nim or WASM layers.
-//! See `docs/engineering/h1-bls-poseidon-gadget.md` for the scope and
+//! See `docs/engineering/crypto-safety.md` for the scope and
 //! non-claims.
 //!
 //! # Constraint soundness

@@ -10,8 +10,8 @@
 //! Setup is a development single-party operation. It does not represent a
 //! production ceremony, trusted-setup provenance, an independent audit, or a
 //! strict 128-bit security claim. See
-//! `docs/engineering/h1-h2-rccirb2-experimental.md` and
-//! `docs/engineering/h1-h2-rccirb2-c-abi.md`.
+//! `docs/engineering/README.md` and
+//! `docs/engineering/README.md`.
 //!
 //! # C ABI ownership
 //!
@@ -754,7 +754,7 @@ fn prove_with_key<R: RngCore + CryptoRng>(
 
 /// A parsed and validated proving key bound to one canonical circuit.
 ///
-/// This is a Rust-only optimization surface (ADR-0120). It is not exposed
+/// This is a Rust-only optimization surface (ADR-0118). It is not exposed
 /// through the C ABI or the Nim wrapper, and it is **not** the revision-1
 /// prepared-key handle that V2-CUTOVER deleted: there is no opaque C handle,
 /// no release call, and no cross-process/persistence contract. The proving key
@@ -950,7 +950,7 @@ pub const MAX_PREPARED_MEMORY_BYTES: usize = 384 * 1024 * 1024;
 
 /// Test-only override of the memory budget, compiled only with
 /// `groth16-bls12381-test-hooks`. Production builds never include this static
-/// and keep enforcing [`MAX_PREPARED_MEMORY_BYTES`] (the ADR-0123 384 MiB
+/// and keep enforcing [`MAX_PREPARED_MEMORY_BYTES`] (the ADR-0118 384 MiB
 /// value) unchanged.
 #[cfg(feature = "groth16-bls12381-test-hooks")]
 static PREPARED_MEMORY_LIMIT: AtomicUsize = AtomicUsize::new(MAX_PREPARED_MEMORY_BYTES);

@@ -15,13 +15,19 @@ alwaysApply: false
 
 - [x] 一部の旧検証記録・ADR を圧縮、削除
 - [x] 文書管理規則と索引を更新
-- [ ] T01 全件分類・参照調査
-- [ ] T02 規則と索引の最終整合
-- [ ] T03 ADR の統合・安全性確認
-- [ ] T04 テスト・ビルド・FFI 資料の統合
-- [ ] T05 方式別資料・安全性・性能記録の統合
-- [ ] T06 全参照の修正
-- [ ] T07 最終監査・ローカル検証・容量計測
+- [x] T01 全件分類・参照調査
+- [x] T02 規則と索引の最終整合
+- [x] T03 ADR の統合・安全性確認
+- [x] T04 テスト・ビルド・FFI 資料の統合
+- [x] T05 方式別資料・安全性・性能記録の統合
+- [x] T06 全参照の修正
+- [x] T07 最終監査・ローカル検証・容量計測
+
+### T01 初期棚卸し（139-docs-compress の作業開始時）
+
+- このブランチの作業開始時点は `c7c00c6`。Issue 記載の main 基準（Markdown 164件 / 3,390,484 bytes）に対し、ブランチ上で先行していた圧縮を反映した開始時点は ADR 35件 / 488,241 bytes / 7,510行、engineering Markdown 101件 / 1,762,574 bytes / 26,564行、合計 Markdown 136件 / 2,250,815 bytes / 34,074行。engineering JSONL は11件。JSONL bytes/行は個別に集計し、Markdown と混算しない。
+- 暫定分類: ADR 群は独立した現行判断を維持し、重複した追補・置換済み判断を後継 ADR に統合または削除。engineering のテスト/CI/runbook 群は共通 testing/capability/build/FFI 資料へ統合。BN254、Groth16、Plonky3、Zakura、Hash/PRF、Pasta、その他の方式別資料は技術領域ごとの現行仕様・安全性・KAT・有効な性能 provenance を維持して統合。索引、公開 docs、README、examples、CI、rules の参照は最終配置確定後に更新する。
+- 個別の維持/圧縮/統合/削除判定は現行資料とコード・テスト・runner の依存確認を基準に行う。実行時参照、独立 KAT、再現 fixture、利用中 JSONL は依存確認前に削除しない。旧進捗・重複記録は Git 履歴へ委譲し、archive へ退避しない。
 
 ## 作業開始
 
@@ -84,3 +90,13 @@ git status -sb、git log -5 --oneline を確認し、既存差分を保護する
 - main 基準と比較して Markdown 0.6–1.0 MB、ADR 12–18、engineering 15–25 を目標とする。安全性保持に必要な例外は理由を記録する。
 - JSONL 別集計、リンク結果、未実行範囲、変更対象を記録する。GitHub Actions、macOS 実機、外部監査は完了条件に含めない。
 - 各タスクは実際の差分と検証を確認してからチェックする。残件があれば本ファイルに記録して続行する。
+
+
+## 完了監査（139-docs-compress）
+
+- ADR: 16 現行判断 + 索引の17 Markdown。削除18件の重複追補・置換判断は現行 ADR の後継表と固定基準 commit に対応づけた。engineering は README と17現行資料。削除88件は testing/capabilities/build/crypto-safety/proof-systems、保持する benchmark 資料、既存公開仕様へ分類し（新規5件を追加）、旧実行履歴は移動せず削除した。
+- 索引・Project rules は現行 ADR、testing/capabilities/build/security/proof-system 資料へ同期。旧 S1/S2/S3 区分、fail-closed、Rust 内部検証、archive/FFI identity、KAT 出典、未監査・未対応境界を保持した。Markdown リンク/アンカーは README、docs、examples、tests、project/branch の現行 rule で検査し、706リンク・103ファイル、エラー0。
+- `docs/engineering/` の JSONL 11件（915,789 bytes / 381 lines）は runner・benchmark source 参照を確認して保持し、差分なし。公開 fixture は値・digest を変更せず、説明リンクのみ更新した。
+- 最終容量: 全 docs Markdown 89件 / 721,550 bytes / 12,377 lines（Issue目標 0.6–1.0 MB 内）。ADR 17 Markdown、engineering 18 Markdown。JSONL は Markdown 集計外。
+- 検証: `python3 ci/test_audit_test_entrypoints.py` PASS（5 tests）、`python3 ci/audit_test_entrypoints.py` PASS（58 modules / 484 cases / 28 entries）、Markdown 相対リンク・anchor 706件 PASS、削除資料の現行ソース参照 0件、`git diff --check` PASS。文書パスを読む gate は変更していないため Ubuntu container gate は未実施。GitHub Actions、macOS 実機、外部監査は対象外。
+- 差分は Markdown、正規文書への参照コメント/description、WASI capability reason の集約に限定。Rust/Nim 暗号実装、ABI/wire、test assertion、fixture 値、JSONL は変更していない。
