@@ -72,7 +72,8 @@ for script in \
   ci/test_plonky3_framework_boundary_compat.sh \
   ci/test_release_consumer.sh \
   ci/test_release_archive_staging.sh \
-  ci/test_release_asset_collection.py; do
+  ci/test_release_asset_collection.py \
+  ci/test_publish_release_assets.py; do
   [[ -f "$repo_root/$script" ]] || fail "required contract script is missing: $script"
 done
 
@@ -165,6 +166,7 @@ RUSTCRYPTO_STAGE_POLICY=standard \
 
 phase "10/10 release asset collection provenance contract"
 python3 "$repo_root/ci/test_release_asset_collection.py"
+python3 "$repo_root/ci/test_publish_release_assets.py"
 
 echo
 echo "test_contract: all contract phases passed"

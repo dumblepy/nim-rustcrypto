@@ -462,14 +462,38 @@ class ConsolidationContract(unittest.TestCase):
         self.assertIn('name="rustcrypto-ffi-${kind:+$kind-}v${version}-${target}.tar.gz"', driver)
         self.assertIn('linux-x86_64) products=(standard lean zakura bn254)', driver)
         self.assertIn('macos-arm64) products=(standard bn254)', driver)
-        self.assertIn("gh release create", joined_runs(self.release["publish"]))
-        self.assertIn("--draft", joined_runs(self.release["publish"]))
-        self.assertIn("diff -u", joined_runs(self.release["publish"]))
-        publish_text = joined_runs(self.release["publish"])
-        self.assertLess(publish_text.index("diff -u"), publish_text.index("gh release edit"))
-        self.assertIn("refusing to overwrite", joined_runs(self.release["publish"]))
         self.assertIn("git merge-base --is-ancestor", joined_runs(self.release["resolve-release"]))
         self.assertIn("RELEASE_COMMIT", self.release_text)
+
+    def test_release_attaches_to_existing_github_release(self):
+        # The Release is published in the GitHub UI; the workflow is triggered
+        # by that event and only attaches assets to the existing Release.
+        on_block = self.release_text.split("\npermissions:", 1)[0]
+        self.assertRegex(on_block, r"\n  release:\n    types: \[published\]\n")
+        self.assertIn("workflow_dispatch:", on_block)
+        self.assertNotRegex(on_block, r"\n  push:")
+        resolve = joined_runs(self.release["resolve-release"])
+        self.assertIn("github.event.release.tag_name", self.release_text)
+        self.assertIn('gh release view "$tag"', resolve)
+        self.assertIn('refs/tags/$tag^{commit}', resolve)
+        self.assertLess(resolve.index("git checkout --detach"), resolve.index("rustcrypto-ffi/Cargo.toml"))
+        publish = joined_runs(self.release["publish"])
+        self.assertIn("ci/publish_release_assets.py", publish)
+        self.assertLess(
+            publish.index("ci/collect_release_assets.py"),
+            publish.index("ci/publish_release_assets.py"),
+        )
+        all_runs = "\n".join(joined_runs(job) for job in self.release.values())
+        for forbidden in ("gh release create", "gh release edit", "gh release delete", "--clobber"):
+            self.assertNotIn(forbidden, all_runs)
+        script = self.read_text("ci/publish_release_assets.py")
+        self.assertIn('"release", "upload"', script)
+        for forbidden in ('"create"', '"edit"', '"delete"', "--clobber\","):
+            self.assertNotIn(forbidden, script)
+        self.assertIn(
+            'python3 "$repo_root/ci/test_publish_release_assets.py"',
+            self.read_text("ci/test_contract.sh"),
+        )
 
     def test_wasi_driver_keeps_formal_suites_and_interop(self):
         source = self.read_text("ci/test_wasi_profiles.sh")
