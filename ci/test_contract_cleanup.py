@@ -77,13 +77,15 @@ class ContractCleanupTests(unittest.TestCase):
              "ci/test_plonky3_framework_boundary_compat.sh"),
             ("release consumer", "ci/test_release_consumer.sh"),
             ("release archive staging", "ci/test_release_archive_staging.sh"),
+            ("release asset collection provenance contract",
+             "ci/test_release_asset_collection.py"),
         ]
         matches = list(re.finditer(r'^phase "([^"]+)"\s*$', text, re.MULTILINE))
         self.assertEqual(len(matches), len(expected_phases))
         for index, ((phase_label, command), match) in enumerate(
             zip(expected_phases, matches), start=1
         ):
-            self.assertIn(f"{index}/9 {phase_label}", match.group(1))
+            self.assertIn(f"{index}/{len(expected_phases)} {phase_label}", match.group(1))
             block_start = match.end()
             block_end = (
                 matches[index].start() if index < len(matches) else len(text)
@@ -97,7 +99,7 @@ class ContractCleanupTests(unittest.TestCase):
         # Real staging is required for all three Linux distribution targets.
         for target in ("linux-x86_64", "wasm32-unknown-unknown", "wasm32-wasip1"):
             self.assertIn(target, text)
-        staging_block = text[matches[-1].end():]
+        staging_block = text[matches[-2].end():matches[-1].start()]
         self.assertIn("RUSTCRYPTO_STAGE_REQUIRE_REAL=1", staging_block)
         self.assertIn("RUSTCRYPTO_STAGE_POLICY=standard", staging_block)
         self.assertIn("RUSTCRYPTO_STAGE_REAL_TARGETS", staging_block)
