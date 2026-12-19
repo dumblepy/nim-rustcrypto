@@ -223,7 +223,7 @@ identity_args=()
 if [[ -n "$identity_root" ]]; then identity_args+=(--identity-root "$identity_root"); fi
 identity_file="$(
   python3 "$prepared_helper" identity-path --repo-root "$repo_root" \
-    --target "$target" --profile-label "$profile_label" "${identity_args[@]}"
+    --target "$target" --profile-label "$profile_label" ${identity_args[@]+"${identity_args[@]}"}
 )" || die "failed to resolve prepared bundle identity path"
 
 staging_archive=""
